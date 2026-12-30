@@ -46,6 +46,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - Call C only for what Lean cannot do, such as a system call its library lacks. Keep such a function
   tiny, and state what the proofs assume of it. Prefer proposing the missing piece to Lean.
 - Measure before making something faster.
+- Lean never updates in place what several threads can reach, such as a value in a `Mutex`: every
+  change copies the array or table it is in. Keep shared tables small, as `Cache.lean`'s parts are.
+- Measure with small blobs, many of them and several connections too, not only with one large blob.
 - A proof that takes gigabytes or minutes is a mistake in the proof, usually Lean's kernel computing
   with something large. Split it into lemmas about variables rather than give it more memory.
 
