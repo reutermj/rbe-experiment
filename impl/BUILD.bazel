@@ -1,3 +1,4 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_module", "lean_test")
 
 lean_module(
@@ -71,7 +72,7 @@ lean_module(
     public_deps = [
         ":Cache",
         "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Async.TCP",
+        ":Socket",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -188,4 +189,23 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Messages"],
+)
+
+cc_library(
+    name = "socket_c",
+    srcs = ["socket.c"],
+    deps = ["@rules_lean//lean:lean_h"],
+)
+
+lean_module(
+    name = "Socket",
+    src = "Socket.lean",
+    cc_deps = [":socket_c"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Socket",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.System.IO",
+    ],
+    visibility = ["//:__subpackages__"],
 )

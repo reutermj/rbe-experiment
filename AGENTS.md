@@ -35,6 +35,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
     cache and locking (`Cache.lean`).
+  - Trusted: `socket.c`, which does what the comments in `Socket.lean` say. Each connection has a
+    thread, which waits in its calls: Lean's own sockets pass every byte through one thread for all.
   - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
 - `e2e/`: tests that run Bazel against the server.
 

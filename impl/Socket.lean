@@ -1,0 +1,48 @@
+module
+
+public import Init.System.IO
+
+/-! TCP sockets, each call waiting on the thread that makes it. `impl/socket.c` has them in C, since
+Lean's library passes every byte through one thread for all connections. What it does is trusted, and
+is only what the comments here say. -/
+
+public section
+
+/-- A socket that is open. It has to be closed once, and not used after. -/
+structure Socket where
+  private fd : UInt32
+
+namespace Socket
+
+@[extern "rbe_socket_listen"] private opaque listenRaw (address : UInt32) (port : UInt16) : IO UInt32
+@[extern "rbe_socket_port"] private opaque portRaw (fd : UInt32) : IO UInt16
+@[extern "rbe_socket_accept"] private opaque acceptRaw (fd : UInt32) : IO UInt32
+@[extern "rbe_socket_recv"]
+private opaque recvRaw (fd : UInt32) (buffer : ByteArray) (start max : USize) : IO ByteArray
+@[extern "rbe_socket_send"] private opaque sendRaw (fd : UInt32) (data : @& ByteArray) : IO Unit
+@[extern "rbe_socket_end"] private opaque endRaw (fd : UInt32) : IO Unit
+@[extern "rbe_socket_close"] private opaque closeRaw (fd : UInt32) : IO Unit
+
+/-- Listens on an IPv4 address, its first byte highest, and a port; 0 lets the system choose one. -/
+def listen (address : UInt32) (port : UInt16) : IO Socket := return ⟨← listenRaw address port⟩
+
+/-- The port of a socket that listens. -/
+def port (s : Socket) : IO UInt16 := portRaw s.fd
+
+/-- Waits for a client. -/
+def accept (s : Socket) : IO Socket := return ⟨← acceptRaw s.fd⟩
+
+/-- The bytes of `buffer` from `start` on, followed by bytes the client sent: at least one, unless it
+will send no more, and at most `max`, or 1 GB. -/
+def recv (s : Socket) (buffer : ByteArray) (start max : USize) : IO ByteArray :=
+  recvRaw s.fd buffer start max
+
+/-- Sends all of `data`. -/
+def send (s : Socket) (data : ByteArray) : IO Unit := sendRaw s.fd data
+
+/-- Tells the client that nothing more will be sent. -/
+def finish (s : Socket) : IO Unit := endRaw s.fd
+
+def close (s : Socket) : IO Unit := closeRaw s.fd
+
+end Socket

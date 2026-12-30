@@ -1,12 +1,10 @@
 module
 
-public import Std.Async.TCP
 public import impl.Cache
+public import impl.Socket
 
 /-! The cache server: `server [--listen=ADDRESS:PORT] [--log]`. It holds everything in memory, and
 has no authentication, so it listens on this machine alone unless told otherwise. -/
-
-open Std.Async.TCP Std.Net
 
 /-- Has each call write a line to standard error once it is answered. -/
 def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
@@ -18,31 +16,35 @@ def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path)
     IO.eprintln s!"{method} {reply.status.code} {reply.messages.size}B {(← IO.monoMsNow) - start}ms"
     return reply }
 
-/-- The most bytes to take from a connection at once. Each time costs a wait for another thread. -/
-def readSize : UInt64 := 262144
+/-- The most bytes to take from a connection at once. -/
+def readSize : USize := 262144
 
 /-- Serves one connection until either side closes it. -/
-def serve (client : Socket.Client) (service : Grpc.Service) : IO Unit := do
+def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
   try
-    client.noDelay
     let mut conn : Grpc.Conn := {}
     let mut input := ByteArray.empty -- our SETTINGS do not wait for the client
     repeat
       let (output, next) ← conn.step service input
       conn := next
-      if output.size > 0 then (client.send output).block
+      if output.size > 0 then client.send output
       if conn.http.closed then break
-      let some bytes ← (client.recv? readSize).block | break
-      input := bytes
-    client.shutdown.block
+      input ← client.recv .empty 0 readSize
+      if input.size == 0 then break
+    client.finish
   catch _ => pure () -- the client went away
-  client.close
+  try client.close catch _ => pure ()
 
-def parseListen (s : String) : Option SocketAddress := do
+/-- `ADDRESS:PORT`, the address as four numbers with dots. -/
+def parseListen (s : String) : Option (UInt32 × UInt16) := do
   let [address, port] := s.splitOn ":" | none
   let port ← port.toNat?
   if port ≥ 65536 then none
-  return .v4 { addr := ← IPv4Addr.ofString address, port := port.toUInt16 }
+  let bytes ← (address.splitOn ".").mapM fun part => do
+    let n ← part.toNat?
+    if n < 256 then some n.toUInt32 else none
+  let [a, b, c, d] := bytes | none
+  return (a <<< 24 ||| b <<< 16 ||| c <<< 8 ||| d, port.toUInt16)
 
 public def main (args : List String) : IO UInt32 := do
   let mut listen := "127.0.0.1:8980"
@@ -53,18 +55,19 @@ public def main (args : List String) : IO UInt32 := do
     else
       IO.eprintln s!"unknown argument {arg}; usage: server [--listen=ADDRESS:PORT] [--log]"
       return 2
-  let some address := parseListen listen
+  let some (address, port) := parseListen listen
     | IO.eprintln s!"not an IPv4 address and port: {listen}"; return 2
   let cache ← Cache.new
   let service := if log then logged cache.service else cache.service
-  let server ← Socket.Server.mk
-  server.bind address
-  server.listen 128
+  let server ← Socket.listen address port
   -- With port 0, the system chose one.
-  let .v4 bound ← server.getSockName | return 1
-  IO.println s!"listening on grpc://{bound.addr}:{bound.port}"
+  IO.println s!"listening on grpc://{(listen.splitOn ":").head!}:{← server.port}"
   (← IO.getStdout).flush
   repeat
-    let client ← server.accept.block
-    discard <| IO.asTask (prio := .dedicated) (serve client service)
+    try
+      let client ← server.accept
+      discard <| IO.asTask (prio := .dedicated) (serve client service)
+    catch e => -- such as too many open files, which passes when clients leave
+      IO.eprintln s!"cannot accept a connection: {e}"
+      IO.sleep 100
   return 0
