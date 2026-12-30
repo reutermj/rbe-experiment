@@ -1,0 +1,65 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_module")
+load(":defs.bzl", "printed_assembly")
+
+lean_binary(
+    name = "print_sha256",
+    main = ":PrintSha256",
+)
+
+printed_assembly(
+    name = "sha256_blocks",
+    printer = ":print_sha256",
+)
+
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+cc_library(
+    name = "sha256_c",
+    srcs = ["sha256.c"] + select({
+        ":linux_x86_64": [":sha256_blocks"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//:__subpackages__"],
+    deps = ["@rules_lean//lean:lean_h"],
+)
+
+lean_module(
+    name = "PrintSha256",
+    src = "PrintSha256.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "asm.PrintSha256",
+    public_deps = [
+        ":Sha256",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Sha256",
+    src = "Sha256.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "asm.Sha256",
+    public_deps = [
+        ":X86",
+        "//impl/Sha256:Blocks",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "X86",
+    src = "X86.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "asm.X86",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+)

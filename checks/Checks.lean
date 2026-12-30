@@ -20,6 +20,11 @@ import all model.cluster.Cas.Proofs
 import all model.cluster.Cas.Properties
 import all reapi.Cas
 import all reapi.Cas.Proofs
+import all asm.X86
+import all asm.Sha256
+import all asm.Sha256.Call
+import all asm.Sha256.Proofs
+import all impl.Sha256.Blocks
 import all impl.Sha256
 import all impl.Sha256.Proofs
 import all impl.Store
@@ -39,8 +44,8 @@ open CStyle.Ext.Api
   protobuf.Encoding.Proofs, model.service.Sha256, model.service.Sha256.Proofs, model.service.Digest,
   model.service.BlobMap, model.service.Rpc, model.service.Cas, model.service.ByteStream,
   model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
-  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs, impl.Sha256, impl.Sha256.Proofs,
-  impl.Store, impl.Store.Proofs
+  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs, asm.X86, asm.Sha256, asm.Sha256.Call,
+  asm.Sha256.Proofs, impl.Sha256.Blocks, impl.Sha256, impl.Sha256.Proofs, impl.Store, impl.Store.Proofs
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.

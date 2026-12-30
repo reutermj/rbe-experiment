@@ -16,6 +16,7 @@ rest of the server is tested, and still to be proved.
 | [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
 | [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
 | [impl/](impl) | The server: the store and SHA-256, proved to match the model, then HTTP/2, gRPC and messages |
+| [asm/](asm) | SHA-256 with the processor's SHA instructions: the assembly, and the proof that it is right |
 | [e2e/](e2e) | Bazel run against the server |
 | [checks/](checks) | Fails the build if a proof is missing or relies on anything but Lean's standard axioms |
 

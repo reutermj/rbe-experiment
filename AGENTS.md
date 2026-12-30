@@ -23,6 +23,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `model/service/Sha256.lean` only converts to and from the C types.
 - `Proofs.lean` files, anywhere: proofs. No other file holds a proof.
 - `checks/Checks.lean`: runs `#check_api`.
+- `asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, as instructions whose
+  meaning `X86.lean` gives; `Sha256/Proofs.lean` proves that running them compresses blocks as
+  `impl/Sha256/Blocks.lean` does. The build prints the program to a `.S` file.
+  - Trusted: that `X86.lean` describes and prints each instruction as Intel's manual does, and that
+    `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
+    proof. Keep them small, and check every instruction added against the manual.
 - `impl/`: the server, plain Lean.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
@@ -40,6 +46,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - Call C only for what Lean cannot do, such as a system call its library lacks. Keep such a function
   tiny, and state what the proofs assume of it. Prefer proposing the missing piece to Lean.
 - Measure before making something faster.
+- A proof that takes gigabytes or minutes is a mistake in the proof, usually Lean's kernel computing
+  with something large. Split it into lemmas about variables rather than give it more memory.
 
 ## Properties
 
@@ -83,7 +91,7 @@ through: never weaken a property for that. If a property turns out to be false, 
 - Prove properties with `#property`, witnesses with `#witness`, and that properties say enough with
   `#pins`, in a `Proofs.lean`.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
-- Add every new module under `reapi/`, `protobuf/` and `model/`, except tests, and those of `impl/`
+- Add every new module under `reapi/`, `protobuf/`, `model/` and `asm/`, except tests, and those of `impl/`
   that are proved, to `checks/Checks.lean`, both to the imports and
   to `#check_api`. Nothing checks yet that none is missing.
 - Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand

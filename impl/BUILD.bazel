@@ -136,6 +136,7 @@ lean_module(
     public_deps = [
         "//model/service:Sha256",
         "@rules_lean//lean/stdlib:Init",
+        "//asm/Sha256:Call",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -151,6 +152,24 @@ lean_module(
         "//model/service:Cas",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_test(
+    name = "sha256_test",
+    size = "small",
+    main = ":Sha256Test",
+)
+
+lean_module(
+    name = "Sha256Test",
+    src = "Sha256Test.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Sha256Test",
+    public_deps = [
+        ":Sha256",
+        "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
 )

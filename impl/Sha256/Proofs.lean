@@ -1,6 +1,7 @@
 module
 
 public import impl.Sha256
+public import asm.Sha256.Proofs
 import all model.service.Sha256
 
 /-! Proof that `Sha256.Stream` computes `sha256`. The spec works on natural numbers and lists, kept
@@ -120,17 +121,6 @@ theorem compress_eq (s : State) (w : Words) :
 /-- A list of bytes, as the spec has them. -/
 @[expose] def fins (l : List UInt8) : List Byte := l.map UInt8.toFin
 
-theorem word_toNat (b0 b1 b2 b3 : UInt8) :
-    (word b0 b1 b2 b3).toNat = b0.toFin.val <<< 24 ||| b1.toFin.val <<< 16 ||| b2.toFin.val <<< 8
-      ||| b3.toFin.val := by
-  have shift (b : UInt8) (n : Nat) (hn : n ≤ 24) : b.toNat <<< n % 2 ^ 32 = b.toNat <<< n := by
-    apply Nat.mod_eq_of_lt
-    rw [Nat.shiftLeft_eq]
-    have := b.toNat_lt
-    calc b.toNat * 2 ^ n ≤ b.toNat * 2 ^ 24 := Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by omega) hn)
-      _ < 2 ^ 32 := by omega
-  simp [word, UInt32.toNat_or, UInt32.toNat_shiftLeft, shift]
-
 /-- The block a list starts with. -/
 @[expose] def listLoad (l : List UInt8) : Words :=
   let at' (k : Nat) : UInt8 := l[k]?.getD 0
@@ -158,7 +148,7 @@ theorem takeWords_cons (l : List UInt8) (n i : Nat) (acc : List Nat) (h : i + 4 
   rw [List.drop_eq_getElem_cons (by omega), List.drop_eq_getElem_cons (i := i + 1) (by omega),
     List.drop_eq_getElem_cons (i := i + 1 + 1) (by omega),
     List.drop_eq_getElem_cons (i := i + 1 + 1 + 1) (by omega)]
-  simp only [fins, List.map_cons, takeWords32Rev, word_toNat]
+  simp only [fins, List.map_cons, takeWords32Rev, Asm.word_toNat]
   simp [show i < l.length by omega, show i + 1 < l.length by omega, show i + 2 < l.length by omega,
     show i + 3 < l.length by omega]
 
@@ -245,11 +235,25 @@ theorem blocksFast_eq (data : ByteArray) (hs : data.size < USize.size) (n : Nat)
       rw [USize.toNat_add, h64, Nat.mod_eq_of_lt (by unfold USize.size at hs; omega)]
     rw [blocksFast, ih, blocks, loadFast_eq, e]
 
+theorem Asm.blocksBytes_eq (data : ByteArray) (hs : data.size < USize.size) (h0 : data.size / 64 ≠ 0)
+    (s : State) :
+    Asm.decode (Asm.blocksBytes (Asm.encode s) data 0 (data.size / 64).toUSize) =
+      blocks data (data.size / 64) 0 s := by
+  have hn : (data.size / 64).toUSize.toNat = data.size / 64 :=
+    USize.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hs)
+  have hz : (data.size / 64).toUSize ≠ 0 := fun h => h0 (by rw [← hn, h]; rfl)
+  rw [Asm.blocksBytes, ite_eq_left ⟨rfl, hz, by rw [hn]; simp; omega⟩, Asm.decode_encode,
+    Asm.decode_encode, hn]
+  rfl
+
 theorem blocksAll_eq (data : ByteArray) (s : State) :
     blocksAll data s = listBlocks (data.size / 64) data.data.toList s := by
   unfold blocksAll
   split
-  · rw [blocksFast_eq, blocks_eq]; simp
+  · next hs =>
+    split
+    · next h => rw [Asm.blocksBytes_eq data hs h.1, blocks_eq]; simp
+    · rw [blocksFast_eq, blocks_eq]; simp
   · rw [blocks_eq]; simp
 
 /-! ## Streams -/
