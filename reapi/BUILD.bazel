@@ -11,5 +11,4 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
-    deps = ["//model/service/Cas:Proofs"],
 )

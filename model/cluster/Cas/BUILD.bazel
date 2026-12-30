@@ -11,7 +11,6 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
-    deps = [":Proofs"],
 )
 
 lean_module(
@@ -20,10 +19,10 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "model.cluster.Cas.Proofs",
     public_deps = [
-        "//model/cluster:Cas",
         "//model/service/Cas:Proofs",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        ":Properties",
     ],
     visibility = ["//:__subpackages__"],
     deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],

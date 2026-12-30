@@ -1,14 +1,14 @@
 module
 
 public import CStyle
-public import model.cluster.Cas
+public import model.cluster.Cas.Properties
 public import model.service.Cas.Proofs
 import Std.Tactic.Do
 
 /-! Proof helpers: the shards hold together what the one store holds, after any history. Nobody
 reviewing the model or its properties has to read them: the build checks them. -/
 
-open Std.Do
+open Std.Do CStyle.Ext.Api
 -- `mvcgen` is being renamed `vcgen`; Lean v4.36's `vcgen` is still experimental.
 set_option linter.deprecated.syntax false
 
@@ -119,3 +119,13 @@ theorem cluster_run_hold {S : Type} [CArray S cas_event] (shards : Array blob_ma
     rw [← UInt32.le_antisymm hinv.2.2.2 hge]
     exact hinv.2.1
   case vc6 => exact ⟨h0, trivial, by simp [UInt32.le_iff_toNat_le]⟩
+
+#property prop_cluster_looks_like_one_store by
+  intro S _ events n d b
+  have h := cluster_run_hold _ _ events n cluster_new_hold
+  simp only [prop_cluster_looks_like_one_store]
+  generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
+    (#[] : Array blob_map)) events n).2 = shards at h
+  generalize (cas_run cas_new events n).2 = one at h
+  simp [cluster_is_missing_eq d h, cluster_read_eq d _ h, cluster_update_hold d b h,
+    blob_equal_self]

@@ -1,0 +1,57 @@
+# rbe-experiment
+
+A remote build execution backend for Bazel, written spec first in Lean. People review the specs,
+which are C ([cstyle-lean](https://github.com/reutermj/cstyle-lean)); Lean checks the proofs.
+
+## Layout
+
+- `reapi/`: what the Remote Execution API requires, as properties.
+- `model/service/`: the executable model of what clients see, one logical server.
+- `model/cluster/`: the same calls over several hosts, proved to look like the one server.
+- `Proofs.lean` files, anywhere: proofs. No other file holds a proof.
+- `checks/Checks.lean`: runs `#check_api`.
+
+## Properties
+
+A property is a C function named `prop_…` that returns `true` when a requirement holds. The build
+proves that it does for every argument. The proof cannot change that statement, so **the C is what
+has to be right**: a property that says too little passes just as well as a good one.
+
+- Quote the API text a property comes from above it, word for word, naming the RPC or message. The
+  text is `build/bazel/remote/execution/v2/remote_execution.proto` in
+  [bazelbuild/remote-apis](https://github.com/bazelbuild/remote-apis). Then say in a sentence what
+  the property adds to the quote, if anything.
+- One requirement per property.
+- An early `return true` is a case the property says nothing about. Show that real cases get past
+  each one, with a `witness_…` function (a concrete case the build runs), or with a property
+  without that early return.
+- Use an arbitrary history of events where a requirement holds only of states a store can reach.
+- Where the API leaves a choice to the server, make the choice an input. Do not require what the
+  API only allows.
+- Properties, models and the helpers they call are C. A Lean definition among them needs a reason,
+  a comment saying what it means, and the same review as a property.
+
+Changing a property, or a model or helper a property uses, needs a review with the
+`review-properties` skill before the change is done. That includes a change made to get a proof
+through: never weaken a property for that. If a property turns out to be false, stop and say so.
+
+## Proofs
+
+- Prove properties with `#property` and witnesses with `#witness`, in a `Proofs.lean`.
+- No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
+- Add every new module under `reapi/` and `model/` to `checks/Checks.lean`, both to the imports and
+  to `#check_api`. Nothing checks yet that none is missing.
+- Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand
+  where the hash does not matter.
+- Assembly and other fast code has to be proved equal to its spec. Tests do not replace the proof.
+
+## Building
+
+- `./bazel test //...` checks everything; it has to pass before a commit.
+- `./bazel run //:gazelle` after adding a file or changing imports.
+- Lake is for editors alone. `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
+
+## Skills
+
+Skills are in `.skills/`, which `.claude/skills` and `.agents/skills` link to. `CLAUDE.md` links to
+this file. Edit the originals.

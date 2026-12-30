@@ -11,6 +11,7 @@ import all model.cluster.Cas
 import all model.cluster.Cas.Proofs
 import all model.cluster.Cas.Properties
 import all reapi.Cas
+import all reapi.Cas.Proofs
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
 that no proof is missing (`sorry`) or trusts compiled code, and if every `prop_` function is proved
@@ -20,4 +21,4 @@ open CStyle.Ext.Api
 
 #check_api model.service.Sha256, model.service.Digest, model.service.BlobMap, model.service.Cas,
   model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
-  model.cluster.Cas.Properties, reapi.Cas
+  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs

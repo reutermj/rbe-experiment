@@ -24,8 +24,8 @@ Start with [model/service/Cas.lean](model/service/Cas.lean), then
 
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and
-whether the model leaves anything out. The proofs, after each `#property` and in the files named
-`Proofs.lean`, are checked by Lean and can be skipped.
+whether the model leaves anything out. The proofs, in the files named `Proofs.lean`, are checked by
+Lean and can be skipped. [AGENTS.md](AGENTS.md) has the rules for changing any of this.
 
 ## Not modelled yet
 

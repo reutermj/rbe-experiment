@@ -2,7 +2,6 @@ module
 
 public import CStyle
 public import model.cluster.Cas
-import model.cluster.Cas.Proofs
 
 /-! Clients cannot tell the shards from the one store of `model.service.Cas`, so whatever REAPI
 requires of the one store, proved in `reapi.Cas`, holds of what clients see of the shards. -/
@@ -28,13 +27,3 @@ bool prop_cluster_looks_like_one_store(const cas_event events[], uint32_t n, dig
 
   return cluster_update(shards, d, b) == cas_update<&one>(d, b);
 }
-
-#property prop_cluster_looks_like_one_store by
-  intro S _ events n d b
-  have h := cluster_run_hold _ _ events n cluster_new_hold
-  simp only [prop_cluster_looks_like_one_store]
-  generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
-    (#[] : Array blob_map)) events n).2 = shards at h
-  generalize (cas_run cas_new events n).2 = one at h
-  simp [cluster_is_missing_eq d h, cluster_read_eq d _ h, cluster_update_hold d b h,
-    blob_equal_self]
