@@ -25,7 +25,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 ## Implementation
 
 - Write the server in Lean, networking and decoding included, and prove that it meets the spec.
-- Use assembly only for hot parts, such as SHA-256, and prove it equal to its spec.
+- Move a part to assembly only once it is both hot, by measurement, and stable, such as SHA-256.
+  Prove it equal to the Lean version, or to the spec, so that nothing that calls it changes.
+- Give every buffer a limit, and prove that no client can make the server exceed it.
 - Call C only for what Lean cannot do, such as a system call its library lacks. Keep such a function
   tiny, and state what the proofs assume of it. Prefer proposing the missing piece to Lean.
 - Measure before making something faster.
