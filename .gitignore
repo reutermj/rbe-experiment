@@ -6,3 +6,6 @@ user.bazelrc
 
 # Lake build output
 /.lake/
+
+# Packaged VS Code extension
+*.vsix
