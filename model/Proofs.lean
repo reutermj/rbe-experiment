@@ -28,6 +28,17 @@ theorem succ_u64 {i n : UInt64} (hi : i < n) : (i + 1).toNat = i.toNat + 1 ∧ i
   have h : (i + 1).toNat = i.toNat + 1 := by rw [UInt64.toNat_add]; simp; omega
   exact ⟨h, UInt64.le_iff_toNat_le.mpr (by omega)⟩
 
+/-- C compares bytes as `int`s, which says the same. -/
+theorem byte_cast_inj {a b : UInt8} (h : (CStyle.CCast.cast a : Int32) = CStyle.CCast.cast b) :
+    a = b := by
+  have key : ∀ x : Fin 256, (CStyle.CCast.cast (UInt8.ofNat x.val) : Int32).toInt = x.val := by
+    decide +kernel
+  have ha := key ⟨a.toNat, UInt8.toNat_lt a⟩
+  have hb := key ⟨b.toNat, UInt8.toNat_lt b⟩
+  simp only [UInt8.ofNat_toNat] at ha hb
+  rw [h, hb] at ha
+  exact UInt8.toNat_inj.mp (by omega)
+
 theorem bytes_get_modify (a : ByteArray) (i j : Nat) (f : UInt8 → UInt8) (hj : j < a.size) :
     CArray.get (CArray.modify a i f) j = if i = j then f (CArray.get a j) else CArray.get a j := by
   have hd (b : ByteArray) (k : Nat) : b.get! k = b.data[k]! := by cases b; rfl
@@ -42,6 +53,13 @@ theorem bytes_get_modify (a : ByteArray) (i j : Nat) (f : UInt8 → UInt8) (hj :
 
 theorem bytes_size_modify (a : ByteArray) (i : Nat) (f : UInt8 → UInt8) :
     (CArray.modify a i f : ByteArray).size = a.size := ByteArray.size_set! ..
+
+theorem bytes_ext (a b : ByteArray) (hs : a.size = b.size)
+    (h : ∀ i, i < a.size → CArray.get a i = CArray.get b i) : a = b := by
+  have hd (b : ByteArray) (k : Nat) : CArray.get b k = b.data[k]! := by cases b; rfl
+  refine ByteArray.ext (Array.ext hs fun i h1 h2 => ?_)
+  have := h i h1
+  rwa [hd, hd, getElem!_pos _ i h1, getElem!_pos _ i h2] at this
 
 theorem bytes_size_zeros (n : Nat) : (CHeapArray.zeros n : ByteArray).size = n := by
   show (Array.replicate n (0 : UInt8)).size = n

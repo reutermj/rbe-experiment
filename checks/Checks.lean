@@ -23,7 +23,11 @@ import all reapi.Cas.Proofs
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
 that no proof is missing (`sorry`) or trusts compiled code, and if every `prop_` function is proved
-by `#property` and every `witness_` one by `#witness`. -/
+by `#property` and every `witness_` one by `#witness`.
+
+And only if the properties say enough: if no other function satisfies them, for each function they
+call but the exceptions listed here. An exception is a function whose C has to be read, or that has
+too few properties so far. -/
 
 open CStyle.Ext.Api
 
@@ -32,3 +36,17 @@ open CStyle.Ext.Api
   model.service.BlobMap, model.service.Rpc, model.service.Cas, model.service.ByteStream,
   model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
   model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs
+
+-- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
+-- properties say.
+#check_pins protobuf.Encoding except varint_fits, buffer_size
+
+-- Constants, whose values are gRPC's or free, and the spec of SHA-256. Then the functions that are
+-- still to be pinned: a wrong one may satisfy every property.
+#check_pins reapi.Cas, model.cluster.Cas.Properties except
+  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_OUT_OF_RANGE, CAS_WRITE, CAS_EVICT, NUM_SHARDS,
+  sha256,
+  digest_of, digest_equal, digest_matches, blob_equal, digests_contain, empty_blob,
+  write_names_blob, write_data, read_whole, cas_events_evict,
+  FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
+  cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run

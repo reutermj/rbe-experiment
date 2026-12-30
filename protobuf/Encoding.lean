@@ -55,28 +55,45 @@ bool prop_varints_are_accepted(const uint8_t data[], uint64_t n, uint64_t start,
   return varint_decode(data, n, &end, &value);
 }
 
--- Every value survives being encoded and decoded, wherever in a buffer of `n` bytes it is written, in
--- the number of bytes `varint_size` announces. No other byte changes: `j` is any of them, and `b` what
--- it held.
-bool prop_varints_round_trip(uint64_t value, uint64_t n, uint64_t start, uint64_t j, uint8_t b) {
-  uint64_t size = varint_size(value);
-  if (start > n || size > n - start) return true;
-  bool outside = j < start || (j - start >= size && j < n);
-  uint8_t *out = malloc(sizeof(uint8_t) * n);
-  if (outside) out[j] = b;
+-- How many bytes `out` holds. C code cannot ask, so this is Lean; an array C cannot index holds none.
+@[expose] def buffer_size {S : Type} [CArray S uint8_t] (out : S) : uint64_t :=
+  if CArray.size out < 2 ^ 64 then (CArray.size out).toUInt64 else 0
 
-  uint64_t written = start;
-  varint_encode(out, &written, value);
-  if (outside && out[j] != b) return false;
-  uint64_t read = start;
-  uint64_t got = 0;
-  if (!varint_decode(out, n, &read, &got)) return false;
-  return got == value && written == start + size && read == written;
+-- What a caller of `varint_encode` has to see to: that the bytes `varint_size` announces have room.
+bool varint_fits(const uint8_t out[], uint64_t pos, uint64_t value) {
+  uint64_t n = buffer_size(out);
+  return pos <= n && varint_size(value) <= n - pos;
 }
 
--- "with small values using fewer bytes": the last byte is needed.
-bool prop_varints_are_short(uint64_t value) {
+typedef lean struct {
+  uint8_t data[];
+} buffer;
+
+-- Every value survives being encoded and decoded, wherever in a buffer it is written and whatever that
+-- held, in the number of bytes `varint_size` announces. No other byte changes: `j` is any of them.
+bool prop_varints_round_trip(buffer out, uint64_t value, uint64_t start, uint64_t j) {
+  if (!varint_fits(out.data, start, value)) return true;
+  uint64_t n = buffer_size(out.data);
   uint64_t size = varint_size(value);
+  uint8_t before = out.data[j];
+
+  uint64_t written = start;
+  varint_encode(out.data, &written, value);
+  if (written != start + size || buffer_size(out.data) != n) return false;
+  if (j < n && (j < start || j - start >= size) && out.data[j] != before) return false;
+
+  uint64_t read = start;
+  uint64_t got = 0;
+  if (!varint_decode(out.data, n, &read, &got)) return false;
+  return got == value && read == written;
+}
+
+-- "between one and ten bytes, with small values using fewer bytes": enough bytes for all of the
+-- value's bits, 7 to a byte, and no byte more.
+bool prop_varint_size_is_the_least(uint64_t value) {
+  uint64_t size = varint_size(value);
+  if (size < 1 || size > 10) return false;
+  if (size < 10 && value >> (7 * size) != 0) return false;
   return size == 1 || value >> (7 * (size - 1)) != 0;
 }
 
@@ -111,26 +128,28 @@ bool prop_fields_start_with_a_tag(const uint8_t data[], uint64_t n, uint64_t sta
 }
 
 -- The guide's table of wire types: 0 is a varint, 1 is 8 bytes, 5 is 4 bytes, and 2 is a length and as
--- many bytes: "The `LEN` wire type has a dynamic length, specified by a varint immediately after the
+-- many bytes, at most 2^31 - 1: "The `LEN` wire type has a dynamic length, specified by a varint immediately after the
 -- tag, which is followed by the payload as usual."
 -- The payload is inside the data, and the next field starts right after it, so a field the message does
--- not know is skipped correctly. 3 and 4 are groups, which are deprecated.
-bool prop_fields_have_the_payload_of_their_type(const uint8_t data[], uint64_t n, uint64_t start) {
+-- not know is skipped correctly. 3 and 4 are groups, which are deprecated. `value` is 0 where the
+-- payload is no varint. `field` held anything before.
+bool prop_fields_have_the_payload_of_their_type(const uint8_t data[], uint64_t n, uint64_t start,
+    pb_field field) {
   uint64_t end = start;
-  pb_field field = {};
   if (!field_decode(data, n, &end, &field)) return true;
   if (field.start > n || field.size > n - field.start || end != field.start + field.size) return false;
 
   uint64_t p = start;
   uint64_t tag = 0;
   if (!varint_decode(data, n, &p, &tag)) return false;
+  if (field.wire_type != 0 && field.value != 0) return false;
   if (field.wire_type == 1) return field.start == p && field.size == 8;
   if (field.wire_type == 5) return field.start == p && field.size == 4;
   uint64_t q = p;
   uint64_t value = 0;
   if (!varint_decode(data, n, &q, &value)) return false;
   if (field.wire_type == 0) return field.start == p && end == q && field.value == value;
-  return field.wire_type == 2 && field.start == q && field.size == value;
+  return field.wire_type == 2 && field.start == q && field.size == value && value <= 2147483647;
 }
 
 -- A field is refused only for a reason: a number out of range, a group, data that ends early, or a

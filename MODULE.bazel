@@ -7,7 +7,7 @@ module(
 bazel_dep(name = "cstyle_lean")
 git_override(
     module_name = "cstyle_lean",
-    commit = "16565a176df2538a1ffe791b2cad6f5dd5a22885",
+    commit = "71119f9953c0460acdeeb778eadafe41542da422",
     # Its root package loads Gazelle, a dev dependency, which only its own repository sees.
     patch_strip = 1,
     patches = ["//third_party/cstyle_lean:no_gazelle.patch"],

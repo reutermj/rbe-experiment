@@ -50,7 +50,10 @@ has to be right**: a property that says too little passes just as well as a good
   without that early return.
 - A helper that properties rely on, such as `digest_matches`, needs a property of its own that says
   what it does. Otherwise a broken helper passes along with every property that calls it.
-- Together, the properties of a function have to leave only one: ask what else satisfies them all.
+- Together, the properties of a function have to leave only one, and `#pins` proves that they do. Every
+  function a property calls is pinned, or is an exception to `#check_pins` in `checks/Checks.lean`.
+  Do not add an exception to get a build through: a proof of `#pins` that gets stuck may have found a
+  gap. Where the API leaves a choice, use `upto`; what a caller has to see to goes in `when`.
   - Say when input is accepted, and not only what follows when it is.
   - Make every argument an input: a position other than 0, a variable or buffer that held something.
   - Say what stays unchanged, on refusal and outside the bytes written.
@@ -70,7 +73,8 @@ through: never weaken a property for that. If a property turns out to be false, 
 
 ## Proofs
 
-- Prove properties with `#property` and witnesses with `#witness`, in a `Proofs.lean`.
+- Prove properties with `#property`, witnesses with `#witness`, and that properties say enough with
+  `#pins`, in a `Proofs.lean`.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
 - Add every new module under `reapi/`, `protobuf/` and `model/`, except tests, to `checks/Checks.lean`, both to the imports and
   to `#check_api`. Nothing checks yet that none is missing.

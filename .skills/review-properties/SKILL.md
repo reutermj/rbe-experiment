@@ -71,6 +71,10 @@ A proof that fails shows only that the proof depended on the code. To tell which
 
 ## 5. Check the edges
 
+- `#pins` proves that no other function satisfies a function's properties, so look for cheats first
+  among the exceptions to `#check_pins` in `checks/Checks.lean`. Report any the change adds. Read the
+  C functions after `when` and `upto`: one that accepts nothing, or calls everything the same, makes
+  a pin say nothing.
 - If the change answers an earlier finding, vary that finding: a larger number, another position. A fix
   that catches only the example reported does not count.
 - Each early `return true` has a witness, or a property without it, that gets past it.

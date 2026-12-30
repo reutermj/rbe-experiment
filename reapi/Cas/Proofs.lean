@@ -246,3 +246,77 @@ set_option maxRecDepth 100000 in
 
 set_option maxRecDepth 100000 in
 #witness witness_other_events_do_not_evict
+
+/-! That the properties say enough: no other function satisfies them. -/
+
+#pins write_is_whole from prop_no_messages_are_not_whole, prop_one_message_can_be_whole, prop_one_more_message_can_be_whole by
+  intro g h0' h1 h2 rs n
+  suffices h : ∀ k : Nat, k < 2 ^ 32 → ∀ rs, g rs (UInt32.ofNat k) = write_is_whole rs (UInt32.ofNat k) by
+    simpa using h n.toNat (UInt32.toNat_lt n) rs
+  intro k
+  induction k with
+  | zero =>
+    intro _ rs
+    have h := h0' { (default : cas_event) with requests := rs }
+    have h' := prop_no_messages_are_not_whole.holds { (default : cas_event) with requests := rs }
+    simp [prop_no_messages_are_not_whole] at h h'
+    exact h.trans h'.symm
+  | succ k ih =>
+    intro hk rs
+    by_cases h0 : k = 0
+    · subst h0
+      have h1 := h1 { (default : cas_event) with requests := rs }
+      have h1' := prop_one_message_can_be_whole.holds { (default : cas_event) with requests := rs }
+      simp [prop_one_message_can_be_whole] at h1 h1'
+      exact h1.trans h1'.symm
+    · have hkn : (UInt32.ofNat k).toNat = k := UInt32.toNat_ofNat_of_lt' (by
+        have : UInt32.size = 4294967296 := rfl; omega)
+      have hs : UInt32.ofNat (k + 1) = UInt32.ofNat k + 1 := by
+        apply UInt32.toNat_inj.mp
+        rw [UInt32.toNat_add, hkn, UInt32.toNat_ofNat_of_lt' (by
+          have : UInt32.size = 4294967296 := rfl; omega)]
+        simp
+        omega
+      have ih := ih (by omega)
+      have n0 : UInt32.ofNat k ≠ 0 := fun h => h0 (by simpa [hkn] using congrArg UInt32.toNat h)
+      have nm : UInt32.ofNat k ≠ 4294967295 := fun h => by
+        have h := congrArg UInt32.toNat h
+        rw [hkn] at h
+        have h : k = 4294967295 := h
+        omega
+      have nl : ¬(4294967295 : UInt32) ≤ UInt32.ofNat k := fun h => nm (UInt32.toNat_inj.mp (by
+        have := UInt32.le_iff_toNat_le.mp h
+        rw [hkn] at this ⊢
+        have : 4294967295 ≤ k := this
+        show k = 4294967295
+        omega))
+      have h2 := h2 { (default : cas_event) with requests := rs, n_requests := 4294967295 } (.ofNat k)
+      have h2' := prop_one_more_message_can_be_whole.holds
+        { (default : cas_event) with requests := rs, n_requests := 4294967295 } (.ofNat k)
+      simp only [prop_one_more_message_can_be_whole] at h2'
+      rw [hs]
+      have hg : ¬(UInt32.ofNat k == 0 || UInt32.ofNat k == 4294967295 ||
+        decide (UInt32.ofNat k ≥ 4294967295)) = true := by simp [n0, nm, nl]
+      rw [dite_eq_right hg] at h2 h2'
+      simp only [ih] at h2
+      generalize g rs (UInt32.ofNat k + 1) = b at h2 ⊢
+      generalize write_is_whole rs (UInt32.ofNat k + 1) = a at h2' ⊢
+      have leaf (c : Bool) : (pure (a == c) : Id Bool).run = true →
+          (pure (b == c) : Id Bool).run = true → b = a := by
+        cases a <;> cases b <;> cases c <;> simp
+      revert h2 h2'
+      repeat' split
+      all_goals exact fun h h' => leaf _ h' h
+
+#pins blob_append upto blob_equal from prop_blob_append_joins by
+  intro g h a b
+  obtain ⟨f1, f2⟩ := blob_append_spec a b
+  have h1 : (g a b).size = a.size + b.size := Decidable.byContradiction fun c => by
+    have h := h a b 0
+    simp [c] at h
+  refine blob_equal_of _ _ (h1.trans f1.symm) fun i hi => ?_
+  rw [h1] at hi
+  have h := h a b i
+  rw [f2 i hi]
+  by_cases ha : i < a.size <;> simp [h1, UInt64.not_le.mpr hi, ha] at h ⊢ <;>
+    exact byte_cast_inj h

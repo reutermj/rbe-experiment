@@ -435,6 +435,17 @@ theorem varint_bytes_short (v : Nat) : (varint_bytes v).length = 1 ∨
       · rwa [show (varint_bytes (v / 128)).length = (varint_bytes (v / 128)).length - 1 + 1 by omega,
           Nat.pow_succ, Nat.mul_comm, ← Nat.div_div_eq_div_mul]
 
+/-- A varint has bytes for all bits of its value. -/
+theorem varint_bytes_enough (v : Nat) : v < 128 ^ (varint_bytes v).length := by
+  induction v using Nat.strongRecOn with
+  | _ v ih =>
+    rw [varint_bytes]
+    split
+    · simpa
+    · have := ih (v / 128) (by omega)
+      rw [List.length_cons, Nat.pow_succ]
+      omega
+
 /-- What was written for `value` decodes to it, whatever follows. -/
 theorem varint_decode_written {out out' : ByteArray} {pos value n : UInt64} (v0 : UInt64)
     (hw : written out pos.toNat (varint_bytes value.toNat) out')
@@ -528,6 +539,45 @@ theorem varint_at_accepts {byte : Nat → UInt8} {n : Nat} : ∀ k p i, i < k �
         rw [show p + (i + 1) = p + 1 + i by omega] at hn hb h1
         exact ih _ i (by omega) hn hb fun h => h1 (by omega)
 
+/-- Only one value and end fit the bytes. -/
+theorem varint_at_unique {byte : Nat → UInt8} {n : Nat} : ∀ k p v e, p < e → e ≤ n → e ≤ p + k →
+    v < 128 ^ (e - p) → (e = p + k → (byte (e - 1)).toNat ≤ 1) →
+    (∀ i, p + i < e → (128 ≤ (byte (p + i)).toNat ↔ p + i + 1 < e) ∧
+      v / 128 ^ i % 128 = (byte (p + i)).toNat % 128) →
+    varint_at byte n k p = some (v, e) := by
+  intro k
+  induction k with
+  | zero => intro p v e h1 h2 h3; omega
+  | succ k ih =>
+    intro p v e h1 h2 h3 h4 h5 h6
+    have h0 := h6 0 (by omega)
+    simp only [Nat.add_zero, Nat.pow_zero, Nat.div_one] at h0
+    rw [varint_at, ite_eq_right (by omega), ite_eq_right (by
+      rintro ⟨rfl, hb⟩
+      have : e = p + 1 := by omega
+      subst this
+      have := h5 rfl
+      simp at this
+      omega)]
+    by_cases hl : e = p + 1
+    · subst hl
+      simp at h4 h0
+      rw [ite_eq_left h0.1, ← Nat.mod_eq_of_lt h0.1, ← h0.2, Nat.mod_eq_of_lt h4]
+    · have hb : ¬(byte p).toNat < 128 := by omega
+      have hr := ih (p + 1) (v / 128) e (by omega) h2 (by omega)
+        (by
+          rw [show e - p = e - (p + 1) + 1 by omega, Nat.pow_succ, Nat.mul_comm] at h4
+          exact Nat.div_lt_of_lt_mul h4)
+        (fun h => h5 (by omega))
+        (fun i hi => by
+          have := h6 (i + 1) (by omega)
+          rw [show p + (i + 1) = p + 1 + i by omega, Nat.pow_succ, Nat.mul_comm (128 ^ i),
+            ← Nat.div_div_eq_div_mul] at this
+          exact this)
+      rw [ite_eq_right hb, hr]
+      simp
+      omega
+
 /-! The same, in C's types. -/
 
 /-- What a successful decoding tells: where the varint ends, and what its value is made of. -/
@@ -545,6 +595,16 @@ theorem varint_decode_ok {S : Type} [CArray S UInt8] (data : S) (n start v0 : UI
     refine .inr ⟨.ofNat e, .ofNat v, rfl, ?_⟩
     have h64 : UInt64.size = 18446744073709551616 := rfl
     rw [UInt64.toNat_ofNat_of_lt' (by omega), UInt64.toNat_ofNat_of_lt' (by omega)]
+
+theorem varint_decode_found {S : Type} [CArray S UInt8] {data : S} {n start v0 e v : UInt64}
+    (h : varint_decode data n start v0 = (true, e, v)) :
+    varint_at (CArray.get data) n.toNat 10 start.toNat = some (v.toNat, e.toNat) := by
+  rcases varint_decode_ok data n start v0 with h' | ⟨e', v', h', hv⟩
+  · simp [h] at h'
+  · rw [h] at h'
+    simp only [Prod.mk.injEq, true_and] at h'
+    rw [h'.1, h'.2]
+    exact hv
 
 theorem continues_eq (b : UInt8) :
     ((CStyle.CCast.cast b : Int32) &&& 128 != 0) = decide (128 ≤ b.toNat) := by
