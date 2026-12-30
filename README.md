@@ -44,3 +44,7 @@ whether the model leaves anything out. The proofs, after each `#property` and in
 ```
 
 The first build compiles Lean itself.
+
+For VS Code, install [elan](https://github.com/leanprover/elan) and the Lean 4 extension, run
+`lake build` once, and open this directory as the workspace folder. The Lake files are there for the
+editor alone: Bazel is the build, and they pin the same cstyle-lean commit as `MODULE.bazel`.

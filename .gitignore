@@ -3,3 +3,6 @@
 
 # Machine-local Bazel settings
 user.bazelrc
+
+# Lake build output
+/.lake/

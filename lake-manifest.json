@@ -1,0 +1,16 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/reutermj/cstyle-lean",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "dcf293afb08f9c5c881e5d29d66b97db3539ffd4",
+   "name": "cstyle",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "dcf293afb08f9c5c881e5d29d66b97db3539ffd4",
+   "inherited": false,
+   "configFile": "lakefile.lean"}],
+ "name": "rbe_experiment",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}
