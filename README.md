@@ -1,0 +1,46 @@
+# rbe-experiment
+
+An exploration of a remote build execution backend for Bazel, written spec first in Lean. The specs
+are in C syntax, through [cstyle-lean](https://github.com/reutermj/cstyle-lean), and everything
+builds with Bazel and [rules_lean](https://github.com/reutermj/rules_lean).
+
+So far it models the content-addressable storage (CAS) for one blob per call. There is no server
+yet.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| [reapi/Cas.lean](reapi/Cas.lean) | What the Remote Execution API requires: properties, each quoting the API's text |
+| [model/service/](model/service) | The CAS as clients see it: one store, and SHA-256 |
+| [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
+| [checks/](checks) | Fails the build if a proof is missing or relies on anything but Lean's standard axioms |
+
+## Reading it
+
+Start with [model/service/Cas.lean](model/service/Cas.lean), then
+[reapi/Cas.lean](reapi/Cas.lean), [model/cluster/Cas.lean](model/cluster/Cas.lean) and
+[model/cluster/Cas/Properties.lean](model/cluster/Cas/Properties.lean).
+
+A property is a C function returning `bool`; the build proves that it returns `true` for every
+argument. What needs review is the C: whether the properties say what the API's text does, and
+whether the model leaves anything out. The proofs, after each `#property` and in the files named
+`Proofs.lean`, are checked by Lean and can be skipped.
+
+## Not modelled yet
+
+- Calls that overlap, messages between hosts, and crashes: a call reaches its shard and returns at
+  once.
+- Batches, size limits, running out of space, compression, instance names, and digest functions
+  other than SHA-256.
+- How messages are encoded, and everything else the API has: the action cache, execution,
+  capabilities.
+
+## Building
+
+```sh
+./bazel test //...       # check every proof and run the tests
+./bazel run //:gazelle   # after adding a file or changing imports
+```
+
+The first build compiles Lean itself.

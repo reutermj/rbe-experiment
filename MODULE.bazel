@@ -1,0 +1,32 @@
+module(
+    name = "rbe_experiment",
+    version = "0.0.0",
+)
+
+# C syntax for Lean, which the specs are written in.
+bazel_dep(name = "cstyle_lean")
+git_override(
+    module_name = "cstyle_lean",
+    commit = "dcf293afb08f9c5c881e5d29d66b97db3539ffd4",
+    # Its root package loads Gazelle, a dev dependency, which only its own repository sees.
+    patch_strip = 1,
+    patches = ["//third_party/cstyle_lean:no_gazelle.patch"],
+    remote = "https://github.com/reutermj/cstyle-lean",
+)
+
+bazel_dep(name = "rules_lean")
+git_override(
+    module_name = "rules_lean",
+    # The commit cstyle-lean pins. Its override does not apply here: Bazel reads overrides from the
+    # root module alone.
+    commit = "6187d2883a138cbb1634a1753e67191159629909",
+    remote = "https://github.com/reutermj/rules_lean",
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "gazelle", version = "0.54.0", dev_dependency = True)
+
+# The C/C++ toolchain for the Lean compiler, its runtime and Lean's generated C.
+bazel_dep(name = "llvm", version = "0.8.27")
+
+register_toolchains("@llvm//toolchain:all")

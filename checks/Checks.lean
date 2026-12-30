@@ -1,0 +1,23 @@
+module
+
+import CStyle
+import all model.service.Sha256
+import all model.service.Digest
+import all model.service.BlobMap
+import all model.service.Cas
+import all model.service.Cas.History
+import all model.service.Cas.Proofs
+import all model.cluster.Cas
+import all model.cluster.Cas.Proofs
+import all model.cluster.Cas.Properties
+import all reapi.Cas
+
+/-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
+that no proof is missing (`sorry`) or trusts compiled code, and if every `prop_` function is proved
+by `#property` and every `witness_` one by `#witness`. -/
+
+open CStyle.Ext.Api
+
+#check_api model.service.Sha256, model.service.Digest, model.service.BlobMap, model.service.Cas,
+  model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
+  model.cluster.Cas.Properties, reapi.Cas

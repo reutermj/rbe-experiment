@@ -1,0 +1,71 @@
+load("@rules_lean//lean:defs.bzl", "lean_module", "lean_test")
+
+lean_module(
+    name = "BlobMap",
+    src = "BlobMap.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.BlobMap",
+    public_deps = [
+        ":Digest",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Cas",
+    src = "Cas.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.Cas",
+    public_deps = [
+        ":BlobMap",
+        ":Digest",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Digest",
+    src = "Digest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.Digest",
+    public_deps = [
+        ":Sha256",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Sha256",
+    src = "Sha256.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.Sha256",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Sha256Test",
+    src = "Sha256Test.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.Sha256Test",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Sha256",
+        "@cstyle_lean//:CStyle",
+    ],
+)
+
+lean_test(
+    name = "sha256_test",
+    size = "small",
+    main = ":Sha256Test",
+)

@@ -1,0 +1,30 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Checks",
+    src = "Checks.lean",
+    all_deps = [
+        "//model/cluster/Cas:Proofs",
+        "//model/cluster/Cas:Properties",
+        "//model/cluster:Cas",
+        "//model/service/Cas:History",
+        "//model/service/Cas:Proofs",
+        "//model/service:BlobMap",
+        "//model/service:Cas",
+        "//model/service:Digest",
+        "//model/service:Sha256",
+        "//reapi:Cas",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "checks.Checks",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = ["@cstyle_lean//:CStyle"],
+)
+
+# `bazel test //...` fails when a check does.
+build_test(
+    name = "checks_test",
+    targets = [":Checks"],
+)
