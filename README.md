@@ -4,8 +4,8 @@ An exploration of a remote build execution backend for Bazel, written spec first
 are in C syntax, through [cstyle-lean](https://github.com/reutermj/cstyle-lean), and everything
 builds with Bazel and [rules_lean](https://github.com/reutermj/rules_lean).
 
-So far it models the content-addressable storage (CAS) for one blob per call. There is no server
-yet.
+So far there is a remote cache that Bazel can use. Its storage calls are specified and proved; the
+rest of the server is tested, and still to be proved.
 
 ## Layout
 
@@ -14,6 +14,9 @@ yet.
 | [reapi/Cas.lean](reapi/Cas.lean) | What the Remote Execution API requires: properties, each quoting the API's text |
 | [model/service/](model/service) | The CAS as clients see it: one store, and SHA-256 |
 | [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
+| [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
+| [impl/](impl) | The server: HTTP/2, gRPC, messages and the action cache |
+| [e2e/](e2e) | Bazel run against the server |
 | [checks/](checks) | Fails the build if a proof is missing or relies on anything but Lean's standard axioms |
 
 ## Reading it
@@ -31,10 +34,11 @@ Lean and can be skipped. [AGENTS.md](AGENTS.md) has the rules for changing any o
 
 - Calls that overlap, messages between hosts, and crashes: a call reaches its shard and returns at
   once.
-- Batches, size limits, running out of space, compression, instance names, and digest functions
-  other than SHA-256.
-- How messages are encoded, and everything else the API has: the action cache, execution,
-  capabilities.
+- Size limits, running out of space, compression, instance names, and digest functions other than
+  SHA-256.
+- How each message is encoded, resource names, the action cache and capabilities, which the server
+  has all the same.
+- Execution, which the server does not have either.
 
 ## Building
 
@@ -49,3 +53,16 @@ For VS Code, install [elan](https://github.com/leanprover/elan) and the Lean 4 e
 `lake build` once, and open this directory as the workspace folder. The Lake files are there for the
 editor alone: Bazel is the build, and they pin the same cstyle-lean commit as `MODULE.bazel`.
 [editors/vscode](editors/vscode) highlights the C in these files as C.
+
+## Running the server
+
+```sh
+./bazel build -c opt //impl:server
+bazel-bin/impl/server --log                       # listens on 127.0.0.1:8980
+bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
+```
+
+It is a remote cache, without remote execution. It keeps everything in memory until it stops, never
+evicts, and has no authentication. Uploads are slow, about 20 MB/s, because it hashes them with the
+spec of SHA-256. The store's calls are proved; the network and message layers are only tested so far.
+`./bazel test //e2e:cache_test` has a real Bazel fill the cache and build from it.

@@ -1,0 +1,33 @@
+load("@rules_lean//lean:defs.bzl", "lean_module", "lean_test")
+
+lean_module(
+    name = "CacheTest",
+    src = "CacheTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "e2e.CacheTest",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.System.IO",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+# Runs Bazel itself, which fetches the modules it is built with from the Bazel Central Registry.
+lean_test(
+    name = "cache_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:server)",
+        "$(rootpath @bazel_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:server",
+        "@bazel_linux_x86_64//file",
+    ],
+    main = ":CacheTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)

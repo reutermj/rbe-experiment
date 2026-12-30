@@ -38,9 +38,21 @@ lake.config_lock(lock = "//:lake-config.lock.json")
 use_repo(lake, "cslib-frontier", "lake_lock")
 
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "gazelle", version = "0.54.0", dev_dependency = True)
 
 # The C/C++ toolchain for the Lean compiler, its runtime and Lean's generated C.
 bazel_dep(name = "llvm", version = "0.8.27")
 
 register_toolchains("@llvm//toolchain:all")
+
+# The Bazel that the end-to-end test runs, the version in .bazelversion.
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "bazel_linux_x86_64",
+    downloaded_file_path = "bazel",
+    executable = True,
+    sha256 = "24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334",
+    url = "https://github.com/bazelbuild/bazel/releases/download/9.3.3/bazel-9.3.3-linux-x86_64",
+)

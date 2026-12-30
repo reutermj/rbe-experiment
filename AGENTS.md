@@ -23,6 +23,11 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `model/service/Sha256.lean` only converts to and from the C types.
 - `Proofs.lean` files, anywhere: proofs. No other file holds a proof.
 - `checks/Checks.lean`: runs `#check_api`.
+- `impl/`: the server. Its `FindMissingBlobs`, `Read` and `Write` are the model's own functions. The
+  rest is tested, not proved: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
+  (`Messages.lean`), joining uploads and the action cache (`Cache.lean`). Only `Main.lean` does
+  network I/O; keep it so, since the rest can be specified then.
+- `e2e/`: tests that run Bazel against the server.
 
 ## Implementation
 

@@ -1,0 +1,144 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_module", "lean_test")
+
+lean_module(
+    name = "Cache",
+    src = "Cache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Cache",
+    public_deps = [
+        ":Grpc",
+        ":Messages",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Grpc",
+    src = "Grpc.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Grpc",
+    public_deps = [
+        ":Http2",
+        "//model/service:Rpc",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Hpack",
+    src = "Hpack.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Hpack",
+    public_deps = [
+        ":HpackTables",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "HpackTables",
+    src = "HpackTables.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.HpackTables",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Http2",
+    src = "Http2.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Http2",
+    public_deps = [
+        ":Hpack",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.TreeMap",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Main",
+    src = "Main.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Main",
+    public_deps = [
+        ":Cache",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Async.TCP",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Messages",
+    src = "Messages.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Messages",
+    public_deps = [
+        "//model/service:ByteStream",
+        "//model/service:Cas",
+        "//model/wire:Protobuf",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_binary(
+    name = "server",
+    main = ":Main",
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "HpackTest",
+    src = "HpackTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.HpackTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Hpack"],
+)
+
+lean_module(
+    name = "Http2Test",
+    src = "Http2Test.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Http2Test",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Http2"],
+)
+
+lean_module(
+    name = "UploadTest",
+    src = "UploadTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.UploadTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Cache"],
+)
+
+lean_test(
+    name = "hpack_test",
+    size = "small",
+    main = ":HpackTest",
+)
+
+lean_test(
+    name = "http2_test",
+    size = "small",
+    main = ":Http2Test",
+)
+
+lean_test(
+    name = "upload_test",
+    size = "small",
+    main = ":UploadTest",
+)

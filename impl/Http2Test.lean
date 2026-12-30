@@ -1,0 +1,117 @@
+module
+
+import impl.Http2
+
+/-! HTTP/2 connections: the events of a request, however its bytes arrive; responses that stay
+within the client's windows; and errors. -/
+
+open Http2 Hpack
+
+def u32 (v : Nat) : ByteArray :=
+  ⟨#[(v / 16777216).toUInt8, (v / 65536).toUInt8, (v / 256).toUInt8, v.toUInt8]⟩
+
+def frame (type flags : UInt8) (id : Nat) (payload : ByteArray) : ByteArray :=
+  (u32 payload.size).extract 1 4 ++ ⟨#[type, flags]⟩ ++ u32 id ++ payload
+
+def preface : ByteArray := "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toUTF8
+def settings (window : Nat) : ByteArray := frame 4 0 0 (⟨#[0, 4]⟩ ++ u32 window)
+def requestHeaders : Array Header := #[.ofStrings ":path" "/x", .ofStrings "a" "b"]
+def block : ByteArray := encode requestHeaders
+def text (s : String) : ByteArray := s.toUTF8
+
+def describe : Event → String
+  | .headers id hs => s!"headers {id} {hs == requestHeaders}"
+  | .data id d => s!"data {id} {String.fromUTF8! d}"
+  | .finished id => s!"finished {id}"
+  | .reset id => s!"reset {id}"
+
+/-- The frames in `bytes`: type, flags, stream, payload. -/
+def parse (bytes : ByteArray) : Array (Nat × Nat × Nat × ByteArray) := Id.run do
+  let mut out := #[]
+  let mut pos := 0
+  let at' (i : Nat) := bytes[i]!.toNat
+  while pos + 9 ≤ bytes.size do
+    let n := at' pos * 65536 + at' (pos + 1) * 256 + at' (pos + 2)
+    let id := at' (pos + 7) * 256 + at' (pos + 8)
+    out := out.push (at' (pos + 3), at' (pos + 4), id, bytes.extract (pos + 9) (pos + 9 + n))
+    pos := pos + 9 + n
+  return out
+
+def check (name : String) (ok : Bool) (detail : String := "") : StateT UInt32 IO Unit := do
+  if !ok then
+    IO.eprintln s!"{name} {detail}"
+    set (1 : UInt32)
+
+/-- The error code of the GOAWAY that ends `output`, if one does. -/
+def goaway (output : ByteArray) : Option Nat := do
+  let (7, _, _, p) ← (parse output).back? | none
+  p[7]?.map (·.toNat)
+
+def tests : StateT UInt32 IO Unit := do
+  -- A request with padding, a priority, a CONTINUATION, an unknown frame and one that only pings.
+  let request := preface ++ settings 65535
+    ++ frame 1 0x28 1 (⟨#[2, 0, 0, 0, 0, 9]⟩ ++ block.extract 0 4 ++ ⟨#[0, 0]⟩)
+    ++ frame 9 0x4 1 (block.extract 4 block.size)
+    ++ frame 0 0 1 (text "one") ++ frame 99 0 1 (text "?") ++ frame 6 0 0 (text "pingpong")
+    ++ frame 0 0x9 1 (⟨#[3]⟩ ++ text "two" ++ ⟨#[0, 0, 0]⟩)
+  let want := #["headers 1 true", "data 1 one", "data 1 two", "finished 1"]
+  for step in [1, 2, 7, 10, 1000] do
+    let mut c := Conn.new
+    let mut got := #[]
+    let mut pos := 0
+    while pos < request.size do
+      let (events, next) := c.receive (request.extract pos (pos + step))
+      c := next
+      got := got ++ events.map describe
+      pos := pos + step
+    check s!"{step} bytes at a time" (got == want) (toString got)
+    let (output, _) := c.takeOutput
+    check "the answer to PING" ((parse output).contains (6, 1, 0, text "pingpong"))
+    check "the answer to SETTINGS" ((parse output).contains (4, 1, 0, .empty))
+
+  -- A body of 100000 bytes, a stream window of 40000 and a connection window of 65535.
+  let body : ByteArray := ⟨Array.ofFn fun (i : Fin 100000) => (i.val * 31 / 7).toUInt8⟩
+  let start := preface ++ settings 40000 ++ frame 1 0x5 1 block
+  let mut c := (Conn.new.receive start).2
+  c := c.respond 1 (some #[.ofStrings ":status" "200"]) body #[.ofStrings "grpc-status" "0"]
+  let mut got := ByteArray.empty
+  let mut ended := false
+  -- What each round gives the client's windows, and what should have come by then.
+  for (stream, conn, total) in [(0, 0, 40000), (40000, 0, 65535), (0, 10000, 75535),
+      (40000, 100000, 100000)] do
+    let grant (id n : Nat) := if n == 0 then ByteArray.empty else frame 8 0 id (u32 n)
+    c := (c.receive (grant 1 stream ++ grant 0 conn)).2
+    let (output, next) := c.takeOutput
+    c := next
+    for (type, flags, id, p) in parse output do
+      if type == 0 then
+        check "DATA" (id == 1 && p.size ≤ 16384 && !ended)
+        got := got ++ p
+      if type == 1 && flags == 5 then ended := true
+    check "within the windows" (got.size == total) s!"{got.size}, not {total}"
+  check "the whole body, then trailers" (got == body && ended && c.streams.isEmpty)
+
+  -- Errors of the connection.
+  let opened := preface ++ settings 65535
+  for (name, bytes, code) in [
+      ("no preface", text "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", 1),
+      ("no SETTINGS first", preface ++ frame 6 0 0 (text "pingpong"), 1),
+      ("a frame too large", opened ++ frame 0 0 1 ⟨Array.replicate 16385 0⟩, 6),
+      ("DATA before HEADERS", opened ++ frame 0 0 1 (text "x"), 1),
+      ("an even stream", opened ++ frame 1 0x5 2 block, 1),
+      ("a frame inside a header block", opened ++ frame 1 0 1 block ++ frame 0 0 1 .empty, 1),
+      ("bad HPACK", opened ++ frame 1 0x5 1 ⟨#[0x80]⟩, 9),
+      ("padding longer than the frame", opened ++ frame 1 0x4 1 block ++ frame 0 8 1 ⟨#[9, 0]⟩, 1),
+      ("a window too large", opened ++ frame 8 0 0 (u32 2147483647), 3)] do
+    let (output, after) := (Conn.new.receive bytes).2.takeOutput
+    check name (after.closed && goaway output == some code) s!"{goaway output}"
+
+  -- One stream too many is refused, and the others go on.
+  let mut many := opened
+  for i in [0:maxStreams + 1] do many := many ++ frame 1 0x4 (2 * i + 1) block
+  let (events, after) := Conn.new.receive many
+  let (output, _) := after.takeOutput
+  check "too many streams" (!after.closed && events.size == maxStreams
+    && (parse output).contains (3, 0, 2 * maxStreams + 1, u32 7))
+
+public def main : IO UInt32 := return (← tests.run 0).2
