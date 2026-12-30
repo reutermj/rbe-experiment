@@ -30,7 +30,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
     proof. Keep them small, and check every instruction added against the manual.
 - `impl/`: the server, plain Lean.
-  - Proved: `Store.lean`, the store and joining uploads, gives the model's answers
+  - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action

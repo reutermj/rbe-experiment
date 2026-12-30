@@ -191,27 +191,28 @@ theorem missing_succ (p : Digest → Bool) (ds : Array Digest) (k : Nat) (hk : k
   rw [List.take_succ_eq_append_getElem (by simpa using hk), List.filter_append, getElem!_pos ds k hk]
   simp [List.filter_cons]
 
-/-- `findMissing` lists what the model's `FindMissingBlobs` does, in the same order. -/
-theorem findMissing_eq (s : Store) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
+/-- The model's `FindMissingBlobs` lists the digests its store lacks, in order. -/
+theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : ∀ d, has d = cas_has cas d)
+    (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
     Lists ds.size
-      (FindMissingBlobs s.model { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
-      (s.findMissing ds).toList := by
+      (FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
+      (ds.filter (!has ·)).toList := by
   have hds : ds.size.toUInt32.toNat = ds.size := by simp; omega
   -- What the loop has listed after `k` digests.
-  let missing (k : Nat) : List Digest := (ds.toList.take k).filter (!s.has ·)
+  let missing (k : Nat) : List Digest := (ds.toList.take k).filter (!has ·)
   have hlen (k : Nat) : (missing k).length ≤ k :=
     Nat.le_trans (List.length_filter_le _ _) (by simp)
-  have hall : (s.findMissing ds).toList = missing ds.size := by
-    simp only [missing, findMissing, Array.toList_filter]
+  have hall : (ds.filter (!has ·)).toList = missing ds.size := by
+    simp only [missing, Array.toList_filter]
     rw [List.take_of_length_le (by simp)]
   rw [hall]
-  generalize h : FindMissingBlobs s.model _ = r
+  generalize h : FindMissingBlobs cas _ = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
   | inv1 => fun st => ULift.up (ds.size - st.2.2.toNat)
   | inv2 => ⇓ r => match r with
-    | .inl st => ⌜st.1 = s.model ∧ st.2.2.toNat ≤ ds.size ∧
+    | .inl st => ⌜st.1 = cas ∧ st.2.2.toNat ≤ ds.size ∧
         Lists ds.size st.2.1 (missing st.2.2.toNat)⌝
     | .inr st => ⌜Lists ds.size st.2.1 (missing ds.size)⌝
   all_goals (try simp only [WhileVariant.eval] at *)
@@ -228,8 +229,8 @@ theorem findMissing_eq (s : Store) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
       simp at hv
       omega
     · simp +zetaDelta only [hsum]; omega
-    · simp +zetaDelta only [hcas, ← has_eq] at hc
-      have hstep := missing_succ (!s.has ·) ds _ hi'
+    · simp +zetaDelta only [hcas, ← hhas] at hc
+      have hstep := missing_succ (!has ·) ds _ hi'
       simp +zetaDelta only [hsum] at h ⊢
       rw [hstep]
       first
@@ -251,6 +252,13 @@ theorem findMissing_eq (s : Store) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
     · simp [missing]
       rfl
     · simp [missing]
+
+/-- `findMissing` lists what the model's `FindMissingBlobs` does, in the same order. -/
+theorem findMissing_eq (s : Store) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
+    Lists ds.size
+      (FindMissingBlobs s.model { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
+      (s.findMissing ds).toList :=
+  FindMissingBlobs_lists s.model s.has s.has_eq ds hn
 
 /-! ## Uploads -/
 
@@ -566,5 +574,93 @@ theorem write_ok (s : Store) (h : s.Ok) (rs : Array WriteRequest) :
         omega
       · rw [show rs.size = 0 by omega]; simp [bytesAfter]
     · exact h d x hx
+
+/-! ## A store in parts
+
+The server keeps many stores, and asks the one that a digest belongs to. Whatever rule `part` says
+which that is, together they answer as the model's one store does. -/
+
+section Parts
+
+variable {ι : Type} (part : Digest → ι) (stores : ι → Store)
+
+/-- The model's store that `stores` stand for together. -/
+def whole : blob_map := ⟨fun d => (stores (part d)).model.find d⟩
+
+theorem whole_new : whole part (fun _ => {}) = cas_new := by
+  simp only [whole, model_new]
+
+theorem stored_whole (d : Digest) :
+    stored (whole part stores) d = stored (stores (part d)).model d := rfl
+
+theorem whole_has_eq (d : Digest) : (stores (part d)).has d = cas_has (whole part stores) d := by
+  rw [has_eq, cas_has_eq, cas_has_eq, stored_whole]
+
+/-- Asking for each digest's blob in its part finds what the model's `FindMissingBlobs` does. -/
+theorem whole_findMissing_eq (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
+    Lists ds.size
+      (FindMissingBlobs (whole part stores) { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
+      (ds.filter fun d => !(stores (part d)).has d).toList :=
+  FindMissingBlobs_lists _ (fun d => (stores (part d)).has d) (whole_has_eq part stores) ds hn
+
+/-- `read` in the blob's part is the model's `Read`. -/
+theorem whole_read_eq (q : ReadRequest) (h : (stores (part q.resource)).Ok) (out : ReadResponse) :
+    let r := (stores (part q.resource)).read q
+    Read (whole part stores) q out =
+      (r.1, if r.1 = RPC_OK then { data := toBlob r.2 } else out) := by
+  intro r
+  rw [← read_eq _ h q out, Read_eq, Read_eq, stored_whole]
+
+/-- `write` in the blob's part is the model's `Write`, and the other parts stay as they are. -/
+theorem whole_write_eq [DecidableEq ι] (rs : Array WriteRequest) (out : WriteResponse)
+    (hok : SizesOk rs) (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
+    let i := part rs[0]!.resource
+    let r := (stores i).write (rs.foldl Upload.add {}).done
+    Write (whole part stores) rs rs.size.toUInt32 out =
+      (r.1, whole part (fun j => if j = i then r.2 else stores j),
+        if r.1 = RPC_OK then out.modify_committed_size fun _ => rs[0]!.resource.size_bytes
+        else out) := by
+  intro i r
+  have h := write_eq (stores i) rs out hok hn hs
+  simp only [] at h
+  have h0 : CArray.get rs 0 = rs[0]! := rfl
+  have same (t : Store) (ht : t.model = (stores i).model) :
+      whole part (fun j => if j = i then t else stores j) = whole part stores := by
+    simp only [whole, blob_map.mk.injEq]
+    funext d
+    split
+    · next hd => rw [ht, hd]
+    · rfl
+  have put (t : Store) (b : blob) (ht : t.model = blob_map_put (stores i).model rs[0]!.resource b) :
+      whole part (fun j => if j = i then t else stores j) =
+        blob_map_put (whole part stores) rs[0]!.resource b := by
+    simp only [whole, blob_map_put, blob_map.mk.injEq]
+    funext d
+    by_cases hd : part d = i
+    · rw [ite_eq_left hd, ht, hd]; rfl
+    · rw [ite_eq_right hd, ite_eq_right (fun e : d = rs[0]!.resource => hd (by rw [e]))]
+  rw [Write_eq, h0] at h ⊢
+  rw [stored_whole]
+  split at h
+  · next h1 =>
+    simp only [Prod.mk.injEq] at h
+    rw [ite_eq_left h1, same _ h.2.1.symm, ← h.2.2, ← h.1]
+  · next h1 =>
+    rw [ite_eq_right h1]
+    split at h
+    · next h2 =>
+      simp only [Prod.mk.injEq] at h
+      rw [ite_eq_left h2, same _ h.2.1.symm, ← h.2.2, ← h.1]
+    · next h2 =>
+      rw [ite_eq_right h2]
+      split at h
+      · next h3 =>
+        simp only [Prod.mk.injEq] at h
+        rw [ite_eq_left h3, put _ _ h.2.1.symm, ← h.2.2, ← h.1]
+      · next h3 =>
+        simp only [Prod.mk.injEq] at h
+        rw [ite_eq_right h3, same _ h.2.1.symm, ← h.2.2, ← h.1]
+
+end Parts
 
 end Store

@@ -6,7 +6,7 @@ public import impl.Messages
 public import impl.Store
 
 /-! The cache's calls, on one store in memory. `FindMissingBlobs`, `Read` and `Write` answer with the
-functions of `impl.Store`, which are proved to be the model's. The action cache has no model yet. -/
+functions of `impl.Store`, which are proved to be the model's, also for a store in parts. The action cache has no model yet. -/
 
 public section
 
@@ -22,7 +22,8 @@ end Cache
 /-- A value for each of many parts of the digests, with a lock of its own.
 
 Lean never updates in place what several threads can reach, so adding to a table copies all of it.
-In parts, that is a few entries, and calls rarely wait for each other. -/
+In parts, that is a few entries, and calls rarely wait for each other. `Store.whole_read_eq` and the
+theorems around it prove that a store in parts answers as one store. -/
 structure Sharded (α : Type) where
   private mk ::
   private shards : Array (Std.Mutex α)
