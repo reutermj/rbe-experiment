@@ -48,6 +48,7 @@ def goaway (output : ByteArray) : Option Nat := do
   p[7]?.map (·.toNat)
 
 def tests : StateT UInt32 IO Unit := do
+  let opened := preface ++ settings 65535
   -- A request with padding, a priority, a CONTINUATION, an unknown frame and one that only pings.
   let request := preface ++ settings 65535
     ++ frame 1 0x28 1 (⟨#[2, 0, 0, 0, 0, 9]⟩ ++ block.extract 0 4 ++ ⟨#[0, 0]⟩)
@@ -91,8 +92,27 @@ def tests : StateT UInt32 IO Unit := do
     check "within the windows" (got.size == total) s!"{got.size}, not {total}"
   check "the whole body, then trailers" (got == body && ended && c.streams.isEmpty)
 
+  -- A long upload: we top the client's windows up long before they run out, but not at every frame.
+  let mut up := (Conn.new.receive (opened ++ frame 1 0x4 1 block)).2
+  up := up.takeOutput.2
+  let mut windows : Int × Int := (receiveWindow, receiveWindow)
+  let mut updates := 0
+  for _ in [0:300] do
+    let size := 16384
+    up := (up.receive (frame 0 0 1 ⟨Array.replicate size 7⟩)).2
+    windows := (windows.1 - size, windows.2 - size)
+    let (output, next) := up.takeOutput
+    up := next
+    for (type, _, id, p) in parse output do
+      check "only WINDOW_UPDATE" (type == 8 && p.size == 4)
+      let n := p[1]!.toNat * 65536 + p[2]!.toNat * 256 + p[3]!.toNat
+      windows := if id == 0 then (windows.1 + n, windows.2) else (windows.1, windows.2 + n)
+      updates := updates + 1
+    check "the client's windows" (min windows.1 windows.2 > receiveWindow - windowStep
+      && max windows.1 windows.2 ≤ receiveWindow) (toString windows)
+  check "few updates" (updates == 2 * (300 / 16)) (toString updates)
+
   -- Errors of the connection.
-  let opened := preface ++ settings 65535
   for (name, bytes, code) in [
       ("no preface", text "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", 1),
       ("no SETTINGS first", preface ++ frame 6 0 0 (text "pingpong"), 1),

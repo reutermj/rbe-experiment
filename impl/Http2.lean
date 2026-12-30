@@ -30,8 +30,11 @@ def maxStreams : Nat := 100
 /-- The most bytes of compressed headers a request may have. -/
 def maxHeaderBlock : Nat := 65536
 /-- The receive window of each stream and of the connection. `receive` hands data on at once, so
-the windows are always topped up. -/
+the windows are topped up whenever `windowStep` bytes came in. -/
 def receiveWindow : Nat := 1048576
+/-- How much of a window the client uses before we top it up. Small enough that the client never
+waits for it, large enough that we do not answer every frame. -/
+def windowStep : Nat := 262144
 /-- The largest a window may get (section 6.9.1). -/
 def maxWindow : Int := 2147483647
 
@@ -47,6 +50,8 @@ deriving Inhabited
 structure Stream where
   /-- Whether the client can still send on it. -/
   receiving : Bool
+  /-- How many bytes came in since the last WINDOW_UPDATE. -/
+  received : Nat := 0
   sendWindow : Int
   /-- The response's body and trailers, once `respond` was called. -/
   body : ByteArray := .empty
@@ -64,6 +69,8 @@ structure Conn where
   block : Option (UInt32 × Bool × ByteArray) := none
   streams : Std.TreeMap UInt32 Stream := ∅
   lastId : UInt32 := 0
+  /-- How many bytes came in since the last WINDOW_UPDATE, on all streams. -/
+  received : Nat := 0
   sendWindow : Int := 65535
   peerInitialWindow : Int := 65535
   peerMaxFrame : Nat := 16384
@@ -155,14 +162,21 @@ private def onData (flags : UInt8) (id : UInt32) (p : ByteArray) : M Unit := do
   if id == 0 || id > (← get).lastId then throw .protocolError
   let endStream := flags &&& 0x1 != 0
   let data ← unpad flags p
-  if p.size > 0 then modify (write (windowUpdate 0 p.size))
+  let received := (← get).received + p.size
+  if received ≥ windowStep then
+    modify fun c => write (windowUpdate 0 received) { c with received := 0 }
+  else modify fun c => { c with received }
   match (← get).streams[id]? with
   | none => return -- a stream we answered or reset
   | some s =>
     if !s.receiving then
       resetStream id .streamClosed
       return
-    if p.size > 0 && !endStream then modify (write (windowUpdate id p.size))
+    let received := s.received + p.size
+    let update := received ≥ windowStep && !endStream
+    modify fun c => { c with
+      streams := c.streams.insert id { s with received := if update then 0 else received } }
+    if update then modify (write (windowUpdate id received))
     if data.size > 0 then emit (.data id data)
     if endStream then finish id
 

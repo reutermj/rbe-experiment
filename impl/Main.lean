@@ -18,6 +18,9 @@ def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path)
     IO.eprintln s!"{method} {reply.status.code} {reply.messages.size}B {(← IO.monoMsNow) - start}ms"
     return reply }
 
+/-- The most bytes to take from a connection at once. Each time costs a wait for another thread. -/
+def readSize : UInt64 := 262144
+
 /-- Serves one connection until either side closes it. -/
 def serve (client : Socket.Client) (service : Grpc.Service) : IO Unit := do
   try
@@ -29,7 +32,7 @@ def serve (client : Socket.Client) (service : Grpc.Service) : IO Unit := do
       conn := next
       if output.size > 0 then (client.send output).block
       if conn.http.closed then break
-      let some bytes ← (client.recv? 65536).block | break
+      let some bytes ← (client.recv? readSize).block | break
       input := bytes
     client.shutdown.block
   catch _ => pure () -- the client went away
