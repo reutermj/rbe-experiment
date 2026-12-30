@@ -23,6 +23,7 @@ lean_module(
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//model/service/Sha256:Proofs",
+        "//model:Proofs",
     ],
     visibility = ["//:__subpackages__"],
     deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],

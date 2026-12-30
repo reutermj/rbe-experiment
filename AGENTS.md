@@ -15,6 +15,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 ## Layout
 
 - `reapi/`: what the Remote Execution API requires, as properties.
+- `protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
+- `model/wire/`: decoding and encoding messages.
 - `model/service/`: the executable model of what clients see, one logical server.
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server.
 - SHA-256 is [cslib-frontier](https://github.com/cslib-community/cslib-frontier)'s spec of it.
@@ -62,7 +64,7 @@ through: never weaken a property for that. If a property turns out to be false, 
 
 - Prove properties with `#property` and witnesses with `#witness`, in a `Proofs.lean`.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
-- Add every new module under `reapi/` and `model/`, except tests, to `checks/Checks.lean`, both to the imports and
+- Add every new module under `reapi/`, `protobuf/` and `model/`, except tests, to `checks/Checks.lean`, both to the imports and
   to `#check_api`. Nothing checks yet that none is missing.
 - Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand
   where the hash does not matter.
