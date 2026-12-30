@@ -137,9 +137,10 @@ theorem blob_equal_empty (b : blob) (h : digest_of b = digest_of empty_blob) :
 @[simp] theorem response_n_n (r : FindMissingBlobsResponse) (f) :
     (r.modify_n_missing_blob_digests f).n_missing_blob_digests = f r.n_missing_blob_digests := rfl
 
-theorem blob_drop_spec (b : blob) (o : uint64_t) :
-    (blob_drop b o).size = b.size - o ∧ ∀ i : UInt64, i < b.size - o →
-      CArray.get (blob_drop b o).data i.toNat = CArray.get b.data (o + i).toNat := by
+theorem blob_drop_spec' (b : blob) (o : uint64_t) :
+    (blob_drop b o).size = b.size - o ∧ (blob_drop b o).data.size = (b.size - o).toNat ∧
+      ∀ i : UInt64, i < b.size - o →
+        CArray.get (blob_drop b o).data i.toNat = CArray.get b.data (o + i).toNat := by
   generalize h : blob_drop b o = r
   apply Id.of_wp_run_eq h
   mvcgen
@@ -148,7 +149,7 @@ theorem blob_drop_spec (b : blob) (o : uint64_t) :
   | inv2 => ⇓ r => match r with
     | .inl s => ⌜s.1.size = b.size - o ∧ s.1.data.size = (b.size - o).toNat ∧ s.2 ≤ b.size - o ∧
         ∀ i : UInt64, i < s.2 → CArray.get s.1.data i.toNat = CArray.get b.data (o + i).toNat⌝
-    | .inr s => ⌜s.1.size = b.size - o ∧
+    | .inr s => ⌜s.1.size = b.size - o ∧ s.1.data.size = (b.size - o).toNat ∧
         ∀ i : UInt64, i < b.size - o → CArray.get s.1.data i.toNat = CArray.get b.data (o + i).toNat⌝
   all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 =>
@@ -180,11 +181,16 @@ theorem blob_drop_spec (b : blob) (o : uint64_t) :
     simp +zetaDelta only [decide_eq_true_eq] at hi
     obtain ⟨hv, hsz, hds, hle, hget⟩ := hinv
     rw [hsz, UInt64.not_lt] at hi
-    exact ⟨hsz, fun j hj => hget j (UInt64.lt_of_lt_of_le hj hi)⟩
+    exact ⟨hsz, hds, fun j hj => hget j (UInt64.lt_of_lt_of_le hj hi)⟩
   case vc5 =>
     refine ⟨by simp +zetaDelta, by simp +zetaDelta only [blob_data_data, blob_size_size]; exact bytes_size_zeros _,
       by simp [UInt64.le_iff_toNat_le],
       fun j hj => absurd hj (by simp)⟩
+
+theorem blob_drop_spec (b : blob) (o : uint64_t) :
+    (blob_drop b o).size = b.size - o ∧ ∀ i : UInt64, i < b.size - o →
+      CArray.get (blob_drop b o).data i.toNat = CArray.get b.data (o + i).toNat :=
+  ⟨(blob_drop_spec' b o).1, (blob_drop_spec' b o).2.2⟩
 
 theorem digests_contain_iff {S : Type} [CArray S Digest] (ds : S) (n : uint32_t) (d : Digest) :
     digests_contain ds n d = true ↔
@@ -485,7 +491,8 @@ theorem digest_of_drop (b : blob) : digest_of (blob_drop b 0) = digest_of b := b
 
 /-! Uploads. -/
 
-theorem blob_append_spec (a b : blob) : (blob_append a b).size = a.size + b.size ∧
+theorem blob_append_spec' (a b : blob) : (blob_append a b).size = a.size + b.size ∧
+    (blob_append a b).data.size = (a.size + b.size).toNat ∧
     ∀ i : UInt64, i < a.size + b.size → CArray.get (blob_append a b).data i.toNat =
       if i < a.size then CArray.get a.data i.toNat else CArray.get b.data (i - a.size).toNat := by
   generalize h : blob_append a b = r
@@ -497,7 +504,7 @@ theorem blob_append_spec (a b : blob) : (blob_append a b).size = a.size + b.size
     | .inl s => ⌜s.1.size = a.size + b.size ∧ s.1.data.size = (a.size + b.size).toNat ∧
         s.2 ≤ a.size + b.size ∧ ∀ i : UInt64, i < s.2 → CArray.get s.1.data i.toNat =
           if i < a.size then CArray.get a.data i.toNat else CArray.get b.data (i - a.size).toNat⌝
-    | .inr s => ⌜s.1.size = a.size + b.size ∧
+    | .inr s => ⌜s.1.size = a.size + b.size ∧ s.1.data.size = (a.size + b.size).toNat ∧
         ∀ i : UInt64, i < a.size + b.size → CArray.get s.1.data i.toNat =
           if i < a.size then CArray.get a.data i.toNat else CArray.get b.data (i - a.size).toNat⌝
   all_goals (try simp only [WhileVariant.eval] at *)
@@ -530,10 +537,15 @@ theorem blob_append_spec (a b : blob) : (blob_append a b).size = a.size + b.size
     simp +zetaDelta only [decide_eq_true_eq] at hi
     obtain ⟨hv, hsz, hds, hle, hget⟩ := hinv
     rw [hsz, UInt64.not_lt] at hi
-    exact ⟨hsz, fun j hj => hget j (UInt64.lt_of_lt_of_le hj hi)⟩
+    exact ⟨hsz, hds, fun j hj => hget j (UInt64.lt_of_lt_of_le hj hi)⟩
   case vc5 =>
     exact ⟨by simp +zetaDelta, by simp +zetaDelta only [blob_data_data, blob_size_size]; exact bytes_size_zeros _,
       by simp [UInt64.le_iff_toNat_le], fun j hj => absurd hj (by simp)⟩
+
+theorem blob_append_spec (a b : blob) : (blob_append a b).size = a.size + b.size ∧
+    ∀ i : UInt64, i < a.size + b.size → CArray.get (blob_append a b).data i.toNat =
+      if i < a.size then CArray.get a.data i.toNat else CArray.get b.data (i - a.size).toNat :=
+  ⟨(blob_append_spec' a b).1, (blob_append_spec' a b).2.2⟩
 
 theorem blob_append_size (a b : blob) : (blob_append a b).size = a.size + b.size :=
   (blob_append_spec a b).1

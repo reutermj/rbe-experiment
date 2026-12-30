@@ -20,6 +20,10 @@ import all model.cluster.Cas.Proofs
 import all model.cluster.Cas.Properties
 import all reapi.Cas
 import all reapi.Cas.Proofs
+import all impl.Sha256
+import all impl.Sha256.Proofs
+import all impl.Store
+import all impl.Store.Proofs
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
 that no proof is missing (`sorry`) or trusts compiled code, and if every `prop_` function is proved
@@ -35,7 +39,8 @@ open CStyle.Ext.Api
   protobuf.Encoding.Proofs, model.service.Sha256, model.service.Sha256.Proofs, model.service.Digest,
   model.service.BlobMap, model.service.Rpc, model.service.Cas, model.service.ByteStream,
   model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
-  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs
+  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs, impl.Sha256, impl.Sha256.Proofs,
+  impl.Store, impl.Store.Proofs
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.

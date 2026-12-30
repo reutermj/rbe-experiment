@@ -52,8 +52,8 @@ public def main (args : List String) : IO UInt32 := do
       return 2
   let some address := parseListen listen
     | IO.eprintln s!"not an IPv4 address and port: {listen}"; return 2
-  let store ← Cache.Store.new
-  let service := if log then logged store.service else store.service
+  let cache ← Cache.new
+  let service := if log then logged cache.service else cache.service
   let server ← Socket.Server.mk
   server.bind address
   server.listen 128

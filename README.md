@@ -15,7 +15,7 @@ rest of the server is tested, and still to be proved.
 | [model/service/](model/service) | The CAS as clients see it: one store, and SHA-256 |
 | [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
 | [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
-| [impl/](impl) | The server: HTTP/2, gRPC, messages and the action cache |
+| [impl/](impl) | The server: the store and SHA-256, proved to match the model, then HTTP/2, gRPC and messages |
 | [e2e/](e2e) | Bazel run against the server |
 | [checks/](checks) | Fails the build if a proof is missing or relies on anything but Lean's standard axioms |
 
@@ -63,6 +63,6 @@ bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 ```
 
 It is a remote cache, without remote execution. It keeps everything in memory until it stops, never
-evicts, and has no authentication. Uploads are slow, about 20 MB/s, because it hashes them with the
-spec of SHA-256. The store's calls are proved; the network and message layers are only tested so far.
+evicts, and has no authentication. Its store and its SHA-256 are proved to do what the model does;
+the network and message layers and the action cache are only tested so far.
 `./bazel test //e2e:cache_test` has a real Bazel fill the cache and build from it.

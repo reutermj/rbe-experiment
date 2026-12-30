@@ -1,0 +1,107 @@
+module
+
+public import Std.Data.HashMap
+public import impl.Sha256
+public import model.service.ByteStream
+public import model.service.Cas
+
+/-! The store the server runs on: a hash table of blobs, read without copying them, and uploads
+hashed piece by piece as they come. `impl.Store.Proofs` proves that its calls answer, and change the
+store, as the model's do. -/
+
+@[expose] public section
+
+/-- The bytes `data` as the model has them. -/
+def toBlob (data : ByteArray) : blob := { data, size := data.size.toUInt64 }
+
+/-- A SHA-256 is as good as random, so eight bytes of it will do. -/
+instance : Hashable Digest := ⟨fun d => CStyle.Words.get d.hash.storage 0⟩
+
+structure Store where
+  blobs : Std.HashMap Digest ByteArray := ∅
+deriving Inhabited
+
+namespace Store
+
+/-- The digest of the empty blob, computed once. -/
+def emptyDigest : Digest := { hash := Sha256.hash .empty, size_bytes := 0 }
+
+/-- The blob for `d`, if it can be read. The empty one always can. -/
+def get? (s : Store) (d : Digest) : Option ByteArray :=
+  if d = emptyDigest then some .empty else s.blobs[d]?
+
+/-- Whether there is a blob for `d`. -/
+def has (s : Store) (d : Digest) : Bool := d = emptyDigest || s.blobs.contains d
+
+/-- The digests of `ds` that there is no blob for. -/
+def findMissing (s : Store) (ds : Array Digest) : Array Digest := ds.filter (!s.has ·)
+
+/-- What `Read` answers with once it has the blob, and the bytes from the offset on. -/
+def readFrom (blob : Option ByteArray) (request : ReadRequest) : rpc_code × ByteArray :=
+  if request.read_limit != 0 then (RPC_UNIMPLEMENTED, .empty) else
+  match blob with
+  | none => (RPC_NOT_FOUND, .empty)
+  | some data =>
+    let offset := request.read_offset
+    if offset < 0 || data.size.toUInt64 < offset.toUInt64 then (RPC_OUT_OF_RANGE, .empty)
+    else if offset == 0 then (RPC_OK, data)
+    else (RPC_OK, data.extract offset.toUInt64.toNat data.size)
+
+def read (s : Store) (request : ReadRequest) : rpc_code × ByteArray :=
+  readFrom (s.get? request.resource) request
+
+/-- An upload in progress. -/
+structure Upload where
+  started : Bool := false
+  /-- Whether the first message names a blob, and which. -/
+  has_resource : Bool := false
+  resource : Digest := default
+  /-- Whether the messages so far can be the start of a whole upload, no longer than its digest
+  says. If not, `data` and `hash` do not matter to the answer, and are dropped. -/
+  whole : Bool := true
+  /-- Whether the last message finished the upload. -/
+  finished : Bool := false
+  data : ByteArray := .empty
+  hash : Sha256.Stream := {}
+deriving Inhabited
+
+/-- Whether `r` can come next, in an upload of `resource` that is whole so far. -/
+def Upload.accepts (u : Upload) (resource : Digest) (r : WriteRequest) : Bool :=
+  u.whole && !u.finished && (!r.has_resource || r.resource = resource)
+    && r.write_offset.toUInt64 == u.data.size.toUInt64 && (0 : Int64) ≤ resource.size_bytes
+    && u.data.size + r.data.data.size ≤ resource.size_bytes.toUInt64.toNat
+
+/-- Takes in the next message. -/
+def Upload.add (u : Upload) (r : WriteRequest) : Upload :=
+  let has_resource := if u.started then u.has_resource else r.has_resource
+  let resource := if u.started then u.resource else r.resource
+  if u.accepts resource r then
+    { started := true, has_resource, resource, whole := true, finished := r.finish_write
+      data := u.data ++ r.data.data, hash := u.hash.update r.data.data }
+  else { started := true, has_resource, resource, whole := false, finished := r.finish_write }
+
+/-- A complete request: whether it names a blob, which one, and the bytes, if they are a whole
+upload of it. -/
+structure Done where
+  has_resource : Bool
+  resource : Digest
+  data : Option ByteArray
+deriving Inhabited
+
+/-- Ends an upload. This finishes the hash, so that `write` has little left to do. -/
+def Upload.done (u : Upload) : Done :=
+  { has_resource := u.has_resource
+    resource := u.resource
+    data := if u.whole && u.finished
+        && u.resource = { hash := u.hash.finish, size_bytes := u.data.size.toUInt64.toInt64 }
+      then some u.data else none }
+
+/-- Answers a complete request. On `RPC_OK`, the size committed is what the digest says. -/
+def write (s : Store) (u : Done) : rpc_code × Store :=
+  if !u.has_resource then (RPC_INVALID_ARGUMENT, s)
+  else if s.has u.resource then (RPC_OK, s)
+  else match u.data with
+    | none => (RPC_INVALID_ARGUMENT, s)
+    | some data => (RPC_OK, { s with blobs := s.blobs.insert u.resource data })
+
+end Store

@@ -120,17 +120,15 @@ SHA256 (1), said or left out. -/
 def servedHere (fs : Array Field) (digestFunctionField : UInt64) : Bool :=
   (lastBytes fs 1).isEmpty && lastVarint fs digestFunctionField ≤ 1
 
-def decodeFindMissingBlobs (data : ByteArray) : Option FindMissingBlobsRequest := do
+/-- The digests of a `FindMissingBlobsRequest`. -/
+def decodeFindMissingBlobs (data : ByteArray) : Option (Array Digest) := do
   let fs ← fields data
   if !servedHere fs 3 then none
-  let digests ← (repeated fs 2).mapM decodeDigest
-  return { blob_digests := digests, n_blob_digests := digests.size.toUInt32 }
+  (repeated fs 2).mapM decodeDigest
 
-def encodeFindMissingBlobs (r : FindMissingBlobsResponse) : ByteArray := Id.run do
-  let mut out := ByteArray.empty
-  for i in [0:r.n_missing_blob_digests.toNat] do
-    out := putBytes out 2 (encodeDigest r.missing_blob_digests[i]!)
-  return out
+/-- A `FindMissingBlobsResponse`. -/
+def encodeDigests (digests : Array Digest) : ByteArray :=
+  digests.foldl (fun out d => putBytes out 2 (encodeDigest d)) .empty
 
 def decodeRead (data : ByteArray) : Option ReadRequest := do
   let fs ← fields data
@@ -151,8 +149,9 @@ def decodeWrite (data : ByteArray) : Option WriteRequest := do
     finish_write := lastVarint fs 3 != 0
     data := { data := bytes, size := bytes.size.toUInt64 } }
 
-def encodeWrite (r : WriteResponse) : ByteArray :=
-  putNumber .empty 1 r.committed_size.toUInt64
+/-- A `WriteResponse`. -/
+def encodeWrite (committed_size : Int64) : ByteArray :=
+  putNumber .empty 1 committed_size.toUInt64
 
 /-! ## Action results -/
 

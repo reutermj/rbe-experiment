@@ -23,10 +23,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `model/service/Sha256.lean` only converts to and from the C types.
 - `Proofs.lean` files, anywhere: proofs. No other file holds a proof.
 - `checks/Checks.lean`: runs `#check_api`.
-- `impl/`: the server. Its `FindMissingBlobs`, `Read` and `Write` are the model's own functions. The
-  rest is tested, not proved: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
-  (`Messages.lean`), joining uploads and the action cache (`Cache.lean`). Only `Main.lean` does
-  network I/O; keep it so, since the rest can be specified then.
+- `impl/`: the server, plain Lean.
+  - Proved: `Store.lean`, the store and joining uploads, gives the model's answers
+    (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
+  - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
+    (`Messages.lean`), and the action cache and locking (`Cache.lean`).
+  - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
 - `e2e/`: tests that run Bazel against the server.
 
 ## Implementation
@@ -81,7 +83,8 @@ through: never weaken a property for that. If a property turns out to be false, 
 - Prove properties with `#property`, witnesses with `#witness`, and that properties say enough with
   `#pins`, in a `Proofs.lean`.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
-- Add every new module under `reapi/`, `protobuf/` and `model/`, except tests, to `checks/Checks.lean`, both to the imports and
+- Add every new module under `reapi/`, `protobuf/` and `model/`, except tests, and those of `impl/`
+  that are proved, to `checks/Checks.lean`, both to the imports and
   to `#check_api`. Nothing checks yet that none is missing.
 - Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand
   where the hash does not matter.

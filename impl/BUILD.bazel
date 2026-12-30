@@ -10,6 +10,7 @@ lean_module(
         ":Messages",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+        ":Store",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -115,16 +116,6 @@ lean_module(
     deps = [":Http2"],
 )
 
-lean_module(
-    name = "UploadTest",
-    src = "UploadTest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.UploadTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [":Cache"],
-)
-
 lean_test(
     name = "hpack_test",
     size = "small",
@@ -137,8 +128,29 @@ lean_test(
     main = ":Http2Test",
 )
 
-lean_test(
-    name = "upload_test",
-    size = "small",
-    main = ":UploadTest",
+lean_module(
+    name = "Sha256",
+    src = "Sha256.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Sha256",
+    public_deps = [
+        "//model/service:Sha256",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Store",
+    src = "Store.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Store",
+    public_deps = [
+        ":Sha256",
+        "//model/service:ByteStream",
+        "//model/service:Cas",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
+    visibility = ["//:__subpackages__"],
 )
