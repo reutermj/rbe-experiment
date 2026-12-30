@@ -485,28 +485,58 @@ theorem digest_of_drop (b : blob) : digest_of (blob_drop b 0) = digest_of b := b
 
 /-! Uploads. -/
 
-theorem blob_append_size (a b : blob) : (blob_append a b).size = a.size + b.size := by
+theorem blob_append_spec (a b : blob) : (blob_append a b).size = a.size + b.size ∧
+    ∀ i : UInt64, i < a.size + b.size → CArray.get (blob_append a b).data i.toNat =
+      if i < a.size then CArray.get a.data i.toNat else CArray.get b.data (i - a.size).toNat := by
   generalize h : blob_append a b = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
   | inv1 => fun s => ULift.up ((a.size + b.size).toNat - s.2.toNat)
   | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1.size = a.size + b.size⌝
-    | .inr s => ⌜s.1.size = a.size + b.size⌝
-  simp only [WhileVariant.eval] at *
+    | .inl s => ⌜s.1.size = a.size + b.size ∧ s.1.data.size = (a.size + b.size).toNat ∧
+        s.2 ≤ a.size + b.size ∧ ∀ i : UInt64, i < s.2 → CArray.get s.1.data i.toNat =
+          if i < a.size then CArray.get a.data i.toNat else CArray.get b.data (i - a.size).toNat⌝
+    | .inr s => ⌜s.1.size = a.size + b.size ∧
+        ∀ i : UInt64, i < a.size + b.size → CArray.get s.1.data i.toNat =
+          if i < a.size then CArray.get a.data i.toNat else CArray.get b.data (i - a.size).toNat⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 =>
     rename_i s _ _ i hi _ _ hinv
-    obtain ⟨hv, hsz⟩ := hinv
-    simp +zetaDelta only [decide_eq_true_eq, hsz] at hi
-    obtain ⟨hsum, -⟩ := succ_u64 hi
+    simp +zetaDelta only [decide_eq_true_eq] at hi
+    obtain ⟨hv, hsz, hds, hle, hget⟩ := hinv
+    rw [hsz] at hi
+    obtain ⟨hsum, hle'⟩ := succ_u64 hi
     have hi' := UInt64.lt_iff_toNat_lt.mp hi
-    refine ⟨_, rfl, ?_, by simpa +zetaDelta using hsz⟩
-    simp +zetaDelta [hsum, -UInt64.toNat_add] at hv ⊢
-    omega
+    refine ⟨_, rfl, ?_, ?_, ?_, hle', fun j hj => ?_⟩
+    · simp +zetaDelta [hsum, -UInt64.toNat_add] at hv ⊢
+      omega
+    · simpa +zetaDelta using hsz
+    · simpa +zetaDelta [bytes_size_modify] using hds
+    · have hj' : j.toNat < s.1.data.size := by
+        have := UInt64.lt_iff_toNat_lt.mp hj
+        rw [hsum] at this
+        omega
+      simp +zetaDelta only [blob_data_data]
+      rw [bytes_get_modify _ _ _ _ hj']
+      rcases lt_succ_u64 hi hj with h | h
+      · have := UInt64.lt_iff_toNat_lt.mp h
+        rw [if_neg (by simp; omega)]
+        exact hget j h
+      · subst h
+        simp
   case vc4 =>
-    rename_i hinv
-    exact hinv.2
+    rename_i s _ _ i hi hinv
+    simp +zetaDelta only [decide_eq_true_eq] at hi
+    obtain ⟨hv, hsz, hds, hle, hget⟩ := hinv
+    rw [hsz, UInt64.not_lt] at hi
+    exact ⟨hsz, fun j hj => hget j (UInt64.lt_of_lt_of_le hj hi)⟩
+  case vc5 =>
+    exact ⟨by simp +zetaDelta, by simp +zetaDelta only [blob_data_data, blob_size_size]; exact bytes_size_zeros _,
+      by simp [UInt64.le_iff_toNat_le], fun j hj => absurd hj (by simp)⟩
+
+theorem blob_append_size (a b : blob) : (blob_append a b).size = a.size + b.size :=
+  (blob_append_spec a b).1
 
 /-- The pieces of the first `k` messages. -/
 def data_after {S : Type} [CArray S WriteRequest] (rs : S) : Nat → blob
@@ -547,8 +577,8 @@ def message_ok {S : Type} [CArray S WriteRequest] (rs : S) (n i : uint32_t) : Pr
   (r.has_resource = true → r.resource = (CArray.get rs 0).resource) ∧
     r.write_offset.toUInt64 = (data_after rs i.toNat).size ∧ r.finish_write = (i == n - 1)
 
-theorem write_is_whole_ok {S : Type} [CArray S WriteRequest] (rs : S) (n : uint32_t) :
-    write_is_whole rs n = true → write_names_blob rs n = true ∧ ∀ i, i < n → message_ok rs n i := by
+theorem write_is_whole_iff {S : Type} [CArray S WriteRequest] (rs : S) (n : uint32_t) :
+    write_is_whole rs n = true ↔ write_names_blob rs n = true ∧ ∀ i, i < n → message_ok rs n i := by
   generalize h : write_is_whole rs n = r
   apply Id.of_wp_run_eq h
   mvcgen
@@ -557,9 +587,13 @@ theorem write_is_whole_ok {S : Type} [CArray S WriteRequest] (rs : S) (n : uint3
   | inv2 => ⇓ r => match r with
     | .inl s => ⌜s.1 = none ∧ s.2.1 = rs ∧ s.2.2.1 = (data_after rs s.2.2.2.toNat).size ∧
         ∀ i, i < s.2.2.2 → message_ok rs n i⌝
-    | .inr s => ⌜s.1 = some false ∨ (s.1 = none ∧ ∀ i, i < n → message_ok rs n i)⌝
+    | .inr s => ⌜(s.1 = some false ∧ ∃ i, i < n ∧ ¬message_ok rs n i) ∨
+        (s.1 = none ∧ ∀ i, i < n → message_ok rs n i)⌝
   all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 => simp
+  case vc1 =>
+    rename_i hn
+    have hn' : write_names_blob rs n = false := by simpa using hn
+    simp [hn']
   case vc5 | vc9 =>
     rename_i s _ _ _ _ _ i hi _ _ _ _ hname hoff hfin hinv
     simp +zetaDelta only [decide_eq_true_eq] at hi
@@ -582,14 +616,153 @@ theorem write_is_whole_ok {S : Type} [CArray S WriteRequest] (rs : S) (n : uint3
   case vc13 => exact ⟨trivial, trivial, rfl, fun j hj => absurd hj (by simp)⟩
   case vc14 =>
     rename_i x hx hinv
-    rcases hinv with h1 | ⟨h1, -⟩ <;> rw [h1] at hx <;> simp at hx
-    simp [← hx]
+    rcases hinv with ⟨h1, i, hi, hm⟩ | ⟨h1, -⟩ <;> rw [h1] at hx <;> simp at hx
+    exact iff_of_false (by simp [← hx]) fun ⟨_, h⟩ => hm (h i hi)
   case vc15 =>
     rename_i hn _ hx hinv
-    rcases hinv with h1 | ⟨-, h2⟩
+    rcases hinv with ⟨h1, -⟩ | ⟨-, h2⟩
     · simp [h1] at hx
-    · exact ⟨by simpa +zetaDelta using hn, h2⟩
-  all_goals exact .inl trivial
+    · exact iff_of_true trivial ⟨by simpa +zetaDelta using hn, h2⟩
+  -- What is left are the messages that break a rule.
+  case vc2 =>
+    rename_i i _ hi _ _ _ hname hd hinv
+    refine .inl ⟨trivial, i, by simpa using hi, fun ⟨m1, m2, m3⟩ => ?_⟩
+    obtain ⟨-, -, hrs, ho, -⟩ := hinv
+    simp_all +zetaDelta [digest_equal_eq]
+  case vc3 | vc7 =>
+    rename_i i _ hi _ _ _ _ _ _ hinv
+    refine .inl ⟨trivial, i, by simpa using hi, fun ⟨m1, m2, m3⟩ => ?_⟩
+    obtain ⟨-, -, hrs, ho, -⟩ := hinv
+    simp_all +zetaDelta [CStyle.CCast.cast]
+  case vc4 | vc8 =>
+    rename_i i _ hi _ _ _ _ _ _ _ hinv
+    refine .inl ⟨trivial, i, by simpa using hi, fun ⟨m1, m2, m3⟩ => ?_⟩
+    obtain ⟨-, -, hrs, ho, -⟩ := hinv
+    simp_all +zetaDelta [CStyle.CCast.cast]
+
+theorem write_is_whole_ok {S : Type} [CArray S WriteRequest] (rs : S) (n : uint32_t)
+    (h : write_is_whole rs n = true) :
+    write_names_blob rs n = true ∧ ∀ i, i < n → message_ok rs n i :=
+  (write_is_whole_iff rs n).mp h
+
+theorem getU_u32 (rs : Array WriteRequest) (i : UInt32) :
+    CArray.getU rs (UInt32.toUSize i) = rs[i.toNat]! := by simp
+
+theorem write_is_whole_one (rs : Array WriteRequest) :
+    write_is_whole rs 1 = (rs[0]!.has_resource && rs[0]!.write_offset == 0 &&
+      rs[0]!.finish_write) := by
+  rw [Bool.eq_iff_iff, write_is_whole_iff]
+  have h0 : ∀ i : UInt32, i < 1 ↔ i = 0 := fun i => by
+    rw [UInt32.lt_iff_toNat_lt, ← UInt32.toNat_inj]
+    simp
+  have hd : (data_after rs 0).size = 0 := rfl
+  have hz (x : Int64) : x.toUInt64 = 0 ↔ x = 0 :=
+    ⟨fun h => by simpa using congrArg UInt64.toInt64 h, fun h => by rw [h]; rfl⟩
+  simp [h0, message_ok, getU_u32, hd, hz, write_names_blob, and_assoc, -CArray.getU_array]
+
+/-- Finishing a message does not change the data sent. -/
+theorem data_after_finish (rs : Array WriteRequest) (k : Nat) : ∀ j,
+    data_after (rs.modify k fun r => r.modify_finish_write fun _ => true) j = data_after rs j := by
+  intro j
+  induction j with
+  | zero => rfl
+  | succ j ih =>
+    rw [data_after, data_after, ih, getU_u32, getU_u32]
+    congr 1
+    generalize (UInt32.ofNat j).toNat = m
+    by_cases hm : m < rs.size
+    · simp only [getElem!_pos, hm, Array.size_modify, Array.getElem_modify]
+      split <;> rfl
+    · simp [hm]
+
+/-- An upload does not end with a message that does not finish. -/
+theorem write_is_whole_ends (rs : Array WriteRequest) (n : uint32_t) (hmax : n ≠ 4294967295)
+    (h : rs[n.toNat]!.finish_write = false) : write_is_whole rs (n + 1) = false := by
+  rw [Bool.eq_false_iff]
+  intro hw
+  have hlt : n < n + 1 := by
+    have h1 := UInt32.toNat_lt n
+    have h2 : n.toNat ≠ 4294967295 := fun h => hmax (UInt32.toNat_inj.mp h)
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_add]
+    simp
+    omega
+  have := (((write_is_whole_iff _ _).mp hw).2 n hlt).2.2
+  rw [getU_u32, h] at this
+  simp at this
+
+/-- One more message, after `n` that would be whole had the last of them finished. -/
+theorem write_is_whole_more (rs : Array WriteRequest) (n : uint32_t) (h0 : n ≠ 0)
+    (hmax : n ≠ 4294967295) (hsize : n.toNat < rs.size) :
+    write_is_whole rs (n + 1) = true ↔
+      (rs[n.toNat]!.finish_write = true ∧ rs[(n - 1).toNat]!.finish_write = false ∧
+        rs[n.toNat]!.write_offset.toUInt64 = (data_after rs n.toNat).size ∧
+        (rs[n.toNat]!.has_resource = true → rs[n.toNat]!.resource = rs[0]!.resource)) ∧
+      write_is_whole (rs.modify (n - 1).toNat fun r => r.modify_finish_write fun _ => true) n
+        = true := by
+  have hn0 : 0 < n.toNat := Nat.pos_of_ne_zero fun h => h0 (UInt32.toNat_inj.mp h)
+  have hn1 : (n - 1).toNat = n.toNat - 1 :=
+    UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr hn0)
+  have hlt : n < 4294967295 := by
+    have h1 := UInt32.toNat_lt n
+    have h2 : n.toNat ≠ 4294967295 := fun h => hmax (UInt32.toNat_inj.mp h)
+    rw [UInt32.lt_iff_toNat_lt]
+    simp
+    omega
+  obtain ⟨hs, -⟩ := succ_u32 hlt
+  have hback : n + 1 - 1 = n := by simp
+  -- Message `i` after the change: it finishes if it is the last, and is otherwise the same.
+  have hmod (i : Nat) (hi : i < n.toNat) :
+      (rs.modify (n - 1).toNat fun r => r.modify_finish_write fun _ => true)[i]! =
+        if n.toNat - 1 = i then rs[i]!.modify_finish_write fun _ => true else rs[i]! := by
+    have hi' : i < rs.size := by omega
+    simp only [getElem!_pos, hi', Array.size_modify, Array.getElem_modify, hn1]
+  have hres (i : Nat) (hi : i < n.toNat) :
+      (rs.modify (n - 1).toNat fun r => r.modify_finish_write fun _ => true)[i]!.resource =
+        rs[i]!.resource := by
+    rw [hmod i hi]; split <;> rfl
+  have hnames : write_names_blob (rs.modify (n - 1).toNat fun r =>
+      r.modify_finish_write fun _ => true) n = write_names_blob rs (n + 1) := by
+    have a1 : 0 < n := UInt32.lt_iff_toNat_lt.mpr hn0
+    have a2 : 0 < n + 1 := UInt32.lt_iff_toNat_lt.mpr (by rw [hs]; simp)
+    have a3 := hmod 0 hn0
+    simp only [write_names_blob]
+    simp [a1, a2, a3]
+    split <;> rfl
+  rw [write_is_whole_iff, write_is_whole_iff, hnames]
+  -- One message at a time.
+  have hold (i : uint32_t) (hi : i < n) : (message_ok rs (n + 1) i ↔
+      (i = n - 1 → rs[(n - 1).toNat]!.finish_write = false) ∧
+      message_ok (rs.modify (n - 1).toNat fun r => r.modify_finish_write fun _ => true) n i) := by
+    have hi' := UInt32.lt_iff_toNat_lt.mp hi
+    have hne : (i == n) = false := by simpa using UInt32.ne_of_lt hi
+    simp only [message_ok, getU_u32, data_after_finish, hback, hne, CArray.get_array, hres 0 hn0]
+    rw [hmod i.toNat hi']
+    by_cases hl : i = n - 1
+    · subst hl
+      simp [hn1]
+      tauto
+    · have : ¬n.toNat - 1 = i.toNat := fun h => hl (UInt32.toNat_inj.mp (by rw [hn1, h]))
+      have hb : (i == n - 1) = false := by simpa using hl
+      simp [this, hl, hb]
+  have hnew : message_ok rs (n + 1) n ↔ (rs[n.toNat]!.finish_write = true ∧
+        rs[n.toNat]!.write_offset.toUInt64 = (data_after rs n.toNat).size ∧
+        (rs[n.toNat]!.has_resource = true → rs[n.toNat]!.resource = rs[0]!.resource)) := by
+    simp only [message_ok, getU_u32, hback, CArray.get_array]
+    simp
+    tauto
+  have hlast : n - 1 < n := UInt32.lt_iff_toNat_lt.mpr (by omega)
+  constructor
+  · rintro ⟨h1, h2⟩
+    have e1 := hnew.mp (h2 n (UInt32.lt_iff_toNat_lt.mpr (by omega)))
+    have e2 (i : uint32_t) (hi : i < n) := (hold i hi).mp
+      (h2 i (UInt32.lt_iff_toNat_lt.mpr (by have := UInt32.lt_iff_toNat_lt.mp hi; omega)))
+    exact ⟨⟨e1.1, (e2 _ hlast).1 rfl, e1.2⟩, h1, fun i hi => (e2 i hi).2⟩
+  · rintro ⟨⟨h1, h2, h3⟩, h4, h5⟩
+    refine ⟨h4, fun i hi => ?_⟩
+    rcases lt_succ_u32 hlt hi with h | h
+    · exact (hold i h).mpr ⟨fun _ => h2, h5 i h⟩
+    · subst h
+      exact hnew.mpr ⟨h1, h3⟩
 
 /-! Histories. -/
 

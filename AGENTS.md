@@ -50,6 +50,14 @@ has to be right**: a property that says too little passes just as well as a good
   without that early return.
 - A helper that properties rely on, such as `digest_matches`, needs a property of its own that says
   what it does. Otherwise a broken helper passes along with every property that calls it.
+- Together, the properties of a function have to leave only one: ask what else satisfies them all.
+  - Say when input is accepted, and not only what follows when it is.
+  - Make every argument an input: a position other than 0, a variable or buffer that held something.
+  - Say what stays unchanged, on refusal and outside the bytes written.
+  - Write numbers the spec gives, such as limits, into the property. A constant of the model's is
+    wrong in both places at once.
+- When a bad implementation gets past the properties, close the gap and not the example: a witness
+  with 3 messages does not cover 4. Prefer a property for every input, by induction if need be.
 - Use an arbitrary history of events where a requirement holds only of states a store can reach.
 - Where the API leaves a choice to the server, make the choice an input. Do not require what the
   API only allows.

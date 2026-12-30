@@ -174,6 +174,70 @@ public section
     by_cases hn : write_names_blob requests n = true <;>
     simp [prop_Write_rejects_uploads_that_are_not_whole, Write_eq, read_whole_eq, hs, hw, hn]
 
+#property prop_no_messages_are_not_whole by
+  intro upload
+  simp [prop_no_messages_are_not_whole, write_is_whole, write_names_blob]
+
+#property prop_one_message_can_be_whole by
+  intro upload
+  simp [prop_one_message_can_be_whole, write_is_whole_one, int64_zero]
+
+#property prop_one_more_message_can_be_whole by
+  intro upload n
+  by_cases h0 : n = 0
+  · simp [prop_one_more_message_can_be_whole, h0]
+  by_cases hm : n = 4294967295
+  · simp [prop_one_more_message_can_be_whole, hm]
+  have hc (x : UInt32) : CStyle.CIndex.toNat x = x.toNat := rfl
+  have hcast (x : Int64) : (CStyle.CCast.cast x : UInt64) = x.toUInt64 := rfl
+  simp only [prop_one_more_message_can_be_whole, write_data_eq, digest_equal_eq, hc, hcast]
+  by_cases hf : upload.requests[n.toNat]!.finish_write = true
+  · have hsize : n.toNat < upload.requests.size := Decidable.byContradiction fun h => by
+      rw [getElem!_neg upload.requests n.toNat h] at hf
+      exact absurd hf (by decide)
+    have hw := write_is_whole_more upload.requests n h0 hm hsize
+    generalize write_is_whole upload.requests (n + 1) = w at hw
+    have hr (f) : (upload.modify_requests f).requests = f upload.requests := rfl
+    simp only [hr]
+    generalize write_is_whole (upload.requests.modify _ _) n = w' at hw
+    by_cases h1 : upload.n_requests ≤ n
+    · simp [h1]
+    by_cases h2 : upload.requests[(n - 1).toNat]!.finish_write = true <;>
+      by_cases h3 : upload.requests[n.toNat]!.write_offset.toUInt64 =
+        (data_after upload.requests n.toNat).size <;>
+      by_cases h4 : upload.requests[n.toNat]!.has_resource = true <;>
+      by_cases h5 : upload.requests[n.toNat]!.resource = upload.requests[0]!.resource <;>
+      cases w <;> cases w' <;> simp_all
+  · have hf : upload.requests[n.toNat]!.finish_write = false := by simpa using hf
+    simp [write_is_whole_ends _ _ hm hf, hf]
+
+#property prop_blob_append_joins by
+  intro a b i
+  obtain ⟨h1, h2⟩ := blob_append_spec a b
+  by_cases h : i < a.size + b.size
+  · have h2 := h2 i h
+    by_cases ha : i < a.size <;> simp [prop_blob_append_joins, h1, h, ha] at h2 ⊢ <;> simp [h2]
+  · simp [prop_blob_append_joins, h1, UInt64.not_lt.mp h]
+
+#property prop_write_data_joins_the_pieces by
+  intro S _ requests n
+  have h0 : (write_data requests 0).size = 0 := by rw [write_data_eq]; rfl
+  by_cases hn : n = 4294967295
+  · simp [prop_write_data_joins_the_pieces, h0, hn]
+  · have hs : (n + 1).toNat = n.toNat + 1 := by
+      have h1 := UInt32.toNat_lt n
+      have h2 : n.toNat ≠ 4294967295 := fun h => hn (UInt32.toNat_inj.mp h)
+      rw [UInt32.toNat_add]
+      simp
+      omega
+    simp only [prop_write_data_joins_the_pieces, write_data_eq, hs, data_after]
+    have h0 : (data_after requests 0).size = 0 := rfl
+    simp [h0, hn, blob_equal_self]
+
+#property prop_an_empty_history_changes_nothing by
+  intro cas S _ events d
+  simp [prop_an_empty_history_changes_nothing, cas_run_eq, cas_after, blob_equal_self]
+
 set_option maxRecDepth 100000 in
 #witness witness_one_byte_makes_a_difference
 

@@ -51,6 +51,10 @@ still satisfies every property. Consider at least:
 - a helper that always returns `true`, or always `false`;
 - a function that applies a history of events, such as `cas_run`, but ignores them;
 - values the C types allow and nobody means, such as an enum that is none of its names.
+- a function that is right for small input alone: up to the largest size any witness has, and no more;
+- a wrong constant in the model that a property uses too;
+- a function that looks at what an output held before, or leaves a mark outside what it should write;
+- input the properties do not mention at all, such as no messages.
 
 Then try the most promising ones: edit the model or helper, see what fails, and undo the edit.
 `lake build` answers in seconds; a failed module keeps the ones that import it from building, so it
@@ -67,6 +71,8 @@ A proof that fails shows only that the proof depended on the code. To tell which
 
 ## 5. Check the edges
 
+- If the change answers an earlier finding, vary that finding: a larger number, another position. A fix
+  that catches only the example reported does not count.
 - Each early `return true` has a witness, or a property without it, that gets past it.
 - Each changed module is in `checks/Checks.lean`, in the imports and in `#check_api`, and each
   property's name starts with `prop_`.

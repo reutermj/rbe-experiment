@@ -416,6 +416,25 @@ theorem varint_encode_spec (out : ByteArray) (pos value : UInt64)
       rw [← hp, ← hl] at this
       exact this
 
+/-- The last byte of a varint is needed. -/
+theorem varint_bytes_short (v : Nat) : (varint_bytes v).length = 1 ∨
+    v / 128 ^ ((varint_bytes v).length - 1) ≠ 0 := by
+  induction v using Nat.strongRecOn with
+  | _ v ih =>
+    by_cases h : v < 128
+    · rw [varint_bytes, if_pos h]
+      exact .inl rfl
+    · refine .inr ?_
+      have hpos : 0 < (varint_bytes (v / 128)).length := by
+        rw [varint_bytes]
+        split <;> simp
+      rw [varint_bytes, if_neg h, List.length_cons, Nat.add_sub_cancel]
+      rcases ih (v / 128) (by omega) with h1 | h1
+      · rw [h1]
+        omega
+      · rwa [show (varint_bytes (v / 128)).length = (varint_bytes (v / 128)).length - 1 + 1 by omega,
+          Nat.pow_succ, Nat.mul_comm, ← Nat.div_div_eq_div_mul]
+
 /-- What was written for `value` decodes to it, whatever follows. -/
 theorem varint_decode_written {out out' : ByteArray} {pos value n : UInt64} (v0 : UInt64)
     (hw : written out pos.toNat (varint_bytes value.toNat) out')
@@ -574,6 +593,18 @@ theorem tag_parts (t : UInt64) : ((t >>> 3) <<< 3) ||| (t &&& 7) = t ∧ t &&& 7
 theorem le_of_varint {S : Type} [CArray S UInt8] {data : S} {n start e v : UInt64}
     (h : varint_at (CArray.get data) n.toNat 10 start.toNat = some (v.toNat, e.toNat)) : e ≤ n :=
   UInt64.le_iff_toNat_le.mpr (varint_at_spec _ _ _ _ h).2.1
+
+/-- A varint that follows another is in what the first leaves of the data. -/
+theorem payload_fits {S : Type} [CArray S UInt8] {data : S} {n start p t q v : UInt64}
+    (h : varint_at (CArray.get data) n.toNat 10 start.toNat = some (t.toNat, p.toNat))
+    (h' : varint_at (CArray.get data) n.toNat 10 p.toNat = some (v.toNat, q.toNat)) :
+    ¬n - p < q - p := by
+  have hpq : p ≤ q := UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt (varint_at_spec _ _ _ _ h').1)
+  have h1 := UInt64.le_iff_toNat_le.mp (le_of_varint h')
+  have h2 := UInt64.le_iff_toNat_le.mp (le_of_varint h)
+  rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le _ _ hpq,
+    UInt64.toNat_sub_of_le _ _ (le_of_varint h)]
+  omega
 
 theorem tag_type (t : UInt64) : t &&& 7 = 0 ∨ t &&& 7 = 1 ∨ t &&& 7 = 2 ∨ t &&& 7 = 3 ∨
     t &&& 7 = 4 ∨ t &&& 7 = 5 ∨ t &&& 7 = 6 ∨ t &&& 7 = 7 := by

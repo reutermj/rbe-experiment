@@ -15,10 +15,10 @@ public section
 -- "Each byte in the varint has a *continuation bit* that indicates if the byte that follows it is part
 -- of the varint. This is the *most significant bit* (MSB) of the byte [...]. The lower 7 bits are a
 -- payload" and "These 7-bit payloads are in little-endian order."
--- `i` is any byte of the varint.
-bool prop_varint_bytes_mean_what_the_guide_says(const uint8_t data[], uint64_t n, uint64_t start, uint64_t i) {
+-- `i` is any byte of the varint. `value` is what the caller's variable held, which must not matter.
+bool prop_varint_bytes_mean_what_the_guide_says(const uint8_t data[], uint64_t n, uint64_t start,
+    uint64_t value, uint64_t i) {
   uint64_t end = start;
-  uint64_t value = 0;
   if (!varint_decode(data, n, &end, &value) || i >= end - start) return true;
   bool continues = (data[start + i] & 128) != 0;
   if (continues != (start + i + 1 < end)) return false;
@@ -26,42 +26,58 @@ bool prop_varint_bytes_mean_what_the_guide_says(const uint8_t data[], uint64_t n
 }
 
 -- And nothing else is in the value: its bits after those of the last byte are zero.
-bool prop_varint_has_no_other_bits(const uint8_t data[], uint64_t n, uint64_t start) {
+bool prop_varint_has_no_other_bits(const uint8_t data[], uint64_t n, uint64_t start, uint64_t value) {
   uint64_t end = start;
-  uint64_t value = 0;
   if (!varint_decode(data, n, &end, &value)) return true;
   return end - start == 10 || value >> (7 * (end - start)) == 0;
 }
 
 -- "Variable-width integers, or *varints*, are at the core of the wire format. They allow encoding
 -- unsigned 64-bit integers using anywhere between one and ten bytes"
--- A decoded varint is that long and inside the data. Refused bytes leave everything as it was.
-bool prop_varint_decoding_stays_in_the_data(const uint8_t data[], uint64_t n, uint64_t start) {
+-- A decoded varint is that long and inside the data. Refused bytes leave `*pos` and `*value`
+-- as they were.
+bool prop_varint_decoding_stays_in_the_data(const uint8_t data[], uint64_t n, uint64_t start,
+    uint64_t before) {
   uint64_t end = start;
-  uint64_t value = 0;
-  if (!varint_decode(data, n, &end, &value)) return end == start && value == 0;
+  uint64_t value = before;
+  if (!varint_decode(data, n, &end, &value)) return end == start && value == before;
   return start < end && end <= n && end - start <= 10;
 }
 
 -- A varint that ends within ten bytes, and within the data, is accepted, even one longer than it has
--- to be. `i` is a byte that ends it, if none before does. A tenth byte above 1 has bits a 64-bit integer has no room for.
-bool prop_varints_are_accepted(const uint8_t data[], uint64_t n, uint64_t start, uint64_t i) {
+-- to be. `i` is a byte that ends it, if none before does. A tenth byte above 1 has bits a 64-bit integer
+-- has no room for.
+bool prop_varints_are_accepted(const uint8_t data[], uint64_t n, uint64_t start, uint64_t value,
+    uint64_t i) {
   if (start >= n || i >= n - start || i >= 10) return true;
   if (data[start + i] >= 128 || (i == 9 && data[start + i] > 1)) return true;
   uint64_t end = start;
-  uint64_t value = 0;
   return varint_decode(data, n, &end, &value);
 }
 
--- Every value survives being encoded and decoded, in the number of bytes `varint_size` announces.
-bool prop_varints_round_trip(uint64_t value) {
+-- Every value survives being encoded and decoded, wherever in a buffer of `n` bytes it is written, in
+-- the number of bytes `varint_size` announces. No other byte changes: `j` is any of them, and `b` what
+-- it held.
+bool prop_varints_round_trip(uint64_t value, uint64_t n, uint64_t start, uint64_t j, uint8_t b) {
   uint64_t size = varint_size(value);
-  uint8_t *out = malloc(sizeof(uint8_t) * size);
-  uint64_t written = 0;
+  if (start > n || size > n - start) return true;
+  bool outside = j < start || (j - start >= size && j < n);
+  uint8_t *out = malloc(sizeof(uint8_t) * n);
+  if (outside) out[j] = b;
+
+  uint64_t written = start;
   varint_encode(out, &written, value);
-  uint64_t read = 0;
+  if (outside && out[j] != b) return false;
+  uint64_t read = start;
   uint64_t got = 0;
-  return varint_decode(out, size, &read, &got) && got == value && written == size && read == size;
+  if (!varint_decode(out, n, &read, &got)) return false;
+  return got == value && written == start + size && read == written;
+}
+
+-- "with small values using fewer bytes": the last byte is needed.
+bool prop_varints_are_short(uint64_t value) {
+  uint64_t size = varint_size(value);
+  return size == 1 || value >> (7 * (size - 1)) != 0;
 }
 
 -- "here is 150, encoded as `9601`"
@@ -72,53 +88,70 @@ bool witness_varint_150(void) {
   return pos == 2 && out[0] == 0x96 && out[1] == 0x01;
 }
 
-/-! ## Fields -/
+/-! ## Fields
 
--- "When a message is encoded, each key-value pair is turned into a *record* consisting of the field
--- number, a wire type and a payload." and "The "tag" of a record is encoded as a varint formed from
--- the field number and the wire type via the formula `(field_number << 3) | wire_type`."
--- After the tag, `VARINT` has a varint, `LEN` a varint length and as many bytes, `I64` 8 bytes and
--- `I32` 4. The payload is inside the data, and the next field starts right after it, so a field the
--- message does not know is skipped correctly.
-bool prop_fields_mean_what_the_guide_says(const uint8_t data[], uint64_t n, uint64_t start) {
+The numbers below are the guide's, and not the model's constants, so that a wrong constant shows. -/
+
+-- "The "tag" of a record is encoded as a varint formed from the field number and the wire type via the
+-- formula `(field_number << 3) | wire_type`. In other words, after decoding the varint representing a
+-- field, the low 3 bits tell us the wire type, and the rest of the integer tells us the field number."
+-- Field numbers go from 1 to 2^29 - 1. Refused bytes leave `*pos` and `*field` as they were.
+bool prop_fields_start_with_a_tag(const uint8_t data[], uint64_t n, uint64_t start, pb_field before) {
+  uint64_t end = start;
+  pb_field field = before;
+  if (!field_decode(data, n, &end, &field)) {
+    return end == start && field.number == before.number && field.wire_type == before.wire_type
+      && field.start == before.start && field.size == before.size && field.value == before.value;
+  }
+  uint64_t p = start;
+  uint64_t tag = 0;
+  if (!varint_decode(data, n, &p, &tag)) return false;
+  if (field.number != tag >> 3 || field.wire_type != (tag & 7)) return false;
+  return field.number >= 1 && field.number <= 536870911;
+}
+
+-- The guide's table of wire types: 0 is a varint, 1 is 8 bytes, 5 is 4 bytes, and 2 is a length and as
+-- many bytes: "The `LEN` wire type has a dynamic length, specified by a varint immediately after the
+-- tag, which is followed by the payload as usual."
+-- The payload is inside the data, and the next field starts right after it, so a field the message does
+-- not know is skipped correctly. 3 and 4 are groups, which are deprecated.
+bool prop_fields_have_the_payload_of_their_type(const uint8_t data[], uint64_t n, uint64_t start) {
   uint64_t end = start;
   pb_field field = {};
-  if (!field_decode(data, n, &end, &field)) return end == start;
+  if (!field_decode(data, n, &end, &field)) return true;
+  if (field.start > n || field.size > n - field.start || end != field.start + field.size) return false;
 
   uint64_t p = start;
   uint64_t tag = 0;
   if (!varint_decode(data, n, &p, &tag)) return false;
-  if (((field.number << 3) | field.wire_type) != tag || field.wire_type > 7) return false;
-  if (field.start > n || field.size > n - field.start || end != field.start + field.size) return false;
-
-  if (field.wire_type == WIRE_I64) return field.start == p && field.size == 8;
-  if (field.wire_type == WIRE_I32) return field.start == p && field.size == 4;
+  if (field.wire_type == 1) return field.start == p && field.size == 8;
+  if (field.wire_type == 5) return field.start == p && field.size == 4;
   uint64_t q = p;
   uint64_t value = 0;
   if (!varint_decode(data, n, &q, &value)) return false;
-  if (field.wire_type == WIRE_VARINT) return field.start == p && end == q && field.value == value;
-  return field.wire_type == WIRE_LEN && field.start == q && field.size == value;
+  if (field.wire_type == 0) return field.start == p && end == q && field.value == value;
+  return field.wire_type == 2 && field.start == q && field.size == value;
 }
 
--- A field is refused only for a reason: a number out of range, a group, or data that ends early.
-bool prop_fields_are_accepted(const uint8_t data[], uint64_t n, uint64_t start) {
+-- A field is refused only for a reason: a number out of range, a group, data that ends early, or a
+-- length over 2^31 - 1, as the guide has "size encoded as int32 varint".
+bool prop_fields_are_accepted(const uint8_t data[], uint64_t n, uint64_t start, pb_field field) {
   uint64_t p = start;
   uint64_t tag = 0;
   if (!varint_decode(data, n, &p, &tag)) return true;
-  if (tag >> 3 == 0 || tag >> 3 > FIELD_NUMBER_MAX) return true;
+  if (tag >> 3 < 1 || tag >> 3 > 536870911) return true;
   uint64_t type = tag & 7;
-  if (type == WIRE_I64) {
+  if (type == 1) {
     if (n - p < 8) return true;
-  } else if (type == WIRE_I32) {
+  } else if (type == 5) {
     if (n - p < 4) return true;
   } else {
     uint64_t value = 0;
-    if (type != WIRE_VARINT && type != WIRE_LEN) return true;
+    if (type != 0 && type != 2) return true;
     if (!varint_decode(data, n, &p, &value)) return true;
-    if (type == WIRE_LEN && value > n - p) return true;
+    if (type == 2 && (value > n - p || value > 2147483647)) return true;
   }
   uint64_t end = start;
-  pb_field field = {};
   return field_decode(data, n, &end, &field);
 }
 

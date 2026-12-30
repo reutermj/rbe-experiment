@@ -12,8 +12,8 @@ open CStyle.Ext.Api
 public section
 
 #property prop_varint_bytes_mean_what_the_guide_says by
-  intro S _ data n start i
-  rcases varint_decode_ok data n start 0 with h | ⟨e, v, h, hv⟩
+  intro S _ data n start value i
+  rcases varint_decode_ok data n start value with h | ⟨e, v, h, hv⟩
   · simp [prop_varint_bytes_mean_what_the_guide_says, h]
   · obtain ⟨a1, a2, a3, -, -, a6⟩ := varint_at_spec _ _ _ _ hv
     have hes : (e - start).toNat = e.toNat - start.toNat :=
@@ -52,8 +52,8 @@ public section
       simp [prop_varint_bytes_mean_what_the_guide_says, h, hle]
 
 #property prop_varint_has_no_other_bits by
-  intro S _ data n start
-  rcases varint_decode_ok data n start 0 with h | ⟨e, v, h, hv⟩
+  intro S _ data n start value
+  rcases varint_decode_ok data n start value with h | ⟨e, v, h, hv⟩
   · simp [prop_varint_has_no_other_bits, h]
   · obtain ⟨a1, -, a3, -, a5, -⟩ := varint_at_spec _ _ _ _ hv
     have hes : (e - start).toNat = e.toNat - start.toNat :=
@@ -68,8 +68,8 @@ public section
       simp [prop_varint_has_no_other_bits, h, this]
 
 #property prop_varint_decoding_stays_in_the_data by
-  intro S _ data n start
-  rcases varint_decode_ok data n start 0 with h | ⟨e, v, h, hv⟩
+  intro S _ data n start value
+  rcases varint_decode_ok data n start value with h | ⟨e, v, h, hv⟩
   · simp [prop_varint_decoding_stays_in_the_data, h]
   · obtain ⟨a1, a2, a3, -, -, -⟩ := varint_at_spec _ _ _ _ hv
     have hes : (e - start).toNat = e.toNat - start.toNat :=
@@ -83,7 +83,7 @@ public section
     simp [prop_varint_decoding_stays_in_the_data, h, h1, h2, h3]
 
 #property prop_varints_are_accepted by
-  intro S _ data n start i
+  intro S _ data n start value i
   by_cases hs : start < n
   · by_cases hi : i < n - start
     · by_cases h10 : i < 10
@@ -118,77 +118,141 @@ public section
   · simp [prop_varints_are_accepted, UInt64.not_lt.mp hs]
 
 #property prop_varints_round_trip by
-  intro value
+  intro value n start j b
   have hs := varint_size_eq value
-  have hlen := varint_bytes_length_u64 value
-  have hz : (CHeapArray.zeros (varint_size value).toNat : ByteArray).size =
-    (varint_size value).toNat := bytes_size_zeros _
-  obtain ⟨hp, hw⟩ := varint_encode_spec (CHeapArray.zeros (varint_size value).toNat) 0 value
-    (by rw [hz, hs]; simp) (by rw [hz]; omega)
-  have hd := varint_decode_written (n := varint_size value) 0 hw (by rw [hs]; simp)
-  have hp' : (varint_encode (CHeapArray.zeros (varint_size value).toNat : ByteArray) 0 value).2.2 =
-      varint_size value := UInt64.toNat_inj.mp (by rw [hp, hs]; simp)
-  have hd' : UInt64.ofNat ((0 : UInt64).toNat + (varint_bytes value.toNat).length) =
-    varint_size value := by rw [← hs]; simp
-  rw [hd'] at hd
-  show (_ : Bool) = true
+  have hN := UInt64.toNat_lt n
+  by_cases h1 : n < start
+  · simp [prop_varints_round_trip, h1]
+  by_cases h2 : n - start < varint_size value
+  · simp [prop_varints_round_trip, h2]
+  have h1' := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp h1)
+  have h2' := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp h2)
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.not_lt.mp h1)] at h2'
+  -- Whatever the buffer holds, `value` is written, read back, and nothing else changes.
+  have key : ∀ out : ByteArray, out.size = n.toNat →
+      (varint_encode out start value).2.2 = start + varint_size value ∧
+      varint_decode (varint_encode out start value).2.1 n start 0 =
+        (true, start + varint_size value, value) ∧
+      ∀ j : Nat, j < n.toNat → (j < start.toNat ∨ start.toNat + (varint_size value).toNat ≤ j) →
+        CArray.get (varint_encode out start value).2.1 j = CArray.get out j := by
+    intro out ho
+    obtain ⟨hp, hw⟩ := varint_encode_spec out start value (by omega) (by omega)
+    have he : (varint_encode out start value).2.2 = start + varint_size value := by
+      apply UInt64.toNat_inj.mp
+      rw [hp, UInt64.toNat_add]
+      omega
+    refine ⟨he, ?_, fun j hj hout => hw.2.2 j (by omega) (by omega)⟩
+    rw [varint_decode_written (n := n) 0 hw (by omega), ← hp, UInt64.ofNat_toNat, he]
+  have hz : (CHeapArray.zeros (CStyle.CIndex.toNat n) : ByteArray).size = n.toNat :=
+    bytes_size_zeros _
+  have hc (x : UInt64) : CStyle.CIndex.toNat x = x.toNat := rfl
   simp only [prop_varints_round_trip]
-  have hc : CStyle.CIndex.toNat (varint_size value) = (varint_size value).toNat := rfl
-  rw [hc]
-  simp [hd, hp']
+  by_cases hout : (decide (j < start) || decide (j - start ≥ varint_size value) && decide (j < n)) =
+      true
+  · obtain ⟨k1, k2, k3⟩ := key (CArray.modify (CHeapArray.zeros (CStyle.CIndex.toNat n))
+      (CStyle.CIndex.toNat j) fun _ => b) (by rw [bytes_size_modify, hz])
+    have hj : j.toNat < n.toNat ∧
+        (j.toNat < start.toNat ∨ start.toNat + (varint_size value).toNat ≤ j.toNat) := by
+      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, ge_iff_le,
+        UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at hout
+      by_cases hjs : j.toNat < start.toNat
+      · omega
+      · rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))] at hout
+        omega
+    have k4 := k3 j.toNat hj.1 hj.2
+    rw [bytes_get_modify _ _ _ _ (by rw [hz]; exact hj.1),
+      if_pos (show CStyle.CIndex.toNat j = j.toNat from rfl)] at k4
+    have k4 : CArray.get (varint_encode (CArray.modify (CHeapArray.zeros (CStyle.CIndex.toNat n) :
+      ByteArray) (CStyle.CIndex.toNat j) fun _ => b) start value).2.1 (CStyle.CIndex.toNat j) = b := k4
+    simp only [hc] at k1 k2 k4 ⊢
+    simp [h1, h2, hout, k1, k2, k4]
+  · obtain ⟨k1, k2, -⟩ := key (CHeapArray.zeros (CStyle.CIndex.toNat n)) hz
+    simp only [hc] at k1 k2 ⊢
+    simp [h1, h2, hout, k1, k2]
 
-#property prop_fields_mean_what_the_guide_says by
+#property prop_varints_are_short by
+  intro value
+  have hlen := varint_bytes_length_u64 value
+  have hs := varint_size_eq value
+  by_cases h1 : varint_size value = 1
+  · simp [prop_varints_are_short, h1]
+  · have h1' : (varint_size value).toNat ≠ 1 := fun h => h1 (UInt64.toNat_inj.mp h)
+    have hsub : (varint_size value - 1).toNat = (varint_bytes value.toNat).length - 1 := by
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [hs]; exact hlen.1)), hs]
+      rfl
+    have h2 : value >>> (7 * (varint_size value - 1)) ≠ 0 := fun h => by
+      have h := congrArg UInt64.toNat h
+      rw [shift_7_mul _ _ (by omega), hsub] at h
+      exact (varint_bytes_short value.toNat).elim (by omega) fun h' => h' h
+    simp [prop_varints_are_short, h1, h2]
+
+#property prop_fields_start_with_a_tag by
+  intro S _ data n start before
+  rcases varint_decode_ok data n start 0 with h | ⟨p, t, h, hv⟩
+  · simp [prop_fields_start_with_a_tag, field_decode, h]
+  · by_cases h0 : t >>> 3 = 0
+    · simp [prop_fields_start_with_a_tag, field_decode, h, h0]
+    by_cases h1 : FIELD_NUMBER_MAX < t >>> 3
+    · simp [prop_fields_start_with_a_tag, field_decode, h, h0, h1]
+    have r1 : (1 : UInt64) ≤ t >>> 3 := UInt64.le_iff_toNat_le.mpr (Nat.pos_of_ne_zero fun h =>
+      h0 (UInt64.toNat_inj.mp h))
+    have r2 : t >>> 3 ≤ (536870911 : UInt64) := UInt64.not_lt.mp h1
+    rcases varint_decode_ok data n p 0 with h' | ⟨q, v, h', hv'⟩
+    · rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;>
+        by_cases h8 : n - p < 8 <;> by_cases h4 : n - p < 4 <;>
+        simp [prop_fields_start_with_a_tag, field_decode, h, h0, h1, h', hw, wire_types,
+          field_default, h8, h4, r1, r2]
+    · have e2 := payload_fits hv hv'
+      rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;>
+        by_cases h8 : n - p < 8 <;> by_cases h4 : n - p < 4 <;> by_cases h2 : n - q < v <;>
+        by_cases h3 : FIELD_SIZE_MAX < v <;>
+        simp [prop_fields_start_with_a_tag, field_decode, h, h0, h1, h', hw, wire_types,
+          field_default, h8, h4, h2, h3, e2, r1, r2]
+
+#property prop_fields_have_the_payload_of_their_type by
   intro S _ data n start
   rcases varint_decode_ok data n start 0 with h | ⟨p, t, h, hv⟩
-  · simp [prop_fields_mean_what_the_guide_says, field_decode, h]
+  · simp [prop_fields_have_the_payload_of_their_type, field_decode, h]
   · have hp := UInt64.not_lt.mpr (le_of_varint hv)
-    have t1 := (tag_parts t).1
     by_cases h0 : t >>> 3 = 0
-    · simp [prop_fields_mean_what_the_guide_says, field_decode, h, h0]
+    · simp [prop_fields_have_the_payload_of_their_type, field_decode, h, h0]
     by_cases h1 : FIELD_NUMBER_MAX < t >>> 3
-    · simp [prop_fields_mean_what_the_guide_says, field_decode, h, h0, h1]
+    · simp [prop_fields_have_the_payload_of_their_type, field_decode, h, h0, h1]
     rcases varint_decode_ok data n p 0 with h' | ⟨q, v, h', hv'⟩
-    · rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;> rw [hw] at t1 <;>
+    · rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;>
         by_cases h8 : n - p < 8 <;> by_cases h4 : n - p < 4 <;>
-        simp [prop_fields_mean_what_the_guide_says, field_decode, h, h0, h1, h', hw, t1, wire_types,
-          field_default, h8, h4, hp]
+        simp [prop_fields_have_the_payload_of_their_type, field_decode, h, h0, h1, h', hw,
+          wire_types, field_default, h8, h4, hp]
     · have hq := UInt64.not_lt.mpr (le_of_varint hv')
-      have hpq : p ≤ q := UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt (varint_at_spec _ _ _ _ hv').1)
       have e1 : p + (q - p) = q := by rw [UInt64.add_comm]; exact UInt64.sub_add_cancel q p
-      have e2 : ¬n - p < q - p := by
-        rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le _ _ hpq,
-          UInt64.toNat_sub_of_le _ _ (UInt64.not_lt.mp hp)]
-        have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hq)
-        omega
-      rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;> rw [hw] at t1 <;>
+      have e2 := payload_fits hv hv'
+      rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;>
         by_cases h8 : n - p < 8 <;> by_cases h4 : n - p < 4 <;> by_cases h2 : n - q < v <;>
-        simp [prop_fields_mean_what_the_guide_says, field_decode, h, h0, h1, h', hw, t1, wire_types,
-          field_default, h8, h4, h2, hp, hq, e1, e2]
+        by_cases h3 : FIELD_SIZE_MAX < v <;>
+        simp [prop_fields_have_the_payload_of_their_type, field_decode, h, h0, h1, h', hw,
+          wire_types, field_default, h8, h4, h2, h3, hp, hq, e1, e2]
 
 #property prop_fields_are_accepted by
-  intro S _ data n start
+  intro S _ data n start field
   rcases varint_decode_ok data n start 0 with h | ⟨p, t, h, hv⟩
   · simp [prop_fields_are_accepted, h]
-  · by_cases h0 : t >>> 3 = 0
+  · have hm : FIELD_NUMBER_MAX = 536870911 := rfl
+    have hz : FIELD_SIZE_MAX = 2147483647 := rfl
+    by_cases h0 : t >>> 3 = 0
     · simp [prop_fields_are_accepted, h, h0]
-    by_cases h1 : FIELD_NUMBER_MAX < t >>> 3
-    · simp [prop_fields_are_accepted, h, h0, h1]
+    by_cases h1 : (536870911 : UInt64) < t >>> 3
+    · simp [prop_fields_are_accepted, h, h1]
     rcases varint_decode_ok data n p 0 with h' | ⟨q, v, h', hv'⟩
     · rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;>
         by_cases h8 : n - p < 8 <;> by_cases h4 : n - p < 4 <;>
         simp [prop_fields_are_accepted, field_decode, h, h0, h1, h', hw, wire_types,
-          field_default, h8, h4]
-    · have hpq : p ≤ q := UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt (varint_at_spec _ _ _ _ hv').1)
-      have e2 : ¬n - p < q - p := by
-        have h1 := UInt64.le_iff_toNat_le.mp (le_of_varint hv')
-        have h2 := UInt64.le_iff_toNat_le.mp (le_of_varint hv)
-        rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le _ _ hpq,
-          UInt64.toNat_sub_of_le _ _ (le_of_varint hv)]
-        omega
+          h8, h4, hm]
+    · have e2 := payload_fits hv hv'
       rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;>
         by_cases h8 : n - p < 8 <;> by_cases h4 : n - p < 4 <;> by_cases h2 : n - q < v <;>
+        by_cases h3 : (2147483647 : UInt64) < v <;>
         simp [prop_fields_are_accepted, field_decode, h, h0, h1, h', hw, wire_types,
-          field_default, h8, h4, h2, e2]
+          field_default, h8, h4, h2, h3, e2, hm, hz]
 
 #witness witness_varint_150
 

@@ -4,8 +4,9 @@ public import CStyle
 
 /-! Protobuf's wire format: varints, and the fields a message is made of. Messages build on these.
 
-A decoder reads `data`, `n` bytes long, from `*pos` on, and moves `*pos` past what it read. It returns
-`false` for bytes that are not valid, and then changes nothing. -/
+`n` is the length of `data`, which the caller has to get right. A decoder reads `data` from `*pos`
+on, and moves `*pos` past what it read. It returns `false` for bytes that are not valid, and then
+changes nothing. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -74,6 +75,9 @@ typedef struct {
 -- The largest field number, 2^29 - 1.
 const uint64_t FIELD_NUMBER_MAX = 536870911;
 
+-- The longest payload a length may announce, 2^31 - 1.
+const uint64_t FIELD_SIZE_MAX = 2147483647;
+
 -- Reads the next field, whether or not the message knows it. Groups, which are deprecated and which
 -- no message here has, are refused.
 bool field_decode(const uint8_t data[], uint64_t n, uint64_t *pos, pb_field *field) {
@@ -87,6 +91,7 @@ bool field_decode(const uint8_t data[], uint64_t n, uint64_t *pos, pb_field *fie
     f.size = p - f.start;
   } else if (f.wire_type == WIRE_LEN) {
     if (!varint_decode(data, n, &p, &f.size)) return false;
+    if (f.size > FIELD_SIZE_MAX) return false;
     f.start = p;
   } else if (f.wire_type == WIRE_I64) {
     f.size = 8;

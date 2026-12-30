@@ -262,3 +262,57 @@ bool prop_histories_apply_every_event(blob_map cas, const cas_event events[], ui
   blob want = {};
   return read_whole<&all>(d, &got) == read_whole<&cas>(d, &want) && blob_equal(got, want);
 }
+
+-- `write_is_whole` accepts every upload that follows the rules, and no other. One message is whole if
+-- it is named, starts at 0 and finishes.
+bool prop_one_message_can_be_whole(cas_event upload) {
+  WriteRequest first = upload.requests[0];
+  bool whole = first.has_resource && first.write_offset == 0 && first.finish_write;
+  return write_is_whole(upload.requests, 1) == whole;
+}
+
+-- No messages are no upload.
+bool prop_no_messages_are_not_whole(cas_event upload) {
+  return !write_is_whole(upload.requests, 0);
+}
+
+-- And `n + 1` messages are if message `n` comes right after the ones before and finishes, and those
+-- would be whole had their last one, which did not finish, done so.
+bool prop_one_more_message_can_be_whole(cas_event upload, uint32_t n) {
+  if (n == 0 || n == 4294967295 || n >= upload.n_requests) return true;
+  bool whole = write_is_whole(upload.requests, n + 1);
+
+  bool fits = upload.requests[n].finish_write && !upload.requests[n - 1].finish_write;
+  blob sent = write_data(upload.requests, n);
+  if ((uint64_t)upload.requests[n].write_offset != sent.size) fits = false;
+  if (upload.requests[n].has_resource
+      && !digest_equal(upload.requests[n].resource, upload.requests[0].resource)) fits = false;
+  upload.requests[n - 1].finish_write = true;
+  return whole == (fits && write_is_whole(upload.requests, n));
+}
+
+-- `blob_append` has the bytes of `a` and then those of `b`. `i` is any byte.
+bool prop_blob_append_joins(blob a, blob b, uint64_t i) {
+  blob joined = blob_append(a, b);
+  if (joined.size != a.size + b.size) return false;
+  if (i >= joined.size) return true;
+  return joined.data[i] == (i < a.size ? a.data[i] : b.data[i - a.size]);
+}
+
+-- `write_data` joins the data of all messages: none have no data, and one more adds its own.
+bool prop_write_data_joins_the_pieces(const WriteRequest requests[], uint32_t n) {
+  blob none = write_data(requests, 0);
+  if (none.size != 0) return false;
+  if (n == 4294967295) return true; -- no room for one more
+  blob sent = write_data(requests, n);
+  return blob_equal(write_data(requests, n + 1), blob_append(sent, requests[n].data));
+}
+
+-- No events change nothing, for any `d`.
+bool prop_an_empty_history_changes_nothing(blob_map cas, const cas_event events[], Digest d) {
+  blob before = {};
+  rpc_code status = read_whole<&cas>(d, &before);
+  cas_run<&cas>(events, 0);
+  blob after = {};
+  return read_whole<&cas>(d, &after) == status && blob_equal(before, after);
+}
