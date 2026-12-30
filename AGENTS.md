@@ -22,6 +22,14 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `Proofs.lean` files, anywhere: proofs. No other file holds a proof.
 - `checks/Checks.lean`: runs `#check_api`.
 
+## Implementation
+
+- Write the server in Lean, networking and decoding included, and prove that it meets the spec.
+- Use assembly only for hot parts, such as SHA-256, and prove it equal to its spec.
+- Call C only for what Lean cannot do, such as a system call its library lacks. Keep such a function
+  tiny, and state what the proofs assume of it. Prefer proposing the missing piece to Lean.
+- Measure before making something faster.
+
 ## Properties
 
 A property is a C function named `prop_…` that returns `true` when a requirement holds. The build
