@@ -173,3 +173,19 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_test(
+    name = "messages_test",
+    size = "small",
+    main = ":MessagesTest",
+)
+
+lean_module(
+    name = "MessagesTest",
+    src = "MessagesTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.MessagesTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Messages"],
+)

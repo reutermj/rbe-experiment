@@ -53,8 +53,13 @@ def lastVarint (fs : Array Field) (number : UInt64) : UInt64 :=
   | none => 0
 
 def putVarint (out : ByteArray) (value : UInt64) : ByteArray :=
-  let (_, bytes, _) := varint_encode (⟨Array.replicate (varint_size value).toNat 0⟩ : ByteArray) 0 value
-  out ++ bytes
+  if h : value < 128 then out.push value.toUInt8
+  else putVarint (out.push (value.toUInt8 ||| 128)) (value >>> 7)
+termination_by value.toNat
+decreasing_by
+  have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp h)
+  simp only [UInt64.toNat_shiftRight, UInt64.reduceToNat, Nat.reduceMod, Nat.shiftRight_eq_div_pow] at *
+  omega
 
 /-- A number, which proto3 leaves out when it is 0. -/
 def putNumber (out : ByteArray) (number value : UInt64) : ByteArray :=
@@ -65,30 +70,85 @@ def putBytes (out : ByteArray) (number : UInt64) (bytes : ByteArray) : ByteArray
 
 /-! ## Digests -/
 
-private def hexValue (c : UInt8) : Option UInt8 :=
-  if 48 ≤ c && c ≤ 57 then some (c - 48) else if 97 ≤ c && c ≤ 102 then some (c - 87) else none
+/-- A hexadecimal digit's value, or 16 if `c` is not one in lowercase. -/
+@[inline] def hexDigit (c : UInt8) : UInt64 :=
+  if c - 48 < 10 then (c - 48).toUInt64 else if c - 97 < 6 then (c - 87).toUInt64 else 16
+
+/-- Eight bytes, the first one lowest, from 16 digits at `i`; and all digits' bits together, which
+are 16 or more if one is not a digit. -/
+@[inline] def hexWord (hex : ByteArray) (i : Nat) : UInt64 × UInt64 :=
+  let a0 := hexDigit hex[i + 0]!; let b0 := hexDigit hex[i + 1]!
+  let a1 := hexDigit hex[i + 2]!; let b1 := hexDigit hex[i + 3]!
+  let a2 := hexDigit hex[i + 4]!; let b2 := hexDigit hex[i + 5]!
+  let a3 := hexDigit hex[i + 6]!; let b3 := hexDigit hex[i + 7]!
+  let a4 := hexDigit hex[i + 8]!; let b4 := hexDigit hex[i + 9]!
+  let a5 := hexDigit hex[i + 10]!; let b5 := hexDigit hex[i + 11]!
+  let a6 := hexDigit hex[i + 12]!; let b6 := hexDigit hex[i + 13]!
+  let a7 := hexDigit hex[i + 14]!; let b7 := hexDigit hex[i + 15]!
+  (a0 <<< 4 ||| b0 ||| a1 <<< 12 ||| b1 <<< 8 ||| a2 <<< 20 ||| b2 <<< 16 ||| a3 <<< 28 ||| b3 <<< 24
+      ||| a4 <<< 36 ||| b4 <<< 32 ||| a5 <<< 44 ||| b5 <<< 40 ||| a6 <<< 52 ||| b6 <<< 48
+      ||| a7 <<< 60 ||| b7 <<< 56,
+    a0 ||| b0 ||| a1 ||| b1 ||| a2 ||| b2 ||| a3 ||| b3 ||| a4 ||| b4 ||| a5 ||| b5 ||| a6 ||| b6
+      ||| a7 ||| b7)
+
+/-- A SHA-256 in lowercase hexadecimal, the 64 bytes at `i`. -/
+def hashAt (hex : ByteArray) (i : Nat) : Option sha256_hash :=
+  let (w0, d0) := hexWord hex i
+  let (w1, d1) := hexWord hex (i + 16)
+  let (w2, d2) := hexWord hex (i + 32)
+  let (w3, d3) := hexWord hex (i + 48)
+  if d0 ||| d1 ||| d2 ||| d3 < 16 then some { storage := ⟨w0, w1, w2, w3⟩, wf := ⟨rfl, fun _ hj h => (h ⟨Nat.zero_le _, hj⟩).elim⟩ } else none
 
 /-- A SHA-256 in lowercase hexadecimal. -/
-def parseHash (hex : ByteArray) : Option sha256_hash := do
-  if hex.size != 64 then none
-  let mut bytes : Array UInt8 := Array.emptyWithCapacity 32
-  for i in [0:32] do
-    bytes := bytes.push ((← hexValue hex[2 * i]!) * 16 + (← hexValue hex[2 * i + 1]!))
-  return sha256_hash.modify_bytes default fun _ => bytes
+def parseHash (hex : ByteArray) : Option sha256_hash :=
+  if hex.size = 64 then hashAt hex 0 else none
 
-def hashHex (h : sha256_hash) : ByteArray := Id.run do
-  let digit (n : UInt8) : UInt8 := if n < 10 then n + 48 else n + 87
-  let mut out := ByteArray.empty
-  for byte in h.bytes do
-    out := out.push (digit (byte >>> 4)) |>.push (digit (byte &&& 15))
-  return out
+/-- The digit for the four bits of `w` from bit `n` on. -/
+@[inline] def hexOf (w n : UInt64) : UInt8 :=
+  let v := (w >>> n).toUInt8 &&& 15
+  if v < 10 then v + 48 else v + 87
 
-def decodeDigest (data : ByteArray) : Option Digest := do
+/-- Appends the 16 digits of `w`'s bytes, the lowest first. -/
+def pushHexWord (out : ByteArray) (w : UInt64) : ByteArray :=
+  out |>.push (hexOf w 4) |>.push (hexOf w 0) |>.push (hexOf w 12) |>.push (hexOf w 8)
+    |>.push (hexOf w 20) |>.push (hexOf w 16) |>.push (hexOf w 28) |>.push (hexOf w 24)
+    |>.push (hexOf w 36) |>.push (hexOf w 32) |>.push (hexOf w 44) |>.push (hexOf w 40)
+    |>.push (hexOf w 52) |>.push (hexOf w 48) |>.push (hexOf w 60) |>.push (hexOf w 56)
+
+/-- Appends a hash in lowercase hexadecimal. -/
+def pushHash (out : ByteArray) (h : sha256_hash) : ByteArray :=
+  let ⟨w0, w1, w2, w3⟩ := h.storage
+  pushHexWord (pushHexWord (pushHexWord (pushHexWord out w0) w1) w2) w3
+
+/-- A `Digest`, however its fields are encoded. -/
+def decodeAnyDigest (data : ByteArray) : Option Digest := do
   let fs ← fields data
   return { hash := ← parseHash (lastBytes fs 1), size_bytes := (lastVarint fs 2).toInt64 }
 
-def encodeDigest (d : Digest) : ByteArray :=
-  putNumber (putBytes .empty 1 (hashHex d.hash)) 2 d.size_bytes.toUInt64
+/-- The varint that is all of the bytes from `i` to `stop`, if that is one of at most nine bytes. -/
+def varintIn (data : ByteArray) (i stop : Nat) (shift value : UInt64) : Option UInt64 :=
+  if i < stop ∧ shift < 63 then
+    let b := data[i]!
+    let value := value ||| (b &&& 127).toUInt64 <<< shift
+    if b < 128 then if i + 1 = stop then some value else none
+    else varintIn data (i + 1) stop (shift + 7) value
+  else none
+termination_by stop - i
+
+/-- The `Digest` that is the bytes from `i` to `stop`. Encoders write a hash and then a size, which is
+read in place; any other encoding goes to `decodeAnyDigest`. -/
+def digestAt (data : ByteArray) (i stop : Nat) : Option Digest :=
+  let size := if i + 67 < stop ∧ stop ≤ data.size ∧ data[i]! = 10 ∧ data[i + 1]! = 64 ∧ data[i + 66]! = 16
+    then varintIn data (i + 67) stop 0 0 else none
+  match size with
+  | some size => (hashAt data (i + 2)).map fun hash => { hash, size_bytes := size.toInt64 }
+  | none => decodeAnyDigest (data.extract i stop)
+
+def decodeDigest (data : ByteArray) : Option Digest := digestAt data 0 data.size
+
+/-- Appends a `Digest`. -/
+def putDigest (out : ByteArray) (d : Digest) : ByteArray :=
+  putNumber (pushHash (out |>.push 10 |>.push 64) d.hash) 2 d.size_bytes.toUInt64
 
 /-! ## Resource names -/
 
@@ -120,15 +180,38 @@ SHA256 (1), said or left out. -/
 def servedHere (fs : Array Field) (digestFunctionField : UInt64) : Bool :=
   (lastBytes fs 1).isEmpty && lastVarint fs digestFunctionField ≤ 1
 
-/-- The digests of a `FindMissingBlobsRequest`. -/
-def decodeFindMissingBlobs (data : ByteArray) : Option (Array Digest) := do
+/-- The digests of a `FindMissingBlobsRequest`, however its fields are encoded. -/
+def decodeAnyFindMissingBlobs (data : ByteArray) : Option (Array Digest) := do
   let fs ← fields data
   if !servedHere fs 3 then none
   (repeated fs 2).mapM decodeDigest
 
+/-- The digests from `i` on, in a request that has only them, with one-byte lengths, and then maybe
+that the digest function is SHA256. -/
+def digestsFrom (data : ByteArray) (i : Nat) (out : Array Digest) : Option (Array Digest) :=
+  if h : i + 1 < data.size then
+    let tag := data[i]
+    let next := i + 2 + data[i + 1].toNat
+    if tag = 18 ∧ data[i + 1] < 128 ∧ next ≤ data.size then
+      match digestAt data (i + 2) next with
+      | some d => digestsFrom data next (out.push d)
+      | none => none
+    else if tag = 24 ∧ data[i + 1] = 1 ∧ i + 2 = data.size then some out
+    else none
+  else if i = data.size then some out else none
+termination_by data.size - i
+
+/-- The digests of a `FindMissingBlobsRequest`. -/
+def decodeFindMissingBlobs (data : ByteArray) : Option (Array Digest) :=
+  match digestsFrom data 0 (Array.emptyWithCapacity (data.size / 70)) with
+  | some digests => some digests
+  | none => decodeAnyFindMissingBlobs data
+
 /-- A `FindMissingBlobsResponse`. -/
 def encodeDigests (digests : Array Digest) : ByteArray :=
-  digests.foldl (fun out d => putBytes out 2 (encodeDigest d)) .empty
+  digests.foldl (init := .emptyWithCapacity (75 * digests.size)) fun out d =>
+    let size := d.size_bytes.toUInt64
+    putDigest (putVarint (out.push 18) (if size = 0 then 66 else 67 + varint_size size)) d
 
 def decodeRead (data : ByteArray) : Option ReadRequest := do
   let fs ← fields data

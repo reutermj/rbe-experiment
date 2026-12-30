@@ -33,7 +33,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
-    (`Messages.lean`), and the action cache and locking (`Cache.lean`).
+    (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
+    cache and locking (`Cache.lean`).
   - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
 - `e2e/`: tests that run Bazel against the server.
 
