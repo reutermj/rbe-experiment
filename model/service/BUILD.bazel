@@ -70,3 +70,29 @@ lean_test(
     size = "small",
     main = ":Sha256Test",
 )
+
+lean_module(
+    name = "ByteStream",
+    src = "ByteStream.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.ByteStream",
+    public_deps = [
+        ":Cas",
+        ":Rpc",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Rpc",
+    src = "Rpc.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.Rpc",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

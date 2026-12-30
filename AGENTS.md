@@ -3,6 +3,15 @@
 A remote build execution backend for Bazel, written spec first in Lean. People review the specs,
 which are C ([cstyle-lean](https://github.com/reutermj/cstyle-lean)); Lean checks the proofs.
 
+## Scope
+
+Only the calls Bazel makes, the way it makes them; Bazel's source decides. Anything else answers
+`UNIMPLEMENTED`, or is not modelled. The first goal is a remote cache Bazel can use:
+`FindMissingBlobs`, `ByteStream`'s `Read` and `Write`, the action cache and `GetCapabilities`. Bazel
+never calls `BatchReadBlobs` or `BatchUpdateBlobs`.
+
+Calls, messages and fields have REAPI's names, and so do the properties about them.
+
 ## Layout
 
 - `reapi/`: what the Remote Execution API requires, as properties.
@@ -41,7 +50,7 @@ through: never weaken a property for that. If a property turns out to be false, 
 
 - Prove properties with `#property` and witnesses with `#witness`, in a `Proofs.lean`.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
-- Add every new module under `reapi/` and `model/` to `checks/Checks.lean`, both to the imports and
+- Add every new module under `reapi/` and `model/`, except tests, to `checks/Checks.lean`, both to the imports and
   to `#check_api`. Nothing checks yet that none is missing.
 - Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand
   where the hash does not matter.

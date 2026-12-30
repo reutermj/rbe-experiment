@@ -1,0 +1,15 @@
+module
+
+public import CStyle
+
+/-! The gRPC status codes calls end with. -/
+
+public section
+
+typedef int32_t rpc_code;
+
+const rpc_code RPC_OK = 0;
+const rpc_code RPC_INVALID_ARGUMENT = 3;
+const rpc_code RPC_NOT_FOUND = 5;
+const rpc_code RPC_OUT_OF_RANGE = 11;
+const rpc_code RPC_UNIMPLEMENTED = 12;

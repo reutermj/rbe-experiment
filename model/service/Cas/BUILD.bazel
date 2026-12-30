@@ -6,9 +6,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "model.service.Cas.History",
     public_deps = [
-        "//model/service:Cas",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//model/service:ByteStream",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -22,6 +22,7 @@ lean_module(
         ":History",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//model/service/Sha256:Proofs",
     ],
     visibility = ["//:__subpackages__"],
     deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],

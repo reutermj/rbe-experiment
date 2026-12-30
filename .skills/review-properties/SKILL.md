@@ -19,9 +19,9 @@ directly or through others. For each property, list every function it reaches, d
 
 ## 2. Say what the C means, before reading any comment
 
-Read each property with its comments removed, for instance:
+Read each property, and every function it reaches, with the comments removed. For each file:
 
-    sed -E 's/--.*$//' reapi/Cas.lean
+    perl -0pe 's{/-.*?-/}{}gs; s{--.*$}{}gm' reapi/Cas.lean
 
 For each, write down in plain words:
 
@@ -31,8 +31,10 @@ For each, write down in plain words:
 
 ## 3. Compare with the API
 
-Now read the quote above the property, and the text around it in `remote_execution.proto`. Fetch the
-file; do not work from memory.
+Now read the quote above the property, and the text around it. Do not work from memory. Fetch
+`build/bazel/remote/execution/v2/remote_execution.proto` from
+https://github.com/bazelbuild/remote-apis and `google/bytestream/bytestream.proto` from
+https://github.com/googleapis/googleapis, and name the commits you read in the report.
 
 - Is the quote word for word, and from the place it names?
 - Does your description from step 2 match it? Look for a wrong direction ("if" for "only if"), a
@@ -47,12 +49,19 @@ still satisfies every property. Consider at least:
 - a server that rejects or forgets everything, or always answers the same;
 - an early return that is always taken, because of the condition or of a helper;
 - a helper that always returns `true`, or always `false`;
-- a history that never changes the store.
+- a function that applies a history of events, such as `cas_run`, but ignores them;
+- values the C types allow and nobody means, such as an enum that is none of its names.
 
-Then try the most promising ones: edit the model or helper, run `./bazel build -k //...`, read what
-fails, and undo the edit. A proof helper that fails shows only that the proof depended on the code.
-The change is caught if the property itself is false of it: give arguments for which it returns
-`false`, and run it on them in a witness.
+Then try the most promising ones: edit the model or helper, run `./bazel test -k //...`, read what
+fails, and undo the edit. Emptying a function may leave it with an unused or unchanged argument that
+cstyle-lean rejects: keep a write that never happens, such as `if (false) *cas = cas_new();`.
+
+A proof that fails shows only that the proof depended on the code. To tell which it is:
+
+- **Caught**: the property itself is false of the bad server. Give arguments for which it returns
+  `false`, and run it on them in a witness.
+- **Not caught**: every property is still true. Adapt the proofs and their helpers to the bad server
+  until the build passes. If that takes too long, say why you believe it, and that it is not shown.
 
 ## 5. Check the edges
 
@@ -68,8 +77,12 @@ The change is caught if the property itself is false of it: give arguments for w
 Leave the working tree as you found it. For each property, give:
 
 - what it says, in a sentence or two, from step 2;
-- a verdict: **matches**, **too weak**, **too strong** or **says nothing**;
+- a verdict: **matches**, **too weak**, **too strong**, both of those, or **says nothing**. Say
+  separately whether a comment admits the difference, and whether the property only holds its weight
+  because of a helper that nothing else pins down;
 - the reason, with the input or bad server that shows it.
+
+For each witness, say which bad server or empty case it rules out, or that it rules out none.
 
 Then list the MUSTs not covered, and what you tried in step 4 and what happened. Say what you did
 not check. A person decides what to change: do not edit the properties.

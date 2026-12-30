@@ -19,7 +19,7 @@ would find, is allowed. -/
 def shards_hold (shards : Array blob_map) (one : blob_map) : Prop :=
   shards.size = 4 ∧ ∀ d, shards[(shard_of d).toNat]!.find d = one.find d
 
-theorem shard_of_lt (d : digest) : (shard_of d).toNat < 4 := by
+theorem shard_of_lt (d : Digest) : (shard_of d).toNat < 4 := by
   simp [shard_of, NUM_SHARDS, UInt32.toNat_mod]
   omega
 
@@ -35,7 +35,7 @@ theorem cluster_new_hold :
 
 /-- Replacing the shard of `d` by `m`, which differs from it for `d` alone, as the one store
 changes. C-style code takes the shard out of the array while a call works on it, hence two writes. -/
-theorem shards_hold_replace {shards : Array blob_map} {one one' m : blob_map} {d : digest}
+theorem shards_hold_replace {shards : Array blob_map} {one one' m : blob_map} {d : Digest}
     (h : shards_hold shards one) (hd : m.find d = one'.find d)
     (hm : ∀ x, x ≠ d → m.find x = shards[(shard_of d).toNat]!.find x)
     (h1 : ∀ x, x ≠ d → one'.find x = one.find x) :
@@ -54,36 +54,81 @@ theorem shards_hold_replace {shards : Array blob_map} {one one' m : blob_map} {d
     · rename_i hk
       simp [Array.getElem_modify, hk, getElem!_pos, hx]
 
-theorem cluster_update_hold {shards : Array blob_map} {one : blob_map} (d : digest) (b : blob)
-    (h : shards_hold shards one) :
-    (cluster_update shards d b).1 = (cas_update one d b).1 ∧
-      shards_hold (cluster_update shards d b).2 (cas_update one d b).2 := by
-  simp only [cluster_update, cas_update_eq]
-  by_cases hd : d = digest_of b
-  · simp [← hd]
-    exact shards_hold_replace h (by simp [blob_map_put]) (fun x hx => by simp [blob_map_put, hx])
-      fun x hx => by simp [blob_map_put, hx]
-  · simp [hd]
-    exact shards_hold_replace h (h.2 d) (fun _ _ => rfl) fun _ _ => rfl
+/-- Clients see the same blobs. -/
+theorem shards_hold_stored {shards : Array blob_map} {one : blob_map} (h : shards_hold shards one)
+    (d : Digest) : stored shards[(shard_of d).toNat]! d = stored one d := by
+  simp [stored, h.2 d]
 
-theorem cluster_evict_hold {shards : Array blob_map} {one : blob_map} (d : digest)
+theorem cluster_Write_hold {S : Type} [CArray S WriteRequest] {shards : Array blob_map}
+    {one : blob_map} (rs : S) (n : uint32_t) (out : WriteResponse) (h : shards_hold shards one) :
+    (cluster_Write shards rs n out).1 = (Write one rs n out).1 ∧
+      (cluster_Write shards rs n out).2.2 = (Write one rs n out).2.2 ∧
+      shards_hold (cluster_Write shards rs n out).2.1 (Write one rs n out).2.1 := by
+  have hs := shards_hold_stored h (CArray.get rs 0).resource
+  by_cases hn : n = 0
+  · simpa [cluster_Write, Write_eq, hn] using h
+  · by_cases h1 : (stored one (CArray.get rs 0).resource).isSome = true
+    · simp [cluster_Write, Write_eq, hn, hs, h1]
+      exact shards_hold_replace h (h.2 _) (fun _ _ => rfl) fun _ _ => rfl
+    · by_cases h2 : write_is_whole rs n = true ∧
+          (CArray.get rs 0).resource = digest_of (write_data rs n)
+      · simp [cluster_Write, Write_eq, hn, hs, h1, h2.1, ← h2.2]
+        exact shards_hold_replace h (by simp [blob_map_put])
+          (fun x hx => by simp [blob_map_put, hx]) fun x hx => by simp [blob_map_put, hx]
+      · simp only [cluster_Write, Write_eq]
+        simp [hn, hs, h1, h2]
+        exact shards_hold_replace h (h.2 _) (fun _ _ => rfl) fun _ _ => rfl
+
+theorem cluster_evict_hold {shards : Array blob_map} {one : blob_map} (d : Digest)
     (h : shards_hold shards one) :
     shards_hold (cluster_evict shards d).2 (cas_evict one d).2 := by
   simp [cluster_evict, cas_evict]
   exact shards_hold_replace h (by simp [blob_map_remove])
     (fun x hx => by simp [blob_map_remove, hx]) fun x hx => by simp [blob_map_remove, hx]
 
-theorem cluster_read_eq {shards : Array blob_map} {one : blob_map} (d : digest) (out : blob)
-    (h : shards_hold shards one) :
-    (cluster_read shards d out).1 = (cas_read one d out).1 ∧
-      (cluster_read shards d out).2 = (cas_read one d out).2 := by
-  have := h.2 d
-  simp [cluster_read, cas_read_eq, this]
+theorem cluster_Read_eq {shards : Array blob_map} {one : blob_map} (q : ReadRequest)
+    (out : ReadResponse) (h : shards_hold shards one) :
+    (cluster_Read shards q out).1 = (Read one q out).1 ∧
+      (cluster_Read shards q out).2 = (Read one q out).2 := by
+  simp [cluster_Read, Read_eq, shards_hold_stored h]
 
-theorem cluster_is_missing_eq {shards : Array blob_map} {one : blob_map} (d : digest)
-    (h : shards_hold shards one) : cluster_is_missing shards d = cas_is_missing one d := by
-  have := h.2 d
-  simp [cluster_is_missing, cas_is_missing_eq, this]
+theorem cluster_FindMissingBlobs_contain {shards : Array blob_map} {one : blob_map}
+    (r : FindMissingBlobsRequest) (d : Digest) (h : shards_hold shards one) :
+    digests_contain (cluster_FindMissingBlobs shards r).missing_blob_digests
+      (cluster_FindMissingBlobs shards r).n_missing_blob_digests d =
+    (digests_contain r.blob_digests r.n_blob_digests d && !cas_has one d) := by
+  have hc : ∀ x, cas_has shards[(shard_of x).toNat]! x = cas_has one x := fun x => by
+    rw [cas_has_eq, cas_has_eq, shards_hold_stored h]
+  apply lists_missing_end
+  generalize h : cluster_FindMissingBlobs shards r = out
+  apply Id.of_wp_run_eq h
+  mvcgen
+  invariants
+  | inv1 => fun s => ULift.up (r.n_blob_digests.toNat - s.2.2.toNat)
+  | inv2 => ⇓ x => match x with
+    | .inl s => ⌜s.1 = shards ∧ s.2.2 ≤ r.n_blob_digests ∧
+        lists_missing (cas_has one) r d s.2.1 s.2.2⌝
+    | .inr s => ⌜lists_missing (cas_has one) r d s.2.1 r.n_blob_digests⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
+  case vc1 | vc2 =>
+    rename_i s _ sh _ resp i hi _ _ _ _ hm hinv
+    simp +zetaDelta only [decide_eq_true_eq] at hi
+    obtain ⟨hv, hsh, hle, h⟩ := hinv
+    obtain ⟨hsum, hle'⟩ := succ_u32 hi
+    have hi' := UInt32.lt_iff_toNat_lt.mp hi
+    refine ⟨_, rfl, ?_, hsh, hle', ?_⟩
+    · simp +zetaDelta [hsum] at hv ⊢
+      omega
+    · simp +zetaDelta [hsh, hc] at hm
+      first
+      | exact lists_missing_push hi (by simpa using hm) h
+      | exact lists_missing_skip hi (by simpa using hm) h
+  case vc5 =>
+    rename_i s _ _ _ _ i hi hinv
+    simp +zetaDelta only [decide_eq_true_eq, UInt32.not_lt] at hi
+    rw [← UInt32.le_antisymm hinv.2.2.1 hi]
+    exact hinv.2.2.2
+  case vc6 => exact ⟨trivial, by simp [UInt32.le_iff_toNat_le], lists_missing_start⟩
 
 /-- The shards after `n` events hold what the one store does after them. -/
 theorem cluster_run_hold {S : Type} [CArray S cas_event] (shards : Array blob_map) (one : blob_map)
@@ -99,7 +144,7 @@ theorem cluster_run_hold {S : Type} [CArray S cas_event] (shards : Array blob_ma
     | .inl s => ⌜shards_hold s.1 (cas_after one events s.2.2.toNat) ∧ s.2.1 = events ∧ s.2.2 ≤ n⌝
     | .inr s => ⌜shards_hold s.1 (cas_after one events n.toNat)⌝
   all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 | vc2 =>
+  case vc1 =>
     rename_i s _ _ _ _ i hi _ _ _ hk hinv
     simp +zetaDelta only [decide_eq_true_eq] at hi hk
     obtain ⟨hsum, hle⟩ := succ_u32 hi
@@ -110,22 +155,51 @@ theorem cluster_run_hold {S : Type} [CArray S cas_event] (shards : Array blob_ma
       omega
     · rw [hinv.2.2.1] at hk
       simp +zetaDelta only [hsum, cas_after, hinv.2.2.1, UInt32.ofNat_toNat, cas_step, hk]
+      exact (cluster_Write_hold _ _ _ hinv.2.1).2.2
+  case vc2 | vc3 =>
+    rename_i s _ _ _ _ i hi _ _ _ hw hk hinv
+    simp +zetaDelta only [decide_eq_true_eq] at hi hw hk
+    obtain ⟨hsum, hle⟩ := succ_u32 hi
+    have hi' := UInt32.lt_iff_toNat_lt.mp hi
+    refine ⟨_, rfl, ?_, ?_, hinv.2.2.1, hle⟩
+    · have := hinv.1
+      simp +zetaDelta [hsum] at this ⊢
+      omega
+    · rw [hinv.2.2.1] at hw hk
+      simp +zetaDelta only [hsum, cas_after, hinv.2.2.1, UInt32.ofNat_toNat, cas_step, hw, hk]
       first
-      | exact (cluster_update_hold _ _ hinv.2.1).2
       | exact cluster_evict_hold _ hinv.2.1
-  case vc5 =>
+      | exact hinv.2.1
+  case vc6 =>
     rename_i s _ _ _ _ i hge hinv
     simp +zetaDelta only [decide_eq_true_eq, UInt32.not_lt] at hge
     rw [← UInt32.le_antisymm hinv.2.2.2 hge]
     exact hinv.2.1
-  case vc6 => exact ⟨h0, trivial, by simp [UInt32.le_iff_toNat_le]⟩
+  case vc7 => exact ⟨h0, trivial, by simp [UInt32.le_iff_toNat_le]⟩
 
-#property prop_cluster_looks_like_one_store by
-  intro S _ events n d b
+#property prop_cluster_Read_looks_like_one_store by
+  intro S _ events n request
   have h := cluster_run_hold _ _ events n cluster_new_hold
-  simp only [prop_cluster_looks_like_one_store]
+  simp only [prop_cluster_Read_looks_like_one_store]
   generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
     (#[] : Array blob_map)) events n).2 = shards at h
   generalize (cas_run cas_new events n).2 = one at h
-  simp [cluster_is_missing_eq d h, cluster_read_eq d _ h, cluster_update_hold d b h,
-    blob_equal_self]
+  simp [cluster_Read_eq request _ h, blob_equal_self]
+
+#property prop_cluster_Write_looks_like_one_store by
+  intro S _ events n T _ requests n_requests
+  have h := cluster_run_hold _ _ events n cluster_new_hold
+  simp only [prop_cluster_Write_looks_like_one_store]
+  generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
+    (#[] : Array blob_map)) events n).2 = shards at h
+  generalize (cas_run cas_new events n).2 = one at h
+  simp [cluster_Write_hold requests n_requests _ h]
+
+#property prop_cluster_FindMissingBlobs_looks_like_one_store by
+  intro S _ events n request d
+  have h := cluster_run_hold _ _ events n cluster_new_hold
+  simp only [prop_cluster_FindMissingBlobs_looks_like_one_store]
+  generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
+    (#[] : Array blob_map)) events n).2 = shards at h
+  generalize (cas_run cas_new events n).2 = one at h
+  simp [cluster_FindMissingBlobs_contain request d h, FindMissingBlobs_contain]

@@ -12,22 +12,22 @@ public section
 typedef struct {
   sha256_hash hash;
   int64_t size_bytes;
-} digest;
+} Digest;
 
-digest digest_of(blob b) {
-  digest d = { .hash = sha256(b), .size_bytes = (int64_t)b.size };
+Digest digest_of(blob b) {
+  Digest d = { .hash = sha256(b), .size_bytes = (int64_t)b.size };
   return d;
 }
 
 -- REAPI: "The size is considered to be an integral part of the digest and cannot be separated."
-bool digest_equal(digest a, digest b) {
+bool digest_equal(Digest a, Digest b) {
   for (uint32_t i = 0; i < 32; i += 1) {
     if (a.hash.bytes[i] != b.hash.bytes[i]) return false;
   }
   return a.size_bytes == b.size_bytes;
 }
 
-bool digest_matches(digest d, blob b) {
+bool digest_matches(Digest d, blob b) {
   return digest_equal(d, digest_of(b));
 }
 
@@ -38,4 +38,24 @@ bool blob_equal(blob a, blob b) {
     if (a.data[i] != b.data[i]) return false;
   }
   return true;
+}
+
+-- `a` followed by `b`.
+blob blob_append(blob a, blob b) {
+  blob r = { .size = a.size + b.size };
+  r.data = malloc(sizeof(uint8_t) * r.size);
+  for (uint64_t i = 0; i < r.size; i += 1) {
+    r.data[i] = i < a.size ? a.data[i] : b.data[i - a.size];
+  }
+  return r;
+}
+
+-- `b` without its first `offset` bytes, for an `offset` up to its size.
+blob blob_drop(blob b, uint64_t offset) {
+  blob r = { .size = b.size - offset };
+  r.data = malloc(sizeof(uint8_t) * r.size);
+  for (uint64_t i = 0; i < r.size; i += 1) {
+    r.data[i] = b.data[offset + i];
+  }
+  return r;
 }
