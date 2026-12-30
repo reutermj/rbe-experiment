@@ -8,6 +8,8 @@ which are C ([cstyle-lean](https://github.com/reutermj/cstyle-lean)); Lean check
 - `reapi/`: what the Remote Execution API requires, as properties.
 - `model/service/`: the executable model of what clients see, one logical server.
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server.
+- SHA-256 is [cslib-frontier](https://github.com/cslib-community/cslib-frontier)'s spec of it.
+  `model/service/Sha256.lean` only converts to and from the C types.
 - `Proofs.lean` files, anywhere: proofs. No other file holds a proof.
 - `checks/Checks.lean`: runs `#check_api`.
 
@@ -49,7 +51,18 @@ through: never weaken a property for that. If a property turns out to be false, 
 
 - `./bazel test //...` checks everything; it has to pass before a commit.
 - `./bazel run //:gazelle` after adding a file or changing imports.
-- Lake is for editors alone. `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
+- Lake is for editors, and for pinning Lean packages: Bazel reads them from `lake-manifest.json`.
+  `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
+- After changing a package's version, run `lake update` and `./bazel run @lake_lock//:lock`. Lean,
+  rules_lean, cstyle-lean and cslib-frontier have to agree on the Lean version.
+- For the editor, download the built Mathlib modules cslib-frontier needs, about 950 of them, which
+  otherwise compile for a while, then build the rest:
+
+  ```sh
+  lake exe cache get Mathlib.Algebra.BigOperators.Fin Mathlib.Tactic.Ring \
+    Mathlib.Data.Fin.Tuple.Take Mathlib.Data.List.Lex Mathlib.Data.Nat.Size
+  lake build
+  ```
 
 ## Skills
 

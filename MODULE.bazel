@@ -7,7 +7,7 @@ module(
 bazel_dep(name = "cstyle_lean")
 git_override(
     module_name = "cstyle_lean",
-    commit = "dcf293afb08f9c5c881e5d29d66b97db3539ffd4",
+    commit = "16565a176df2538a1ffe791b2cad6f5dd5a22885",
     # Its root package loads Gazelle, a dev dependency, which only its own repository sees.
     patch_strip = 1,
     patches = ["//third_party/cstyle_lean:no_gazelle.patch"],
@@ -17,11 +17,25 @@ git_override(
 bazel_dep(name = "rules_lean")
 git_override(
     module_name = "rules_lean",
-    # The commit cstyle-lean pins. Its override does not apply here: Bazel reads overrides from the
-    # root module alone.
-    commit = "6187d2883a138cbb1634a1753e67191159629909",
+    # cstyle-lean's own override does not apply here: Bazel reads overrides from the root module alone.
+    commit = "816f6405f4ab3cef36e0501467419411641ea161",
     remote = "https://github.com/reutermj/rules_lean",
 )
+
+# The Lean packages lake-manifest.json pins: cslib-frontier, for its SHA-256, and what it needs.
+lake = use_extension("@rules_lean//lake:extensions.bzl", "lake")
+lake.manifest(manifest = "//:lake-manifest.json")
+
+# Its lakefile.toml names its modules by globs, which rules_lean does not read.
+lake.config(
+    name = "cslib-frontier",
+    lean_libs = ["CslibFrontier"],
+)
+
+# The settings of packages configured in Lean, such as Mathlib. After changing a package's commit:
+# bazel run @lake_lock//:lock
+lake.config_lock(lock = "//:lake-config.lock.json")
+use_repo(lake, "cslib-frontier", "lake_lock")
 
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "gazelle", version = "0.54.0", dev_dependency = True)

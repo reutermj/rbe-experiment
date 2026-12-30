@@ -8,7 +8,7 @@ public import model.service.Sha256
 public section
 
 -- REAPI's `Digest`, for the digest function SHA256. REAPI writes the hash as a lowercase
--- hexadecimal string; decoding messages, not modelled yet, will turn it into these words.
+-- hexadecimal string; decoding messages, not modelled yet, will turn it into these bytes.
 typedef struct {
   sha256_hash hash;
   int64_t size_bytes;
@@ -21,8 +21,8 @@ digest digest_of(blob b) {
 
 -- REAPI: "The size is considered to be an integral part of the digest and cannot be separated."
 bool digest_equal(digest a, digest b) {
-  for (uint32_t i = 0; i < 8; i += 1) {
-    if (a.hash.words[i] != b.hash.words[i]) return false;
+  for (uint32_t i = 0; i < 32; i += 1) {
+    if (a.hash.bytes[i] != b.hash.bytes[i]) return false;
   }
   return a.size_bytes == b.size_bytes;
 }

@@ -47,6 +47,7 @@ lean_module(
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "@cslib-frontier//:CslibFrontier.Crypto.Primitives.Hash.SHA2",
     ],
     visibility = ["//:__subpackages__"],
 )

@@ -34,12 +34,12 @@ theorem digest_equal_iff (a b : digest) : digest_equal a b = true ↔ a = b := b
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
-  | inv1 => fun s => ULift.up (8 - s.2.toNat)
+  | inv1 => fun s => ULift.up (32 - s.2.toNat)
   | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ ∀ j : UInt32, j < s.2 → j < 8 →
-        a.hash.words[j.toNat]! = b.hash.words[j.toNat]!⌝
-    | .inr s => ⌜(s.1 = some false ∧ a ≠ b) ∨ (s.1 = none ∧ ∀ j : UInt32, j < 8 →
-        a.hash.words[j.toNat]! = b.hash.words[j.toNat]!)⌝
+    | .inl s => ⌜s.1 = none ∧ ∀ j : UInt32, j < s.2 → j < 32 →
+        a.hash.bytes[j.toNat]! = b.hash.bytes[j.toNat]!⌝
+    | .inr s => ⌜(s.1 = some false ∧ a ≠ b) ∨ (s.1 = none ∧ ∀ j : UInt32, j < 32 →
+        a.hash.bytes[j.toNat]! = b.hash.bytes[j.toNat]!)⌝
   all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 =>
     rename_i b _ i _ hi _ hne hinv

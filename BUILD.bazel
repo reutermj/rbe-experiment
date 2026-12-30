@@ -6,6 +6,7 @@ gazelle_binary(
 )
 
 # gazelle:lean_external CStyle @cstyle_lean//:
+# gazelle:lean_external CslibFrontier @cslib-frontier//:
 
 # bazel run //:gazelle, after adding a file or changing imports
 gazelle(

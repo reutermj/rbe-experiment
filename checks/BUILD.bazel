@@ -16,6 +16,7 @@ lean_module(
         "//model/service:Sha256",
         "//reapi:Cas",
         "//reapi/Cas:Proofs",
+        "//model/service/Sha256:Proofs",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "checks.Checks",

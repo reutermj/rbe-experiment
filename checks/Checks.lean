@@ -2,6 +2,7 @@ module
 
 import CStyle
 import all model.service.Sha256
+import all model.service.Sha256.Proofs
 import all model.service.Digest
 import all model.service.BlobMap
 import all model.service.Cas
@@ -19,6 +20,7 @@ by `#property` and every `witness_` one by `#witness`. -/
 
 open CStyle.Ext.Api
 
-#check_api model.service.Sha256, model.service.Digest, model.service.BlobMap, model.service.Cas,
-  model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
-  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs
+#check_api model.service.Sha256, model.service.Sha256.Proofs, model.service.Digest,
+  model.service.BlobMap, model.service.Cas, model.service.Cas.History, model.service.Cas.Proofs,
+  model.cluster.Cas, model.cluster.Cas.Proofs, model.cluster.Cas.Properties, reapi.Cas,
+  reapi.Cas.Proofs

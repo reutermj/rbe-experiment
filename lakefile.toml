@@ -1,11 +1,17 @@
-# For the editor: the Lean server finds imports through Lake. Bazel is the project's build.
+# The Lean packages the specs build on, which Bazel reads from lake-manifest.json, and what the
+# editor needs to find imports. Bazel is the project's build.
 name = "rbe_experiment"
 defaultTargets = ["RbeExperiment"]
 
 [[require]]
 name = "cstyle"
 git = "https://github.com/reutermj/cstyle-lean"
-rev = "dcf293afb08f9c5c881e5d29d66b97db3539ffd4" # the commit MODULE.bazel pins
+rev = "16565a176df2538a1ffe791b2cad6f5dd5a22885" # the commit MODULE.bazel pins
+
+[[require]]
+name = "cslib-frontier"
+git = "https://github.com/cslib-community/cslib-frontier"
+rev = "v4.37.0"
 
 [[lean_lib]]
 name = "RbeExperiment"

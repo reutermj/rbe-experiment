@@ -17,7 +17,7 @@ const uint32_t NUM_SHARDS = 4;
 
 -- The bits of a hash are as good as random, so the shards fill evenly.
 uint32_t shard_of(digest d) {
-  return d.hash.words[0] % NUM_SHARDS;
+  return d.hash.bytes[0] % NUM_SHARDS;
 }
 
 rpc_code cluster_update(blob_map shards[], digest d, blob b) {

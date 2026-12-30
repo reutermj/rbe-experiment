@@ -1,0 +1,14 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Proofs",
+    src = "Proofs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.Sha256.Proofs",
+    public_deps = [
+        "//model/service:Sha256",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
