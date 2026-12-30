@@ -36,6 +36,8 @@ has to be right**: a property that says too little passes just as well as a good
 - An early `return true` is a case the property says nothing about. Show that real cases get past
   each one, with a `witness_…` function (a concrete case the build runs), or with a property
   without that early return.
+- A helper that properties rely on, such as `digest_matches`, needs a property of its own that says
+  what it does. Otherwise a broken helper passes along with every property that calls it.
 - Use an arbitrary history of events where a requirement holds only of states a store can reach.
 - Where the API leaves a choice to the server, make the choice an input. Do not require what the
   API only allows.

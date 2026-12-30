@@ -65,7 +65,7 @@ theorem cluster_Write_hold {S : Type} [CArray S WriteRequest] {shards : Array bl
       (cluster_Write shards rs n out).2.2 = (Write one rs n out).2.2 ∧
       shards_hold (cluster_Write shards rs n out).2.1 (Write one rs n out).2.1 := by
   have hs := shards_hold_stored h (CArray.get rs 0).resource
-  by_cases hn : n = 0
+  by_cases hn : write_names_blob rs n = false
   · simpa [cluster_Write, Write_eq, hn] using h
   · by_cases h1 : (stored one (CArray.get rs 0).resource).isSome = true
     · simp [cluster_Write, Write_eq, hn, hs, h1]
@@ -203,3 +203,42 @@ theorem cluster_run_hold {S : Type} [CArray S cas_event] (shards : Array blob_ma
     (#[] : Array blob_map)) events n).2 = shards at h
   generalize (cas_run cas_new events n).2 = one at h
   simp [cluster_FindMissingBlobs_contain request d h, FindMissingBlobs_contain]
+
+theorem cluster_step_hold {shards : Array blob_map} {one : blob_map} (e : cas_event)
+    (h : shards_hold shards one) :
+    shards_hold (if e.kind == CAS_WRITE then
+        (cluster_Write shards e.requests e.n_requests default).2.1
+      else if e.kind == CAS_EVICT then (cluster_evict shards e.evicted).2 else shards)
+      (cas_step one e) := by
+  unfold cas_step
+  split
+  · exact (cluster_Write_hold _ _ _ h).2.2
+  · split
+    · exact cluster_evict_hold _ h
+    · exact h
+
+#property prop_cluster_histories_apply_every_event by
+  intro S _ events n d
+  by_cases hn : n = 4294967295
+  · simp [prop_cluster_histories_apply_every_event, hn]
+  · have h1 := cluster_run_hold _ _ events (n + 1) cluster_new_hold
+    have h2 := cluster_step_hold (CArray.getU events (UInt32.toUSize n))
+      (cluster_run_hold _ _ events n cluster_new_hold)
+    rw [cas_run_succ _ _ _ hn] at h1
+    simp only [prop_cluster_histories_apply_every_event]
+    generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
+      (#[] : Array blob_map)) events (n + 1)).2 = all at h1
+    generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
+      (#[] : Array blob_map)) events n).2 = shards at h2
+    by_cases hw : ((CArray.getU events (UInt32.toUSize n)).kind == CAS_WRITE) = true
+    · rw [if_pos hw] at h2
+      simp only [hw]
+      simp [hn, cluster_Read_eq _ _ h1, cluster_Read_eq _ _ h2, blob_equal_self]
+    · rw [if_neg hw] at h2
+      by_cases he : ((CArray.getU events (UInt32.toUSize n)).kind == CAS_EVICT) = true
+      · rw [if_pos he] at h2
+        simp only [hw, he]
+        simp [hn, cluster_Read_eq _ _ h1, cluster_Read_eq _ _ h2, blob_equal_self]
+      · rw [if_neg he] at h2
+        simp only [hw, he]
+        simp [hn, cluster_Read_eq _ _ h1, cluster_Read_eq _ _ h2, blob_equal_self]

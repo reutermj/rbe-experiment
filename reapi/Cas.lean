@@ -38,6 +38,37 @@ bool prop_Write_rejects_wrong_data(blob_map cas, const WriteRequest requests[], 
   return Write<&cas>(requests, n, &response) == RPC_INVALID_ARGUMENT;
 }
 
+-- WriteRequest: "This **must** be set on the first `WriteRequest` of each `Write()` action. If it is
+-- set on subsequent calls, it **must** match the value of the first request."
+-- And of `write_offset`: "this value **must** be set and **must** be equal to the sum of the first
+-- `write_offset` and the sizes of all `data` bundles sent previously on this stream."
+-- And of `finish_write`: "Sending any `WriteRequest`s subsequent to one in which `finish_write` is
+-- `true` will cause an error."
+-- `i` is any message of an upload the server takes for whole. The first `write_offset` is 0, as
+-- uploads cannot be resumed.
+bool prop_whole_uploads_follow_the_rules(const WriteRequest requests[], uint32_t n, uint32_t i) {
+  if (!write_is_whole(requests, n) || i >= n) return true;
+  if (!requests[0].has_resource) return false;
+  if (requests[i].has_resource && !digest_equal(requests[i].resource, requests[0].resource)) {
+    return false;
+  }
+  blob sent = write_data(requests, i);
+  if ((uint64_t)requests[i].write_offset != sent.size) return false;
+  return requests[i].finish_write == (i == n - 1);
+}
+
+-- ByteStream.Write: "The service will not view the resource as `complete` until the client has sent a
+-- `WriteRequest` with `finish_write` set to `true`."
+-- So an upload that breaks the rules above, or stops early, fails, unless the blob is there already.
+bool prop_Write_rejects_uploads_that_are_not_whole(blob_map cas, const WriteRequest requests[], uint32_t n) {
+  if (write_is_whole(requests, n)) return true;
+  blob b = {};
+  if (write_names_blob(requests, n) && read_whole<&cas>(requests[0].resource, &b) == RPC_OK) return true;
+
+  WriteResponse response = {};
+  return Write<&cas>(requests, n, &response) == RPC_INVALID_ARGUMENT;
+}
+
 -- RegisterChunkMapping: "In order to ensure data consistency of the CAS, the server MUST only add
 -- blobs to the CAS after verifying their digests."
 -- So a failed upload has no effect on any blob `x`.
@@ -74,7 +105,7 @@ bool prop_Write_can_be_read(blob_map cas, const WriteRequest requests[], uint32_
 -- `committed_size` is [...] the full size of the uploaded file if this is an uncompressed upload
 -- (regardless of how much data was transmitted by the client)."
 bool prop_Write_of_a_present_blob_succeeds(blob_map cas, const WriteRequest requests[], uint32_t n) {
-  if (n == 0) return true;
+  if (!write_names_blob(requests, n)) return true;
   Digest d = requests[0].resource;
   blob b = {};
   if (read_whole<&cas>(d, &b) != RPC_OK) return true;
@@ -124,6 +155,15 @@ bool prop_Read_starts_at_the_offset(blob_map cas, Digest d, int64_t offset, uint
   return i >= response.data.size || response.data.data[i] == whole.data[(uint64_t)offset + i];
 }
 
+-- ReadRequest: "a negative `read_limit` will cause an error."
+-- A positive limit is allowed, but Bazel never sets one: this model refuses it instead of returning
+-- less than was asked for.
+bool prop_Read_refuses_a_limit(blob_map cas, ReadRequest request) {
+  if (request.read_limit == 0) return true;
+  ReadResponse response = {};
+  return Read<&cas>(request, &response) != RPC_OK;
+}
+
 -- ContentAddressableStorage: "Servers MUST behave as though empty blobs are always available, even
 -- if they have not been uploaded."
 bool prop_empty_blob_is_always_available(blob_map cas) {
@@ -157,23 +197,26 @@ bool witness_one_byte_makes_a_difference(void) {
   return !digest_equal(d, e) && !blob_equal(a, b);
 }
 
--- Two pieces, "a" and "b", make one whole upload of "ab"; out of place, or unfinished, they do not.
+-- The pieces "a", "b" and "c" make one whole upload of "abc". As Bazel does, only the first is named.
 bool witness_uploads_in_pieces(void) {
-  WriteRequest requests[2] = {};
+  WriteRequest requests[3] = {};
+  requests[0].has_resource = true;
+  requests[0].resource.size_bytes = 3;
   requests[0].data.data = malloc(sizeof(uint8_t) * 1);
   requests[0].data.data[0] = 97;
   requests[0].data.size = 1;
+  requests[1].write_offset = 1;
   requests[1].data.data = malloc(sizeof(uint8_t) * 1);
   requests[1].data.data[0] = 98;
   requests[1].data.size = 1;
-  requests[1].write_offset = 1;
-  requests[1].finish_write = true;
-  if (!write_is_whole(requests, 2)) return false;
-  if (write_is_whole(requests, 1)) return false;
-  blob ab = write_data(requests, 2);
-  if (ab.size != 2 || ab.data[0] != 97 || ab.data[1] != 98) return false;
-  requests[1].write_offset = 0;
-  return !write_is_whole(requests, 2);
+  requests[2].write_offset = 2;
+  requests[2].data.data = malloc(sizeof(uint8_t) * 1);
+  requests[2].data.data[0] = 99;
+  requests[2].data.size = 1;
+  requests[2].finish_write = true;
+  if (!write_is_whole(requests, 3)) return false;
+  blob abc = write_data(requests, 3);
+  return abc.size == 3 && abc.data[0] == 97 && abc.data[1] == 98 && abc.data[2] == 99;
 }
 
 -- Only evictions of the blob itself end the promise of `prop_blobs_are_kept`.
@@ -188,17 +231,34 @@ bool witness_other_events_do_not_evict(void) {
   return !cas_events_evict(later, 2, d);
 }
 
--- A history changes the store: one that uploads a blob makes it readable.
-bool prop_histories_change_the_store(blob_map cas, blob b) {
-  Digest d = digest_of(b);
-  cas_event events[1] = {};
-  events[0].kind = CAS_WRITE;
-  events[0].requests = malloc(sizeof(WriteRequest) * 1);
-  events[0].n_requests = 1;
-  events[0].requests[0].resource = d;
-  events[0].requests[0].finish_write = true;
-  events[0].requests[0].data = b;
-  cas_run<&cas>(events, 1);
+-- `digest_matches` compares every byte of the hash (`i` is any of them) and the size.
+bool prop_digest_matches_checks_hash_and_size(Digest d, blob b, uint32_t i) {
+  if (!digest_matches(digest_of(b), b)) return false;
+  if (!digest_matches(d, b) || i >= 32) return true;
+  sha256_hash hash = sha256(b);
+  return d.hash.bytes[i] == hash.bytes[i] && d.size_bytes == (int64_t)b.size;
+}
+
+-- `digests_contain` finds each digest of the list.
+bool prop_digests_contain_each_digest(const Digest digests[], uint32_t n, uint32_t i) {
+  return i >= n || digests_contain(digests, n, digests[i]);
+}
+
+-- A history does all its events: `n + 1` of them do what `n` do and then the last one, to any `d`.
+bool prop_histories_apply_every_event(blob_map cas, const cas_event events[], uint32_t n, Digest d) {
+  if (n == 4294967295) return true; -- no room for one more
+  blob_map all = cas;
+  cas_run<&all>(events, n + 1);
+
+  cas_run<&cas>(events, n);
+  if (events[n].kind == CAS_WRITE) {
+    WriteResponse response = {};
+    Write<&cas>(events[n].requests, events[n].n_requests, &response);
+  } else if (events[n].kind == CAS_EVICT) {
+    cas_evict<&cas>(events[n].evicted);
+  }
+
   blob got = {};
-  return read_whole<&cas>(d, &got) == RPC_OK;
+  blob want = {};
+  return read_whole<&all>(d, &got) == read_whole<&cas>(d, &want) && blob_equal(got, want);
 }

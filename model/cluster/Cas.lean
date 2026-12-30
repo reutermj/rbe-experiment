@@ -26,7 +26,7 @@ rpc_code cluster_Read(const blob_map shards[], ReadRequest request, ReadResponse
 
 -- The first message names the blob, so the shard is known when the upload begins.
 rpc_code cluster_Write(blob_map shards[], const WriteRequest requests[], uint32_t n, WriteResponse *response) {
-  if (n == 0) return RPC_INVALID_ARGUMENT;
+  if (!write_names_blob(requests, n)) return RPC_INVALID_ARGUMENT;
   return Write<&shards[shard_of(requests[0].resource)]>(requests, n, response);
 }
 

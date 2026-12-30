@@ -21,7 +21,7 @@ public section
   cases hs : stored cas (CArray.get requests 0).resource <;>
     by_cases hw : write_is_whole requests n = true <;>
     by_cases hd : (CArray.get requests 0).resource = digest_of (write_data requests n) <;>
-    by_cases hn : n = 0 <;>
+    by_cases hn : write_names_blob requests n = true <;>
     simp [prop_Write_rejects_wrong_data, Write_eq, read_whole_eq, digest_matches_eq, hs, hw, hd, hn,
       RPC_OK, RPC_NOT_FOUND]
 
@@ -41,7 +41,7 @@ public section
   | none =>
     by_cases hw : write_is_whole requests n = true
     · by_cases hd : (CArray.get requests 0).resource = digest_of (write_data requests n)
-      · have hn : n ≠ 0 := write_is_whole_pos hw
+      · have hn := (write_is_whole_ok requests n hw).1
         have hp := stored_put cas _ (CArray.get requests 0).resource (write_data requests n) hs
         have hc : (CArray.get requests 0).resource.size_bytes =
           (write_data requests n).size.toInt64 := by rw [hd]; rfl
@@ -52,7 +52,7 @@ public section
 
 #property prop_Write_of_a_present_blob_succeeds by
   intro cas S _ requests n
-  cases hs : stored cas (CArray.get requests 0).resource <;> by_cases hn : n = 0 <;>
+  cases hs : stored cas (CArray.get requests 0).resource <;> by_cases hn : write_names_blob requests n = true <;>
     simp [prop_Write_of_a_present_blob_succeeds, Write_eq, read_whole_eq, hs, hn, RPC_OK,
       RPC_NOT_FOUND]
 
@@ -120,21 +120,59 @@ public section
   simp only [prop_evicted_blobs_are_gone, digest_equal_eq, read_whole_eq]
   by_cases h : d = digest_of empty_blob <;> simp [h, stored, cas_evict, blob_map_remove]
 
-#property prop_histories_change_the_store by
-  intro cas b
-  let r : WriteRequest := { (default : WriteRequest) with
-    resource := digest_of b, finish_write := true, data := b }
-  let e : cas_event := { (default : cas_event) with
-    kind := CAS_WRITE, requests := #[r], n_requests := 1 }
-  have h : (stored (cas_run cas #[e] 1).2 (digest_of b)).isSome = true := by
-    rw [cas_run_eq]
-    show (stored (Write cas #[r] 1 default).2.1 (digest_of b)).isSome = true
-    exact Write_one_stored cas r rfl rfl rfl
-  have h' : prop_histories_change_the_store cas b =
-      ((read_whole (cas_run cas #[e] 1).2 (digest_of b) default).1 == RPC_OK) := rfl
-  rw [h', read_whole_eq]
-  obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp h
-  simp [hx]
+#property prop_histories_apply_every_event by
+  intro cas S _ events n d
+  by_cases hn : n = 4294967295
+  · simp [prop_histories_apply_every_event, hn]
+  · simp only [prop_histories_apply_every_event, cas_run_succ _ _ _ hn]
+    generalize (cas_run cas events n).2 = c
+    by_cases h1 : ((CArray.getU events (UInt32.toUSize n)).kind == CAS_WRITE) = true
+    · simp only [cas_step, h1]
+      simp [hn, blob_equal_self]
+    · by_cases h2 : ((CArray.getU events (UInt32.toUSize n)).kind == CAS_EVICT) = true <;>
+        simp only [cas_step, h1, h2] <;> simp [hn, blob_equal_self]
+
+#property prop_digest_matches_checks_hash_and_size by
+  intro d b i
+  simp only [prop_digest_matches_checks_hash_and_size, digest_matches_eq]
+  by_cases h : d = digest_of b
+  · simp [h, digest_of, CStyle.CCast.cast]
+  · simp [h]
+
+#property prop_digests_contain_each_digest by
+  intro S _ digests n i
+  simp only [prop_digests_contain_each_digest]
+  by_cases h : i < n
+  · have := (digests_contain_iff digests n (CArray.getU digests (UInt32.toUSize i))).mpr ⟨i, h, rfl⟩
+    simp [this, h]
+  · simp [UInt32.not_lt.mp h]
+
+#property prop_Read_refuses_a_limit by
+  intro cas request
+  by_cases h : request.read_limit = 0 <;>
+    simp [prop_Read_refuses_a_limit, Read_eq, h, int64_zero, RPC_OK, RPC_UNIMPLEMENTED]
+
+#property prop_whole_uploads_follow_the_rules by
+  intro S _ requests n i
+  by_cases hw : write_is_whole requests n = true
+  · by_cases hi : i < n
+    · obtain ⟨hn, hall⟩ := write_is_whole_ok requests n hw
+      obtain ⟨h1, h2, h3⟩ := hall i hi
+      have h0 : (CArray.get requests 0).has_resource = true := by
+        simp [write_names_blob] at hn
+        exact hn.2
+      simp only [prop_whole_uploads_follow_the_rules, write_data_eq]
+      simp [hw, h0, UInt32.not_le.mpr hi, h2, h3, digest_equal_eq, CStyle.CCast.cast]
+      split <;> simp_all
+    · simp [prop_whole_uploads_follow_the_rules, UInt32.not_lt.mp hi]
+  · simp [prop_whole_uploads_follow_the_rules, hw]
+
+#property prop_Write_rejects_uploads_that_are_not_whole by
+  intro cas S _ requests n
+  cases hs : stored cas (CArray.get requests 0).resource <;>
+    by_cases hw : write_is_whole requests n = true <;>
+    by_cases hn : write_names_blob requests n = true <;>
+    simp [prop_Write_rejects_uploads_that_are_not_whole, Write_eq, read_whole_eq, hs, hw, hn]
 
 set_option maxRecDepth 100000 in
 #witness witness_one_byte_makes_a_difference

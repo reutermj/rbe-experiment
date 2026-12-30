@@ -24,7 +24,9 @@ typedef lean struct {
   blob data;
 } ReadResponse;
 
+-- Bazel names the blob in the first message alone.
 typedef lean struct {
+  bool has_resource; -- whether `resource_name` is set
   Digest resource;
   int64_t write_offset;
   bool finish_write;
@@ -47,17 +49,25 @@ export rpc_code Read<const blob_map *cas>(ReadRequest request, ReadResponse *res
   return RPC_OK;
 }
 
+-- Whether the first message names a blob. Without a name there is nothing to write to.
+bool write_names_blob(const WriteRequest requests[], uint32_t n) {
+  return n > 0 && requests[0].has_resource;
+}
+
 -- Whether the messages are one whole upload: of one blob, each piece right after the one before,
 -- and finished by the last message alone.
 bool write_is_whole(const WriteRequest requests[], uint32_t n) {
+  if (!write_names_blob(requests, n)) return false;
   uint64_t offset = 0;
   for (uint32_t i = 0; i < n; i += 1) {
-    if (!digest_equal(requests[i].resource, requests[0].resource)) return false;
+    if (requests[i].has_resource && !digest_equal(requests[i].resource, requests[0].resource)) {
+      return false;
+    }
     if ((uint64_t)requests[i].write_offset != offset) return false;
     if (requests[i].finish_write != (i == n - 1)) return false;
     offset += requests[i].data.size;
   }
-  return n > 0;
+  return true;
 }
 
 -- The pieces put together.
@@ -71,7 +81,7 @@ blob write_data(const WriteRequest requests[], uint32_t n) {
 
 -- `requests` are the `n` messages the client streamed.
 export rpc_code Write<blob_map *cas>(const WriteRequest requests[], uint32_t n, WriteResponse *response) {
-  if (n == 0) return RPC_INVALID_ARGUMENT;
+  if (!write_names_blob(requests, n)) return RPC_INVALID_ARGUMENT;
   Digest d = requests[0].resource;
   if (cas_has<cas>(d)) {
     response->committed_size = d.size_bytes;

@@ -472,14 +472,14 @@ theorem read_whole_eq (cas : blob_map) (d : Digest) (x : blob) :
 theorem Write_eq {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n : uint32_t)
     (out : WriteResponse) :
     Write cas rs n out =
-      if n = 0 then (RPC_INVALID_ARGUMENT, cas, out) else
+      if write_names_blob rs n = false then (RPC_INVALID_ARGUMENT, cas, out) else
       if (stored cas (CArray.get rs 0).resource).isSome then
         (RPC_OK, cas, out.modify_committed_size fun _ => (CArray.get rs 0).resource.size_bytes) else
       if write_is_whole rs n = true ∧ (CArray.get rs 0).resource = digest_of (write_data rs n) then
         (RPC_OK, blob_map_put cas (CArray.get rs 0).resource (write_data rs n),
           out.modify_committed_size fun _ => (CArray.get rs 0).resource.size_bytes)
       else (RPC_INVALID_ARGUMENT, cas, out) := by
-  by_cases h0 : n = 0
+  by_cases h0 : write_names_blob rs n = false
   · simp [Write, h0]
   · by_cases h1 : (stored cas (CArray.get rs 0).resource).isSome = true
     · simp [Write, h0, h1, cas_has_eq]
@@ -487,20 +487,6 @@ theorem Write_eq {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n
         by_cases h3 : (CArray.get rs 0).resource = digest_of (write_data rs n) <;>
         simp [Write, h0, h1, h2, h3, cas_has_eq, digest_matches_eq] <;>
         simp_all
-
-theorem write_is_whole_pos {S : Type} [CArray S WriteRequest] {rs : S} {n : uint32_t}
-    (h : write_is_whole rs n = true) : n ≠ 0 := by
-  rintro rfl
-  revert h
-  generalize h : write_is_whole rs 0 = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (0 - s.2.2.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none⌝
-    | .inr s => ⌜s.1 = none⌝
-  simp_all
 
 theorem stored_put (cas : blob_map) (d x : Digest) (b : blob) (h : stored cas d = none) :
     stored (blob_map_put cas d b) x = if x = d then some b else stored cas x := by
@@ -544,131 +530,113 @@ theorem digest_of_drop (b : blob) : digest_of (blob_drop b 0) = digest_of b := b
   obtain ⟨hs, hd⟩ := blob_drop_zero b
   exact digest_of_congr hs fun i hi => hd i (hs ▸ hi)
 
-/-! An upload in one message. -/
+/-! Uploads. -/
 
-theorem one_u32 (i : UInt32) : i < 1 ↔ i = 0 := by
-  rw [UInt32.lt_iff_toNat_lt, ← UInt32.toNat_inj]
-  simp
-
-theorem blob_append_empty (b : blob) : (blob_append default b).size = b.size ∧
-    ∀ i : UInt64, i < b.size →
-      CArray.get (blob_append default b).data i.toNat = CArray.get b.data i.toNat := by
-  have h0 : (default : blob).size = 0 := rfl
-  generalize h : blob_append default b = r
+theorem blob_append_size (a b : blob) : (blob_append a b).size = a.size + b.size := by
+  generalize h : blob_append a b = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
-  | inv1 => fun s => ULift.up (b.size.toNat - s.2.toNat)
+  | inv1 => fun s => ULift.up ((a.size + b.size).toNat - s.2.toNat)
   | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1.size = b.size ∧ s.1.data.size = b.size.toNat ∧ s.2 ≤ b.size ∧
-        ∀ i : UInt64, i < s.2 → CArray.get s.1.data i.toNat = CArray.get b.data i.toNat⌝
-    | .inr s => ⌜s.1.size = b.size ∧
-        ∀ i : UInt64, i < b.size → CArray.get s.1.data i.toNat = CArray.get b.data i.toNat⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
+    | .inl s => ⌜s.1.size = a.size + b.size⌝
+    | .inr s => ⌜s.1.size = a.size + b.size⌝
+  simp only [WhileVariant.eval] at *
   case vc1 =>
     rename_i s _ _ i hi _ _ hinv
-    simp +zetaDelta only [decide_eq_true_eq] at hi
-    obtain ⟨hv, hsz, hds, hle, hget⟩ := hinv
-    rw [hsz] at hi
-    obtain ⟨hsum, hle'⟩ := succ_u64 hi
+    obtain ⟨hv, hsz⟩ := hinv
+    simp +zetaDelta only [decide_eq_true_eq, hsz] at hi
+    obtain ⟨hsum, -⟩ := succ_u64 hi
     have hi' := UInt64.lt_iff_toNat_lt.mp hi
-    refine ⟨_, rfl, ?_, ?_, ?_, hle', fun j hj => ?_⟩
-    · simp +zetaDelta [hsum] at hv ⊢
-      omega
-    · simpa +zetaDelta using hsz
-    · simpa +zetaDelta [bytes_size_modify] using hds
-    · have hj' : j.toNat < s.1.data.size := by
-        have := UInt64.lt_iff_toNat_lt.mp hj
-        rw [hsum] at this
-        omega
-      simp +zetaDelta only [blob_data_data]
-      rw [bytes_get_modify _ _ _ _ hj']
-      rcases lt_succ_u64 hi hj with h | h
-      · have := UInt64.lt_iff_toNat_lt.mp h
-        rw [if_neg (by simp; omega)]
-        exact hget j h
-      · subst h
-        simp [h0]
+    refine ⟨_, rfl, ?_, by simpa +zetaDelta using hsz⟩
+    simp +zetaDelta [hsum, -UInt64.toNat_add] at hv ⊢
+    omega
   case vc4 =>
-    rename_i s _ _ i hi hinv
-    simp +zetaDelta only [decide_eq_true_eq] at hi
-    obtain ⟨hv, hsz, hds, hle, hget⟩ := hinv
-    rw [hsz, UInt64.not_lt] at hi
-    exact ⟨hsz, fun j hj => hget j (UInt64.lt_of_lt_of_le hj hi)⟩
-  case vc5 =>
-    refine ⟨by simp +zetaDelta [h0], ?_, by simp [UInt64.le_iff_toNat_le],
-      fun j hj => absurd hj (by simp)⟩
-    simp +zetaDelta only [blob_data_data, blob_size_size, h0, UInt64.zero_add]
-    exact bytes_size_zeros _
-
-theorem write_is_whole_one (r : WriteRequest) (ho : r.write_offset = 0)
-    (hf : r.finish_write = true) : write_is_whole #[r] 1 = true := by
-  generalize h : write_is_whole #[r] 1 = x
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (1 - s.2.2.2.toNat)
-  | inv2 => ⇓ r' => match r' with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = #[r] ∧ (s.2.2.2 = 0 → s.2.2.1 = 0)⌝
-    | .inr s => ⌜s.1 = none⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 | vc2 | vc3 =>
     rename_i hinv
-    obtain ⟨-, -, hrs, ho'⟩ := hinv
-    simp_all +zetaDelta [show (0 : Int64).toUInt64 = 0 from rfl, digest_equal_eq, CArray.getU, CArray.get, CStyle.CCast.cast]
-  case vc4 =>
-    rename_i s _ _ _ _ _ i hi _ _ _ _ _ _ hinv
-    simp +zetaDelta only [decide_eq_true_eq, one_u32] at hi
-    refine ⟨_, rfl, ?_, trivial, hinv.2.2.1, ?_⟩
-    · have := hinv.1
-      simp +zetaDelta [hi] at this ⊢
-      omega
-    · simp +zetaDelta [hi]
-  case vc9 => simp_all
+    exact hinv.2
 
-theorem write_data_one (r : WriteRequest) :
-    write_data #[r] 1 = blob_append default r.data := by
-  generalize h : write_data #[r] 1 = x
+/-- The pieces of the first `k` messages. -/
+def data_after {S : Type} [CArray S WriteRequest] (rs : S) : Nat → blob
+  | 0 => default
+  | k + 1 => blob_append (data_after rs k) (CArray.getU rs (UInt32.toUSize (UInt32.ofNat k))).data
+
+theorem write_data_eq {S : Type} [CArray S WriteRequest] (rs : S) (n : uint32_t) :
+    write_data rs n = data_after rs n.toNat := by
+  generalize h : write_data rs n = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
-  | inv1 => fun s => ULift.up (1 - s.2.2.toNat)
-  | inv2 => ⇓ r' => match r' with
-    | .inl s => ⌜s.1 = #[r] ∧ ((s.2.2 = 0 ∧ s.2.1 = default) ∨
-        (s.2.2 = 1 ∧ s.2.1 = blob_append default r.data))⌝
-    | .inr s => ⌜s.2.1 = blob_append default r.data⌝
+  | inv1 => fun s => ULift.up (n.toNat - s.2.2.toNat)
+  | inv2 => ⇓ r => match r with
+    | .inl s => ⌜s.1 = rs ∧ s.2.1 = data_after rs s.2.2.toNat ∧ s.2.2 ≤ n⌝
+    | .inr s => ⌜s.2.1 = data_after rs n.toNat⌝
   all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 =>
     rename_i s _ _ _ _ i hi _ _ hinv
-    simp +zetaDelta only [decide_eq_true_eq, one_u32] at hi
-    obtain ⟨hv, hrs, h | h⟩ := hinv
-    · refine ⟨_, rfl, ?_, hrs, .inr ?_⟩
-      · simp +zetaDelta [hi] at hv ⊢
-        omega
-      · simp +zetaDelta [hi, h.2, hrs, CArray.getU]
-    · simp [h.1] at hi
+    simp +zetaDelta only [decide_eq_true_eq] at hi
+    obtain ⟨hv, hrs, hb, -⟩ := hinv
+    obtain ⟨hsum, hle⟩ := succ_u32 hi
+    have hi' := UInt32.lt_iff_toNat_lt.mp hi
+    refine ⟨_, rfl, ?_, hrs, ?_, hle⟩
+    · simp +zetaDelta [hsum] at hv ⊢
+      omega
+    · simp +zetaDelta only [hsum, data_after, hrs, hb, UInt32.ofNat_toNat]
   case vc4 =>
-    rename_i hi hinv
-    simp +zetaDelta only [decide_eq_true_eq, one_u32] at hi
-    rcases hinv.2.2 with h | h
-    · exact absurd h.1 hi
-    · exact h.2
-  case vc5 => exact ⟨trivial, .inl trivial⟩
+    rename_i s _ _ _ _ i hi hinv
+    simp +zetaDelta only [decide_eq_true_eq, UInt32.not_lt] at hi
+    rw [← UInt32.le_antisymm hinv.2.2.2 hi]
+    exact hinv.2.2.1
+  case vc5 => exact ⟨trivial, rfl, by simp [UInt32.le_iff_toNat_le]⟩
 
-theorem Write_one_stored (cas : blob_map) (r : WriteRequest) (hd : r.resource = digest_of r.data)
-    (ho : r.write_offset = 0) (hf : r.finish_write = true) :
-    (stored (Write cas #[r] 1 default).2.1 r.resource).isSome = true := by
-  have hg : CArray.get #[r] 0 = r := rfl
-  have h1 : ¬(1 : uint32_t) = 0 := by decide
-  have hdata : r.resource = digest_of (write_data #[r] 1) := by
-    obtain ⟨hs, hb⟩ := blob_append_empty r.data
-    rw [write_data_one, hd]
-    exact (digest_of_congr hs fun i hi => hb i (hs ▸ hi)).symm
-  rw [Write_eq, hg, if_neg h1]
-  by_cases h : (stored cas r.resource).isSome = true
-  · rw [if_pos h]; exact h
-  · rw [if_neg h, if_pos ⟨write_is_whole_one r ho hf, hdata⟩, stored_put _ _ _ _ (by simpa using h)]
-    simp
+/-- What message `i` of a whole upload of `n` messages looks like. -/
+def message_ok {S : Type} [CArray S WriteRequest] (rs : S) (n i : uint32_t) : Prop :=
+  let r := CArray.getU rs (UInt32.toUSize i)
+  (r.has_resource = true → r.resource = (CArray.get rs 0).resource) ∧
+    r.write_offset.toUInt64 = (data_after rs i.toNat).size ∧ r.finish_write = (i == n - 1)
+
+theorem write_is_whole_ok {S : Type} [CArray S WriteRequest] (rs : S) (n : uint32_t) :
+    write_is_whole rs n = true → write_names_blob rs n = true ∧ ∀ i, i < n → message_ok rs n i := by
+  generalize h : write_is_whole rs n = r
+  apply Id.of_wp_run_eq h
+  mvcgen
+  invariants
+  | inv1 => fun s => ULift.up (n.toNat - s.2.2.2.toNat)
+  | inv2 => ⇓ r => match r with
+    | .inl s => ⌜s.1 = none ∧ s.2.1 = rs ∧ s.2.2.1 = (data_after rs s.2.2.2.toNat).size ∧
+        ∀ i, i < s.2.2.2 → message_ok rs n i⌝
+    | .inr s => ⌜s.1 = some false ∨ (s.1 = none ∧ ∀ i, i < n → message_ok rs n i)⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
+  case vc1 => simp
+  case vc5 | vc9 =>
+    rename_i s _ _ _ _ _ i hi _ _ _ _ hname hoff hfin hinv
+    simp +zetaDelta only [decide_eq_true_eq] at hi
+    obtain ⟨hv, -, hrs, ho, hall⟩ := hinv
+    obtain ⟨hsum, -⟩ := succ_u32 hi
+    have hi' := UInt32.lt_iff_toNat_lt.mp hi
+    refine ⟨_, rfl, ?_, trivial, hrs, ?_, fun j hj => ?_⟩
+    · simp +zetaDelta [hsum] at hv ⊢
+      omega
+    · simp +zetaDelta only [hsum, data_after, hrs, ho, UInt32.ofNat_toNat, blob_append_size]
+    · rcases lt_succ_u32 hi hj with h | h
+      · exact hall j h
+      · subst h
+        refine ⟨?_, ?_, ?_⟩ <;> rw [← hrs] <;>
+          simp_all +zetaDelta [digest_equal_eq, CStyle.CCast.cast]
+  case vc12 =>
+    rename_i hi hinv
+    simp +zetaDelta only [decide_eq_true_eq, UInt32.not_lt] at hi
+    exact .inr ⟨trivial, fun j hj => hinv.2.2.2.2 j (UInt32.lt_of_lt_of_le hj hi)⟩
+  case vc13 => exact ⟨trivial, trivial, rfl, fun j hj => absurd hj (by simp)⟩
+  case vc14 =>
+    rename_i x hx hinv
+    rcases hinv with h1 | ⟨h1, -⟩ <;> rw [h1] at hx <;> simp at hx
+    simp [← hx]
+  case vc15 =>
+    rename_i hn _ hx hinv
+    rcases hinv with h1 | ⟨-, h2⟩
+    · simp [h1] at hx
+    · exact ⟨by simpa +zetaDelta using hn, h2⟩
+  all_goals exact .inl trivial
 
 /-! Histories. -/
 
@@ -740,6 +708,17 @@ theorem cas_run_induct {S : Type} [CArray S cas_event] (P : blob_map → Prop) (
     refine hstep _ _ (UInt32.lt_iff_toNat_lt.mpr ?_) (ih (by omega))
     rw [UInt32.toNat_ofNat_of_lt' (by have : UInt32.size = 4294967296 := rfl; omega)]
     omega
+
+theorem cas_run_succ {S : Type} [CArray S cas_event] (cas : blob_map) (events : S) (n : uint32_t)
+    (hn : n ≠ 4294967295) : (cas_run cas events (n + 1)).2 =
+      cas_step (cas_run cas events n).2 (CArray.getU events (UInt32.toUSize n)) := by
+  have h : (n + 1).toNat = n.toNat + 1 := by
+    have h1 := UInt32.toNat_lt n
+    have h2 : n.toNat ≠ 4294967295 := fun h => hn (UInt32.toNat_inj.mp h)
+    rw [UInt32.toNat_add]
+    simp
+    omega
+  rw [cas_run_eq, cas_run_eq, h, cas_after, UInt32.ofNat_toNat]
 
 theorem cas_events_evict_eq_false {S : Type} [CArray S cas_event] (events : S) (n : uint32_t)
     (d : Digest) : cas_events_evict events n d = false →

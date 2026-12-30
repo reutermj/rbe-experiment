@@ -52,14 +52,16 @@ still satisfies every property. Consider at least:
 - a function that applies a history of events, such as `cas_run`, but ignores them;
 - values the C types allow and nobody means, such as an enum that is none of its names.
 
-Then try the most promising ones: edit the model or helper, run `./bazel test -k //...`, read what
-fails, and undo the edit. Emptying a function may leave it with an unused or unchanged argument that
+Then try the most promising ones: edit the model or helper, see what fails, and undo the edit.
+`lake build` answers in seconds; a failed module keeps the ones that import it from building, so it
+often shows only a broken lemma. Emptying a function may leave it with an unused or unchanged argument that
 cstyle-lean rejects: keep a write that never happens, such as `if (false) *cas = cas_new();`.
 
 A proof that fails shows only that the proof depended on the code. To tell which it is:
 
 - **Caught**: the property itself is false of the bad server. Give arguments for which it returns
-  `false`, and run it on them in a witness.
+  `false`, and run it on them with `#eval`, which is fast even where hashes are computed. The scratch
+  file starts with `module`, and reaches the properties with `meta import all reapi.Cas`.
 - **Not caught**: every property is still true. Adapt the proofs and their helpers to the bad server
   until the build passes. If that takes too long, say why you believe it, and that it is not shown.
 
@@ -69,6 +71,8 @@ A proof that fails shows only that the proof depended on the code. To tell which
 - Each changed module is in `checks/Checks.lean`, in the imports and in `#check_api`, and each
   property's name starts with `prop_`.
 - Each Lean definition the C relies on means what its comment says.
+- Does the model accept what Bazel sends, and answer what Bazel expects? Read the client code in
+  https://github.com/bazelbuild/bazel, under `src/main/java/com/google/devtools/build/lib/remote`.
 - Which MUSTs in the API text for the RPCs under review does no property cover? Also name anything
   the model leaves out that these properties depend on.
 
