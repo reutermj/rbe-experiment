@@ -27,13 +27,17 @@ theorem Names.good_empty : ({} : Names).Good := ⟨by simp, by simp, by simp⟩
 theorem Names.Keeps.trans {a b c : Names} {p : UInt32 → Prop} (h : a.Keeps b p) (h' : b.Keeps c p) : a.Keeps c p :=
   fun s x hx ha => h' s x hx (h s x hx ha)
 
+theorem Names.only_iff (n : Names) (used : List UInt32) (s : String) (x : UInt32) :
+    (n.only used).numbers[s]? = some x ↔ n.numbers[s]? = some x ∧ x ∈ used := by
+  simp only [Names.only, Std.HashMap.getElem?_filter', Option.filter_eq_some_iff]
+  refine and_congr_right fun _ => ?_
+  rw [Std.HashSet.contains_ofList, List.contains_iff_mem]
+
+theorem Names.only_next (n : Names) (used : List UInt32) : (n.only used).next = n.next := by simp only [Names.only]
+
 theorem Names.Good.only {n : Names} (h : n.Good) (used : List UInt32) :
     (n.only used).Good ∧ n.Keeps (n.only used) (· ∈ used) := by
-  have he (s : String) (x : UInt32) :
-      (n.only used).numbers[s]? = some x ↔ n.numbers[s]? = some x ∧ x ∈ used := by
-    simp only [Names.only, Std.HashMap.getElem?_filter', Option.filter_eq_some_iff]
-    refine and_congr_right fun _ => ?_
-    rw [Std.HashSet.contains_ofList, List.contains_iff_mem]
+  have he := n.only_iff used
   exact ⟨⟨fun a b x ha hb => h.apart a b x ((he _ _).mp ha).1 ((he _ _).mp hb).1,
     fun a x ha => h.below a x ((he _ _).mp ha).1, h.next⟩, fun s x hx hs => (he _ _).mpr ⟨hs, hx⟩⟩
 
@@ -82,24 +86,26 @@ theorem Mono.bind {has : UInt32 → Prop} {act : StateT Names (Except String) α
   obtain ⟨a, n, -, hr⟩ := bind_ok.mp hr
   exact hf a _ _ _ hr
 
+theorem run_number (s : String) (m : Names) : Names.number s m = match m.numbers[s]? with
+    | some n => .ok (n, m)
+    | none => if m.numbers.size ≥ maxNames || m.next ≥ UInt32.size
+      then .error s!"there are more than {maxNames} names of kinds and types"
+      else .ok (m.next.toUInt32, { numbers := m.numbers.insert s m.next.toUInt32, next := m.next + 1 }) := by
+  have run (g : Names → StateT Names (Except String) UInt32) : (get >>= g) m = g m m := rfl
+  unfold Names.number
+  rw [run]
+  cases m.numbers[s]? with
+  | some n => rfl
+  | none =>
+    dsimp only
+    rw [run, run]
+    split
+    · rfl
+    · rfl
+
 theorem fine_number (s : String) : Fine (Names.number s) (fun x n => x = n) := by
   intro names n names' hr hn
-  have run (m : Names) : Names.number s m = match m.numbers[s]? with
-      | some n => .ok (n, m)
-      | none => if m.numbers.size ≥ maxNames || m.next ≥ UInt32.size
-        then .error s!"there are more than {maxNames} names of kinds and types"
-        else .ok (m.next.toUInt32, { numbers := m.numbers.insert s m.next.toUInt32, next := m.next + 1 }) := by
-    have run (g : Names → StateT Names (Except String) UInt32) : (get >>= g) m = g m m := rfl
-    unfold Names.number
-    rw [run]
-    cases m.numbers[s]? with
-    | some n => rfl
-    | none =>
-      dsimp only
-      rw [run, run]
-      split
-      · rfl
-      · rfl
+  have run := run_number s
   rw [run] at hr
   split at hr
   · rename_i n' h
@@ -249,5 +255,150 @@ theorem fine_shape (items : List Item) : Fine (shapeOf items) (fun x s => x ∈ 
 theorem Fine.again {act : StateT Names (Except String) α} {has : UInt32 → α → Prop} (h : Fine act has) {a : α}
     {n m : Names} (ha : act n = .ok (a, n)) (hn : n.Good) (hm : n.Keeps m (has · a)) : act m = .ok (a, m) :=
   (h _ _ _ ha hn).2.2 m hm
+
+/-! ## Room for names -/
+
+/-- What turns these names into numbers. It fails only if there are too many, with those that are there, or if too many
+ever got a number; and never if it has no new ones. -/
+@[expose] def Takes (act : StateT Names (Except String) α) (l : List String) : Prop := ∀ names, match act names with
+  | .ok (_, now) => (∀ s, s ∈ now.numbers ↔ s ∈ names.numbers ∨ s ∈ l) ∧
+    now.next + names.numbers.size = names.next + now.numbers.size
+  | .error _ => ∃ all : List String, all.Nodup ∧ (∀ s ∈ names.numbers, s ∈ all) ∧
+    (∀ s ∈ all, s ∈ names.numbers ∨ s ∈ l) ∧ (∃ s ∈ l, s ∉ names.numbers) ∧
+    (maxNames < all.length ∨ UInt32.size + names.numbers.size ≤ names.next + all.length)
+
+theorem size_le {a b : Std.HashMap String UInt32} (h : ∀ s, s ∈ a → s ∈ b) : a.size ≤ b.size := by
+  rw [← a.length_keys, ← b.length_keys]
+  have hn : a.keys.Nodup := by simpa [List.Nodup] using a.distinct_keys
+  exact hn.length_le_of_subset fun s hs => Std.HashMap.mem_keys.mpr (h s (Std.HashMap.mem_keys.mp hs))
+
+/-- If there are more names than before, then one is new. -/
+theorem new_name {a b : Std.HashMap String UInt32} {l : List String} (h : ∀ s, s ∈ b ↔ s ∈ a ∨ s ∈ l)
+    (hs : a.size < b.size) : ∃ s ∈ l, s ∉ a := by
+  refine Classical.byContradiction fun hn => Nat.not_le_of_lt hs (size_le fun s hb => ?_)
+  exact ((h s).mp hb).elim (fun h => h) fun hl => Classical.byContradiction fun ha => hn ⟨s, hl, ha⟩
+
+theorem takes_pure {a : α} : Takes (pure a) [] := fun _ => ⟨fun _ => by simp, rfl⟩
+
+theorem Takes.bind {act : StateT Names (Except String) α} {f : α → StateT Names (Except String) β} {l l' : List String}
+    (h : Takes act l) (h' : ∀ a, Takes (f a) l') : Takes (act >>= f) (l ++ l') := by
+  intro names
+  have h1 := h names
+  rw [show (act >>= f) names = Except.bind (act names) (fun p => f p.1 p.2) from rfl]
+  cases ha : act names with
+  | error e =>
+    rw [ha] at h1
+    obtain ⟨all, a0, a1, a2, ⟨x, hx, a3⟩, a4⟩ := h1
+    exact ⟨all, a0, a1, fun s hs => (a2 s hs).imp_right (List.mem_append_left _), ⟨x, List.mem_append_left _ hx, a3⟩, a4⟩
+  | ok p =>
+    obtain ⟨a, mid⟩ := p
+    rw [ha] at h1
+    obtain ⟨h1, n1⟩ := h1
+    have h2 := h' a mid
+    simp only [Except.bind]
+    cases hb : f a mid with
+    | error e =>
+      rw [hb] at h2
+      obtain ⟨all, a0, a1, a2, ⟨x, hx, a3⟩, a4⟩ := h2
+      refine ⟨all, a0, fun s hs => a1 s ((h1 s).mpr (.inl hs)), fun s hs => ?_,
+        ⟨x, List.mem_append_right _ hx, fun h => a3 ((h1 x).mpr (.inl h))⟩, a4.imp_right fun h => by omega⟩
+      rcases a2 s hs with hs | hs
+      · exact ((h1 s).mp hs).imp_right (List.mem_append_left _)
+      · exact .inr (List.mem_append_right _ hs)
+    | ok q =>
+      obtain ⟨b, now⟩ := q
+      rw [hb] at h2
+      obtain ⟨h2, n2⟩ := h2
+      refine ⟨fun s => ?_, by omega⟩
+      rw [h2, h1, List.mem_append, or_assoc]
+
+theorem Takes.congr {act : StateT Names (Except String) α} {l l' : List String} (h : Takes act l)
+    (hl : ∀ s, s ∈ l ↔ s ∈ l') : Takes act l' := by
+  intro names
+  have := h names
+  simpa only [hl] using this
+
+theorem takes_number (s : String) : Takes (Names.number s) [s] := by
+  intro names
+  rw [run_number]
+  cases hs : names.numbers[s]? with
+  | some n =>
+    have : s ∈ names.numbers := by rw [Std.HashMap.mem_iff_isSome_getElem?, hs]; rfl
+    exact ⟨fun t => ⟨.inl, fun h => h.elim (fun h => h) fun h => List.mem_singleton.mp h ▸ this⟩, rfl⟩
+  | none =>
+    have hn : s ∉ names.numbers := by rw [Std.HashMap.mem_iff_isSome_getElem?, hs]; simp
+    dsimp only
+    by_cases hc : (names.numbers.size ≥ maxNames || names.next ≥ UInt32.size) = true
+    · rw [if_pos hc]
+      have hl : (s :: names.numbers.keys).length = names.numbers.size + 1 := by simp
+      refine ⟨s :: names.numbers.keys, List.nodup_cons.mpr ⟨fun h => hn (Std.HashMap.mem_keys.mp h),
+          by simpa [List.Nodup] using names.numbers.distinct_keys⟩,
+        fun t ht => .tail _ (Std.HashMap.mem_keys.mpr ht), fun t ht => ?_, ⟨s, .head _, hn⟩, ?_⟩
+      · rcases List.mem_cons.mp ht with rfl | ht
+        · exact .inr (.head _)
+        · exact .inl (Std.HashMap.mem_keys.mp ht)
+      · rw [hl]
+        simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+        omega
+    · rw [if_neg hc]
+      refine ⟨fun t => ?_, ?_⟩
+      · simp only [Std.HashMap.mem_insert, beq_iff_eq, List.mem_singleton]
+        rw [or_comm, eq_comm]
+      · simp only [Std.HashMap.size_insert, hn, if_false]; omega
+
+theorem Takes.mapM {f : α → StateT Names (Except String) β} {l : α → List String} (hf : ∀ a, Takes (f a) (l a))
+    (as : List α) : Takes (as.mapM f) (as.flatMap l) := by
+  induction as with
+  | nil => rw [List.mapM_nil]; exact takes_pure
+  | cons a as ih =>
+    rw [List.mapM_cons]
+    exact ((hf a).bind fun _ => ih.bind fun _ => takes_pure).congr fun s => by simp
+
+theorem Takes.fold {f : β → α → StateT Names (Except String) β} {l : α → List String} (as : List α)
+    (hf : ∀ b, ∀ a ∈ as, Takes (f b a) (l a)) : ∀ b, Takes (as.foldlM f b) (as.flatMap l) := by
+  induction as with
+  | nil => exact fun _ => takes_pure
+  | cons a as ih =>
+    intro b
+    rw [List.foldlM_cons, List.flatMap_cons]
+    exact (hf b a (.head _)).bind (ih fun b a ha => hf b a (.tail _ ha))
+
+theorem takes_request (a : Asked) : Takes a.request a.names := by
+  unfold Asked.request
+  have type (t : Option String) : Takes (match t with | none => pure WHOLE_WORKER | some t => Names.number t) t.toList := by
+    cases t with
+    | none => exact takes_pure
+    | some t => exact takes_number t
+  refine Takes.congr (.bind (.mapM (l := fun p : Part => (p.demands.filter (·.1 != 0)).map (·.2) ++ p.type.toList)
+    (fun p => ?_) _) (l' := a.within.toList) fun ps => ?_) fun s => Iff.rfl
+  · refine Takes.congr (.bind (.mapM (l := fun d : Nat × String => [d.2]) (fun d => ?_) _) (l' := p.type.toList)
+      fun ds => ?_) fun s => by simp only [List.mem_append, List.mem_flatMap, List.mem_map, List.mem_singleton, eq_comm]
+    · exact ((takes_number d.2).bind fun _ => takes_pure).congr fun s => by simp
+    · exact ((type p.type).bind fun _ => takes_pure).congr fun s => by simp
+  · exact ((type a.within).bind fun _ => takes_pure).congr fun s => by simp
+
+theorem takes_add (item : Item) (parent : UInt32) (shape : worker_shape) : Takes (item.add parent shape) item.names := by
+  unfold Item.add Item.names
+  split
+  · exact takes_pure
+  · exact takes_pure
+  · rename_i n kind hn
+    have : n ≠ 0 := by simpa using hn
+    simp only [this, if_false]
+    exact (takes_number kind).bind fun _ => takes_pure
+  · rename_i n type items hn
+    have hn : n ≠ 0 := by simpa using hn
+    simp only [hn, if_false]
+    refine ((takes_number type).bind fun t => Takes.fold (l := fun _ => items.attach.flatMap fun (i : { x // x ∈ items }) => i.1.names)
+      (List.range n) (fun b _ _ => Takes.fold (l := fun (i : { x // x ∈ items }) => i.1.names) _ (fun b a _ => takes_add a.1 _ b) _) _).congr ?_
+    intro s
+    have : ∃ i, i < n := ⟨0, Nat.pos_of_ne_zero hn⟩
+    simp only [List.mem_append, List.mem_singleton, List.mem_cons, List.mem_flatMap, List.mem_range]
+    exact or_congr (by simp) ⟨fun ⟨_, _, h⟩ => h, fun h => let ⟨i, hi⟩ := this; ⟨i, hi, h⟩⟩
+termination_by sizeOf item
+decreasing_by all_goals subst_vars; have := List.sizeOf_lt_of_mem a.2; simp only [Item.groups.sizeOf_spec]; omega
+
+theorem takes_shape (items : List Item) : Takes (shapeOf items) (items.flatMap Item.names) :=
+  .fold _ (fun b a _ => takes_add a 0 b) _
 
 end Platform

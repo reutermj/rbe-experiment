@@ -146,6 +146,13 @@ def limits : IO Unit := do
   check ((← status "beside many names" t).1 == RPC_OK) "it failed"
   for (caller, _) in many do caller.leave
 
+/-- Kind `gpu1` would have a device `gpu10`, and so would `gpu`. -/
+def names : IO Unit := do
+  let p ← Pool.new
+  match ← (join p "a" "11 gpu, 1 board(1 gpu1)").toBaseIO with
+  | .ok _ => throw (.userError "two devices may have one name")
+  | .error _ => discard <| join p "a" "11 gpu, 1 board1(1 gpu)"
+
 /-- What the README has. -/
 def readme : IO Unit := do
   let p ← Pool.new
@@ -160,6 +167,7 @@ public def main : IO UInt32 := do
   try
     goneWorkers
     limits
+    names
     readme
     IO.println "all as expected"
     -- Threads that still wait do not keep the process.

@@ -204,6 +204,8 @@ variable {J W : Type}
 /-- What came of the steps so far, and of the queue. -/
 structure Past (J : Type) where
   h : History := {}
+  /-- What had happened to the queue before the step. -/
+  base : List Schedule.Event := []
   /-- The jobs that were answered before this step. -/
   before : List Nat := []
   arrived : List (Nat × J × Platform.Wanted) := []
@@ -221,6 +223,7 @@ def State.answers (s : State J W) : List Nat := (s.out.filterMap Effect.answered
 that are nowhere. After a step there are none of either. -/
 structure Good (s : State J W) (g : Past J) (todo : List Start) (loose : List Nat) : Prop where
   past : ∃ events, g.h = Schedule.after events
+  grows : ∃ more, g.h = Schedule.after (g.base ++ more)
   queue : s.queue = g.h.queue
   known : ∀ id, id < s.nextJob ↔ (∃ j : Job J, s.jobs[id]? = some j) ∨ id ∈ s.answers ++ g.before
   once : (s.answers ++ g.before).Nodup
@@ -273,6 +276,10 @@ structure Good (s : State J W) (g : Past J) (todo : List Start) (loose : List Na
   gone : s.gone = g.lost.take maxGone
   fresh : ∀ (k : Nat) (m : Member W), s.members[k]? = some m → m.token ∉ s.gone
 
+theorem grown {h : History} {base : List Schedule.Event} (hg : ∃ more, h = Schedule.after (base ++ more))
+    (e : Schedule.Event) : ∃ more, h.next e = Schedule.after (base ++ more) :=
+  let ⟨more, hm⟩ := hg; ⟨more ++ [e], by rw [← List.append_assoc, Schedule.after_next, ← hm]⟩
+
 variable {s : State J W} {g : Past J} {todo : List Start} {loose : List Nat}
 
 /-! ## Parts of steps -/
@@ -293,6 +300,7 @@ theorem Good.begin (h : Good s g [] loose) :
   obtain ⟨o1, o2, o3⟩ := List.pairwise_append.mp ho
   exact { h with
     past := ⟨events ++ [.start], by rw [Schedule.after_next, e]⟩
+    grows := grown h.grows (.start)
     queue := by simp only [History.next, hq]
     inQueue := fun n => by
       rw [h.inQueue n, hw n]; simp
@@ -349,7 +357,7 @@ theorem Good.give {t : Start} (h : Good s g (t :: todo) loose) : Good (s.give t)
       Good s' g todo loose := by
     have ha : s'.answers = s.answers := by simp only [State.answers, h6]
     exact {
-      past := h.past, queue := h3 ▸ h.queue
+      past := h.past, grows := h.grows, queue := h3 ▸ h.queue
       known := fun i => by
         have := h.known i
         rw [h4, ha, this, h1]; simp only [hjob]; grind
@@ -555,12 +563,12 @@ theorem Good.gives {starts : List Start} : ∀ {s : State J W}, Good s g starts 
 def Grows (s : State J W) (g : Past J) (loose : List Nat) : Prop := ∃ h, Good s { g with h } [] loose
 
 /-- All start that can. The queue's history then ends with that. -/
-theorem Good.start (h : Good s g [] loose) :
-    ∃ events, Good s.start { g with h := Schedule.after (events ++ [.start]) } [] loose := by
-  obtain ⟨events, e⟩ := h.past
+theorem Good.start (h : Good s g [] loose) : ∃ events, g.base <+: events ++ [.start] ∧
+    Good s.start { g with h := Schedule.after (events ++ [.start]) } [] loose := by
+  obtain ⟨more, e⟩ := h.grows
   have := h.begin.gives
   rw [e, ← Schedule.after_next] at this
-  exact ⟨events, this⟩
+  exact ⟨g.base ++ more, ⟨more ++ [.start], by simp⟩, this⟩
 
 /-- A job that is nowhere is answered. -/
 theorem Good.answer {id : Nat} (h : Good s g [] (id :: loose)) (p : Execution.Performed)
@@ -666,6 +674,7 @@ theorem Good.arrive {id : Nat} {j : Job J} (h : Good s g [] (id :: loose)) (hj :
       (i ≠ id ∧ s.jobs[i]? = some x) ∨ i = id ∧ x = { j with number := some s.queue.nextAction } := by grind
   exact { h with
     past := ⟨events ++ [.arrive j.request], by rw [Schedule.after_next, e]⟩
+    grows := grown h.grows (.arrive j.request)
     queue := by simp only [History.next, hq]
     known := fun i => by
       have a := h.known i
@@ -846,6 +855,7 @@ theorem Good.detach (h : Good s g [] loose) {line : Nat} {l : Line} {work : Work
     not_or.mp fun ho => hne (h.apart _ _ _ _ _ _ hp hhas ho).2.1
   refine ⟨{ h with
     past := ⟨events ++ [.leave work.start.action], by rw [Schedule.after_next, e]⟩
+    grows := grown h.grows (.leave work.start.action)
     queue := by simp only [History.next, hq]
     fewer := fun i x hx hl => h.fewer i x hx fun hm => hl (.tail _ hm)
     inQueue := fun n => by
@@ -939,6 +949,7 @@ theorem Good.lose (h : Good s g [] loose) (worker : Nat) :
   simp only [hm, Option.map_some, Option.toList_some, List.singleton_append]
   exact { h with
     past := ⟨events ++ [.lose worker], by rw [Schedule.after_next, e]⟩
+    grows := grown h.grows (.lose worker)
     queue := by simp only [History.next, hq]
     known := fun i => ha ▸ h.known i
     once := ha ▸ h.once
@@ -1096,6 +1107,7 @@ theorem Good.join (h : Good s g [] loose) (shape : worker_shape) (token : ByteAr
   have hase : s'.Has = s.Has := by funext k p w; exact propext (has k p w)
   exact { h with
     past := ⟨events ++ [.join shape], by rw [Schedule.after_next, e]⟩
+    grows := grown h.grows (.join shape)
     queue := by simp only [History.next, hq]
     inQueue := fun n => by rw [h.inQueue n, hwa n]
     works := hase ▸ h.works, apart := hase ▸ h.apart, placed := hase ▸ h.placed, nowhere := hase ▸ h.nowhere
@@ -1571,6 +1583,7 @@ theorem Good.withdraw (h : Good s g [] loose) {id number : Nat} {j : Job J} (hj 
       jobs := s.jobs.insert id { j with number := none, unwanted := true } }
       { g with h := g.h.next (.leave number), left := id :: g.left } [] (id :: loose) := { h with
     past := ⟨events ++ [.leave number], by rw [Schedule.after_next, e]⟩
+    grows := grown h.grows (.leave number)
     queue := by simp only [History.next, hq]
     known := fun i => by
       refine (h.known i).trans (or_congr ?_ Iff.rfl)
@@ -1874,15 +1887,15 @@ theorem Good.rest (h : Good s g [] loose) {line : Nat} {l : Line} {member : Memb
 
 /-! ## Steps -/
 
-/-- What is so after a step: the queue's history ends with a start. -/
+/-- What is so after a step: the queue's history goes on from what it was, and ends with a start. -/
 def Settled (s : State J W) (g : Past J) : Prop :=
-  ∃ events, g.h = Schedule.after (events ++ [.start]) ∧ Good s g [] []
+  ∃ events, (g.h = Schedule.after (events ++ [.start]) ∧ g.base <+: events ++ [.start]) ∧ Good s g [] []
 
 /-- What is so of a state that a step makes, but for the queue's history. -/
 def Steady (s : State J W) (g : Past J) : Prop := ∃ h, Settled s { g with h }
 
 theorem Good.settle (h : Good s g [] []) : Steady s.start g :=
-  let ⟨events, h⟩ := h.start; ⟨_, events, rfl, h⟩
+  let ⟨events, hb, h⟩ := h.start; ⟨_, events, ⟨rfl, hb⟩, h⟩
 
 theorem Settled.steady (h : Settled s g) : Steady s g := ⟨g.h, h⟩
 
@@ -2190,18 +2203,19 @@ def World.past (w : World J W) (h : History) : Past J :=
     e.1 = work.job ∧ e.2.2 = performed
   | _, _ => False
 
-structure World.Good (w : World J W) : Prop where
-  steady : Steady w.state (w.past {})
+structure World.Good (w : World J W) (events : List Schedule.Event) : Prop where
+  ends : ∃ before, events = before ++ [.start]
+  good : Pool.Steps.Good w.state (w.past (Schedule.after events)) [] []
   out : w.state.out = []
   told : ∀ a ∈ w.answers, ∃ wanted, (a.1, a.2.1, wanted) ∈ w.arrived
 
 /-- What is so before what is to be done is. -/
-theorem World.Good.run {w : World J W} (h : w.Good) (step : Step J W) :
+theorem World.Good.run {w : World J W} {events : List Schedule.Event} (h : w.Good events) (step : Step J W) :
     Steady (step.run w.state) { ((w.next step).past {}) with
-      before := w.answers.map (·.1), why := step.why w.state } := by
-  obtain ⟨⟨hist, h1⟩, h2, h3⟩ := h
-  replace h1 (why) : Settled w.state { w.past hist with why } :=
-    let ⟨events, e, h1⟩ := h1; ⟨events, e, h1.because h2 why⟩
+      before := w.answers.map (·.1), why := step.why w.state, base := events } := by
+  have h1 (why) : Settled w.state { w.past (Schedule.after events) with why, base := events } := by
+    obtain ⟨before, rfl⟩ := h.ends
+    exact ⟨before, ⟨rfl, List.prefix_rfl⟩, { h.good.because h.out why with grows := ⟨[], by rw [List.append_nil]; rfl⟩ }⟩
   cases step with
   | arrive to wanted left =>
     have := (h1 ((Step.arrive to wanted left).why w.state)).arrive to wanted left fun _ h => ⟨h, rfl, rfl⟩
@@ -2214,20 +2228,23 @@ theorem World.Good.run {w : World J W} (h : w.Good) (step : Step J W) :
     have := (h1 ((Step.fail line began).why w.state)).fail line began
     cases began <;> exact this
 
-theorem World.Good.next {w : World J W} (h : w.Good) (step : Step J W) : (w.next step).Good := by
-  obtain ⟨hist', events, e, h⟩ := h.run step
-  have h3 := ‹w.Good›.told
+theorem World.Good.next {w : World J W} {events : List Schedule.Event} (h : w.Good events) (step : Step J W) :
+    ∃ more, (w.next step).Good (events ++ more) := by
+  have h3 := h.told
+  obtain ⟨hist, before, ⟨e, more, hm⟩, h⟩ := h.run step
+  obtain rfl : hist = Schedule.after (events ++ more) := by rw [show events ++ more = _ from hm]; exact e
   have ha : ∀ x ∈ w.arrived, x ∈ (w.next step).arrived := by
     cases step
     case arrive => exact fun _ h => .tail _ h
     all_goals exact fun _ h => h
   have hans : (w.next step).answers = (step.run w.state).out.filterMap Effect.answered ++ w.answers := by
     simp [World.next, State.flush]
-  refine ⟨⟨hist', events, e, ?_⟩, rfl, ?_⟩
+  refine ⟨more, ⟨before, hm⟩, ?_, rfl, ?_⟩
   · have hb : (w.next step).answers.map (·.1) = (step.run w.state).answers ++ w.answers.map (·.1) := by
       rw [hans, List.map_append]; rfl
     have h0 : (w.next step).state.answers = [] := rfl
     exact { h with
+      grows := ⟨events ++ more, rfl⟩
       known := fun i => by
         show _ ↔ _ ∨ i ∈ (w.next step).state.answers ++ (w.next step).answers.map (·.1)
         rw [h0, List.nil_append, hb]; exact h.known i
@@ -2247,17 +2264,14 @@ theorem World.Good.next {w : World J W} (h : w.Good) (step : Step J W) : (w.next
 theorem started_nothing : Schedule.after ([] ++ [.start]) = {} := by
   simp [Schedule.after, History.next, Schedule.Queue.start, Schedule.round]
 
-theorem after_good (steps : List (Step J W)) : (after steps).Good := by
-  have go : ∀ (steps : List (Step J W)) (w : World J W), w.Good → (steps.foldl .next w).Good := by
-    intro steps; induction steps with
-    | nil => exact fun _ h => h
-    | cons step steps ih => exact fun _ h => ih _ (h.next step)
-  refine go steps {} ⟨⟨{}, [], started_nothing.symm, ?_⟩, rfl, fun _ h => (nomatch h)⟩
+theorem good_nothing : ({} : World J W).Good [.start] := by
+  refine ⟨⟨[], rfl⟩, ?_, rfl, fun _ h => (nomatch h)⟩
+  rw [show Schedule.after [.start] = {} from started_nothing]
   have no {α : Type} (k : Nat) (x : α) : ¬ (∅ : Std.TreeMap Nat α)[k]? = some x := by simp
   have hno (k p w) : ¬ ({} : State J W).Has k p w := by
     cases p <;> rintro ⟨x, hx, -⟩ <;> exact no _ _ hx
   exact {
-    past := ⟨[], rfl⟩, queue := rfl
+    past := ⟨[], rfl⟩, grows := ⟨[], rfl⟩, queue := rfl
     known := fun i => by simp [State.answers, World.past]
     once := .nil
     still := fun _ _ h => absurd h (no _ _), told := fun _ h => (nomatch h), few := fun i => Nat.zero_le _
@@ -2288,6 +2302,26 @@ theorem after_good (steps : List (Step J W)) : (after steps).Good := by
     entry := fun _ _ h => absurd h (no _ _), workEntry := fun _ _ _ h => absurd h (hno _ _ _)
     leftOnly := fun _ _ h => absurd h (no _ _), reason := fun _ h => (nomatch h)
     tokens := fun _ _ _ _ h => absurd h (no _ _), gone := rfl, fresh := fun _ _ h => absurd h (no _ _) }
+
+/-- What happens to the queue, for any steps: one more only adds to it. -/
+theorem histories : ∃ events : List (Step J W) → List Schedule.Event,
+    (∀ steps step, ∃ more, events (steps ++ [step]) = events steps ++ more) ∧
+    ∀ steps, (after steps).Good (events steps) := by
+  let Known := { p : World J W × List Schedule.Event // p.1.Good p.2 }
+  let next (p : Known) (step : Step J W) : Known :=
+    ⟨(p.1.1.next step, p.1.2 ++ (p.2.next step).choose), (p.2.next step).choose_spec⟩
+  let all (steps : List (Step J W)) : Known := steps.foldl next ⟨({}, [.start]), good_nothing⟩
+  have same : ∀ (steps : List (Step J W)) (p : Known), (steps.foldl next p).1.1 = steps.foldl .next p.1.1 := by
+    intro steps; induction steps with
+    | nil => exact fun _ => rfl
+    | cons step steps ih => exact fun p => ih (next p step)
+  refine ⟨fun steps => (all steps).1.2, fun steps step => ?_, fun steps => ?_⟩
+  · exact ⟨((all steps).2.next step).choose, by simp only [all, List.foldl_append, List.foldl_cons, List.foldl_nil, next]⟩
+  · have := (all steps).2
+    rwa [show (all steps).1.1 = after steps from same steps _] at this
+
+theorem after_good (steps : List (Step J W)) : ∃ events, (after steps).Good events :=
+  let ⟨_, _, h⟩ := histories; ⟨_, h steps⟩
 
 /-! ## Idle lines are woken -/
 
@@ -2858,24 +2892,263 @@ theorem Settled.lined (h : Settled s g) (step : Step J W) (n : Nat) (l l' : Line
     exact .trans (.put (l' := { x with work := none }) hx rfl rfl) ((hg.detach hx hw).1.lined_answer performed)
   | fail line began => exact done (failed line began)
 
+/-! ## What a step leaves to lines and inboxes -/
+
+/-- From one state to the next, lines are there but for `gone` ones, with the action that they had but for `free` ones.
+Inboxes have what they had but for what is `out`, and lines are idle that were, but for `new` ones. -/
+structure Calm (gone free : Nat → Prop) (out : Nat → Work → Prop) (new : Nat → W → Prop) (s t : State J W) : Prop where
+  lines : ∀ (n : Nat) (l : Line), ¬ gone n → s.lines[n]? = some l →
+    ∃ l', t.lines[n]? = some l' ∧ (free n ∨ l.work = none ∨ l'.work = l.work)
+  inboxes : ∀ (k : Nat) (m : Member W) (w : Work), ¬ out k w → s.members[k]? = some m → w ∈ m.inbox →
+    ∃ m', t.members[k]? = some m' ∧ w ∈ m'.inbox
+  idle : ∀ line wake, t.Idle line wake → s.Idle line wake ∨ new line wake
+
+section Calm
+
+variable {gone free : Nat → Prop} {out : Nat → Work → Prop} {new : Nat → W → Prop} {t u : State J W}
+
+theorem Calm.same (hl : t.lines = s.lines) (hm : t.members = s.members) : Calm gone free out new s t :=
+  ⟨fun _ l _ h => ⟨l, hl ▸ h, .inr (.inr rfl)⟩, fun _ m _ _ h h' => ⟨m, hm ▸ h, h'⟩,
+    fun _ _ ⟨k, m, h1, h2⟩ => .inl ⟨k, m, hm ▸ h1, h2⟩⟩
+
+theorem Calm.trans (h : Calm gone free out new s t) (h' : Calm gone free out new t u) :
+    Calm gone free out new s u where
+  lines n l hn hl := by
+    obtain ⟨x, hx, e⟩ := h.lines n l hn hl
+    obtain ⟨y, hy, e'⟩ := h'.lines n x hn hx
+    refine ⟨y, hy, ?_⟩
+    rcases e with e | e | e
+    · exact .inl e
+    · exact .inr (.inl e)
+    · rcases e' with e' | e' | e'
+      · exact .inl e'
+      · exact .inr (.inl (e ▸ e'))
+      · exact .inr (.inr (e'.trans e))
+  inboxes k m w ho hm hw := let ⟨_, h1, h2⟩ := h.inboxes k m w ho hm hw; h'.inboxes k _ w ho h1 h2
+  idle n w hi := (h'.idle n w hi).elim (h.idle n w) .inr
+
+/-- One worker is not as it was, but has all that it had. -/
+theorem Calm.member {k : Nat} {m n : Member W} (hm : s.members[k]? = some m) (hl : t.lines = s.lines)
+    (ht : t.members = s.members.insert k n) (hi : ∀ w ∈ m.inbox, w ∈ n.inbox ∨ out k w)
+    (hd : ∀ i ∈ n.idle, i ∈ m.idle ∨ new i.1 i.2) : Calm gone free out new s t where
+  lines _ l _ h := ⟨l, hl ▸ h, .inr (.inr rfl)⟩
+  inboxes i x w ho hx hw := by
+    simp only [ht, Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq]
+    split
+    · rename_i e; subst e
+      rw [hm] at hx; obtain rfl := Option.some.inj hx
+      exact ⟨n, rfl, (hi w hw).resolve_right ho⟩
+    · exact ⟨x, hx, hw⟩
+  idle line wake := by
+    rintro ⟨i, x, hx, hw⟩
+    simp only [ht, Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq] at hx
+    split at hx
+    · obtain rfl := Option.some.inj hx
+      exact (hd _ hw).imp_left fun h => ⟨k, m, hm, h⟩
+    · exact .inl ⟨i, x, hx, hw⟩
+
+/-- One line is not as it was. -/
+theorem Calm.line {n : Nat} {l l' : Line} (hl : s.lines[n]? = some l) (hm : t.members = s.members)
+    (ht : t.lines = s.lines.insert n l') (hw : free n ∨ l.work = none) : Calm gone free out new s t where
+  lines i x _ hx := by
+    simp only [ht, Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq]
+    split
+    · rename_i e; subst e
+      rw [hl] at hx; obtain rfl := Option.some.inj hx
+      exact ⟨l', rfl, hw.imp_right .inl⟩
+    · exact ⟨x, hx, .inr (.inr rfl)⟩
+  inboxes _ m _ _ h h' := ⟨m, hm ▸ h, h'⟩
+  idle _ _ := fun ⟨k, m, h1, h2⟩ => .inl ⟨k, m, hm ▸ h1, h2⟩
+
+theorem Good.calm_start (h : Good s g [] loose) : Calm gone free out new s s.start := by
+  have : ∀ (l : List Start) (s : State J W), Good s { g with h := g.h.next .start } l loose →
+      Calm gone free out new s (l.foldl .give s) := by
+    intro l; induction l with
+    | nil => exact fun _ _ => .same rfl rfl
+    | cons t l ih =>
+      refine fun s h => .trans ?_ (ih _ h.give)
+      unfold State.give
+      split
+      · rename_i id m _ hm
+        dsimp only
+        split
+        · exact .member (n := { m with inbox := m.inbox ++ [⟨id, t⟩] }) hm rfl rfl
+            (fun _ h => .inl (List.mem_append_left _ h)) fun _ h => .inl h
+        · rename_i line wake idle hi
+          obtain ⟨x, h1, -, h2⟩ := h.idle _ _ hm (line, wake) (by simp [hi])
+          exact .trans (.member (t := { s with members := s.members.insert t.worker.id { m with idle } })
+              (n := { m with idle }) hm rfl rfl (fun _ h => .inl h) fun _ h => .inl (hi ▸ .tail _ h))
+            (.line (l' := { worker := t.worker.id, devices := m.devices, work := some ⟨id, t⟩ }) h1 rfl rfl (.inr h2))
+      · exact .same rfl rfl
+  exact .trans (t := { s with queue := s.queue.start.1 }) (.same rfl rfl) (this _ _ h.begin)
+
+end Calm
+
+/-- The step is one that takes the line away. -/
+@[expose] def Step.ends (s : State J W) (step : Step J W) (line : Nat) : Prop :=
+  (∃ began, step = .fail line began) ∨ ∃ wake gone e, step = .look line wake gone ∧ (s.look line wake gone).1 = .error e
+
+theorem Settled.calm (h : Settled s g) (step : Step J W) : Calm (step.ends s) (fun n => ∃ p, step = .finish n p)
+    (fun k w => (step.run s).members[k]? = none ∨ ∃ line wake gone, step = .look line wake gone ∧
+      (step.run s).Has k (.line line) w)
+    (fun line wake => ∃ gone, step = .look line wake gone) s (step.run s) := by
+  have failed {gone free : Nat → Prop} {out : Nat → Work → Prop} {new : Nat → W → Prop} (line : Nat) (began : Bool)
+      (hg : gone line) (ho : ∀ k w, (s.fail line began).members[k]? = none → out k w) :
+      Calm gone free out new s (s.fail line began) := by
+    cases hl : s.lines[line]? with
+    | none => simp only [State.fail, hl]; exact .same rfl rfl
+    | some l =>
+      have hn := fail_member hl began
+      obtain ⟨ids, t, _, e, h1, -, hm, h2⟩ := h.failing hl began
+      rw [← List.append_nil ids] at h1
+      obtain ⟨_, h3⟩ := Good.enters h1
+      have first : Calm gone free out new s t := by
+        refine ⟨fun n x hx h => ⟨x, ?_, .inr (.inr rfl)⟩, fun k m w hk h h' => ⟨m, ?_, h'⟩, fun n w => ?_⟩
+        · rw [h2, if_neg (by rintro rfl; exact hx hg)]; exact h
+        · rw [hm, if_neg (by rintro rfl; exact hk (ho _ _ hn))]; exact h
+        · rintro ⟨k, m, h1, h2⟩
+          rw [hm] at h1; split at h1
+          · cases h1
+          · exact .inl ⟨k, m, h1, h2⟩
+      rw [e]
+      exact .trans (.trans first (.same (enters_members ids t).2.1 (enters_members ids t).1)) h3.calm_start
+  obtain ⟨_, _, hg⟩ := h
+  cases step with
+  | arrive to wanted left =>
+    simp only [Step.run, State.arrive]; split
+    · exact .same rfl rfl
+    · rename_i request names hr
+      obtain ⟨h1, h2⟩ := hg.named (Platform.fine_request _) (admit_ok hr)
+      obtain ⟨_, h3⟩ := (h1.newJob to wanted left h2).enter
+      refine .trans ?_ h3.calm_start
+      exact .same (enter_members _ _).2.1 (enter_members _ _).1
+  | withdraw id =>
+    simp only [Step.run, State.withdraw]; split
+    · exact .same rfl rfl
+    split
+    · exact .same rfl rfl
+    · rename_i hj _ _ hn
+      refine .trans ?_ (hg.withdraw hj hn).calm_start
+      exact .same (answer_members _ _ _).2.1 (answer_members _ _ _).1
+  | join token items =>
+    have line {out : Nat → Work → Prop} {new : Nat → W → Prop} {gone free : Nat → Prop} (t : State J W) (k : Nat)
+        (devices : Array String) (ht : t.lines = s.lines) (hn : t.nextLine = s.nextLine) :
+        Calm gone free out new t (t.newLine k devices).2 := by
+      refine ⟨fun n l _ hl => ⟨l, ?_, .inr (.inr rfl)⟩, fun _ m _ _ h h' => ⟨m, h, h'⟩, fun _ _ h => .inl h⟩
+      have : s.nextLine ≠ n := fun e => Nat.lt_irrefl _ (e ▸ hg.lines n l (ht ▸ hl))
+      simp only [State.newLine, hn, Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq, this, if_false, hl]
+    simp only [Step.run, State.join]
+    split
+    · exact line s _ _ rfl rfl
+    rename_i hf
+    split
+    · exact .same rfl rfl
+    rename_i hg'
+    split
+    · exact .same rfl rfl
+    rename_i shape names hn
+    split
+    · exact .same rfl rfl
+    obtain ⟨h1, h2⟩ := hg.named (Platform.fine_shape _) hn
+    have ht (k : Nat) (m : Member W) (hm : s.members[k]? = some m) : m.token ≠ token := by
+      have := List.find?_eq_none.mp hf _ (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr hm)
+      simpa using this
+    have hk : s.members[s.queue.nextWorker]? = none := by
+      cases hl : s.members[s.queue.nextWorker]? with
+      | none => rfl
+      | some l =>
+        obtain ⟨events, e⟩ := hg.past
+        have := (hg.members _).mp ⟨l, hl⟩
+        rw [hg.queue, e] at this
+        exact absurd (Schedule.here_before events this) (Nat.lt_irrefl _)
+    refine .trans ?_ ((h1.join shape token items h2 (by simpa using hg') ht).newLine (.head _) rfl).calm_start
+    refine .trans ?_ (line _ _ _ rfl rfl)
+    refine ⟨fun _ l _ h => ⟨l, h, .inr (.inr rfl)⟩, fun k m w _ h h' => ⟨m, ?_, h'⟩, fun n w => ?_⟩
+    · have : s.queue.nextWorker ≠ k := by rintro rfl; rw [hk] at h; cases h
+      simp only [Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq, this, if_false]; exact h
+    · rintro ⟨k, m, h1, h2⟩
+      simp only [Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq] at h1
+      split at h1
+      · obtain rfl := Option.some.inj h1; cases h2
+      · exact .inl ⟨k, m, h1, h2⟩
+  | look line wake gone =>
+    have run : (Step.look line wake gone).run s = (s.look line wake gone).2 := rfl
+    rw [run]
+    unfold Step.ends
+    unfold State.look
+    split
+    · exact .same rfl rfl
+    rename_i x hx
+    split
+    · exact .same rfl rfl
+    rename_i hw
+    split
+    · refine ⟨fun n l hn hl => ⟨l, ?_, .inr (.inr rfl)⟩, fun _ m _ _ h h' => ⟨m, h, h'⟩, fun _ _ h => .inl h⟩
+      have : line ≠ n := by
+        rintro rfl
+        exact hn (.inr ⟨wake, gone, _, rfl, by simp only [hx, hw, ‹s.members[x.worker]? = none›]; rfl⟩)
+      simp only [Std.TreeMap.getElem?_erase, Std.LawfulEqCmp.compare_eq_iff_eq, this, if_false]; exact hl
+    rename_i m hm
+    split
+    · rename_i hgo
+      exact failed line false (.inr ⟨wake, gone, _, rfl, by simp only [hx, hw, hm, hgo, if_true]; rfl⟩)
+        fun k w hk => .inl hk
+    split
+    · rename_i work inbox hi
+      refine .trans (.member (t := { s with members := s.members.insert x.worker { m with inbox } })
+        (n := { m with inbox }) hm rfl rfl (fun w hin => ?_) fun _ h => .inl h)
+        (.line (l' := { x with work := some work }) hx rfl rfl (.inr hw))
+      rw [hi] at hin
+      rcases List.mem_cons.mp hin with rfl | hin
+      · exact .inr (.inr ⟨line, wake, gone, rfl, { x with work := some w }, by simp, rfl, rfl⟩)
+      · exact .inl hin
+    · split
+      · exact .same rfl rfl
+      · refine .member (n := { m with idle := (line, wake) :: m.idle }) hm rfl rfl (fun _ h => .inl h) fun i h => ?_
+        rcases List.mem_cons.mp h with rfl | h
+        · exact .inr ⟨gone, rfl⟩
+        · exact .inl h
+  | finish line performed =>
+    simp only [Step.run, State.finish]; split
+    · exact .same rfl rfl
+    rename_i x hx
+    split
+    · exact .same rfl rfl
+    rename_i work hw
+    have h1 := (hg.detach hx hw).1
+    have h2 : Good { s with queue := s.queue.leave work.start.action, lines := s.lines.insert line { x with work := none } }
+        { g with h := g.h.next (.leave work.start.action), why := fun _ => True } [] [work.job] :=
+      { h1 with reason := fun _ _ => .inr (.inr trivial) }
+    refine .trans ?_ (h2.answer performed fun _ _ => .inr (.inr trivial)).calm_start
+    refine .trans (t := { s with
+        queue := s.queue.leave work.start.action, lines := s.lines.insert line { x with work := none } })
+      (.line (l' := { x with work := none }) hx rfl rfl (.inl ⟨performed, rfl⟩)) ?_
+    exact .same (answer_members _ _ _).2.1 (answer_members _ _ _).1
+  | fail line began => exact failed line began (.inl ⟨began, rfl⟩) fun k w hk => .inl hk
+
 /-! ## What `impl.Claims` says -/
 
 theorem good (steps : List (Step J W)) : ∃ events, let h := Schedule.after (events ++ [.start])
     Good (after steps).state ((after steps).past h) [] [] := by
-  obtain ⟨⟨h, events, e, hg⟩, -⟩ := after_good steps
-  exact ⟨events, by subst e; exact hg⟩
+  obtain ⟨_, ⟨before, rfl⟩, hg, -⟩ := after_good steps
+  exact ⟨before, hg⟩
 
-theorem the_queue (steps : List (Step J W)) : ∃ events,
+theorem the_queue : ∃ events : List (Step J W) → List Schedule.Event,
+    (∀ steps step, ∃ more, events (steps ++ [step]) = events steps ++ more) ∧ ∀ steps,
     let s := (after steps).state
-    let h := Schedule.after (events ++ [.start])
-    s.queue = h.queue ∧
+    let h := Schedule.after (events steps)
+    (∃ before, events steps = before ++ [.start]) ∧ s.queue = h.queue ∧
     (∀ number request, h.waits number request ↔
       ∃ (id : Nat) (job : Job J), s.jobs[id]? = some job ∧ job.number = some number ∧ job.request = request) ∧
+    (∀ worker, (∃ w ∈ h.queue.workers, w.id = worker) ↔ ∃ m, s.members[worker]? = some m) ∧
     (∀ start ∈ h.running, ∃ place work, s.Has start.worker.id place work ∧ work.start = start) ∧
     (∀ worker place work, s.Has worker place work → work.start ∈ h.starts ∧ work.start.worker.id = worker ∧
-      ((∃ w ∈ s.queue.workers, w.id = worker) → work.start ∈ h.running)) := by
-  obtain ⟨events, hg⟩ := good steps
-  refine ⟨events, hg.queue, fun n r => ?_, fun r hr => ?_, fun k p w hp => ?_⟩
+      ((∃ m, s.members[worker]? = some m) → work.start ∈ h.running)) := by
+  obtain ⟨all, grow, hall⟩ := histories (J := J) (W := W)
+  refine ⟨all, grow, fun steps => ?_⟩
+  obtain ⟨⟨events, he⟩, hg, -, -⟩ := hall steps
+  rw [he] at hg ⊢
+  refine ⟨⟨events, rfl⟩, hg.queue, fun n r => ?_, fun k => (hg.members k).symm, fun r hr => ?_, fun k p w hp => ?_⟩
   · have h1 : (∃ id, (after steps).state.waiting[n]? = some id) ↔ _ := hg.inQueue n
     simp only [List.not_mem_nil, false_and, exists_false, or_false] at h1
     -- The number that an action has is its own, and so is what came with it.
@@ -2894,7 +3167,7 @@ theorem the_queue (steps : List (Step J W)) : ∃ events,
   · obtain ⟨k, p, w, hp, rfl⟩ := (hg.taken r hr).resolve_left (by simp)
     exact ⟨p, w, (hg.started _ _ _ hp).2 ▸ hp, rfl⟩
   · obtain ⟨h1, h2⟩ := hg.started k p w hp
-    exact ⟨h1, h2, fun hk => hg.running k p w hp ((hg.members k).mpr (by rw [hg.queue] at hk; exact hk))⟩
+    exact ⟨h1, h2, fun hk => hg.running k p w hp hk⟩
 
 theorem devices_apart (steps : List (Step J W)) {k : Nat} (hk : ∃ w ∈ (after steps).state.queue.workers, w.id = k)
     {p q : Place} {v w : Work} (hv : (after steps).state.Has k p v) (hw : (after steps).state.Has k q w) {d : Nat}
@@ -2909,7 +3182,7 @@ theorem devices_apart (steps : List (Step J W)) {k : Nat} (hk : ∃ w ∈ (after
 theorem answered_once (steps : List (Step J W)) : (after steps).answers.Pairwise (·.1 ≠ ·.1) ∧
     ∀ a ∈ (after steps).answers, ∃ wanted, (a.1, a.2.1, wanted) ∈ (after steps).arrived := by
   obtain ⟨events, hg⟩ := good steps
-  have h := after_good steps
+  obtain ⟨_, h⟩ := after_good steps
   refine ⟨List.pairwise_map.mp ?_, h.told⟩
   have := hg.once
   have h0 : (after steps).state.answers = [] := by simp [State.answers, h.out]
@@ -2925,7 +3198,7 @@ theorem none_lost (steps : List (Step J W)) : ∀ a ∈ (after steps).arrived,
         ∃ worker place work, (after steps).state.Has worker place work ∧ work.job = a.1) := by
   intro a ha
   obtain ⟨events, hg⟩ := good steps
-  have h := after_good steps
+  obtain ⟨_, h⟩ := after_good steps
   rcases (hg.known a.1).mp (hg.arrivedBefore a ha) with ⟨job, hj⟩ | hm
   · have he := same_of_first hg.arrivedOnce (hg.still _ _ hj).2.1 ha rfl
     refine .inr ⟨job, hj, congrArg (·.2.1) he, congrArg (·.2.2) he, ?_⟩
@@ -3024,7 +3297,7 @@ theorem finish_answers (steps : List (Step J W)) {line : Nat} {l : Line} {work :
   obtain ⟨events, hg⟩ := good steps
   obtain ⟨job, hj, -⟩ := hg.works l.worker (.line line) work ⟨l, hl, rfl, hw⟩
   refine ⟨job, hj, ?_⟩
-  have ho := (after_good steps).out
+  have ho := let ⟨_, h⟩ := after_good steps; h.out
   have e : after (steps ++ [.finish line performed]) = (after steps).next (.finish line performed) := by simp [after]
   rw [e]
   have give (t : Start) (s : State J W) : (s.give t).out.filterMap Effect.answered = s.out.filterMap Effect.answered := by
@@ -3044,7 +3317,8 @@ theorem after_step (steps : List (Step J W)) (step : Step J W) : after (steps ++
   simp [after]
 
 theorem settled (steps : List (Step J W)) : ∃ h, Settled (after steps).state ((after steps).past h) :=
-  (after_good steps).steady
+  let ⟨_, ⟨before, e⟩, h, _, _⟩ := after_good steps
+  ⟨_, before, ⟨congrArg _ e, List.nil_prefix⟩, h⟩
 
 theorem arrive_number (s : State J W) (to : J) (wanted : Platform.Wanted) (left : Bool) :
     (s.arrive to wanted left).1 = s.nextJob := by
@@ -3124,6 +3398,67 @@ theorem join_refuses (steps : List (Step J W)) {token : ByteArray} (items : List
     exact this (by rw [show p.2.token = token by simpa using e]; exact hgone)
   exact ⟨_, by simp only [State.join, hf, List.contains_iff_mem.mpr hgone, if_true]; rfl⟩
 
+theorem join_error (steps : List (Step J W)) {token : ByteArray} {items : List Platform.Item} {e : String}
+    (h : ((after steps).state.join token items).1 = .error e) :
+    token ∈ (after steps).lost.take maxGone ∨
+    (∃ e, (after steps).state.named (Platform.shapeOf items) = .error e) ∨
+    ∃ shape names, (after steps).state.named (Platform.shapeOf items) = .ok (shape, names) ∧
+      (shape_valid shape = false ∨ shape.n_devices = 0) := by
+  obtain ⟨_, _, _, hg⟩ := settled steps
+  unfold State.join at h
+  split at h
+  · cases h
+  split at h
+  · rename_i hc; exact .inl (hg.gone ▸ List.contains_iff_mem.mp hc)
+  split at h
+  · rename_i e he; exact .inr (.inl ⟨e, he⟩)
+  · rename_i shape names hs
+    split at h
+    · rename_i hv; exact .inr (.inr ⟨shape, names, hs, by simpa using hv⟩)
+    · cases h
+
+/-- Names are refused only if there are too many, with those in use, and one of them is new. -/
+theorem named_error (steps : List (Step J W)) {α : Type} {act : StateT Platform.Names (Except String) α}
+    {l : List String} (hf : Platform.Takes act l) {most : Nat} (hmost : most ≤ Platform.maxNames) {e : String}
+    (h : (after steps).state.named act most = .error e) :
+    ∃ all : List String, all.Nodup ∧ (∀ name ∈ all, (after steps).state.Uses name ∨ name ∈ l) ∧
+      (∃ name ∈ l, ¬ (after steps).state.Uses name) ∧
+      (most < all.length ∨ UInt32.size ≤ (after steps).state.names.next + all.length) := by
+  generalize (after steps).state = s at h ⊢
+  unfold State.named at h
+  dsimp only at h
+  split at h
+  · cases h
+  generalize hu : (s.queue.workers.flatMap (Platform.numbersOfShape ·.shape) ++
+    s.jobs.toList.flatMap (Platform.numbersOfRequest ·.2.request)) = used at h
+  have uses (name : String) : name ∈ (s.names.only used).numbers ↔ s.Uses name := by
+    rw [Std.HashMap.mem_iff_isSome_getElem?, Option.isSome_iff_exists]
+    simp only [Platform.Names.only_iff, ← hu, List.mem_append, List.mem_flatMap, State.Uses]
+    refine exists_congr fun x => and_congr_right fun _ => or_congr Iff.rfl ?_
+    constructor
+    · rintro ⟨⟨id, j⟩, hj, hx⟩; exact ⟨id, j, Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp hj, hx⟩
+    · rintro ⟨id, j, hj, hx⟩; exact ⟨(id, j), Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr hj, hx⟩
+  have ht := hf (s.names.only used)
+  simp only [StateT.run, bind, Except.bind] at h
+  split at h
+  · rename_i e' he
+    rw [he] at ht
+    obtain ⟨all, h1, -, h2, ⟨x, hx, hnew⟩, h3⟩ := ht
+    rw [Platform.Names.only_next] at h3
+    exact ⟨all, h1, fun name hn => (h2 name hn).imp_left (uses name).mp, ⟨x, hx, fun h => hnew ((uses x).mpr h)⟩,
+      h3.imp (fun h => Nat.lt_of_le_of_lt hmost h) fun h => Nat.le_trans (Nat.le_add_right _ _) h⟩
+  · rename_i r he
+    rw [he] at ht
+    split at h
+    · rename_i hc
+      have hsize := r.2.numbers.length_keys
+      refine ⟨r.2.numbers.keys, by simpa [List.Nodup] using r.2.numbers.distinct_keys, fun name hn => ?_, ?_, ?_⟩
+      · exact ((ht.1 name).mp (Std.HashMap.mem_keys.mp hn)).imp_left (uses name).mp
+      · obtain ⟨x, hx, hnew⟩ := Platform.new_name ht.1 (Nat.lt_of_le_of_lt (Nat.le_max_right _ _) hc)
+        exact ⟨x, hx, fun h => hnew ((uses x).mpr h)⟩
+      · rw [hsize]; exact .inl (Nat.lt_of_le_of_lt (Nat.le_max_left _ _) hc)
+    · cases h
+
 theorem tokens_apart (steps : List (Step J W)) {k k' : Nat} {m m' : Member W}
     (h : (after steps).state.members[k]? = some m) (h' : (after steps).state.members[k']? = some m')
     (he : m.token = m'.token) : k = k' :=
@@ -3135,6 +3470,57 @@ theorem line_stays (steps : List (Step J W)) (step : Step J W) {line : Nat} {l l
   obtain ⟨_, hs⟩ := settled steps
   rw [after_step] at h'
   exact hs.lined step line l l' h h'
+
+theorem line_there (steps : List (Step J W)) (step : Step J W) {line : Nat} {l : Line}
+    (h : (after steps).state.lines[line]? = some l) :
+    (∃ l', (after (steps ++ [step])).state.lines[line]? = some l') ∨ step.ends (after steps).state line := by
+  obtain ⟨_, hs⟩ := settled steps
+  rw [after_step]
+  by_cases he : step.ends (after steps).state line
+  · exact .inr he
+  · obtain ⟨x, hx, -⟩ := (hs.calm step).lines line l he h
+    exact .inl ⟨x, hx⟩
+
+theorem work_stays (steps : List (Step J W)) (step : Step J W) {worker : Nat} {place : Place} {work : Work}
+    (h : (after steps).state.Has worker place work) :
+    let next := (after (steps ++ [step])).state
+    next.Has worker place work ∨
+    (∃ line, place = .line line ∧ ((∃ p, step = .finish line p) ∨ ∃ began, step = .fail line began)) ∨
+    (place = .inbox ∧ ((∃ line wake gone, step = .look line wake gone ∧ next.Has worker (.line line) work) ∨
+      next.members[worker]? = none)) := by
+  obtain ⟨_, hs⟩ := settled steps
+  have hc := hs.calm step
+  cases place with
+  | line n =>
+    obtain ⟨l, hl, hk, hw⟩ := h
+    rcases line_there steps step hl with ⟨x, hx⟩ | ⟨began, he⟩ | ⟨wake, gone, e, -, he⟩
+    · have hne : ¬ step.ends (after steps).state n ∨ step.ends (after steps).state n := (Classical.em _).symm
+      rcases hne with hne | ⟨began, he⟩ | ⟨wake, gone, e, -, he⟩
+      · obtain ⟨y, hy, h1 | h1 | h1⟩ := hc.lines n l hne hl
+        · exact .inr (.inl ⟨n, rfl, .inl h1⟩)
+        · rw [hw] at h1; cases h1
+        · have hy' : (after (steps ++ [step])).state.lines[n]? = some y := by rw [after_step]; exact hy
+          exact .inl ⟨y, hy', (line_stays steps step hl hy').trans hk, h1.trans hw⟩
+      · exact .inr (.inl ⟨n, rfl, .inr ⟨began, he⟩⟩)
+      · obtain ⟨j, hj, -⟩ := let ⟨_, _, hg⟩ := hs; hg.works l.worker (.line n) work ⟨l, hl, rfl, hw⟩
+        simp [State.look, hl, hw] at he
+    · exact .inr (.inl ⟨n, rfl, .inr ⟨began, he⟩⟩)
+    · simp [State.look, hl, hw] at he
+  | inbox =>
+    obtain ⟨m, hm, hw⟩ := h
+    rw [after_step]
+    by_cases ho : (step.run (after steps).state).members[worker]? = none ∨ ∃ line wake gone, step = .look line wake gone ∧
+        (step.run (after steps).state).Has worker (.line line) work
+    · exact .inr (.inr ⟨rfl, ho.symm⟩)
+    · obtain ⟨m', h1, h2⟩ := hc.inboxes worker m work ho hm hw
+      exact .inl ⟨m', h1, h2⟩
+
+theorem idle_new (steps : List (Step J W)) (step : Step J W) {line : Nat} {wake : W}
+    (h : (after (steps ++ [step])).state.Idle line wake) :
+    (after steps).state.Idle line wake ∨ ∃ gone, step = .look line wake gone := by
+  obtain ⟨_, hs⟩ := settled steps
+  rw [after_step] at h
+  exact (hs.calm step).idle line wake h
 
 theorem worker_stays (steps : List (Step J W)) (step : Step J W) {k : Nat} {m : Member W}
     (h : (after steps).state.members[k]? = some m) :
@@ -3151,8 +3537,8 @@ theorem worker_stays (steps : List (Step J W)) (step : Step J W) {k : Nat} {m : 
   · refine .inl (put ((h1 k).trans ?_))
     rw [if_neg, hk]
     obtain ⟨events, e, hg⟩ := hs
-    have := Schedule.here_before _ (e ▸ (hg.members k).mp ⟨m, h⟩)
-    rw [← e, ← hg.queue] at this; exact Nat.ne_of_lt this
+    have := Schedule.here_before _ (e.1 ▸ (hg.members k).mp ⟨m, h⟩)
+    rw [← e.1, ← hg.queue] at this; exact Nat.ne_of_lt this
   · by_cases e : k = l.worker
     · exact .inr ⟨line, l, hl, e.symm, h2⟩
     · exact .inl (put ((h1 k).trans (by rw [if_neg e, hk])))
@@ -3267,7 +3653,8 @@ theorem why_answered (steps : List (Step J W)) (step : Step J W) :
         (after (steps ++ [step])).failed.count a.1 = MAX_LOST_WORKERS.toNat) ∨
       step.why (after steps).state a := by
   intro a ha
-  obtain ⟨_, _, _, h⟩ := (after_good steps).run step
+  obtain ⟨_, hw⟩ := after_good steps
+  obtain ⟨_, _, _, h⟩ := hw.run step
   rw [after_step] at ha ⊢
   have : ((after steps).next step).answers =
       (step.run (after steps).state).out.filterMap Effect.answered ++ (after steps).answers := by

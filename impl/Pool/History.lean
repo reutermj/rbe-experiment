@@ -57,6 +57,12 @@ def State.lostWith (s next : State J W) (line : Nat) : Option ByteArray :=
 def State.Idle (s : State J W) (line : Nat) (wake : W) : Prop :=
   ∃ (worker : Nat) (member : Member W), s.members[worker]? = some member ∧ (line, wake) ∈ member.idle
 
+/-- Whether a name of a kind or type is in use: a worker that is there has it, or an action without an answer asks for
+it. -/
+def State.Uses (s : State J W) (name : String) : Prop := ∃ number, s.names.numbers[name]? = some number ∧
+  ((∃ w ∈ s.queue.workers, number ∈ Platform.numbersOfShape w.shape) ∨
+    ∃ (id : Nat) (job : Job J), s.jobs[id]? = some job ∧ number ∈ Platform.numbersOfRequest job.request)
+
 structure World (J W : Type) where
   state : State J W := {}
   /-- All actions that ever came. -/
