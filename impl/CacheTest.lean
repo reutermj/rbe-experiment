@@ -4,12 +4,12 @@ import impl.Cache
 
 /-! What the proofs do not cover:
 
-* The storage with real locks and threads: a full one evicts what was not used for longest, refuses
-  nothing that can fit, and counts its bytes right.
-* Blobs over the limit are refused before their bytes come. * Several calls on one connection at once: a call which another thread answers
-does not have the others'
-  uploads copied. Lean copies what several threads can reach before each change, so a task that holds on to too much makes uploads take time
-  quadratic in their size, with the same answers.
+* The storage with real locks and threads: a full one evicts what was not used for longest, refuses nothing that can fit, and counts its
+  bytes right.
+* Blobs over the limit are refused before their bytes come.
+* Several calls on one connection at once: a call which another thread answers does not have the others' uploads copied. Lean copies what
+  several threads can reach before each change, so a task that holds on to too much makes uploads take time quadratic in their size, with
+  the same answers.
 * A call that the client gives up on is abandoned, and no other. -/
 
 open Grpc Hpack

@@ -849,9 +849,13 @@ theorem machines_have_names_of_their_own (s : State) (unlike : (s.nodes.map (·.
   ⟨fun _ _ _ _ h => join_unlike h unlike, fun few => (grant_right s few unlike).names,
     fun id => (release_right s id).1⟩
 
-/-- Whatever happens, no two machines have one name, and there are at most `maxNodes`. `Nodes.after events` is what came of any events, one
-after the other: machines that come and go, actions that ask for machines and are done, and machines being given. So the last theorem holds
-at all times, and with it a machine is one action's at most. -/
+/-- Whatever happens, no two machines have one name, and there are at most `maxNodes`. `Nodes.after events` is what came of any events,
+one after the other: machines that come and go, actions that ask for machines and are done, and machines being given. So what the last
+theorem asks for is so at all times, and what is given then is given to one action each.
+
+Not proved: that an action has its machines until it is done, over many events. The number of an action is no other's, a machine that is
+somebody's stays so until `release`, and a machine that went and came back is not given again before the action that had it is done with:
+`impl.Pool` sees to the last, and that is tested. -/
 theorem machines_stay_apart (events : List Nodes.Event) :
     ((Nodes.after events).nodes.map (·.name)).Nodup ∧
       (Nodes.after events).nodes.length ≤ maxNodes ∧

@@ -18,6 +18,8 @@ inductive Event where
   | grant
   /-- An action is done, or not wanted any more. -/
   | release (id : Nat)
+  /-- A number is taken that no action has, for a machine to be held with until its worker is there. -/
+  | fresh
 
 /-- A machine that is refused changes nothing. -/
 def State.then (s : State) : Event → State
@@ -28,6 +30,7 @@ def State.then (s : State) : Event → State
   | .arrive count within => (s.arrive count within).2
   | .grant => s.grant.2
   | .release id => s.release id
+  | .fresh => s.fresh.2
 
 /-- What came of some events, one after the other. -/
 def after (events : List Event) : State := events.foldl .then {}

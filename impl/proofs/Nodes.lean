@@ -383,6 +383,9 @@ theorem Sound.then {s : State} (h : Sound s) (e : Event) : Sound (s.then e) := b
     have := congrArg List.length (release_right s id).1
     simp only [List.length_map] at this
     rw [this]; exact h.few
+  | fresh => exact ⟨h.unlike, h.few⟩
+
+theorem Sound.fresh {s : State} (h : Sound s) : Sound s.fresh.2 := ⟨h.unlike, h.few⟩
 
 theorem after_sound (events : List Event) : Sound (after events) := by
   have : ∀ s, Sound s → Sound (events.foldl .then s) := by
