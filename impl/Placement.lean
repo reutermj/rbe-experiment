@@ -1,8 +1,8 @@
 module
 
-public import model.service.Placement
+public import spec.model.service.Placement
 
-/-! Finds devices for a request, if there are any that do: `server.Placement` says which do.
+/-! Finds devices for a request, if there are any that do: `spec.requirements.Placement` says which do.
 
 What is left in a group once some parts have their devices there depends on which parts, and not on
 which devices. So for every group, from the inner ones to the outer, it is enough to know which sets of
@@ -207,13 +207,13 @@ def Problem.new (shape : worker_shape) (free : Array Bool) (request : device_req
     (List.range request.parts[i]!.n_demands.toNat).map fun j => request.parts[i]!.demands[j]!.kind).eraseDups
   asks i k := (part_asks request.parts[i]! k).toNat
 
-/-- Devices that do for a request, or `none` if there are none: `given` in `server.Placement`. Also `none` for
+/-- Devices that do for a request, or `none` if there are none: `given` in `spec.requirements.Placement`. Also `none` for
 a request that is not valid, which it does not tell apart: ask `request_valid` first. -/
 def place (shape : worker_shape) (free : Array Bool) (request : device_request) : Option (Array UInt32) :=
   if !request_valid request || !shape_valid shape then none else (Problem.new shape free request).solve
 
 /-- Whether an action that gets these devices leaves all groups whole that were: `placement_breaks_none` in
-`server.Placement`. A device is in no whole group just if the one that it is in directly is not whole. -/
+`spec.requirements.Placement`. A device is in no whole group just if the one that it is in directly is not whole. -/
 def leavesWhole (shape : worker_shape) (free : Array Bool) (request : device_request) (gets : Array UInt32) : Bool :=
   let p := Problem.new shape free request
   let taken := p.count ((Array.range p.devices).map fun d => p.around (p.home d)) fun d => !p.free d

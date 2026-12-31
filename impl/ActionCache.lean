@@ -4,7 +4,7 @@ public import impl.Messages
 public import impl.Store
 
 /-! What the action cache answers, apart from its storage: `m` is what looking up and storing take,
-`IO` in the server. `impl.ActionCache.Proofs` proves that these are the model's answers. -/
+`IO` in the server. `impl.proofs.ActionCache` proves that these are the model's answers. -/
 
 @[expose] public section
 

@@ -1,0 +1,14 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Call",
+    src = "Call.lean",
+    cc_deps = ["//impl/asm:sha256_c"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.asm.Sha256.Call",
+    public_deps = [
+        "//impl/asm:Sha256",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

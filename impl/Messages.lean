@@ -1,14 +1,14 @@
 module
 
-public import model.service.ByteStream
-public import model.service.Capabilities
-public import model.service.Cas
-public import model.wire.Protobuf
+public import spec.model.service.ByteStream
+public import spec.model.service.Capabilities
+public import spec.model.service.Cas
+public import spec.model.wire.Protobuf
 public import impl.Bytes
 public import impl.Hex
 
-/-! Decoding and encoding the messages of the calls we answer, on top of `model.wire.Protobuf`,
-which is proved. Decoding hashes is proved too, in `impl.Messages.Proofs`; the messages themselves are
+/-! Decoding and encoding the messages of the calls we answer, on top of `spec.model.wire.Protobuf`,
+which is proved. Decoding hashes is proved too, in `impl.proofs.Messages`; the messages themselves are
 only tested so far. -/
 
 public section
@@ -125,7 +125,7 @@ def hashAtSimple (hex : ByteArray) (i : Nat) : Option sha256_hash :=
   let (w3, d3) := hexWord hex (i + 48)
   if d0 ||| d1 ||| d2 ||| d3 < 16 then some (ofWords w0 w1 w2 w3) else none
 
-/-- `hashAtSimple`, eight digits at a time. `impl.Messages.Proofs` proves that it is the same. -/
+/-- `hashAtSimple`, eight digits at a time. `impl.proofs.Messages` proves that it is the same. -/
 def hashAt (hex : ByteArray) (i : Nat) : Option sha256_hash :=
   if h : hex.size < USize.size ∧ i + 64 ≤ hex.size then
     Hex.decode hex i.toUSize (by rw [USize.toNat_ofNat_of_lt' (by omega)]; exact h.2) h.1

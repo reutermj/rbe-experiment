@@ -3,7 +3,7 @@ module
 public import impl.Frames
 public import impl.Pool
 public import impl.Socket
-public import model.cluster.Execution
+public import spec.model.cluster.Execution
 public import Std.Sync.Mutex
 
 /-! Several hosts that run actions for one server. Each worker connects to the server, once for each

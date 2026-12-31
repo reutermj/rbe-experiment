@@ -1,129 +1,10 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_module", "lean_test")
 
-lean_module(
-    name = "Cache",
-    src = "Cache.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Cache",
-    public_deps = [
-        ":Grpc",
-        ":Messages",
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
-        ":Storage",
-        ":ActionCache",
-        ":Shards",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Grpc",
-    src = "Grpc.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Grpc",
-    public_deps = [
-        ":Http2",
-        "//model/service:Rpc",
-        "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Hpack",
-    src = "Hpack.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Hpack",
-    public_deps = [
-        ":HpackTables",
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Data.HashMap",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "HpackTables",
-    src = "HpackTables.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.HpackTables",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Http2",
-    src = "Http2.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Http2",
-    public_deps = [
-        ":Hpack",
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Data.TreeMap",
-        ":Bytes",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Main",
-    src = "Main.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Main",
-    public_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        ":Socket",
-        ":Execution",
-        ":Workers",
-        ":ShardServer",
-        ":Combine",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Messages",
-    src = "Messages.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Messages",
-    public_deps = [
-        "//model/service:ByteStream",
-        "//model/service:Cas",
-        "//model/wire:Protobuf",
-        "@rules_lean//lean/stdlib:Init",
-        ":Bytes",
-        ":Hex",
-        "//model/service:Capabilities",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
 lean_binary(
     name = "rbe",
     main = ":Main",
     visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "HpackTest",
-    src = "HpackTest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.HpackTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [":Hpack"],
-)
-
-lean_module(
-    name = "Http2Test",
-    src = "Http2Test.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Http2Test",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [":Http2"],
 )
 
 lean_test(
@@ -144,71 +25,16 @@ lean_test(
     main = ":Http2Test",
 )
 
-lean_module(
-    name = "Sha256",
-    src = "Sha256.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Sha256",
-    public_deps = [
-        "//model/service:Sha256",
-        "@rules_lean//lean/stdlib:Init",
-        "//asm/Sha256:Call",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Store",
-    src = "Store.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Store",
-    public_deps = [
-        ":Sha256",
-        "//model/service:ByteStream",
-        "//model/service:Cas",
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Data.HashMap",
-        ":Bytes",
-        "//model/storage:Index",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
 lean_test(
     name = "sha256_test",
     size = "small",
     main = ":Sha256Test",
 )
 
-lean_module(
-    name = "Sha256Test",
-    src = "Sha256Test.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Sha256Test",
-    public_deps = [
-        ":Sha256",
-        "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
 lean_test(
     name = "messages_test",
     size = "small",
     main = ":MessagesTest",
-)
-
-lean_module(
-    name = "MessagesTest",
-    src = "MessagesTest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.MessagesTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [
-        ":Messages",
-        ":Store",
-    ],
 )
 
 cc_library(
@@ -223,101 +49,6 @@ cc_library(
     deps = ["@rules_lean//lean:lean_h"],
 )
 
-lean_module(
-    name = "Socket",
-    src = "Socket.lean",
-    cc_deps = [":socket_c"],
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Socket",
-    public_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Init.System.IO",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Bytes",
-    src = "Bytes.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Bytes",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Hex",
-    src = "Hex.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Hex",
-    public_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Init.Data.ByteArray",
-        "@rules_lean//lean/stdlib:Init.Data.UInt",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "CacheTest",
-    src = "CacheTest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.CacheTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [":Cache"],
-)
-
-lean_module(
-    name = "Storage",
-    src = "Storage.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Storage",
-    public_deps = [
-        ":Store",
-        "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Claims",
-    src = "Claims.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Claims",
-    public_deps = [
-        "//asm/Sha256:Proofs",
-        "//impl/Store:Proofs",
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/Placement/Model:Proofs",
-        "//impl/Schedule:Proofs",
-        "//impl/ActionCache:Proofs",
-        "//impl/Storage/Groups:Proofs",
-        "//impl/Shared:Proofs",
-        "//impl/Shards:Proofs",
-        "//impl/Pool:Proofs",
-        "//impl/Inputs:Proofs",
-        "//impl/Outputs:Proofs",
-        "//impl/Nodes:Proofs",
-        "//impl/Combine:Proofs",
-        "//impl/Pool/Group:Proofs",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "ActionCache",
-    src = "ActionCache.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.ActionCache",
-    public_deps = [
-        ":Messages",
-        ":Store",
-        "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
 lean_test(
     name = "execution_test",
     size = "small",
@@ -330,87 +61,6 @@ lean_test(
     size = "small",
     main = ":WorkersTest",
     target_compatible_with = ["@platforms//os:linux"],
-)
-
-lean_module(
-    name = "Execution",
-    src = "Execution.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Execution",
-    public_deps = [
-        ":Cache",
-        ":ExecutionMessages",
-        ":Files",
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
-        ":Platform",
-        ":Shared",
-        ":Inputs",
-        ":Outputs",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "ExecutionMessages",
-    src = "ExecutionMessages.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.ExecutionMessages",
-    public_deps = [
-        ":Messages",
-        "//model/service:Execution",
-        "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "ExecutionTest",
-    src = "ExecutionTest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.ExecutionTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [":Pool"],
-)
-
-lean_module(
-    name = "Files",
-    src = "Files.lean",
-    cc_deps = [":files_c"],
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Files",
-    public_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Init.System.IO",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Workers",
-    src = "Workers.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Workers",
-    public_deps = [
-        ":Socket",
-        "@rules_lean//lean/stdlib:Init",
-        "//model/cluster:Execution",
-        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
-        ":Pool",
-        ":Frames",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "WorkersTest",
-    src = "WorkersTest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.WorkersTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [":Workers"],
 )
 
 lean_test(
@@ -443,13 +93,341 @@ lean_test(
     main = ":ScheduleTest",
 )
 
+lean_test(
+    name = "shards_test",
+    size = "small",
+    main = ":ShardsTest",
+)
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ActionCache",
+    public_deps = [
+        ":Messages",
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Bytes",
+    src = "Bytes.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Bytes",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Cache",
+    src = "Cache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Cache",
+    public_deps = [
+        ":ActionCache",
+        ":Grpc",
+        ":Messages",
+        ":Shards",
+        ":Storage",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "CacheTest",
+    src = "CacheTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.CacheTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Cache"],
+)
+
+lean_module(
+    name = "Combine",
+    src = "Combine.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Combine",
+    public_deps = [
+        ":Execution",
+        "//spec/claims/Combine:Rules",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "CombineTest",
+    src = "CombineTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.CombineTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Combine",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
+)
+
+lean_module(
+    name = "Execution",
+    src = "Execution.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Execution",
+    public_deps = [
+        ":Cache",
+        ":ExecutionMessages",
+        ":Files",
+        ":Inputs",
+        ":Outputs",
+        ":Platform",
+        ":Shared",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ExecutionMessages",
+    src = "ExecutionMessages.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ExecutionMessages",
+    public_deps = [
+        ":Messages",
+        "//spec/model/service:Execution",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ExecutionTest",
+    src = "ExecutionTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ExecutionTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Pool"],
+)
+
+lean_module(
+    name = "Files",
+    src = "Files.lean",
+    cc_deps = [":files_c"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Files",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.System.IO",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Frames",
+    src = "Frames.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Frames",
+    public_deps = [
+        ":Messages",
+        ":Socket",
+        "//spec/model/storage:Index",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Grpc",
+    src = "Grpc.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Grpc",
+    public_deps = [
+        ":Http2",
+        "//spec/model/service:Rpc",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Hex",
+    src = "Hex.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Hex",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.Data.ByteArray",
+        "@rules_lean//lean/stdlib:Init.Data.UInt",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Hpack",
+    src = "Hpack.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Hpack",
+    public_deps = [
+        ":HpackTables",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "HpackTables",
+    src = "HpackTables.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.HpackTables",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "HpackTest",
+    src = "HpackTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.HpackTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Hpack"],
+)
+
+lean_module(
+    name = "Http2",
+    src = "Http2.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Http2",
+    public_deps = [
+        ":Bytes",
+        ":Hpack",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.TreeMap",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Http2Test",
+    src = "Http2Test.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Http2Test",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Http2"],
+)
+
+lean_module(
+    name = "Inputs",
+    src = "Inputs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Inputs",
+    public_deps = [
+        ":ExecutionMessages",
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashSet",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Main",
+    src = "Main.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Main",
+    public_deps = [
+        ":Combine",
+        ":Execution",
+        ":ShardServer",
+        ":Socket",
+        ":Workers",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Messages",
+    src = "Messages.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Messages",
+    public_deps = [
+        ":Bytes",
+        ":Hex",
+        "//spec/model/service:ByteStream",
+        "//spec/model/service:Capabilities",
+        "//spec/model/service:Cas",
+        "//spec/model/wire:Protobuf",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "MessagesTest",
+    src = "MessagesTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.MessagesTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Messages",
+        ":Store",
+    ],
+)
+
+lean_module(
+    name = "Nodes",
+    src = "Nodes.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Nodes",
+    public_deps = [
+        ":Placement",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "NodesTest",
+    src = "NodesTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.NodesTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Nodes"],
+)
+
+lean_module(
+    name = "Outputs",
+    src = "Outputs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Outputs",
+    public_deps = [
+        ":ExecutionMessages",
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
 lean_module(
     name = "Placement",
     src = "Placement.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.Placement",
     public_deps = [
-        "//model/service:Placement",
+        "//spec/model/service:Placement",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
@@ -464,7 +442,7 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = [
         ":Placement",
-        "//server:Placement",
+        "//spec/requirements:Placement",
     ],
 )
 
@@ -488,14 +466,24 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.Pool",
     public_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
-        "//impl/Pool:Steps",
-        "@rules_lean//lean/stdlib:Std.Data.HashMap",
         ":Nodes",
-        "//impl/Pool:Group",
+        "//impl/Pool:Steps",
+        "//spec/claims/Pool:Group",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
     ],
     visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "PoolTest",
+    src = "PoolTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.PoolTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Pool"],
 )
 
 lean_module(
@@ -519,50 +507,30 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = [
         ":Platform",
-        "//impl/Schedule:History",
+        "//spec/claims/Schedule:History",
     ],
 )
 
 lean_module(
-    name = "PoolTest",
-    src = "PoolTest.lean",
+    name = "Sha256",
+    src = "Sha256.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.PoolTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [":Pool"],
-)
-
-lean_module(
-    name = "Shared",
-    src = "Shared.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Shared",
+    module = "impl.Sha256",
     public_deps = [
-        ":Store",
+        "//impl/asm/Sha256:Call",
+        "//spec/model/service:Sha256",
         "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Data.TreeMap",
-        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
-        ":Files",
     ],
     visibility = ["//:__subpackages__"],
 )
 
-lean_test(
-    name = "shards_test",
-    size = "small",
-    main = ":ShardsTest",
-)
-
 lean_module(
-    name = "Frames",
-    src = "Frames.lean",
+    name = "Sha256Test",
+    src = "Sha256Test.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Frames",
+    module = "impl.Sha256Test",
     public_deps = [
-        ":Messages",
-        ":Socket",
-        "//model/storage:Index",
+        ":Sha256",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
@@ -606,27 +574,56 @@ lean_module(
 )
 
 lean_module(
-    name = "Inputs",
-    src = "Inputs.lean",
+    name = "Shared",
+    src = "Shared.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Inputs",
+    module = "impl.Shared",
     public_deps = [
-        ":ExecutionMessages",
+        ":Files",
         ":Store",
         "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Data.HashSet",
+        "@rules_lean//lean/stdlib:Std.Data.TreeMap",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
     ],
     visibility = ["//:__subpackages__"],
 )
 
 lean_module(
-    name = "Outputs",
-    src = "Outputs.lean",
+    name = "Socket",
+    src = "Socket.lean",
+    cc_deps = [":socket_c"],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Outputs",
+    module = "impl.Socket",
     public_deps = [
-        ":ExecutionMessages",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.System.IO",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Storage",
+    src = "Storage.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Storage",
+    public_deps = [
         ":Store",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Store",
+    src = "Store.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Store",
+    public_deps = [
+        ":Bytes",
+        ":Sha256",
+        "//spec/model/service:ByteStream",
+        "//spec/model/service:Cas",
+        "//spec/model/storage:Index",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
     ],
@@ -634,49 +631,27 @@ lean_module(
 )
 
 lean_module(
-    name = "Nodes",
-    src = "Nodes.lean",
+    name = "Workers",
+    src = "Workers.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Nodes",
+    module = "impl.Workers",
     public_deps = [
-        ":Placement",
+        ":Frames",
+        ":Pool",
+        ":Socket",
+        "//spec/model/cluster:Execution",
         "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
     ],
     visibility = ["//:__subpackages__"],
 )
 
 lean_module(
-    name = "NodesTest",
-    src = "NodesTest.lean",
+    name = "WorkersTest",
+    src = "WorkersTest.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.NodesTest",
+    module = "impl.WorkersTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
-    deps = [":Nodes"],
-)
-
-lean_module(
-    name = "Combine",
-    src = "Combine.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Combine",
-    public_deps = [
-        ":Execution",
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/Combine:Rules",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "CombineTest",
-    src = "CombineTest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.CombineTest",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [
-        ":Combine",
-        "@rules_lean//lean/stdlib:Std.Data.HashMap",
-    ],
+    deps = [":Workers"],
 )

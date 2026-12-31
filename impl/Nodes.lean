@@ -87,7 +87,7 @@ def requestOf (locations : List (List String)) (count : Nat) (within : Option St
   let demand := ((default : device_demand).modify_kind fun _ => 1).modify_count fun _ => count.toUInt32
   { within := WHOLE_WORKER, n_parts := 1, parts := #[{ type, n_demands := 1, demands := #[demand] }] }
 
-/-- The names of the machines that are given: `gets` is `given` in `server.Placement`. -/
+/-- The names of the machines that are given: `gets` is `given` in `spec.requirements.Placement`. -/
 def named (nodes : List Node) (gets : Array UInt32) : List String :=
   (nodes.zipIdx.filter fun (_, i) => gets[i]! != 0).map (·.1.name)
 

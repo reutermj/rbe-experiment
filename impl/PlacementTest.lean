@@ -1,7 +1,7 @@
 module
 
 import impl.Placement
-import server.Placement
+import spec.requirements.Placement
 
 /-! Compares `Placement.place` with a search through everything that could be given, on small workers. -/
 

@@ -1,12 +1,12 @@
 module
 
-public import impl.Combine.Rules
+public import spec.claims.Combine.Rules
 public import impl.Execution
 
 /-! One result for an action that ran on several machines. To the client it is one action, which succeeded if it did on
 each machine.
 
-- What it ended with, an exit code or an error, is decided in `impl.Combine.Rules`. Once it fails on one machine, the
+- What it ended with, an exit code or an error, is decided in `spec.claims.Combine.Rules`. Once it fails on one machine, the
   others are stopped (`impl.Pool`). If it ends with an exit code, what they wrote until then is still there. If it
   ends with an error, the result is that of the machine whose error it is.
 - Standard output and standard error are those of all machines, one after the other, each below a line that says which
@@ -18,7 +18,7 @@ each machine.
 - All other outputs are those of the first machine. So is an archive of what a test left, if Bazel is told to make
   one (`--zip_undeclared_test_outputs`).
 
-What it ended with is proved to be as `impl.Claims` says. The rest is tested. -/
+What it ended with is proved to be as `spec.claims.Claims` says. The rest is tested. -/
 
 public section
 
@@ -125,7 +125,7 @@ def isLog (path : String) : Bool := path == "test.log" || path.endsWith "/test.l
 
 /-- The result of an action from those of its machines, in their order. -/
 def results (blobs : IO Blobs) (all : Array Performed) : IO Performed := do
-  -- What it ended with is decided in `impl.Combine.Rules`.
+  -- What it ended with is decided in `spec.claims.Combine.Rules`.
   let ended := all.toList.map fun p =>
     ({ status := p.executed.status, exit := (exitCode p.executed.result).getD 0 } : Ended)
   let code ← match verdict ended with

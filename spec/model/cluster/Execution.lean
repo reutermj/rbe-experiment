@@ -1,0 +1,39 @@
+module
+
+public import CStyle
+public import spec.model.service.Execution
+
+/-! `Execute` where workers run the actions. One server has the CAS and the action cache, and hands
+each action to a worker. If that goes away before it is done, the action goes to another.
+
+The server waits for a worker as long as it takes, so there is always a next one here. That an action
+may be run twice, by a worker that is only cut off, does not show: a server hears no more from it.
+Messages between server and workers are not modelled, nor which worker takes what. -/
+
+open CStyle.Ext.Api CStyle.Ext.Lean
+
+public section
+
+-- How many workers an action may take with it. It may be why they go.
+const uint32_t MAX_LOST_WORKERS = 3;
+
+-- What became of an action at one worker: the worker went away, or finished it.
+typedef lean struct {
+  bool lost;
+  execution_outcome outcome;
+} worker_attempt;
+
+-- What the server takes for the outcome: that of the first worker that finished. `attempts` has
+-- what each one makes of it, in the order in which they get it.
+execution_outcome cluster_outcome(const worker_attempt attempts[]) {
+  for (uint32_t i = 0; i < MAX_LOST_WORKERS; i += 1) {
+    if (!attempts[i].lost) return attempts[i].outcome;
+  }
+  execution_outcome none = { .status = RPC_INTERNAL };
+  return none;
+}
+
+ExecuteResponse cluster_Execute<action_map *ac, const blob_map *cas>(ExecuteRequest request,
+    const worker_attempt attempts[], bool *ran) {
+  return Execute<ac, cas>(request, cluster_outcome(attempts), ran);
+}

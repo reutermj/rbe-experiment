@@ -8,37 +8,44 @@ which are C ([cstyle-lean](https://github.com/reutermj/cstyle-lean)); Lean check
 Only the calls Bazel makes, the way it makes them; Bazel's source decides. Anything else answers
 `UNIMPLEMENTED`, or is not modelled. The first goal is a remote cache Bazel can use:
 `FindMissingBlobs`, `ByteStream`'s `Read` and `Write`, the action cache and `GetCapabilities`. The second
-is `Execute`, on workers of one machine: see `server/Execution.lean`. Bazel
+is `Execute`, on workers of one machine: see `spec/requirements/Execution.lean`. Bazel
 never calls `BatchReadBlobs` or `BatchUpdateBlobs`.
 
 Calls, messages and fields have REAPI's names, and so do the properties about them.
 
 ## Layout
 
-- `reapi/`: what the Remote Execution API requires, as properties.
-- `clients/bazel/`: what Bazel requires beyond REAPI, as properties that cite its source. They hold for
+- `spec/external/reapi/`: what the Remote Execution API requires, as properties.
+- `spec/external/bazel/`: what Bazel requires beyond REAPI, as properties that cite its source. They hold for
   every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
   releases the source was read. The `onboard-bazel-version` skill adds one.
-- `server/`: what we require of the server ourselves, as properties: what REAPI only says it SHOULD do, our
+- `spec/requirements/`: what we require of the server ourselves, as properties: what REAPI only says it SHOULD do, our
   picks where it leaves them to us, what we do not support, what is evicted, and which calls count as uses.
-- `grpc/`: the numbers of gRPC's status codes.
+- `spec/external/grpc/`: the numbers of gRPC's status codes.
 - `Helpers.lean` files, below these: what the helpers mean that the properties are written with.
-- `protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
-- `model/wire/`: decoding and encoding messages.
-- `model/service/`: the executable model of what clients see, one logical server.
-- `model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot
-  see it, and `model/service/` lets a server evict anything. `Server.lean` has both: the calls, on a store
+- `spec/external/protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
+- `spec/model/wire/`: decoding and encoding messages.
+- `spec/model/service/`: the executable model of what clients see, one logical server.
+- `spec/model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot
+  see it, and `spec/model/service/` lets a server evict anything. `Server.lean` has both: the calls, on a store
   with a limit.
-- `model/cluster/`: the same calls over several hosts, proved to look like the one server: the CAS in
+- `spec/model/cluster/`: the same calls over several hosts, proved to look like the one server: the CAS in
   shards, as with `--shards`, and `Execute` on workers.
-- `model/service/Sha256/Spec.lean`: SHA-256, copied from
+- `spec/model/service/Sha256/Spec.lean`: SHA-256, copied from
   [cslib-frontier](https://github.com/cslib-community/cslib-frontier) so that nothing else has to load
   Mathlib, which cslib-frontier uses. `Sha256/Standard.lean` proves the copy equal to the original, and
-  only `checks/` imports it. `model/service/Sha256.lean` converts to and from the C types.
-- `Proofs.lean` files, anywhere: proofs. No other file holds one, except that `impl/Claims.lean` refers to
-  them.
-- `checks/Checks.lean`: runs `#check_api`.
-- `asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, as instructions whose
+  only `tests/checks/` imports it. `spec/model/service/Sha256.lean` converts to and from the C types.
+- `impl/proofs/`: proofs, and nothing else. The proofs about `spec/a/B.lean` are in `impl/proofs/spec/a/B.lean`, and
+  those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that
+  `spec/claims/Claims.lean` refers to them. Where this file names a `B/Proofs.lean`, that is
+  `impl/proofs/B.lean` now.
+- `spec/claims/`: `Claims.lean`, and beside it the definitions that only its statements need (`History.lean`,
+  `Model.lean`), and the small functions that decide something and are read like a model (`Pool/Group.lean`,
+  `Combine/Rules.lean`). The server in `impl/` imports these.
+- Whatever people review is in `spec/`. Nothing in `impl/` needs a review of what it says, only that it has claims or
+  tests.
+- `tests/checks/Checks.lean`: runs `#check_api`.
+- `impl/asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, as instructions whose
   meaning `X86.lean` gives; `Sha256/Proofs.lean` proves that running them compresses blocks as
   `impl/Sha256/Blocks.lean` does. The build prints the program to a `.S` file.
   - Trusted: that `X86.lean` describes and prints each instruction as Intel's manual does, and that
@@ -51,15 +58,15 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
     `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
     number of threads and any interleaving (`Storage/Proofs.lean`), and for calls one after another it
-    holds what `model/storage/`'s index does, so what `server/Eviction.lean` says holds
+    holds what `spec/model/storage/`'s index does, so what `spec/requirements/Eviction.lean` says holds
     (`Storage/Model/Proofs.lean`), and a full server stays nearly full (`Storage/Groups/Proofs.lean`).
     Not proved: which entries go when calls overlap, and that an upload never fails then because others
     keep taking the room it made. A test with eight threads sees none fail.
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
     `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
     (`ActionCache/Proofs.lean`), if a `Tree` refers to what we decode, which the model leaves open.
-    Not proved: that `server/Uses.lean` holds here. `Claims.lean` says how the uses differ.
-  - `Placement.lean`, which devices of a worker an action gets: they do for it, by `server/Placement.lean`,
+    Not proved: that `spec/requirements/Uses.lean` holds here. `Claims.lean` says how the uses differ.
+  - `Placement.lean`, which devices of a worker an action gets: they do for it, by `spec/requirements/Placement.lean`,
     and it finds some if there are any (`Placement/Proofs.lean` is about the search, and
     `Placement/Model/Proofs.lean` ties it to the spec).
   - `Schedule.lean`, which action runs next: `Claims.lean` says what is proved of it, over any history of
@@ -109,7 +116,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with
     `Grpc.answering` or a `Task`, and `Waker` tells the connection's thread that a reply is there.
   - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
-- `e2e/`: tests that run Bazel against the server, one for each major version we support.
+- `tests/e2e/`: tests that run Bazel against the server, one for each major version we support.
 
 ## Implementation
 
@@ -145,7 +152,7 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
   `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
 - After changing a package's version, run `lake update` and `./bazel run @lake_lock//:lock`. Lean,
   rules_lean, cstyle-lean and cslib-frontier have to agree on the Lean version.
-- Import nothing of Mathlib or cslib-frontier outside `model/service/Sha256/Standard.lean`: it is about
+- Import nothing of Mathlib or cslib-frontier outside `spec/model/service/Sha256/Standard.lean`: it is about
   950 modules, which every file above would load and the server would link.
 - For the editor, download the built Mathlib modules that file needs, which otherwise compile for a
   while, then build the rest:

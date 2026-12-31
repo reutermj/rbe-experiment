@@ -1,0 +1,33 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Helpers",
+    src = "Helpers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Uses.Helpers",
+    public_deps = [
+        "//impl/proofs/spec/requirements:Uses",
+        "//spec/requirements/Uses:Helpers",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//impl/proofs/spec/model/service:ActionCache",
+        "//impl/proofs/spec/model/service:Cas",
+        "//impl/proofs/spec/requirements/Eviction:Helpers",
+    ],
+)
+
+lean_module(
+    name = "Witnesses",
+    src = "Witnesses.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Uses.Witnesses",
+    public_deps = [
+        "//spec/requirements:Uses",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

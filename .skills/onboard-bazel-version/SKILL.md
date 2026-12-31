@@ -1,11 +1,11 @@
 ---
 name: onboard-bazel-version
-description: Check a new Bazel release against the spec of what Bazel needs (`clients/bazel/`), and add it to the supported versions. Use when a new Bazel version is out, when asked whether we support one, and to drop an old one.
+description: Check a new Bazel release against the spec of what Bazel needs (`spec/external/bazel/`), and add it to the supported versions. Use when a new Bazel version is out, when asked whether we support one, and to drop an old one.
 ---
 
 # Onboard a Bazel version
 
-`clients/bazel/` says what Bazel needs of the server beyond REAPI. Each rule there cites the Bazel
+`spec/external/bazel/` says what Bazel needs of the server beyond REAPI. Each rule there cites the Bazel
 source it comes from, so a new version may change a rule, add one, or make a quote out of date. This
 finds out which, and leaves the spec saying what the new version does.
 
@@ -14,7 +14,7 @@ other does not count.
 
 ## 1. Find what is new
 
-The table at the top of `clients/bazel/Capabilities.lean` lists the versions read so far. Compare it
+The table at the top of `spec/external/bazel/Capabilities.lean` lists the versions read so far. Compare it
 with the releases:
 
     curl -s https://api.github.com/repos/bazelbuild/bazel/releases?per_page=30 | grep '"tag_name"'
@@ -49,7 +49,7 @@ newest of the one before.
     git diff --stat OLD NEW -- $P third_party/remoteapis
     git diff OLD NEW -- $P/ApiVersion.java $P/ClientApiVersion.java $P/RemoteServerCapabilities.java
 
-A release changes thousands of lines there. Read all of the diff of the files that `clients/bazel/`
+A release changes thousands of lines there. Read all of the diff of the files that `spec/external/bazel/`
 cites, and of those that talk to the server: `GrpcCacheClient.java`, `ByteStreamUploader.java`,
 `CombinedCache.java`, `RemoteExecutionService.java`, `RemoteExecutionCache.java`, `UploadManifest.java`,
 `RemoteRetrier.java`, `chunking/`, `merkletree/MerkleTreeUploader.java` and `options/`. Files move and
@@ -70,7 +70,7 @@ Answer each of these, with the file and method that show it:
 
 ## 4. Check the rules we have
 
-For every property in `clients/bazel/`:
+For every property in `spec/external/bazel/`:
 
 - Look its quote up in the new version. It has to be there word for word, in the file named. Java splits
   strings over lines. If the text changed, find out whether the rule did.
@@ -87,7 +87,7 @@ Also check the calls the model leaves out because "Bazel never" makes them or se
 - Where versions differ, add a field to `bazel_client`, and set it for each version. Do not compare
   `major` in a property: the property has to read as one rule for all versions.
 - Write a new requirement as a property, for every supported version. If it is one that REAPI makes too,
-  it goes to `reapi/`. If nothing in the model can express it, write it down under `Not modelled yet`.
+  it goes to `spec/external/reapi/`. If nothing in the model can express it, write it down under `Not modelled yet`.
 - If the server breaks a rule, the proof fails. Change the server and the model, never the rule.
 - If two versions need opposite things, stop and report it: a person decides.
 - Dropping a version: take it out of the table and both functions. Then remove the fields of
@@ -99,7 +99,7 @@ needs no review, if nothing else changed.
 ## 6. Run it
 
 In `MODULE.bazel`, point the `http_file` of the major version to the new release, or add one with a test
-in `e2e/BUILD.bazel`. Releases come with a checksum:
+in `tests/e2e/BUILD.bazel`. Releases come with a checksum:
 
     https://releases.bazel.build/9.4.0/release/bazel-9.4.0-linux-x86_64.sha256
     https://releases.bazel.build/10.0.0/rc5/bazel-10.0.0rc5-linux-x86_64.sha256

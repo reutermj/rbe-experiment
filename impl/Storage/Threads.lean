@@ -1,9 +1,9 @@
 module
 
 public import impl.Storage
-public import model.storage.History
+public import spec.model.storage.History
 
-/-! What the theorems about `impl.Storage` in `impl.Claims` are stated in: threads that take their
+/-! What the theorems about `impl.Storage` in `spec.claims.Claims` are stated in: threads that take their
 steps in any order, and calls that come one after another. The code that runs is `impl.Storage`;
 here its steps are written down in place of being taken under locks. -/
 

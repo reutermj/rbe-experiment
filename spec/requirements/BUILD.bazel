@@ -1,0 +1,97 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.ActionCache",
+    public_deps = [
+        "//spec/model/service/Cas:History",
+        "//spec/model/service:ActionCache",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:ActionCache",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Capabilities",
+    src = "Capabilities.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Capabilities",
+    public_deps = [
+        "//spec/model/service:Capabilities",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Cas",
+    src = "Cas.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Cas",
+    public_deps = [
+        "//spec/model/service/Cas:History",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Eviction",
+    src = "Eviction.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Eviction",
+    public_deps = [
+        "//spec/model/storage:History",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Execution",
+    src = "Execution.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Execution",
+    public_deps = [
+        "//spec/model/cluster:Execution",
+        "//spec/model/service:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:ActionCache",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Placement",
+    src = "Placement.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Placement",
+    public_deps = [
+        "//spec/model/service:Placement",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Uses",
+    src = "Uses.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Uses",
+    public_deps = [
+        "//spec/model/storage/Server:History",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:ActionCache",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -1,0 +1,13 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Sha256",
+    src = "Sha256.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.asm.Sha256",
+    public_deps = [
+        "//impl/asm/Sha256:Call",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

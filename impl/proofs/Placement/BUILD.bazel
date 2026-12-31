@@ -1,0 +1,20 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Model",
+    src = "Model.lean",
+    all_deps = [
+        "//impl/proofs:Placement",
+        "//impl:Placement",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Placement.Model",
+    public_deps = [
+        "//impl/proofs:Placement",
+        "//impl:Placement",
+        "//spec/requirements:Placement",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
+)

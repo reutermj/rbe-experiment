@@ -1,0 +1,118 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.ActionCache",
+    public_deps = [
+        "//spec/requirements:ActionCache",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs/spec/external/reapi:ActionCache",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//impl/proofs/spec/model/service:ActionCache",
+        "//impl/proofs/spec/model/service:Cas",
+    ],
+)
+
+lean_module(
+    name = "Capabilities",
+    src = "Capabilities.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Capabilities",
+    public_deps = [
+        "//spec/requirements:Capabilities",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Cas",
+    src = "Cas.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Cas",
+    public_deps = [
+        "//spec/requirements:Cas",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["//impl/proofs/spec/model/service:Cas"],
+)
+
+lean_module(
+    name = "Eviction",
+    src = "Eviction.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Eviction",
+    public_deps = [
+        "//impl/proofs/spec/model/storage:History",
+        "//spec/requirements:Eviction",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
+)
+
+lean_module(
+    name = "Execution",
+    src = "Execution.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Execution",
+    public_deps = [
+        "//impl/proofs/spec/model/service:Execution",
+        "//spec/requirements:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//impl/proofs/spec/external/reapi:ActionCache",
+        "//impl/proofs/spec/model/service:ActionCache",
+        "//impl/proofs/spec/model/service:Cas",
+    ],
+)
+
+lean_module(
+    name = "Placement",
+    src = "Placement.lean",
+    all_deps = [
+        "//impl/proofs:Placement",
+        "//impl:Placement",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Placement",
+    public_deps = [
+        "//impl/proofs/Placement:Model",
+        "//spec/requirements:Placement",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Uses",
+    src = "Uses.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.requirements.Uses",
+    public_deps = [
+        "//impl/proofs/spec/model/storage/Server:History",
+        "//spec/requirements:Uses",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs/spec/external/reapi:ActionCache",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//impl/proofs/spec/model/service:ActionCache",
+        "//impl/proofs/spec/model/service:Cas",
+        "@rules_lean//lean/stdlib:Std.Tactic.Do",
+    ],
+)

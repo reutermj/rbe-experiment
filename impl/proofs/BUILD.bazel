@@ -1,0 +1,252 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.ActionCache",
+    public_deps = [
+        ":Store",
+        "//impl/proofs/spec/model/service:ActionCache",
+        "//impl/proofs/spec/requirements:Uses",
+        "//impl:Shards",
+        "//spec/claims/ActionCache:Model",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Bytes",
+    src = "Bytes.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Bytes",
+    public_deps = [
+        "//impl:Bytes",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Combine",
+    src = "Combine.lean",
+    all_deps = ["//spec/claims/Combine:Rules"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Combine",
+    public_deps = [
+        "//spec/claims/Combine:Rules",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Hex",
+    src = "Hex.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Hex",
+    public_deps = [
+        "//impl:Hex",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Inputs",
+    src = "Inputs.lean",
+    all_deps = ["//impl:ExecutionMessages"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Inputs",
+    public_deps = [
+        ":Store",
+        "//impl/proofs/spec/model/service:Execution",
+        "//spec/claims/Inputs:Model",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Messages",
+    src = "Messages.lean",
+    all_deps = ["//impl:Messages"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Messages",
+    public_deps = [
+        ":Hex",
+        "//impl:Messages",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Nodes",
+    src = "Nodes.lean",
+    all_deps = [
+        "//impl:Nodes",
+        "//impl:Placement",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Nodes",
+    public_deps = [
+        "//impl/proofs/Placement:Model",
+        "//impl:Nodes",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Outputs",
+    src = "Outputs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Outputs",
+    public_deps = [
+        "//spec/claims/Outputs:Model",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Placement",
+    src = "Placement.lean",
+    all_deps = ["//impl:Placement"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Placement",
+    public_deps = [
+        "//impl:Placement",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Platform",
+    src = "Platform.lean",
+    all_deps = ["//impl:Platform"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Platform",
+    public_deps = [
+        "//impl:Platform",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap.Lemmas",
+        "@rules_lean//lean/stdlib:Std.Data.HashSet.Lemmas",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Pool",
+    src = "Pool.lean",
+    all_deps = [
+        "//impl:Schedule",
+        "//spec/claims/Schedule:History",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Pool",
+    public_deps = [
+        ":Platform",
+        ":Schedule",
+        "//spec/claims/Pool:History",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.TreeMap.Lemmas",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Schedule",
+    src = "Schedule.lean",
+    all_deps = [
+        "//impl:Placement",
+        "//impl:Schedule",
+        "//spec/claims/Schedule:History",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Schedule",
+    public_deps = [
+        "//impl/proofs/Placement:Model",
+        "//spec/claims/Schedule:History",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Sha256",
+    src = "Sha256.lean",
+    all_deps = ["//spec/model/service:Sha256"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Sha256",
+    public_deps = [
+        "//impl/proofs/asm:Sha256",
+        "//impl:Sha256",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Shards",
+    src = "Shards.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Shards",
+    public_deps = [
+        "//impl:Shards",
+        "//spec/model/cluster:Cas",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Shared",
+    src = "Shared.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Shared",
+    public_deps = [
+        "//spec/claims/Shared:History",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.TreeMap.Lemmas",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Storage",
+    src = "Storage.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Storage",
+    public_deps = [
+        "//impl/Storage:Threads",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Store",
+    src = "Store.lean",
+    all_deps = [
+        "//spec/model/service:BlobMap",
+        "//spec/model/service:ByteStream",
+        "//spec/model/service:Cas",
+        "//spec/model/service:Digest",
+        "//spec/model/service:Sha256",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Store",
+    public_deps = [
+        ":Bytes",
+        ":Sha256",
+        "//impl/proofs/spec/model/service:Cas",
+        "//impl:Store",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
+)

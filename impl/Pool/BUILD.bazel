@@ -1,38 +1,6 @@
 load("@rules_lean//lean:defs.bzl", "lean_module")
 
 lean_module(
-    name = "History",
-    src = "History.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Pool.History",
-    public_deps = [
-        ":Steps",
-        "//impl/Schedule:History",
-        "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Proofs",
-    src = "Proofs.lean",
-    all_deps = [
-        "//impl/Schedule:History",
-        "//impl:Schedule",
-    ],
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Pool.Proofs",
-    public_deps = [
-        ":History",
-        "//impl/Schedule:Proofs",
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Data.TreeMap.Lemmas",
-        "//impl/Platform:Proofs",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
     name = "Steps",
     src = "Steps.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
@@ -41,18 +9,9 @@ lean_module(
         "//impl:Execution",
         "//impl:Platform",
         "//impl:Schedule",
-        "//model/cluster:Execution",
+        "//spec/model/cluster:Execution",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap",
     ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Group",
-    src = "Group.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Pool.Group",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
 )

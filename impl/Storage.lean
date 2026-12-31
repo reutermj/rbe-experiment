@@ -2,7 +2,7 @@ module
 
 public import impl.Store
 
-/-! What the server keeps in memory, within a limit: `model.storage.Index`, for many threads at once.
+/-! What the server keeps in memory, within a limit: `spec.model.storage.Index`, for many threads at once.
 
 The entries are in parts by digest, and a ledger has what all parts share. Each has a lock of its own,
 and every function here is a sequence of steps that each hold one lock. The steps are those of `Steps`,

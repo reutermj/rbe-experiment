@@ -6,7 +6,7 @@ public import impl.Store
 
 /-! What an action left: the files at the paths it names are stored, with all that is below them if they are
 directories, and a `Tree` for each of those. `m` is what looking at files takes, `IO` in the server, and `π` is what
-says where one is, a path there. `impl.Outputs.Proofs` proves that the messages show what there was. -/
+says where one is, a path there. `impl.proofs.Outputs` proves that the messages show what there was. -/
 
 @[expose] public section
 

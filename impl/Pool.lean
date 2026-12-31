@@ -2,12 +2,12 @@ module
 
 public import impl.Pool.Steps
 public import impl.Nodes
-public import impl.Pool.Group
+public import spec.claims.Pool.Group
 public import Std.Data.HashMap
 public import Std.Sync.Mutex
 
 /-! Actions that wait, and workers that take them. Each platform has a lock of its own, so what happens on one does not
-hold up another. What is decided is in `impl.Pool.Steps`, and `impl.Claims` says what is proved of that. What is here
+hold up another. What is decided is in `impl.Pool.Steps`, and `spec.claims.Claims` says what is proved of that. What is here
 gives it to threads, and is tested alone: that each step is taken with the lock and followed by what it says is to be
 done, that whoever waits hears of it, and that a line that has nothing to do looks again once it is woken.
 
@@ -16,7 +16,7 @@ only `finish` or `fail`.
 
 An action for several machines waits until `impl.Nodes` says which ones it has. Then it is one action for each of
 them here, which asks for all devices of that machine, and so starts once nothing else runs there. When these begin,
-are stopped and have one answer is decided in `impl.Pool.Group`, of which `impl.Claims` says what is proved. That each
+are stopped and have one answer is decided in `spec.claims.Pool.Group`, of which `spec.claims.Claims` says what is proved. That each
 step there is taken with a lock, and what it says is done, is tested. -/
 
 public section
@@ -187,7 +187,7 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     let g ← get
     return names.map fun name => (name, g.machines[name]?)
   let nodes := " ".intercalate (machines.map fun (name, machine) => (machine.map (·.address)).getD name)
-  -- What is decided is in `impl.Pool.Group`. Here, each event is a step with the lock, and then what it says is done.
+  -- What is decided is in `spec.claims.Pool.Group`. Here, each event is a step with the lock, and then what it says is done.
   let group ← Std.Mutex.new ({ count := names.length } : Group.State)
   let go : IO.Promise Bool ← IO.Promise.new
   let stop : IO.Promise Unit ← IO.Promise.new

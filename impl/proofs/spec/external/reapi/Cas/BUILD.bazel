@@ -1,0 +1,15 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Helpers",
+    src = "Helpers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.external.reapi.Cas.Helpers",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Cas:Helpers",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["//impl/proofs/spec/model/service:Cas"],
+)

@@ -10,40 +10,45 @@ server is tested, and still to be proved.
 
 ## Layout
 
+What people review is in `spec/`. What is in `impl/` is checked by Lean against it, or by tests.
+
 | Path | What it is |
 |---|---|
-| [reapi/](reapi) | What the Remote Execution API requires: properties, each quoting the API's text |
-| [clients/bazel/](clients/bazel) | What Bazel 9 and 10 require beyond that: properties, each citing Bazel's source |
-| [model/service/](model/service) | The server as clients see it: the CAS, the action cache, execution, capabilities, and SHA-256 |
-| [server/](server) | What we require ourselves: what REAPI leaves to a server, and what is evicted |
-| [model/storage/](model/storage) | What one server keeps in memory, and what it evicts |
-| [model/cluster/](model/cluster) | The CAS over several shards, and execution on several workers, and the proofs that clients cannot tell either from one server |
-| [grpc/](grpc) | The numbers of gRPC's status codes |
-| [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
-| [impl/](impl) | The server: the store and SHA-256, proved to match the model, then HTTP/2, gRPC and messages |
-| [asm/](asm) | SHA-256 with the processor's SHA instructions: the assembly, and the proof that it is right |
-| [e2e/](e2e) | Bazel run against the server |
-| [checks/](checks) | Fails the build if a proof is missing or relies on anything but Lean's standard axioms |
+| [spec/external/reapi/](spec/external/reapi) | What the Remote Execution API requires: properties, each quoting the API's text |
+| [spec/external/bazel/](spec/external/bazel) | What Bazel 9 and 10 require beyond that: properties, each citing Bazel's source |
+| [spec/external/grpc/](spec/external/grpc), [spec/external/protobuf/](spec/external/protobuf) | The numbers of gRPC's status codes, and protobuf's wire format |
+| [spec/requirements/](spec/requirements) | What we require ourselves: what REAPI leaves to a server, and what is evicted |
+| [spec/model/service/](spec/model/service) | The server as clients see it: the CAS, the action cache, execution, capabilities, and SHA-256 |
+| [spec/model/storage/](spec/model/storage) | What one server keeps in memory, and what it evicts |
+| [spec/model/cluster/](spec/model/cluster) | The CAS over several shards, and execution on several workers |
+| [spec/model/wire/](spec/model/wire) | Protobuf's decoder and encoder |
+| [spec/claims/](spec/claims) | What is proved of the server's own code, and what is not, with the definitions that this is said in |
+| [spec/assumptions/](spec/assumptions) | What the proofs take for granted: what the processor's instructions do |
+| [impl/](impl) | The server |
+| [impl/proofs/](impl/proofs) | All proofs, of what is in `spec/` and of the server, in the same places below it |
+| [impl/asm/](impl/asm) | SHA-256 with the processor's SHA instructions, as a program in Lean |
+| [tests/e2e/](tests/e2e) | Bazel run against the server |
+| [tests/checks/](tests/checks) | Fails the build if a proof is missing or relies on anything but Lean's standard axioms |
 
 ## Reading it
 
-Start with [model/service/Cas.lean](model/service/Cas.lean), then
-[reapi/Cas.lean](reapi/Cas.lean), [model/cluster/Cas.lean](model/cluster/Cas.lean) and
-[model/cluster/Cas/Properties.lean](model/cluster/Cas/Properties.lean). The action cache is in
-[model/service/ActionCache.lean](model/service/ActionCache.lean) and
-[reapi/ActionCache.lean](reapi/ActionCache.lean). What every correct server does is in `reapi/`, and what
-only ours promises in `server/`: [server/Cas.lean](server/Cas.lean),
-[server/ActionCache.lean](server/ActionCache.lean), [server/Eviction.lean](server/Eviction.lean) and
-[server/Uses.lean](server/Uses.lean).
-Execution is in [model/service/Execution.lean](model/service/Execution.lean),
-[reapi/Execution.lean](reapi/Execution.lean) and [server/Execution.lean](server/Execution.lean).
+Start with [spec/model/service/Cas.lean](spec/model/service/Cas.lean), then
+[spec/external/reapi/Cas.lean](spec/external/reapi/Cas.lean), [spec/model/cluster/Cas.lean](spec/model/cluster/Cas.lean) and
+[spec/model/cluster/Cas/Properties.lean](spec/model/cluster/Cas/Properties.lean). The action cache is in
+[spec/model/service/ActionCache.lean](spec/model/service/ActionCache.lean) and
+[spec/external/reapi/ActionCache.lean](spec/external/reapi/ActionCache.lean). What every correct server does is in `spec/external/reapi/`, and what
+only ours promises in `spec/requirements/`: [spec/requirements/Cas.lean](spec/requirements/Cas.lean),
+[spec/requirements/ActionCache.lean](spec/requirements/ActionCache.lean), [spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) and
+[spec/requirements/Uses.lean](spec/requirements/Uses.lean).
+Execution is in [spec/model/service/Execution.lean](spec/model/service/Execution.lean),
+[spec/external/reapi/Execution.lean](spec/external/reapi/Execution.lean) and [spec/requirements/Execution.lean](spec/requirements/Execution.lean).
 
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and
-whether the model leaves anything out. The proofs, in the files named `Proofs.lean`, are checked by
-Lean and can be skipped.
+whether the model leaves anything out. The proofs, all below `impl/proofs/`, are checked by Lean and can
+be skipped.
 
-[impl/Claims.lean](impl/Claims.lean) says what is proved of the server's own code, and what is not. Its
+[spec/claims/Claims.lean](spec/claims/Claims.lean) says what is proved of the server's own code, and what is not. Its
 statements need the same review. [STYLE.md](STYLE.md) says what belongs where and how much to require, and
 [AGENTS.md](AGENTS.md) how to work on it.
 
@@ -84,8 +89,8 @@ bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 It is a remote cache. It keeps everything in memory, loses it when it stops, and
 has no authentication. `--memory=GIB`, 4 by default, limits what it stores: once that is full, it evicts
 what was not used for longest. The process takes up to about a third more, and uploads in progress come on
-top. [server/Eviction.lean](server/Eviction.lean) specifies what is evicted, and
-[server/Uses.lean](server/Uses.lean) what counts as a use.
+top. [spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) specifies what is evicted, and
+[spec/requirements/Uses.lean](spec/requirements/Uses.lean) what counts as a use.
 
 Its store, its action cache, its eviction and its SHA-256 are proved to do what the models do, and
 what it stores to stay within the limit however its threads interleave. The network and message
@@ -199,11 +204,11 @@ this machine alone, for workers too, and refuses any other address.
 - An action that no worker could run, even with nothing else to do, is refused.
 - Only what succeeded is cached.
 
-[server/Execution.lean](server/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and
+[spec/requirements/Execution.lean](spec/requirements/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and
 10 run a workspace on it, too, by itself and with two workers, one of which is killed.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The SHA-256 spec in [model/service/Sha256](model/service/Sha256) comes from elsewhere, and has
-its own [licence](model/service/Sha256/LICENSE), and the programs in `tools` are
+MIT, see [LICENSE](LICENSE). The SHA-256 spec in [spec/model/service/Sha256](spec/model/service/Sha256) comes from elsewhere, and has
+its own [licence](spec/model/service/Sha256/LICENSE), and the programs in `tools` are
 [Bazelisk](https://github.com/bazelbuild/bazelisk), which has the Apache License 2.0.

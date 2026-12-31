@@ -1,0 +1,16 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Helpers",
+    src = "Helpers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.ActionCache.Helpers",
+    public_deps = [
+        "//spec/model/service/Cas:History",
+        "//spec/model/service:ActionCache",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:ActionCache",
+    ],
+    visibility = ["//:__subpackages__"],
+)

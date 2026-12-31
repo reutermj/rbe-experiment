@@ -3,12 +3,12 @@ module
 public import Std.Data.HashMap
 public import impl.Bytes
 public import impl.Sha256
-public import model.service.ByteStream
-public import model.service.Cas
-public import model.storage.Index
+public import spec.model.service.ByteStream
+public import spec.model.service.Cas
+public import spec.model.storage.Index
 
 /-! The store the server runs on: a hash table of blobs, read without copying them, and uploads
-hashed piece by piece as they come, on other threads if they are large. `impl.Store.Proofs` proves
+hashed piece by piece as they come, on other threads if they are large. `impl.proofs.Store` proves
 that its calls answer, and change the store, as the model's do. -/
 
 @[expose] public section
@@ -21,7 +21,7 @@ instance : Hashable Digest := ⟨fun d => CStyle.Words.get d.hash.storage 0⟩
 
 instance : Hashable index_key := ⟨fun key => hash key.digest⟩
 
-/-- A blob or an encoded action result, and the group it was last used in (`model.storage.Index`). -/
+/-- A blob or an encoded action result, and the group it was last used in (`spec.model.storage.Index`). -/
 structure Entry where
   data : ByteArray
   group : UInt64

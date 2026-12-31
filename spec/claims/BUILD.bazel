@@ -1,0 +1,26 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Claims",
+    src = "Claims.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Claims",
+    public_deps = [
+        "//impl/proofs/Placement:Model",
+        "//impl/proofs/Pool:Group",
+        "//impl/proofs/Storage:Groups",
+        "//impl/proofs/asm:Sha256",
+        "//impl/proofs:ActionCache",
+        "//impl/proofs:Combine",
+        "//impl/proofs:Inputs",
+        "//impl/proofs:Nodes",
+        "//impl/proofs:Outputs",
+        "//impl/proofs:Pool",
+        "//impl/proofs:Schedule",
+        "//impl/proofs:Shards",
+        "//impl/proofs:Shared",
+        "//impl/proofs:Store",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

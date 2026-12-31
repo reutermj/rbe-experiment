@@ -21,7 +21,7 @@ directly or through others. For each property, list every function it reaches, d
 
 Read each property, and every function it reaches, with the comments removed. For each file:
 
-    perl -0pe 's{/-.*?-/}{}gs; s{--.*$}{}gm' reapi/Cas.lean
+    perl -0pe 's{/-.*?-/}{}gs; s{--.*$}{}gm' spec/external/reapi/Cas.lean
 
 For each, write down in plain words:
 
@@ -39,7 +39,7 @@ https://github.com/googleapis/googleapis, and name the commits you read in the r
 - Is the quote word for word, and from the place it names?
 - Does your description from step 2 match it? Look for a wrong direction ("if" for "only if"), a
   case left out, and a status code checked where the data matters too.
-- Is it in the right place, by `STYLE.md`? Would every correct REAPI server satisfy what is in `reapi/`?
+- Is it in the right place, by `STYLE.md`? Would every correct REAPI server satisfy what is in `spec/external/reapi/`?
 - Is it too strong? Describe a good server that breaks it. A SHOULD or MAY, or an error the API allows, must not be ruled out silently.
 
 ## 4. Try to cheat
@@ -66,20 +66,20 @@ A proof that fails shows only that the proof depended on the code. To tell which
 
 - **Caught**: the property itself is false of the bad server. Give arguments for which it returns
   `false`, and run it on them with `#eval`, which is fast even where hashes are computed. The scratch
-  file starts with `module`, and reaches the properties with `meta import all reapi.Cas`.
+  file starts with `module`, and reaches the properties with `meta import all spec.external.reapi.Cas`.
 - **Not caught**: every property is still true. Adapt the proofs and their helpers to the bad server
   until the build passes. If that takes too long, say why you believe it, and that it is not shown.
 
 ## 5. Check the edges
 
 - `#pins` proves that no other function satisfies a function's properties, so look for cheats first
-  among the exceptions to `#check_pins` in `checks/Checks.lean`. Report any the change adds. Read the
+  among the exceptions to `#check_pins` in `tests/checks/Checks.lean`. Report any the change adds. Read the
   C functions after `when` and `upto`: one that accepts nothing, or calls everything the same, makes
   a pin say nothing.
 - If the change answers an earlier finding, vary that finding: a larger number, another position. A fix
   that catches only the example reported does not count.
 - Each early `return true` has a witness, or a property without it, that gets past it.
-- Each changed module is in `checks/Checks.lean`, in the imports and in `#check_api`, and each
+- Each changed module is in `tests/checks/Checks.lean`, in the imports and in `#check_api`, and each
   property's name starts with `prop_`.
 - Each Lean definition the C relies on means what its comment says.
 - Does the model accept what Bazel sends, and answer what Bazel expects? Read the client code in

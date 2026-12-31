@@ -1,9 +1,9 @@
 module
 
-public import model.service.Sha256
-public import asm.Sha256.Call
+public import spec.model.service.Sha256
+public import impl.asm.Sha256.Call
 
-/-! SHA-256 on 32-bit words, taking the message in pieces. `impl.Sha256.Proofs` proves that it is
+/-! SHA-256 on 32-bit words, taking the message in pieces. `impl.proofs.Sha256` proves that it is
 the model's `sha256`. -/
 
 @[expose] public section

@@ -1,7 +1,7 @@
 module
 
 public import impl.Messages
-public import model.service.Execution
+public import spec.model.service.Execution
 
 /-! Decoding and encoding the messages of `Execute`. Tested, not proved. -/
 

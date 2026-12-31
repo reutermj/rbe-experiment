@@ -41,7 +41,7 @@ def Worker.free (w : Worker) : Array Bool := w.holders.map (·.isNone)
 /-- Devices that are kept for an action that waits. -/
 structure Hold where
   worker : Nat
-  /-- As if it had them: `given` in `server.Placement`. -/
+  /-- As if it had them: `given` in `spec.requirements.Placement`. -/
   gets : Array UInt32
 
 /-- What of a worker is not held, and either free or with an action that `gone` says will be. -/
@@ -62,7 +62,7 @@ def Hold.busy (h : Hold) (workers : List Worker) : Nat :=
   | some w => w.busy h.gets
   | none => 0
 
-/-- Gives an action the devices that `gets` has for it: `given` in `server.Placement`. -/
+/-- Gives an action the devices that `gets` has for it: `given` in `spec.requirements.Placement`. -/
 def Worker.take (w : Worker) (action : Nat) (gets : Array UInt32) : Worker :=
   { w with holders := w.holders.mapIdx fun d h => if gets[d]! != 0 then some action else h }
 
@@ -194,7 +194,7 @@ structure Start where
   request : device_request
   /-- As it was before. -/
   worker : Worker
-  /-- Its devices: `given` in `server.Placement`. -/
+  /-- Its devices: `given` in `spec.requirements.Placement`. -/
   gets : Array UInt32
 
 /-- The first worker where the request leaves whole groups whole, or else the first with room, which is `best` if there

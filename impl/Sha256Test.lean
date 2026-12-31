@@ -2,8 +2,8 @@ module
 
 public import impl.Sha256
 
-/-! Runs what proofs take on trust: that the processor does what `asm.X86` says of its instructions,
-that the assembly is printed right, and that `asm/sha256.c` calls it as `asm.Sha256.Call` says. -/
+/-! Runs what proofs take on trust: that the processor does what `spec.assumptions.X86` says of its instructions,
+that the assembly is printed right, and that `impl/asm/sha256.c` calls it as `impl.asm.Sha256.Call` says. -/
 
 open Sha256
 

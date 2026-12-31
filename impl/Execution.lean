@@ -10,7 +10,7 @@ public import impl.Platform
 public import impl.Shared
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is
-`model.service.Execution`. Tested, not proved, but for which inputs an action has
+`spec.model.service.Execution`. Tested, not proved, but for which inputs an action has
 (`impl.Inputs`) and what is stored of its outputs (`impl.Outputs`).
 
 **There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of

@@ -1,0 +1,26 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Groups",
+    src = "Groups.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Storage.Groups",
+    public_deps = [
+        ":Model",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Model",
+    src = "Model.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Storage.Model",
+    public_deps = [
+        "//impl/proofs/spec/model/storage:History",
+        "//impl/proofs:Storage",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

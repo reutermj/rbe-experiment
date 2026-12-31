@@ -2,7 +2,7 @@ module
 
 public import impl.Messages
 public import impl.Socket
-public import model.storage.Index
+public import spec.model.storage.Index
 
 /-! What our own programs send each other: frames, and the keys of what is stored. A frame is a byte that says
 what it is, the length of the rest in eight bytes, the highest first, and the rest. -/

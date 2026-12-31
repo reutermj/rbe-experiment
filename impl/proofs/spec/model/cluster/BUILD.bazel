@@ -1,0 +1,34 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Cas",
+    src = "Cas.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.model.cluster.Cas",
+    public_deps = [
+        "//impl/proofs/spec/model/service:Cas",
+        "//spec/model/cluster/Cas:Properties",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
+)
+
+lean_module(
+    name = "Execution",
+    src = "Execution.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.model.cluster.Execution",
+    public_deps = [
+        "//spec/model/cluster/Execution:Properties",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//impl/proofs/spec/external/reapi:ActionCache",
+        "//impl/proofs/spec/model/service:Execution",
+        "@rules_lean//lean/stdlib:Std.Tactic.Do",
+    ],
+)
