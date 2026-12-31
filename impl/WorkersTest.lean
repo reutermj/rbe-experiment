@@ -36,11 +36,11 @@ def openFiles : IO Nat := return (← System.FilePath.readDir "/proc/self/fd").s
 def test : IO Unit := do
   let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (.userError "TEST_TMPDIR is not set")
   let cache ← Cache.new 1073741824
-  let queue ← Workers.Queue.new
-  let executor ← Executor.new cache queue.run
+  let pool ← Pool.new
+  let executor ← Executor.new cache pool.run
   let listening ← Socket.listen here 0
   let port ← listening.port
-  discard <| IO.asTask (prio := .dedicated) (Workers.serve queue cache listening (patience := 1))
+  discard <| IO.asTask (prio := .dedicated) (Workers.serve pool cache listening (patience := 1))
 
   let group ← cache.group
   let store (data : ByteArray) : IO Digest := do
@@ -58,9 +58,10 @@ def test : IO Unit := do
     IO.asTask (prio := .dedicated) (executor.execute caller r)
   let execute (script : String) (output : String := "") : IO (Task (Except IO.Error Executed)) := do
     executeFor (← Caller.new) script output
+  -- Each is a worker of its own, with one core.
   let connect : IO Socket := do
     let s ← Socket.connect here port
-    s.send (frame 1 Workers.version)
+    s.send (frame 1 (Workers.encodeHello { token := ← IO.getRandomBytes 16, key := "", has := "1 cpu" }))
     return s
   /- Takes a frame with an action. -/
   let getsAction (s : Socket) : IO Unit := do
@@ -73,7 +74,7 @@ def test : IO Unit := do
       return data
     let header ← exactly 9
     check (header[0]! == 2) "that is no action"
-    discard <| exactly header[8]!.toNat
+    discard <| exactly (header[7]!.toNat * 256 + header[8]!.toNat)
 
   -- Workers that come and go while there is nothing to do leave nothing behind.
   let before ← openFiles
@@ -121,8 +122,8 @@ def test : IO Unit := do
     let s ← connect
     getsAction s
     s.close
-  let worker ← Worker.new (System.FilePath.mk tmp / "actions") 2
-  discard <| IO.asTask (prio := .dedicated) (Workers.work here port worker (← Cache.new 1073741824) 2 (beat := 200))
+  let worker ← Worker.new (System.FilePath.mk tmp / "actions")
+  discard <| IO.asTask (prio := .dedicated) (Workers.work here port worker "" "2 cpu" (← Cache.new 1073741824) (beat := 200))
   check ((← answer "a real worker" lucky).status == RPC_OK) "the action failed"
 
   -- An action that takes longer than a worker may be silent.

@@ -15,6 +15,10 @@ Not modelled yet:
   timeout.
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
 - That a call is refused with `RESOURCE_EXHAUSTED` if too many actions wait already.
+- Platform properties. `devices` and `within` are what an action needs, by `server.Placement`: it is
+  refused with `INVALID_ARGUMENT` if no worker that is there has that, even with nothing else to do.
+  All others have to be the properties of the worker that runs it, and the call ends with
+  `UNAVAILABLE` until there was one. Which action goes first is in `impl.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run
   if it has not begun. If it has, it goes on, and its result is cached. -/
 
@@ -217,8 +221,9 @@ bool prop_Execute_survives_two_workers(void) {
 
 /-! ## What we do not support
 
-- Platform properties: an action or a command with any does not decode. We have one kind of machine,
-  and ignoring what a client asks for would be worse. Bazel sends none unless told to.
+- Platform properties of a command alone, as clients sent them before API 2.2: it does not decode,
+  as ignoring what a client asks for would be worse. Bazel sends them in the action, too. Nor does
+  an action whose `devices` or `within` make no sense.
 - Commands without arguments, or with a working directory or outputs outside of the input root. They
   do not decode either.
 - `output_files` and `output_directories`, from before API 2.1: a command that has only these does

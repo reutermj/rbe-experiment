@@ -93,6 +93,9 @@ import all server.Placement.Proofs
 import all impl.Placement
 import all impl.Placement.Proofs
 import all impl.Placement.Model.Proofs
+import all impl.Schedule
+import all impl.Schedule.History
+import all impl.Schedule.Proofs
 import all impl.Claims
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
@@ -129,7 +132,8 @@ open CStyle.Ext.Api
   impl.Sha256, impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs,
   impl.Store, impl.Store.Proofs, impl.Storage, impl.Storage.Proofs, impl.Storage.Threads,
   impl.Storage.Model.Proofs, model.service.Placement, server.Placement, server.Placement.Proofs,
-  impl.Placement, impl.Placement.Proofs, impl.Placement.Model.Proofs, impl.Claims
+  impl.Placement, impl.Placement.Proofs, impl.Placement.Model.Proofs, impl.Schedule,
+  impl.Schedule.History, impl.Schedule.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.
@@ -138,7 +142,7 @@ open CStyle.Ext.Api
 -- gRPC's numbers.
 #check_pins grpc.Status except
   RPC_OK, RPC_INVALID_ARGUMENT, RPC_DEADLINE_EXCEEDED, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED,
-  RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED, RPC_INTERNAL
+  RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED, RPC_INTERNAL, RPC_UNAVAILABLE
 
 -- The exceptions, in this order:
 -- - Constants, whose numbers `grpc.Status` and `reapi.Capabilities` say, or that are free, and the

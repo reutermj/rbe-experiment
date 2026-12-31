@@ -1,11 +1,11 @@
 module
 
 public import Std.Data.HashSet
-public import Std.Sync.Semaphore
 public import Std.Sync.SharedMutex
 public import impl.Cache
 public import impl.ExecutionMessages
 public import impl.Files
+public import impl.Platform
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is
 `model.service.Execution`. Tested, not proved.
@@ -40,8 +40,6 @@ structure Worker where
   private mk ::
   /-- Where each action has its directory. -/
   private directory : System.FilePath
-  /-- For how many actions there is room at once. -/
-  private slots : Std.Semaphore
   /-- Shared while a file is written that can be executed, and held alone while a process starts. A new
   process has a copy of what we have open for a moment, and a file that anyone may still write to
   cannot be executed: "Text file busy". -/
@@ -62,11 +60,11 @@ def Caller.hasLeft (c : Caller) : BaseIO Bool := c.left.isResolved
 def Caller.onLeaving (c : Caller) (act : BaseIO Unit) : BaseIO Unit :=
   discard <| BaseIO.mapTask (fun left => if left.isSome then act else pure ()) c.left.result?
 
-/-- A worker for `slots` actions at once, in directories below `directory`. -/
-def Worker.new (directory : System.FilePath) (slots : Nat) : IO Worker := do
+/-- One with directories below `directory`. How many actions there are at once is up to who calls it. -/
+def Worker.new (directory : System.FilePath) : IO Worker := do
   IO.FS.createDirAll directory
   let name := (← IO.getRandomBytes 8).foldl (init := "rbe") fun s b => s!"{s}-{b}"
-  return { directory := ← IO.FS.realPath directory, name, slots := ← Std.Semaphore.new slots
+  return { directory := ← IO.FS.realPath directory, name
            starting := ← Std.SharedMutex.new (), count := ← IO.mkRef 0 }
 
 /-! ## Inputs -/
@@ -292,7 +290,7 @@ private def defaults (tmp : System.FilePath) : Array (String × Option String) :
 
 /-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. -/
 private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePath) (command : Messages.Command)
-    (inputs : Array Input) (timeout : Nat) : Try (Option Unit × Messages.Outputs) := do
+    (inputs : Array Input) (timeout : Nat) (devices : String) : Try (Option Unit × Messages.Outputs) := do
   let root := directory / "root"
   let tmp := directory / "tmp"
   IO.FS.createDir root
@@ -306,7 +304,8 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
     if let some parent := (cwd / path).parent then IO.FS.createDirAll parent
   let (ended, stdout, stderr) ← w.run (timeout := timeout) {
     cmd := command.arguments[0]!, args := command.arguments.extract 1, cwd
-    env := defaults tmp ++ command.environment.map fun (name, value) => (name, some value), inheritEnv := false }
+    env := defaults tmp ++ (if devices.isEmpty then #[] else #[("RBE_DEVICES", some devices)])
+      ++ command.environment.map fun (name, value) => (name, some value), inheritEnv := false }
   let log (data : ByteArray) : Try (Option Digest) := do
     if data.isEmpty then return none else return some (← store blobs data)
   let logs : Messages.Outputs := { stdout := ← log stdout, stderr := ← log stderr }
@@ -314,11 +313,6 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog} bytes to its output")
   | .timedOut => return (none, logs)
   | .exited code => return (some (), ← storeOutputs blobs cwd command.outputPaths { logs with exitCode := code })
-
-/-- Does something once there is room for one more action. -/
-private def Worker.withSlot (w : Worker) (act : Try α) : Try α := do
-  discard <| IO.wait (← w.slots.acquire).result?
-  try act finally w.slots.release
 
 /-- Gives an action a directory, which is gone afterwards. -/
 private def Worker.withDirectory (w : Worker) (act : System.FilePath → Try α) : Try α := do
@@ -346,35 +340,33 @@ private def limit : Int := MAX_TIMEOUT_SECONDS.toInt * 1000
 /-- An action that may run: what the model's `execute_start` asks of one before the cache. -/
 private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Messages.Action := do
   let some action := Messages.decodeAction data | throw (RPC_INVALID_ARGUMENT, "malformed action")
-  if action.hasPlatform then throw (RPC_INVALID_ARGUMENT, "platform properties are not supported")
+  if let .error e := Platform.wanted action.platform then throw (RPC_INVALID_ARGUMENT, e)
   let timeout := action.timeout.getD limit
   if timeout < 0 || timeout > limit then
     throw (RPC_INVALID_ARGUMENT, s!"the timeout is not between 0 and {MAX_TIMEOUT_SECONDS} seconds")
   return action
 
 /-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and
-the run. -/
-def Worker.perform (w : Worker) (blobs : Blobs) (caller : Caller) (data : ByteArray) : IO Performed := do
+the run. The command finds `devices` in a variable, `RBE_DEVICES`, unless there is nothing in it. -/
+def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : String := "") : IO Performed := do
   let result : Except (rpc_code × String) Performed ← ExceptT.run <| show Try Performed from do
     let action ← liftExcept (acceptedAction data)
     let some command ← blobs.get action.command | return { executed := missing #[action.command] }
     let some command := Messages.decodeCommand command | throw (RPC_INVALID_ARGUMENT, "malformed command")
-    if command.hasPlatform then throw (RPC_INVALID_ARGUMENT, "platform properties are not supported")
+    if !command.platform.isEmpty && action.platform.isEmpty then
+      throw (RPC_INVALID_ARGUMENT, "platform properties only in the command, and not in the action")
     if command.arguments.isEmpty then throw (RPC_INVALID_ARGUMENT, "a command without arguments")
     if !isBelow command.workingDirectory || !command.outputPaths.all isBelow then
       throw (RPC_INVALID_ARGUMENT, "a working directory or output path that is not below the input root")
-    -- Inputs stay in memory while they are held here, evicted or not: so only for that many actions.
-    w.withSlot do
-      if ← caller.hasLeft then throw (RPC_INTERNAL, "nobody waits for this any more")
-      let inputs ← match ← inputs blobs action.inputRoot with
-        | .error digests => return { executed := missing digests }
-        | .ok inputs => pure inputs
-      let timeout := action.timeout.getD limit
-      let (finished, outputs) ← w.withDirectory (w.runIn blobs · command inputs timeout.toNat)
-      let result := Messages.encodeActionResult outputs
-      if finished.isNone then
-        return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := s!"stopped after {timeout} ms" } }
-      return { executed := { result }, succeeded := outputs.exitCode == 0 }
+    let inputs ← match ← inputs blobs action.inputRoot with
+      | .error digests => return { executed := missing digests }
+      | .ok inputs => pure inputs
+    let timeout := action.timeout.getD limit
+    let (finished, outputs) ← w.withDirectory (w.runIn blobs · command inputs timeout.toNat devices)
+    let result := Messages.encodeActionResult outputs
+    if finished.isNone then
+      return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := s!"stopped after {timeout} ms" } }
+    return { executed := { result }, succeeded := outputs.exitCode == 0 }
   match result with
   | .ok performed => return performed
   | .error (status, message) => return { executed := { status, message } }
@@ -391,10 +383,6 @@ structure Executor where
 
 def Executor.new (cache : Cache) (run : Caller → ByteArray → IO Performed) : IO Executor :=
   return { cache, run, count := ← IO.mkRef 0 }
-
-/-- One that runs actions on this machine, in this process's care. -/
-def Worker.executor (w : Worker) (cache : Cache) : IO Executor :=
-  Executor.new cache fun caller action => do w.perform (.ofCache cache (← cache.group)) caller action
 
 /-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and
 `execute_finish`, in the same order. -/

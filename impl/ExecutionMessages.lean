@@ -22,18 +22,19 @@ structure Action where
   /-- In milliseconds, and `none` if there is none. -/
   timeout : Option Int
   doNotCache : Bool
-  /-- Whether it asks for anything of the machine it runs on. -/
-  hasPlatform : Bool
+  /-- What it asks for of the machine it runs on: names and values. -/
+  platform : Array (String × String)
 
 /-- A field of several strings. `none` if one is not UTF-8. -/
 def strings (fs : Fields) (number : UInt64) : Option (Array String) :=
   (repeated fs number).mapM (String.fromUTF8? ·)
 
-/-- Whether a `Platform` is there, and has a property. -/
-private def hasProperties (fs : Fields) (number : UInt64) : Option Bool :=
-  match submessage fs number with
-  | none => some false
-  | some platform => do some !(repeated (← fields platform) 1).isEmpty
+/-- The properties of a `Platform`, or none if it is not there. -/
+private def properties (fs : Fields) (number : UInt64) : Option (Array (String × String)) := do
+  let some platform := submessage fs number | return #[]
+  (repeated (← fields platform) 1).mapM fun p => do
+    let p ← fields p
+    return (← String.fromUTF8? (lastBytes p 1), ← String.fromUTF8? (lastBytes p 2))
 
 def decodeAction (data : ByteArray) : Option Action := do
   let fs ← fields data
@@ -47,7 +48,7 @@ def decodeAction (data : ByteArray) : Option Action := do
     inputRoot := ← decodeDigest (← submessage fs 2)
     timeout
     doNotCache := lastVarint fs 7 != 0
-    hasPlatform := ← hasProperties fs 10 }
+    platform := ← properties fs 10 }
 
 /-- A `Command`, as far as we need it. -/
 structure Command where
@@ -56,7 +57,7 @@ structure Command where
   outputPaths : Array String
   workingDirectory : String
   /-- As in the action: clients send it in both. -/
-  hasPlatform : Bool
+  platform : Array (String × String)
 
 def decodeCommand (data : ByteArray) : Option Command := do
   let fs ← fields data
@@ -70,7 +71,7 @@ def decodeCommand (data : ByteArray) : Option Command := do
     environment
     outputPaths := ← strings fs 7
     workingDirectory := ← String.fromUTF8? (lastBytes fs 6)
-    hasPlatform := ← hasProperties fs 5 }
+    platform := ← properties fs 5 }
 
 /-- A `Directory`: what is in it, by name. -/
 structure Directory where

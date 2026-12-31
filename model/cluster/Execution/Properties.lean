@@ -15,7 +15,8 @@ Not modelled, and different in the implementation:
 - A worker keeps blobs it has seen. So an action may run although the server has evicted its command
   or inputs, and then they do not count as used. What `server.Execution` says of a run without them
   holds only if the worker's own copies count as there.
-- Only workers that had said they are there count as lost. -/
+- Only workers that had said they are there count as lost.
+- Which worker an action may run on, by its platform properties: see `server.Execution`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

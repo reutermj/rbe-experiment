@@ -287,6 +287,7 @@ lean_module(
         "//impl/Store:Proofs",
         "@rules_lean//lean/stdlib:Init",
         "//impl/Placement/Model:Proofs",
+        "//impl/Schedule:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -316,8 +317,8 @@ lean_module(
         ":Files",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashSet",
-        "@rules_lean//lean/stdlib:Std.Sync.Semaphore",
         "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
+        ":Platform",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -342,7 +343,7 @@ lean_module(
     module = "impl.ExecutionTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
-    deps = [":Execution"],
+    deps = [":Pool"],
 )
 
 lean_module(
@@ -364,12 +365,11 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.Workers",
     public_deps = [
-        ":Execution",
         ":Socket",
         "@rules_lean//lean/stdlib:Init",
         "//model/cluster:Execution",
-        "@rules_lean//lean/stdlib:Init.Data.Queue",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+        ":Pool",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -388,6 +388,12 @@ lean_test(
     name = "placement_test",
     size = "small",
     main = ":PlacementTest",
+)
+
+lean_test(
+    name = "schedule_test",
+    size = "small",
+    main = ":ScheduleTest",
 )
 
 lean_module(
@@ -412,5 +418,60 @@ lean_module(
     deps = [
         ":Placement",
         "//server:Placement",
+    ],
+)
+
+lean_module(
+    name = "Platform",
+    src = "Platform.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Platform",
+    public_deps = [
+        ":Placement",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap.Basic",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Pool",
+    src = "Pool.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Pool",
+    public_deps = [
+        ":Execution",
+        ":Platform",
+        ":Schedule",
+        "//model/cluster:Execution",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.Data.Queue",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Schedule",
+    src = "Schedule.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Schedule",
+    public_deps = [
+        ":Placement",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ScheduleTest",
+    src = "ScheduleTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ScheduleTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Platform",
+        "//impl/Schedule:History",
     ],
 )

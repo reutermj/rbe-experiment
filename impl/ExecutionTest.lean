@@ -1,6 +1,6 @@
 module
 
-import impl.Execution
+import impl.Pool
 
 /-! Runs actions without a client: what a command gets and leaves, what is cached, and what the server
 answers to input that is wrong, missing or made to break out. -/
@@ -27,14 +27,15 @@ structure Job where
   timeout : Option UInt64 := none
   nanos : UInt64 := 0
   doNotCache : Bool := false
-  platform : Bool := false
+  platform : List (String × String) := []
 
-public def main : IO UInt32 := do
-  let some tmp ← IO.getEnv "TEST_TMPDIR" | IO.eprintln "TEST_TMPDIR is not set"; return 2
+def test : IO Unit := do
+  let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (.userError "TEST_TMPDIR is not set")
   let directory := System.FilePath.mk tmp / "actions"
   let cache ← Cache.new 1073741824
-  let worker ← Worker.new directory 2
-  let executor ← worker.executor cache
+  let pool ← Pool.new
+  pool.work (← Worker.new directory) (return .ofCache cache (← cache.group)) "" "2 cpu, 2 pair(2 gpu)"
+  let executor ← Executor.new cache pool.run
   let group ← cache.group
   let store (data : ByteArray) : IO Digest := do
     let d := digestOf data
@@ -55,7 +56,8 @@ public def main : IO UInt32 := do
       | some t => putBytes action 6 (putNumber (putNumber .empty 1 t) 2 j.nanos)
       | none => action
     let action := putNumber action 7 (if j.doNotCache then 1 else 0)
-    let action := if j.platform then putBytes action 10 (putBytes .empty 1 (field .empty 1 "x")) else action
+    let action := putBytes action 10 (j.platform.foldl (init := .empty) fun out (n, v) =>
+      putBytes out 1 (field (field .empty 1 n) 2 v))
     return { action_digest := ← store action, skip_cache_lookup := false }
   let execute (r : ExecuteRequest) : IO Executed := do
     executor.execute (← Caller.new) r
@@ -141,7 +143,11 @@ public def main : IO UInt32 := do
   for (name, job) in ([("no arguments", { arguments := [] }), ("a missing program", { arguments := ["/nonexistent"] }),
       ("a missing directory", { arguments := sh "true", directory := "nowhere" }),
       ("output files of API 2.0", { arguments := sh "echo x > y", outputFiles := ["y"] }),
-      ("a platform", { arguments := sh "true", platform := true }),
+      ("devices that make no sense", { arguments := sh "true", platform := [("devices", "two gpu")] }),
+      ("no devices", { arguments := sh "true", platform := [("devices", "0 gpu")] }),
+      ("more devices than there are", { arguments := sh "true", platform := [("devices", "5 gpu")] }),
+      ("three devices of a pair", { arguments := sh "true", platform := [("devices", "3 gpu in pair")] }),
+      ("devices nobody has", { arguments := sh "true", platform := [("devices", "1 tpu")] }),
       ("a timeout of an hour and a nanosecond", { arguments := sh "true", timeout := some 3600, nanos := 1 }),
       ("a timeout of 2 hours", { arguments := sh "true", timeout := some 7200 })] : List (String × Job)) do
     check ((← run job).status == RPC_INVALID_ARGUMENT) s!"accepted {name}"
@@ -167,6 +173,18 @@ public def main : IO UInt32 := do
   let unwanted ← executor.execute gone (← request { arguments := sh s!"echo > {mark}" })
   check (unwanted.status == RPC_INTERNAL && !(← System.FilePath.pathExists mark)) "ran for nobody"
 
+  -- An action knows its devices if it asked for some, and is not run where nobody is as it wants.
+  let has (devices : String) : IO (List (List String)) := do
+    let e ← run { arguments := sh "echo $RBE_DEVICES", platform := [("devices", devices)], doNotCache := true }
+    check (e.status == RPC_OK) s!"{devices}: {e.status} {e.message}"
+    return ((← log e).trimAscii.toString.splitOn ";").map (·.splitOn " ")
+  let pair ← has "2 gpu in pair"
+  check (pair == [["gpu0", "gpu1"]] || pair == [["gpu2", "gpu3"]]) s!"that is no pair: {pair}"
+  let parts ← has "2 gpu in pair, 1 gpu + 1 cpu"
+  check (parts.map List.length == [2, 2] && parts.flatten.eraseDups.length == 4) s!"those are not two parts: {parts}"
+  let other ← run { arguments := sh "true", platform := [("os", "other")] }
+  check (other.status == RPC_UNAVAILABLE) s!"accepted a platform that nobody has: {other.status}"
+
   -- Many at once: a program that was only just written can be executed.
   let tasks ← (List.range 200).mapM fun i => IO.asTask (prio := .dedicated) do
     let e ← run { job with arguments := ["./script", toString i] }
@@ -177,4 +195,8 @@ public def main : IO UInt32 := do
   check (exit (← run { arguments := sh "mkdir -p a/b; touch a/b/c; chmod 0 a/b" }) == 0) "that failed"
   check (← directory.readDir).isEmpty s!"left behind: {(← directory.readDir).map (·.fileName)}"
   IO.println "all as expected"
-  return 0
+
+public def main : IO UInt32 := do
+  -- The pool's threads never end, so the process has to.
+  try test; IO.Process.exit 0
+  catch e => IO.eprintln e; IO.Process.exit 1

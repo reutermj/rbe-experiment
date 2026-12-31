@@ -53,7 +53,7 @@ statements need the same review. [STYLE.md](STYLE.md) says what belongs where an
 - What a `Tree`, the listing of an output directory, refers to: the action cache's properties hold for
   any way of decoding it.
 - The memory that uploads in progress take, which has no limit yet.
-- The messages between the server and its workers, and which worker takes what.
+- The messages between the server and its workers.
 - Compression, instance names, and digest functions other than SHA-256.
 - How each message is encoded, and resource names, which the server has all the same.
 - What running a command does: the model takes its outcome as given, and says what comes before and after.
@@ -112,6 +112,29 @@ keeps what it fetched, up to its own `--memory`.
 
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
 
+Instead of `--jobs`, a machine may say which devices it has, in groups that are close to each other. This one has
+eight cores, and a board with two pairs of GPUs:
+
+```sh
+bazel-bin/impl/rbe worker ... --devices="8 cpu, board(2 pair(2 gpu))" --platform=pool=gpus
+```
+
+Actions ask for them in Bazel's `exec_properties`, and get one `cpu` if they do not. Other properties have to be those
+of the worker's `--platform`, all of them, and each such platform has a queue of its own:
+
+```python
+exec_properties = {
+    "pool": "gpus",
+    "devices": "2 gpu in pair, 1 gpu + 2 cpu",  # two parts, which share no device
+    "within": "board",                          # all parts in one board
+}
+```
+
+The command finds the names of its devices in `RBE_DEVICES`, such as `gpu0 gpu1;gpu2 cpu0 cpu1`. This only
+reserves them: nothing keeps a command from others. The oldest action that fits runs first. So small ones may overtake
+one that waits for much, but only 16 times. Then the workers that could run it are kept free for it.
+[impl/Platform.lean](impl/Platform.lean) has the syntax.
+
 **There is no sandbox.** A command runs as the user who started the server or the worker, and can read and
 change all that they can. As there is no authentication either, a server that runs actions listens on
 this machine alone, for workers too, and refuses any other address.
@@ -120,7 +143,7 @@ this machine alone, for workers too, and refuses any other address.
   using files that it did not declare.
 - A command is stopped, with all it started, after its timeout: at most an hour. If the server or
   worker is killed, commands that run then are not stopped.
-- Actions that ask for platform properties are refused.
+- An action that no worker could run, even with nothing else to do, is refused.
 - Only what succeeded is cached.
 
 [server/Execution.lean](server/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and

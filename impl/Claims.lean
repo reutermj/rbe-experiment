@@ -2,6 +2,7 @@ module
 
 public import asm.Sha256.Proofs
 public import impl.Placement.Model.Proofs
+public import impl.Schedule.Proofs
 public import impl.Storage.Model.Proofs
 public import impl.Store.Proofs
 
@@ -255,5 +256,75 @@ theorem examples_of_kinds :
     request_valid both = true ∧ request_valid (asks #[demand 7 0, demand 3 1]) = true ∧
     request_valid (asks #[demand 7 0]) = false ∧ request_valid (asks #[]) = false := by
   c_eval
+
+/-! ## Which action runs next
+
+The queue of one platform. `after events` is what came of any events, one after the other: actions that arrive or
+leave, workers that join or are lost, and `start`, which has all actions start that can. The server calls the same
+functions with a lock held, and `start` after each of the others. Actions have numbers, in the order they came.
+
+Not proved: `impl.Pool`, which gives the actions to threads, and tells the queue when one is done. -/
+
+open Schedule
+
+/-- What starts came with that request, and gets devices of its worker that do for it. -/
+theorem starts_get_what_they_asked_for (events : List Event) : ∀ s ∈ (after events).starts,
+    (s.action, s.request) ∈ (after events).arrived ∧
+    placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
+  starts_do events
+
+/-- No action starts twice, and no two have one number. -/
+theorem nothing_starts_twice (events : List Event) :
+    (after events).starts.Pairwise (·.action ≠ ·.action) ∧
+    (after events).arrived.Pairwise (·.1 ≠ ·.1) :=
+  ⟨starts_once events, numbers_differ events⟩
+
+/-- No device is for two actions that run on one worker, whatever came before. -/
+theorem no_device_is_given_twice (events : List Event) (r s : Start)
+    (hr : r ∈ (after events).running) (hs : s ∈ (after events).running)
+    (hw : r.worker.id = s.worker.id) (d : Nat) (hd : d < r.worker.shape.n_devices.toNat)
+    (h1 : r.gets[d]! ≠ 0) (h2 : s.gets[d]! ≠ 0) : r.action = s.action :=
+  no_device_twice events hr hs hw hd h1 h2
+
+/-- Whatever arrived waits, or has started, or was said to have left. -/
+theorem no_action_is_forgotten (events : List Event) : ∀ p ∈ (after events).arrived,
+    (after events).waits p.1 p.2 ∨ (∃ s ∈ (after events).starts, s.action = p.1) ∨
+      p.1 ∈ (after events).left :=
+  nothing_forgotten events
+
+/-- An action waits, though there are devices that do for it on a worker, only if the worker is kept for an older one.
+That one waits too, could run there if the worker had nothing else to do, and was overtaken as often as is allowed. -/
+theorem nothing_waits_without_a_reason (events : List Event) (action : Nat) (request : device_request)
+    (h : (after (events ++ [.start])).waits action request)
+    (w : Worker) (hw : w ∈ (after (events ++ [.start])).queue.workers)
+    (hr : request_valid request = true) (hs : shape_valid w.shape = true)
+    (gets : Array UInt32) (ok : placement_ok w.shape w.free request gets = true) :
+    ∃ older asks, older < action ∧ (after (events ++ [.start])).waits older asks ∧
+      couldRun w.shape asks = true ∧
+      (after (events ++ [.start])).starts.countP
+        (fun s => older < s.action && couldRun s.worker.shape asks) = MAX_OVERTAKEN := by
+  obtain ⟨_, hp⟩ := Option.isSome_iff_exists.mp ((Placement.place_spec hs hr).2 ⟨gets, ok⟩)
+  exact waits_for_a_reason events h hw hp
+
+/-- While an action waits, at most `MAX_OVERTAKEN` younger ones start on workers that could run it. -/
+theorem nothing_is_overtaken_for_ever (events : List Event) (action : Nat) (request : device_request)
+    (h : (after events).waits action request) :
+    (after events).starts.countP
+      (fun s => action < s.action && couldRun s.worker.shape request) ≤ MAX_OVERTAKEN :=
+  overtaken_few events h
+
+/-- What `couldRun` says of a worker: there are devices that do, if they are all free. -/
+theorem couldRun_says_if_it_could (shape : worker_shape) (request : device_request)
+    (hs : shape_valid shape = true) (hr : request_valid request = true) :
+    couldRun shape request = true ↔
+      ∃ gets : Array UInt32, placement_ok shape (allFree shape) request gets = true :=
+  couldRun_iff hr hs
+
+/-- That a device is free means that no action which runs has it. -/
+theorem free_devices_are_nobodys (events : List Event) (w : Worker) (hw : w ∈ (after events).queue.workers)
+    (d : Nat) (hd : d < w.shape.n_devices.toNat) :
+    w.free[d]! = true ↔
+      ¬∃ r ∈ (after events).running, r.worker.id = w.id ∧ r.gets[d]! ≠ 0 :=
+  free_iff_nobodys events hw hd
 
 end Claims

@@ -1,9 +1,8 @@
 module
 
-public import impl.Execution
+public import impl.Pool
 public import impl.Socket
 public import model.cluster.Execution
-public import Init.Data.Queue
 public import Std.Sync.Mutex
 
 /-! Several hosts that run actions for one server. Each worker connects to the server, once for each
@@ -29,10 +28,11 @@ next, and in the end `done`. From when it gets the action until then, it also sa
 answer, at once and every few seconds. -/
 
 /-- The first frame, so that a worker of another version is refused. Change it with the protocol. -/
-def version : ByteArray := "rbe-worker 2".toUTF8
+def version : ByteArray := "rbe-worker 3".toUTF8
 
+/-- `encodeHello`. -/
 def Frame.hello : UInt8 := 1
-/-- An encoded `Action`. -/
+/-- An encoded `Action` in field 1, and its devices in field 2: `Pool.Work.devices`. -/
 def Frame.run : UInt8 := 2
 /-- An encoded `Digest`, answered with `blob` or `no`. -/
 def Frame.get : UInt8 := 3
@@ -77,6 +77,27 @@ private def receiveFrame (s : Socket) : IO (UInt8 × ByteArray) := do
   if n > maxFrame then throw <| .userError "a frame that is too long"
   return (header.get! 0, ← exactly s n)
 
+/-- What a worker says on each of its connections. -/
+structure Hello where
+  /-- What it calls itself, unlike any other: its connections have the same. -/
+  token : ByteArray
+  /-- `Platform.keyOf` its properties. -/
+  key : String
+  /-- Its devices, for `Platform.readItems`. -/
+  has : String
+
+def encodeHello (h : Hello) : ByteArray :=
+  [h.token, h.key.toUTF8, h.has.toUTF8].zipIdx.foldl (init := Messages.putBytes .empty 1 version) fun out (data, i) =>
+    Messages.putBytes out (i + 2).toUInt64 data
+
+private def decodeHello (data : ByteArray) : Option Hello := do
+  let fs ← Messages.fields data
+  if Messages.lastBytes fs 1 != version then none
+  return {
+    token := Messages.lastBytes fs 2
+    key := ← String.fromUTF8? (Messages.lastBytes fs 3)
+    has := ← String.fromUTF8? (Messages.lastBytes fs 4) }
+
 private def encodeDone (p : Execution.Performed) : ByteArray :=
   let e := p.executed
   let out := Messages.putNumber .empty 1 e.status.toInt64.toUInt64
@@ -98,115 +119,11 @@ private def decodeDone (data : ByteArray) : Option Execution.Performed := do
 
 /-! ## The server's end -/
 
-/-- An action to run. -/
-structure Job where
-  private mk ::
-  action : ByteArray
-  /-- How many workers have gone away while they had it. -/
-  private lost : Nat := 0
-  private caller : Execution.Caller
-  /-- Whether a worker has it. Changed only with the queue's lock. -/
-  private taken : IO.Ref Bool
-  private result : IO.Promise Execution.Performed
-
-/-- A worker that waits for an action. -/
-private structure Idle where
-  id : Nat
-  /-- Where it finds one. -/
-  slot : IO.Ref (Option Job)
-  waker : Waker
-
-private structure Waiting where
-  jobs : Std.Queue Job := ∅
-  count : Nat := 0
-  /-- Only while there are no jobs. -/
-  workers : Array Idle := #[]
-  next : Nat := 0
-
-/-- The actions that wait for a worker, or the workers that wait for an action. -/
-structure Queue where
-  private mk ::
-  private waiting : Std.Mutex Waiting
-
-/-- The most actions that may wait, but for those that were with a worker already. -/
-def maxWaiting : Nat := 100000
-
-def Queue.new : IO Queue := return { waiting := ← Std.Mutex.new {} }
-
-/-- Has an action wait for its turn, or gives it to a worker that has none. Returns whether there is room. -/
-private def Queue.offer (q : Queue) (job : Job) (always : Bool := false) : IO Bool :=
-  q.waiting.atomically do
-    if (← get).count ≥ maxWaiting then
-      -- Those that nobody waits for any more are still there.
-      let mut jobs : Std.Queue Job := ∅
-      let mut count := 0
-      for job in (← get).jobs.toArray do
-        if !(← job.result.isResolved) then
-          jobs := jobs.enqueue job
-          count := count + 1
-      modify fun w => { w with jobs, count }
-    let w ← get
-    job.taken.set false
-    if let some worker := w.workers.back? then
-      set { w with workers := w.workers.pop }
-      job.taken.set true
-      worker.slot.set (some job)
-      worker.waker.wake
-      return true
-    if !always && w.count ≥ maxWaiting then return false
-    set { w with jobs := w.jobs.enqueue job, count := w.count + 1 }
-    return true
-
-private def abandoned : Execution.Performed :=
-  { executed := { status := RPC_INTERNAL, message := "nobody waits for this any more" } }
-
-/-- Has an action that no worker has yet not run at all. One that a worker has goes on: its result is cached, for
-the next who asks. -/
-private def Queue.withdraw (q : Queue) (job : Job) : BaseIO Unit :=
-  q.waiting.atomically do
-    if !(← job.taken.get) then job.result.resolve abandoned
-
-/-- Waits for an action for the worker at the other end of a connection. Fails if that goes away. -/
-private partial def Queue.take (q : Queue) (s : Socket) (waker : Waker) : IO Job := do
-  let slot ← IO.mkRef none
-  let (now, id) ← q.waiting.atomically do
-    while true do
-      let w ← get
-      let some (job, jobs) := w.jobs.dequeue? | break
-      set { w with jobs, count := w.count - 1 }
-      if ← job.result.isResolved then continue
-      job.taken.set true
-      return (some job, 0)
-    let w ← get
-    set { w with workers := w.workers.push { id := w.next, slot, waker }, next := w.next + 1 }
-    return (none, w.next)
-  if let some job := now then return job
-  repeat
-    -- An error is taken for the worker's end, too: it must not stay in the list.
-    let said ← try s.wait waker catch _ => pure true
-    let job ← q.waiting.atomically do
-      let job ← slot.get
-      -- Nothing is given to a worker once it is not there any more.
-      if job.isNone && said then modify fun w => { w with workers := w.workers.filter (·.id != id) }
-      return job
-    if let some job := job then return job
-    if said then throw <| .userError "it went away, or spoke out of turn"
-  throw <| .userError "unreachable"
-
-/-- Has a worker run an action, and waits for that, however long it takes for one to have room. -/
-def Queue.run (q : Queue) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
-  let job : Job := { action, caller, taken := ← IO.mkRef false, result := ← IO.Promise.new }
-  if !(← q.offer job) then
-    return { executed := { status := RPC_RESOURCE_EXHAUSTED, message := "too many actions wait for a worker" } }
-  caller.onLeaving (q.withdraw job)
-  let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
-  return performed
-
 /-- Gives a worker one action, and answers what it asks for until it is done. `began` is set once the
 worker has said anything: before that, it may have been gone already, and the action is not why. -/
-private partial def serveJob (s : Socket) (cache : Cache) (job : Job) (began : IO.Ref Bool) :
+private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (began : IO.Ref Bool) :
     IO Execution.Performed := do
-  sendFrame s Frame.run job.action
+  sendFrame s Frame.run (Messages.putBytes (Messages.putBytes .empty 1 work.job.action) 2 work.devices.toUTF8)
   let blobs := Execution.Blobs.ofCache cache (← cache.group)
   let digest (data : ByteArray) : IO Digest := do
     let some d := Messages.decodeDigest data | throw <| .userError "a malformed digest"
@@ -231,25 +148,20 @@ private partial def serveJob (s : Socket) (cache : Cache) (job : Job) (began : I
   throw <| .userError "unreachable"
 
 /-- Gives the worker at the other end of a connection one action after the other, until it goes. -/
-private def serveWorker (q : Queue) (cache : Cache) (s : Socket) (waker : Waker) : IO Unit := do
+private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) : IO Unit := do
   let (kind, data) ← receiveFrame s
-  if kind != Frame.hello || data != version then throw <| .userError "a worker of another version"
+  let some hello := if kind == Frame.hello then decodeHello data else none
+    | throw <| .userError "a worker of another version"
+  let line ← p.join hello.token hello.key hello.has
   repeat
-    let job ← q.take s waker
+    let work ← try line.take waker.wake (s.wait waker) catch e => do line.lose; throw e
     let began ← IO.mkRef false
-    try job.result.resolve (← serveJob s cache job began)
-    catch e =>
-      let lost := job.lost + if ← began.get then 1 else 0
-      let giveUp (status : rpc_code) (message : String) :=
-        job.result.resolve { executed := { status, message } }
-      if lost ≥ MAX_LOST_WORKERS.toNat then giveUp RPC_INTERNAL s!"{lost} workers went away while they ran this"
-      else if ← job.caller.hasLeft then job.result.resolve abandoned
-      else discard <| q.offer { job with lost } (always := true)
-      throw e
+    try line.finish work (← serveJob s cache work began)
+    catch e => do line.fail work (← began.get); throw e
 
 /-- Takes workers in, for ever. One that has an action is taken for gone if it is silent for `patience`
 seconds. -/
-def serve (q : Queue) (cache : Cache) (listening : Socket) (patience : Nat := patience) : IO Unit := do
+def serve (p : Pool) (cache : Cache) (listening : Socket) (patience : Nat := patience) : IO Unit := do
   repeat
     try
       let s ← listening.accept
@@ -257,7 +169,7 @@ def serve (q : Queue) (cache : Cache) (listening : Socket) (patience : Nat := pa
         try
           s.setPatience patience.toUInt32
           let waker ← Waker.new
-          try serveWorker q cache s waker finally waker.close
+          try serveWorker p cache s waker finally waker.close
         catch e => IO.eprintln s!"a worker's connection ended: {e}"
         s.close
     catch e =>
@@ -317,19 +229,22 @@ private def remote (l : Line) (near : Cache) (group : Group) : Execution.Blobs :
       return true }
 
 /-- Runs actions for the server at an address, one at a time, for as long as the connection lasts. -/
-private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (near : Cache)
-    (beat : Nat) : IO Unit := do
+private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (hello : Hello)
+    (near : Cache) (beat : Nat) : IO Unit := do
   let s ← Socket.connect address port
-  let caller ← Execution.Caller.new -- the server, which asks for what it has begun and no more
   let l : Line := { socket := s, state := ← Std.Mutex.new .idle }
   try
-    l.send Frame.hello version
+    l.send Frame.hello (encodeHello hello)
     discard <| IO.asTask (prio := .dedicated) (l.keepAlive beat)
     repeat
-      let (kind, action) ← receiveFrame s
+      let (kind, data) ← receiveFrame s
       if kind != Frame.run then throw <| .userError s!"a frame of kind {kind}"
+      let some (action, devices) := (do
+          let fs ← Messages.fields data
+          return (Messages.lastBytes fs 1, ← String.fromUTF8? (Messages.lastBytes fs 2)))
+        | throw <| .userError "a malformed action"
       l.turn .busy Frame.alive .empty
-      let performed ← try worker.perform (remote l near (← near.group)) caller action
+      let performed ← try worker.perform (remote l near (← near.group)) action devices
         -- Such as an output that cannot be read. If it is the connection, `done` fails too.
         catch e => pure { executed := { status := RPC_INTERNAL, message := toString e } }
       l.turn .idle Frame.done (encodeDone performed)
@@ -337,12 +252,15 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
     l.state.atomically (set State.gone)
     s.close
 
-/-- The same for ever, connecting again whenever the server is gone, `slots` actions at once. -/
-def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (near : Cache) (slots : Nat)
+/-- The same for ever, connecting again whenever the server is gone, with a connection for each device. `key` and
+`has` as in `Hello`. -/
+def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has : String) (near : Cache)
     (beat : Nat := beat) : IO Unit := do
-  let threads ← (List.range slots).mapM fun _ => IO.asTask (prio := .dedicated) do
+  let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
+  let hello : Hello := { token := ← IO.getRandomBytes 16, key, has }
+  let threads ← (Platform.deviceNames items).toList.mapM fun _ => IO.asTask (prio := .dedicated) do
     repeat
-      try workOnce address port worker near beat
+      try workOnce address port worker hello near beat
       catch e => IO.eprintln s!"no connection to the server: {e}"
       IO.sleep 1000
   for t in threads do discard <| IO.wait t

@@ -1,0 +1,218 @@
+module
+
+public import impl.Placement
+public import Std.Data.HashMap.Basic
+
+/-! What workers say they have, and what actions ask for: `devices` and `within` in Bazel's `exec_properties`. All
+other properties are names and values that mean nothing to us, and an action runs on workers that have the same.
+
+A worker has devices of some kinds, and groups of some types:
+
+    8 cpu, 2 quad(2 pair(2 gpu))
+
+A name with something in parentheses is a group with that in it. A number is how many there are of what follows it.
+
+An action asks for parts, each in one group of a type if it says so. What a part asks for is joined by `+`:
+
+    devices = "2 gpu + 4 cpu in quad, 1 gpu", within = "board"
+
+`within` is the type of a group that has all parts. Without `devices`, an action asks for one `cpu`. -/
+
+public section
+
+namespace Platform
+
+/-- The most groups, and the most devices, that a worker may have. -/
+def maxSize : Nat := 1024
+
+/-- The most names of kinds and types on one platform. -/
+def maxNames : Nat := 1000
+
+/-! ## Reading -/
+
+/-- A word, or a sign alone. -/
+abbrev Token := String
+
+private def isWord (t : Token) : Bool := t.all fun c => c.isAlphanum || c == '_' || c == '-' || c == '.'
+
+/-- The words and signs in some text. -/
+private def tokens (s : String) : Except String (List Token) := do
+  let mut out := []
+  let mut word := ""
+  for c in (s.push ' ').toList do
+    if isWord c.toString then word := word.push c else
+    if !word.isEmpty then out := word :: out
+    word := ""
+    if "(),+".contains c then out := c.toString :: out
+    else if !c.isWhitespace then throw s!"'{c}' has no meaning in {s}"
+  return out.reverse
+
+private abbrev Reader := StateT (List Token) (Except String)
+
+private def peek : Reader (Option Token) := return (← get).head?
+
+/-- Goes past a sign, if it is next. -/
+private def skip (sign : Token) : Reader Bool := do
+  if (← peek) != some sign then return false
+  modify List.tail
+  return true
+
+private def word : Reader String := do
+  let some t := (← get).head? | throw "something is missing at the end"
+  if !isWord t then throw s!"there should be a name before {t}"
+  modify List.tail
+  return t
+
+/-- A number, or 1 if there is none, and a name. -/
+private def counted : Reader (Nat × String) := do
+  let w ← word
+  match w.toNat? with
+  | none => return (1, w)
+  | some n => if n > 1000000 then throw s!"{w} is too many" else return (n, ← word)
+
+private def read (r : Reader α) (s : String) : Except String α := do
+  let (a, rest) ← r.run (← tokens s)
+  if let some t := rest.head? then throw s!"{t} has no meaning there in {s}"
+  return a
+
+/-! ## What a worker has -/
+
+inductive Item where
+  | devices (count : Nat) (kind : String)
+  | groups (count : Nat) (type : String) (items : List Item)
+
+private partial def items : Reader (List Item) := do
+  let (count, name) ← counted
+  let item ← if ← skip "(" then
+      let inner ← items
+      if !(← skip ")") then throw "a ) is missing"
+      pure (.groups count name inner)
+    else pure (.devices count name)
+  if ← skip "," then return item :: (← items) else return [item]
+
+/-- How many groups and devices there are, together. -/
+private partial def Item.size : Item → Nat
+  | .devices n _ => n
+  | .groups n _ items => n * (1 + (items.map size).sum)
+
+def readItems (s : String) : Except String (List Item) := do
+  let all ← read items s
+  if (all.map Item.size).sum > maxSize then throw s!"that is more than {maxSize} groups and devices"
+  return all
+
+/-- Numbers for the names of kinds and types, from 1 on: 0 is the type of a whole worker. -/
+structure Names where
+  numbers : Std.HashMap String UInt32 := ∅
+deriving Inhabited
+
+def Names.number (s : String) : StateT Names (Except String) UInt32 := do
+  if let some n := (← get).numbers[s]? then return n
+  let n := (← get).numbers.size + 1
+  if n > maxNames then throw s!"there are more than {maxNames} names of kinds and types"
+  modify fun names => { numbers := names.numbers.insert s n.toUInt32 }
+  return n.toUInt32
+
+private partial def Item.add (parent : UInt32) (shape : worker_shape) : Item → StateT Names (Except String) worker_shape
+  | .devices n kind => do
+    let kind ← Names.number kind
+    return { shape with
+      n_devices := shape.n_devices + n.toUInt32
+      kinds := shape.kinds ++ Array.replicate n kind
+      homes := shape.homes ++ Array.replicate n parent }
+  | .groups n type items => do
+    let type ← Names.number type
+    let mut shape := shape
+    for _ in [0:n] do
+      let group := shape.n_groups
+      shape := { shape with n_groups := group + 1, types := shape.types.push type, parents := shape.parents.push parent }
+      for item in items do shape ← item.add group shape
+    return shape
+
+/-- What a worker has, with numbers for names. -/
+def shapeOf (all : List Item) : StateT Names (Except String) worker_shape := do
+  let mut shape : worker_shape :=
+    { n_groups := 1, types := #[WHOLE_WORKER], parents := #[0], n_devices := 0, kinds := #[], homes := #[] }
+  for item in all do shape ← item.add 0 shape
+  return shape
+
+/-- A name for each device: its kind, and a number that starts from 0 for each kind. -/
+partial def deviceNames (all : List Item) : Array String :=
+  (all.foldl add (#[], (∅ : Std.HashMap String Nat))).1
+where
+  add (state : Array String × Std.HashMap String Nat) : Item → Array String × Std.HashMap String Nat
+    | .devices n kind =>
+      let first := state.2.getD kind 0
+      (state.1 ++ (Array.range n).map (s!"{kind}{first + ·}"), state.2.insert kind (first + n))
+    | .groups n _ items => (List.range n).foldl (init := state) fun state _ => items.foldl add state
+
+/-! ## What an action asks for -/
+
+structure Part where
+  demands : List (Nat × String)
+  type : Option String
+
+structure Asked where
+  parts : List Part
+  within : Option String
+
+private partial def demands : Reader (List (Nat × String)) := do
+  let d ← counted
+  if ← skip "+" then return d :: (← demands) else return [d]
+
+private partial def parts : Reader (List Part) := do
+  let demands ← demands
+  let type ← if ← skip "in" then some <$> word else pure none
+  if ← skip "," then return { demands, type } :: (← parts) else return [{ demands, type }]
+
+def Asked.default : Asked := { parts := [{ demands := [(1, "cpu")], type := none }], within := none }
+
+/-- The same with numbers for names. -/
+def Asked.request (a : Asked) : StateT Names (Except String) device_request := do
+  let type : Option String → StateT Names (Except String) UInt32
+    | none => return WHOLE_WORKER
+    | some t => Names.number t
+  let parts ← a.parts.mapM fun p => do
+    let demands ← p.demands.mapM fun (n, kind) => do
+      let number ← Names.number kind
+      return ((Inhabited.default : device_demand).modify_kind fun _ => number).modify_count fun _ => n.toUInt32
+    return ({ type := ← type p.type, n_demands := demands.length.toUInt32, demands := demands.toArray } : request_part)
+  return { within := ← type a.within, n_parts := parts.length.toUInt32, parts := parts.toArray }
+
+/-! ## Properties -/
+
+/-- What the properties of a platform say. -/
+structure Wanted where
+  /-- The properties that a worker has to have, too: names and values, sorted, in one text. -/
+  key : String
+  asked : Asked
+  /-- Whether the action says what devices it needs, and so may want to know which ones it has. -/
+  says : Bool
+
+/-- Which worker properties these are, whatever their order. -/
+def keyOf (properties : Array (String × String)) : String :=
+  let line (p : String × String) := s!"{p.1.quote}={p.2.quote}\n"
+  (properties.map line |>.qsort (· < ·)).foldl (· ++ ·) ""
+
+def wanted (properties : Array (String × String)) : Except String Wanted := do
+  let one (name : String) : Except String (Option String) :=
+    match (properties.filter (·.1 == name)).toList with
+    | [] => .ok none
+    | [p] => .ok p.2
+    | _ => .error s!"the property {name} is there twice"
+  let parts ← (← one "devices").mapM (read parts)
+  let within ← (← one "within").mapM (read word)
+  let asked := { parts := parts.getD Asked.default.parts, within }
+  -- With numbers of its own for names, only for what is asked for to be looked at.
+  let request ← asked.request.run' {}
+  if !request_valid request then
+    throw s!"devices are for at most {MAX_REQUEST_PARTS} parts, with at most {MAX_PART_DEMANDS} kinds in each, and none is empty"
+  return { asked, key := keyOf (properties.filter fun p => p.1 != "devices" && p.1 != "within"), says := parts.isSome || within.isSome }
+
+/-- `name=value,name=value` -/
+def readProperties (s : String) : Except String (Array (String × String)) := do
+  if s.isEmpty then return #[]
+  (s.splitOn ",").toArray.mapM fun p => match p.splitOn "=" with
+    | [name, value] => if name.isEmpty then throw s!"a property without a name: {p}" else return (name, value)
+    | _ => throw s!"a property is a name, = and a value: {p}"
+
+end Platform

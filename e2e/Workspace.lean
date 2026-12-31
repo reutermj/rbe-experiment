@@ -21,10 +21,15 @@ echo deep > \"$dir/a/b/deep\"
 ln -s a/b/deep \"$dir/link\"
 echo \"tool ran for $file\"
 "),
-  ("BUILD.bazel", "load(\":defs.bzl\", \"exits\", \"outputs\", \"slow\", \"waits_test\")
+  ("BUILD.bazel", "load(\":defs.bzl\", \"devices\", \"exits\", \"outputs\", \"slow\", \"waits_test\")
 [outputs(name = \"o%d\" % i) for i in range(40)]
 outputs(name = \"dependent\", deps = [\":o1\", \":o2\"])
 [slow(name = \"slow%d\" % i, tags = [\"manual\"]) for i in range(12)]
+[devices(
+    name = \"pair%d\" % i,
+    exec_properties = {\"pool\": \"gpus\", \"devices\": \"2 gpu in pair\"},
+    tags = [\"manual\"],
+) for i in range(6)]
 exits(name = \"fails\", tags = [\"manual\"])
 waits_test(name = \"passes_test\", seconds = 0, tags = [\"manual\"])
 waits_test(name = \"hangs_test\", seconds = 1000, tags = [\"manual\"])
@@ -66,6 +71,13 @@ def _slow_impl(ctx):
     return [DefaultInfo(files = depset([out]))]
 
 slow = rule(implementation = _slow_impl)
+
+def _devices_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.run_shell(outputs = [out], command = \"{ pwd; echo $RBE_DEVICES; } > %s\" % out.path)
+    return [DefaultInfo(files = depset([out]))]
+
+devices = rule(implementation = _devices_impl)
 
 def _waits_test_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + \".sh\")

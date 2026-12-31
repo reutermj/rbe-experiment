@@ -17,3 +17,4 @@ const rpc_code RPC_FAILED_PRECONDITION = 9;
 const rpc_code RPC_OUT_OF_RANGE = 11;
 const rpc_code RPC_UNIMPLEMENTED = 12;
 const rpc_code RPC_INTERNAL = 13;
+const rpc_code RPC_UNAVAILABLE = 14;

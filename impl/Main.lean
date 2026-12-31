@@ -18,8 +18,10 @@ such a server and its workers refuse any address that is not of this machine. Ev
 machine can still connect. -/
 
 def usage : String :=
-  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--execute=DIRECTORY [--jobs=N] | --workers=ADDRESS:PORT] [--log]
-       rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--jobs=N] [--memory=GIB]"
+  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
+       rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
+MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...]
+DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'"
 
 /-- Has each call write a line to standard error once it is answered. -/
 def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
@@ -130,31 +132,42 @@ def announce (what : String) (listen : String) (s : Socket) : IO Unit := do
   IO.println s!"{what}{(listen.splitOn ":").head!}:{← s.port}"
   (← IO.getStdout).flush
 
+/-- The platform properties of a worker, as `Platform.keyOf`, and its devices: `--jobs` is short for that many cores. -/
+def machine (args : List (String × String)) : Parse (String × String) := do
+  if (args.lookup "--jobs").isSome && (args.lookup "--devices").isSome then throw "either --jobs or --devices"
+  let properties ← Platform.readProperties ((args.lookup "--platform").getD "")
+  if properties.any fun p => p.1 == "devices" || p.1 == "within" then
+    throw "what a worker has goes into --devices, and not into --platform"
+  let devices := (args.lookup "--devices").getD s!"{← number args "--jobs" 1 8} cpu"
+  if (Platform.deviceNames (← Platform.readItems devices)).isEmpty then throw "a worker needs a device"
+  return (Platform.keyOf properties, devices)
+
 def server (args : List (String × String)) : Parse (IO Unit) := do
   let execute := args.lookup "--execute"
   let workers := args.lookup "--workers"
   if execute.isSome && workers.isSome then throw "either --execute or --workers"
   if execute == some "" then throw "--execute needs a directory"
-  if execute.isNone && (args.lookup "--jobs").isSome then throw "--jobs goes with --execute"
+  if execute.isNone && ["--jobs", "--devices", "--platform"].any (fun name => (args.lookup name).isSome) then
+    throw "--jobs, --devices and --platform go with --execute"
   let listen := (args.lookup "--listen").getD "127.0.0.1:8980"
   let (address, port) ← addressOf "--listen" listen (execute.isSome || workers.isSome)
   let forWorkers ← workers.mapM (addressOf "--workers" · true)
   let memory ← memoryOf args
-  let jobs ← number args "--jobs" 1 8
+  let (key, devices) ← machine args
   return do
     let cache ← Cache.new memory
-    let queue ← Workers.Queue.new
-    let service : Grpc.Service ← match execute with
-      | some directory => pure (← (← Execution.Worker.new directory jobs).executor cache).service
-      | none => if workers.isNone then pure cache.service else
-        pure (← Execution.Executor.new cache queue.run).service
+    let pool ← Pool.new
+    if let some directory := execute then
+      pool.work (← Execution.Worker.new directory) (return .ofCache cache (← cache.group)) key devices
+    let service ← if execute.isNone && workers.isNone then pure cache.service
+      else pure (← Execution.Executor.new cache pool.run).service
     let service := if (args.lookup "--log").isSome then logged service else service
     let listening ← Socket.listen address port
     announce "listening on grpc://" listen listening
     if let some (address, port) := forWorkers then
       let listening ← Socket.listen address port
       announce "workers connect to " (workers.getD "") listening
-      discard <| IO.asTask (prio := .dedicated) (Workers.serve queue cache listening)
+      discard <| IO.asTask (prio := .dedicated) (Workers.serve pool cache listening)
     acceptAll listening service
 
 def worker (args : List (String × String)) : Parse (IO Unit) := do
@@ -162,13 +175,14 @@ def worker (args : List (String × String)) : Parse (IO Unit) := do
   let some directory := (args.lookup "--directory").filter (!·.isEmpty) | throw "--directory is missing"
   let (address, port) ← addressOf "--server" server true
   let memory ← memoryOf args
-  let jobs ← number args "--jobs" 1 8
-  return do Workers.work address port (← Execution.Worker.new directory jobs) (← Cache.new memory) jobs
+  let (key, devices) ← machine args
+  return do Workers.work address port (← Execution.Worker.new directory) key devices (← Cache.new memory)
 
 public def main (args : List String) : IO UInt32 := do
   let role := match args with
-    | "server" :: args => (parseArguments ["--listen", "--memory", "--execute", "--jobs", "--workers", "--log"] args).map server
-    | "worker" :: args => (parseArguments ["--server", "--directory", "--jobs", "--memory"] args).map worker
+    | "server" :: args => (parseArguments ["--listen", "--memory", "--execute", "--jobs", "--devices", "--platform",
+        "--workers", "--log"] args).map server
+    | "worker" :: args => (parseArguments ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory"] args).map worker
     | _ => none
   match role with
   | none => IO.eprintln usage; return 2
