@@ -274,9 +274,3 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
         have : (index_start_group ix).2.ents = ix.ents := rfl
         simp [hk, hu, this]
       next hg => simp [he, hk, hu]
-
-#witness witness_the_least_recently_used_is_evicted
-
-#witness witness_the_latest_used_stay
-
-#witness witness_replacing_evicts_no_latest

@@ -112,6 +112,8 @@ lean_module(
         "//impl/ActionCache:Model",
         "//impl/ActionCache:Proofs",
         "//impl:ActionCache",
+        "//server/Eviction/Witnesses:Proofs",
+        "//server/Uses/Witnesses:Proofs",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "checks.Checks",

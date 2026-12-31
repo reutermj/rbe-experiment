@@ -62,10 +62,12 @@ import all model.storage.Server.History
 import all model.storage.Server.History.Proofs
 import all server.Eviction
 import all server.Eviction.Proofs
+import all server.Eviction.Witnesses.Proofs
 import all server.Eviction.Helpers
 import all server.Eviction.Helpers.Proofs
 import all server.Uses
 import all server.Uses.Proofs
+import all server.Uses.Witnesses.Proofs
 import all server.Uses.Helpers
 import all server.Uses.Helpers.Proofs
 import all server.Capabilities
@@ -121,24 +123,25 @@ open CStyle.Ext.Api
 
 #check_api model.Proofs, model.wire.Protobuf, model.wire.Protobuf.Proofs, protobuf.Encoding,
   protobuf.Encoding.Proofs, model.service.Sha256, model.service.Sha256.Spec,
-  model.service.Sha256.Standard, model.service.Digest,
-  model.service.BlobMap, model.service.Rpc, grpc.Status, grpc.Status.Proofs, model.service.Cas,
-  model.service.ByteStream, model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas,
+  model.service.Sha256.Standard, model.service.Digest, model.service.BlobMap, model.service.Rpc,
+  grpc.Status, grpc.Status.Proofs, model.service.Cas, model.service.ByteStream,
+  model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas,
   model.cluster.Cas.Proofs, model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs,
   reapi.Cas.Helpers, reapi.Cas.Helpers.Proofs, model.service.Capabilities,
   model.service.ActionResult, model.service.ActionCache, model.service.ActionCache.Proofs,
-  model.service.Execution, model.service.Execution.Proofs, reapi.Execution, reapi.Execution.Proofs,
-  server.Execution.Helpers, server.Execution.Helpers.Proofs, server.Execution,
-  server.Execution.Proofs, clients.bazel.Execution, clients.bazel.Execution.Proofs,
-  model.cluster.Execution, model.cluster.Execution.Properties, model.cluster.Execution.Proofs,
-  reapi.Capabilities, reapi.Capabilities.Proofs, reapi.Capabilities.Helpers,
-  reapi.Capabilities.Helpers.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
-  clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs, clients.bazel.ActionCache,
-  clients.bazel.ActionCache.Proofs, model.storage.Index, model.storage.Index.Proofs,
-  model.storage.History, model.storage.History.Proofs, model.storage.Server,
-  model.storage.Server.Proofs, model.storage.Server.History, model.storage.Server.History.Proofs,
-  server.Eviction, server.Eviction.Proofs, server.Eviction.Helpers,
-  server.Eviction.Helpers.Proofs, server.Uses, server.Uses.Proofs, server.Uses.Helpers,
+  model.service.Execution, model.service.Execution.Proofs, reapi.Execution,
+  reapi.Execution.Proofs, server.Execution.Helpers, server.Execution.Helpers.Proofs,
+  server.Execution, server.Execution.Proofs, clients.bazel.Execution,
+  clients.bazel.Execution.Proofs, model.cluster.Execution, model.cluster.Execution.Properties,
+  model.cluster.Execution.Proofs, reapi.Capabilities, reapi.Capabilities.Proofs,
+  reapi.Capabilities.Helpers, reapi.Capabilities.Helpers.Proofs, reapi.ActionCache,
+  reapi.ActionCache.Proofs, clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs,
+  clients.bazel.ActionCache, clients.bazel.ActionCache.Proofs, model.storage.Index,
+  model.storage.Index.Proofs, model.storage.History, model.storage.History.Proofs,
+  model.storage.Server, model.storage.Server.Proofs, model.storage.Server.History,
+  model.storage.Server.History.Proofs, server.Eviction, server.Eviction.Proofs,
+  server.Eviction.Witnesses.Proofs, server.Eviction.Helpers, server.Eviction.Helpers.Proofs,
+  server.Uses, server.Uses.Proofs, server.Uses.Witnesses.Proofs, server.Uses.Helpers,
   server.Uses.Helpers.Proofs, server.Capabilities, server.Capabilities.Proofs, server.Cas,
   server.Cas.Proofs, server.ActionCache, server.ActionCache.Proofs, server.ActionCache.Helpers,
   server.ActionCache.Helpers.Proofs, asm.X86, asm.Sha256, asm.Sha256.Call, asm.Sha256.Proofs,

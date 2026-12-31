@@ -1034,15 +1034,3 @@ theorem blob_sizes {S : Type} [CArray S server_event] (limit : UInt64) (events :
       · simp [h2]
       · simp [h2, h4 h3, h5 h2]
       · simp [h2, h4 h3]
-
-/-! ## Something is evicted -/
-
--- Comparing 32 bytes, one after another, goes deeper than Lean allows by itself.
-set_option maxRecDepth 100000
-
-#witness witness_FindMissingBlobs_keeps_the_blob
-#witness witness_Read_keeps_the_blob
-#witness witness_Write_keeps_the_blob
-#witness witness_GetActionResult_keeps_the_result
-#witness witness_GetActionResult_keeps_its_blobs
-#witness witness_UpdateActionResult_keeps_the_result
