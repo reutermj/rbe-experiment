@@ -18,9 +18,6 @@ open Placement
 
 /-! ## Placement -/
 
-/-- A worker of a shape with nothing to do. -/
-def allFree (shape : worker_shape) : Array Bool := Array.replicate shape.n_devices.toNat true
-
 theorem ok_mono {shape : worker_shape} {free more : Array Bool} {request : device_request} {gets : Array UInt32}
     (hm : ∀ d < shape.n_devices.toNat, free[d]! = true → more[d]! = true)
     (h : placement_ok shape free request gets = true) : placement_ok shape more request gets = true := by

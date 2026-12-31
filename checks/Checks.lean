@@ -106,12 +106,15 @@ import all server.Placement.Proofs
 import all impl.Placement
 import all impl.Placement.Proofs
 import all impl.Placement.Model.Proofs
+import all impl.Platform
+import all impl.Platform.Proofs
 import all impl.Schedule
 import all impl.Schedule.History
 import all impl.Schedule.Proofs
 import all impl.Shards
 import all impl.Shards.Proofs
 import all impl.Shared
+import all impl.Shared.History
 import all impl.Shared.Proofs
 import all impl.Pool.Steps
 import all impl.Pool.History
@@ -158,8 +161,9 @@ open CStyle.Ext.Api
   impl.Storage.Proofs, impl.Storage.Threads, impl.Storage.Model.Proofs, model.service.Placement,
   server.Placement, server.Placement.Proofs, impl.Placement, impl.Placement.Proofs,
   impl.Placement.Model.Proofs, impl.Schedule, impl.Schedule.History, impl.Schedule.Proofs,
-  impl.Pool.Steps, impl.Pool.History, impl.Pool.Proofs,
-  impl.Shards, impl.Shards.Proofs, impl.Shared, impl.Shared.Proofs, impl.Claims
+  impl.Platform, impl.Platform.Proofs, impl.Pool.Steps, impl.Pool.History, impl.Pool.Proofs,
+  impl.Shards, impl.Shards.Proofs, impl.Shared, impl.Shared.History, impl.Shared.Proofs,
+  impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.

@@ -27,6 +27,7 @@ lean_module(
         "//impl/Schedule:Proofs",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap.Lemmas",
+        "//impl/Platform:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )

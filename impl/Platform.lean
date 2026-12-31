@@ -134,7 +134,10 @@ def Names.only (names : Names) (used : List UInt32) : Names :=
   let used := Std.HashSet.ofList used
   { names with numbers := names.numbers.filter fun _ n => used.contains n }
 
-private partial def Item.add (parent : UInt32) (shape : worker_shape) : Item → StateT Names (Except String) worker_shape
+/-- A shape with one more item in a group. None of something is as good as nothing, and takes no name. -/
+def Item.add (parent : UInt32) (shape : worker_shape) : Item → StateT Names (Except String) worker_shape
+  | .devices 0 _ => return shape
+  | .groups 0 _ _ => return shape
   | .devices n kind => do
     let kind ← Names.number kind
     return { shape with
@@ -143,19 +146,21 @@ private partial def Item.add (parent : UInt32) (shape : worker_shape) : Item →
       homes := shape.homes ++ Array.replicate n parent }
   | .groups n type items => do
     let type ← Names.number type
-    let mut shape := shape
-    for _ in [0:n] do
+    (List.range n).foldlM (init := shape) fun shape _ =>
       let group := shape.n_groups
-      shape := { shape with n_groups := group + 1, types := shape.types.push type, parents := shape.parents.push parent }
-      for item in items do shape ← item.add group shape
-    return shape
+      let shape := { shape with
+        n_groups := group + 1, types := shape.types.push type, parents := shape.parents.push parent }
+      items.attach.foldlM (init := shape) fun shape ⟨item, _⟩ => item.add group shape
+termination_by item => sizeOf item
 
 /-- What a worker has, with numbers for names. -/
-def shapeOf (all : List Item) : StateT Names (Except String) worker_shape := do
-  let mut shape : worker_shape :=
+def shapeOf (all : List Item) : StateT Names (Except String) worker_shape :=
+  let empty : worker_shape :=
     { n_groups := 1, types := #[WHOLE_WORKER], parents := #[0], n_devices := 0, kinds := #[], homes := #[] }
-  for item in all do shape ← item.add 0 shape
-  return shape
+  all.foldlM (init := empty) fun shape item => item.add 0 shape
+
+/-- The numbers of all names in a shape. -/
+def numbersOfShape (shape : worker_shape) : List UInt32 := shape.kinds.toList ++ shape.types.toList
 
 /-- A name for each device: its kind, and a number that starts from 0 for each kind. -/
 partial def deviceNames (all : List Item) : Array String :=
@@ -200,6 +205,10 @@ def Asked.request (a : Asked) : StateT Names (Except String) device_request := d
       return ((Inhabited.default : device_demand).modify_kind fun _ => number).modify_count fun _ => n.toUInt32
     return ({ type := ← type p.type, n_demands := demands.length.toUInt32, demands := demands.toArray } : request_part)
   return { within := ← type a.within, n_parts := parts.length.toUInt32, parts := parts.toArray }
+
+/-- The numbers of all names in a request. -/
+def numbersOfRequest (r : device_request) : List UInt32 :=
+  r.within :: r.parts.toList.flatMap fun p => p.type :: p.demands.toList.map (·.kind)
 
 /-! ## Properties -/
 

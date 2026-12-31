@@ -45,6 +45,18 @@ def Effect.answered : Effect J W → Option (Nat × J × Execution.Performed)
   | .answer job to performed => some (job, to, performed)
   | .wake _ => none
 
+/-- What the worker of a line calls itself, if it was there and is not in the `next` state. -/
+def State.lostWith (s next : State J W) (line : Nat) : Option ByteArray :=
+  match s.lines[line]? with
+  | none => none
+  | some l => match s.members[l.worker]?, next.members[l.worker]? with
+    | some member, none => some member.token
+    | _, _ => none
+
+/-- Whether a line waits to be woken, and how. -/
+def State.Idle (s : State J W) (line : Nat) (wake : W) : Prop :=
+  ∃ (worker : Nat) (member : Member W), s.members[worker]? = some member ∧ (line, wake) ∈ member.idle
+
 structure World (J W : Type) where
   state : State J W := {}
   /-- All actions that ever came. -/
@@ -55,6 +67,8 @@ structure World (J W : Type) where
   failed : List Nat := []
   /-- The actions that whoever asked for has left. -/
   left : List Nat := []
+  /-- What the workers that were lost called themselves, the last one first. -/
+  lost : List ByteArray := []
   /-- All workers that ever joined, with what they have. -/
   joined : List (Nat × List Platform.Item) := []
 
@@ -73,6 +87,9 @@ def World.next (w : World J W) (step : Step J W) : World J W :=
       | .arrive _ _ true => w.state.nextJob :: w.left
       | .withdraw job => if job < w.state.nextJob then job :: w.left else w.left
       | _ => w.left
+    lost := match step with
+      | .fail line _ | .look line _ _ => (w.state.lostWith state line).toList ++ w.lost
+      | _ => w.lost
     joined := match step with
       | .join _ items =>
         if w.state.queue.nextWorker < state.queue.nextWorker then (w.state.queue.nextWorker, items) :: w.joined

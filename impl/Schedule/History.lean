@@ -8,6 +8,9 @@ public section
 
 namespace Schedule
 
+/-- A worker of a shape with nothing to do. -/
+def allFree (shape : worker_shape) : Array Bool := Array.replicate shape.n_devices.toNat true
+
 inductive Event where
   | arrive (request : device_request)
   /-- An action is done, or nobody waits for it any more. -/

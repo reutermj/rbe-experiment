@@ -21,6 +21,8 @@ namespace Pool.Steps
 structure Job (J : Type) where
   to : J
   wanted : Platform.Wanted
+  /-- What it asks for, with the numbers of `State.names`. -/
+  request : device_request
   /-- How many workers have gone away while they ran it. -/
   lost : Nat := 0
   /-- Whether whoever asked for it has left. -/
@@ -87,6 +89,15 @@ def refused (status : rpc_code) (message : String) : Execution.Performed := { ex
 
 def abandoned : Execution.Performed := refused RPC_INTERNAL "nobody waits for this any more"
 
+def tooManyLost (lost : Nat) : Execution.Performed :=
+  refused RPC_INTERNAL s!"{lost} workers went away while they ran this"
+
+def fitsNowhere : Execution.Performed :=
+  refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do"
+
+def tooManyDifferent : Execution.Performed :=
+  refused RPC_RESOURCE_EXHAUSTED "too many different requests for devices wait for a worker"
+
 variable {J W : Type}
 
 /-! ## Parts of steps -/
@@ -127,32 +138,32 @@ def State.named (s : State J W) (act : StateT Platform.Names (Except String) α)
   match run s.names with
   | .ok r => .ok r
   | .error _ => run <| s.names.only <|
-    s.queue.workers.flatMap (fun w => w.shape.kinds.toList ++ w.shape.types.toList) ++
-      s.queue.lines.flatMap fun l => l.request.within :: l.request.parts.toList.flatMap fun p =>
-        p.type :: p.demands.toList.map (·.kind)
+    s.queue.workers.flatMap (Platform.numbersOfShape ·.shape) ++
+      s.jobs.toList.flatMap (Platform.numbersOfRequest ·.2.request)
 
-/-- Has a job wait that has no worker, or answers why it cannot. One that had a worker already may `always` wait. It is
-then the youngest: it does not get its place in the queue back. -/
-def State.enter (always : Bool) (s : State J W) (id : Nat) : State J W :=
+/-- Has a job wait that has no worker, or answers why it is not to. It is the youngest then, also if it had a worker
+already: it does not get its place in the queue back. -/
+def State.enter (s : State J W) (id : Nat) : State J W :=
   match s.jobs[id]? with
   | none => s
   | some job =>
     if job.unwanted then s.answer id abandoned
-    else if job.lost ≥ MAX_LOST_WORKERS.toNat then
-      s.answer id (refused RPC_INTERNAL s!"{job.lost} workers went away while they ran this")
-    else match s.named job.wanted.asked.request (if always then Platform.maxNames else maxAskedNames) with
-    | .error e => s.answer id (refused RPC_RESOURCE_EXHAUSTED e)
-    | .ok (request, names) =>
-      let new := !always && !s.queue.lines.any (·.request == request)
-      if new && !s.queue.accepts request then
-        s.answer id <| refused RPC_INVALID_ARGUMENT
-          "no worker has the devices that this asks for, even with nothing else to do"
-      else if new && s.queue.lines.length ≥ maxDifferent then
-        s.answer id (refused RPC_RESOURCE_EXHAUSTED "too many different requests for devices wait for a worker")
-      else { s with
-        names, queue := s.queue.arrive request
-        waiting := s.waiting.insert s.queue.nextAction id
-        jobs := s.jobs.modify id ({ · with number := some s.queue.nextAction }) }
+    else if job.lost ≥ MAX_LOST_WORKERS.toNat then s.answer id (tooManyLost job.lost)
+    else { s with
+      queue := s.queue.arrive job.request
+      waiting := s.waiting.insert s.queue.nextAction id
+      jobs := s.jobs.modify id ({ · with number := some s.queue.nextAction }) }
+
+/-- What an action asks for, by numbers, with the names that it needs; or why it is not let in. -/
+def State.admit (s : State J W) (wanted : Platform.Wanted) :
+    Except Execution.Performed (device_request × Platform.Names) :=
+  match s.named wanted.asked.request maxAskedNames with
+  | .error e => .error (refused RPC_RESOURCE_EXHAUSTED e)
+  | .ok (request, names) =>
+    if s.queue.lines.any (·.request == request) then .ok (request, names)
+    else if !s.queue.accepts request then .error fitsNowhere
+    else if s.queue.lines.length ≥ maxDifferent then .error tooManyDifferent
+    else .ok (request, names)
 
 /-- A worker is gone. Its idle lines are to find out, and what no line of it had yet comes back: that is to `enter`
 again. What its other lines have is theirs until they `finish` or `fail`. -/
@@ -184,11 +195,18 @@ def State.newLine (s : State J W) (worker : Nat) (devices : Array String) : Nat 
 `left` is whether whoever asked has left already. -/
 def State.arrive (s : State J W) (to : J) (wanted : Platform.Wanted) (left : Bool) : Nat × State J W :=
   let id := s.nextJob
-  let s := { s with nextJob := id + 1, jobs := s.jobs.insert id { to, wanted, unwanted := left } }
-  (id, (s.enter false id).start)
+  let next := id + 1
+  match s.admit wanted with
+  | .error refusal => (id, { s with nextJob := next, out := .answer id to refusal :: s.out })
+  | .ok (request, names) =>
+    let s := { s with names, nextJob := next, jobs := s.jobs.insert id { to, wanted, request, unwanted := left } }
+    (id, (s.enter id).start)
 
 /-- Whoever asked for an action has left. If it waits, then it does not run at all. If a worker has it, it does, even if
-the worker has not begun: its result is cached, for the next who asks. -/
+the worker has not begun: its result is cached, for the next who asks.
+
+If the worker is lost before this step comes, though the caller had left already, then another worker may be given the
+action, for nobody. Then it runs once more, which does no harm. -/
 def State.withdraw (s : State J W) (id : Nat) : State J W :=
   match s.jobs[id]? with
   | none => s
@@ -227,7 +245,7 @@ def State.fail (s : State J W) (line : Nat) (began : Bool) : State J W :=
           lines := s.lines.insert line { l with work := none }
           jobs := s.jobs.modify work.job fun job => { job with lost := job.lost + if began then 1 else 0 } })
     let (jobs, s) := s.lose l.worker
-    ((jobs ++ own).foldl (State.enter true) { s with lines := s.lines.erase line }).start
+    ((jobs ++ own).foldl State.enter { s with lines := s.lines.erase line }).start
 
 /-- What a line has to run, if anything. If there is nothing, it is idle, until `wake`. `gone` is whether the other end
 is: if so, and it has nothing to run, then the worker is lost. An error if the worker is, by now or before. -/

@@ -67,8 +67,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     steps of `Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.
     `Pool.lean` takes the steps, with a lock for each platform, and does what they say is to be done before it
     lets go. That layer is only tested: decide nothing in it.
-  - Tested only: `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for
-    their names.
+  - `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for their names.
+    Proved: that the numbers stand for the same names, whatever names come and go (`Platform/Proofs.lean`).
+    The rest is tested only.
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
     whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
     together.
@@ -86,7 +87,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     it asks for all blobs of a cached result before it gives that out.
   - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
     one can harm others that have it at that time, until there is a sandbox. Proved: that what is kept stays
-    within its limits, and that all else is said to be removed (`Shared/Proofs.lean`). The rest is tested only.
+    within its limits, and that all else is said to be removed (`Shared/Proofs.lean`, over what
+    `Shared/History.lean` says can happen). The rest is tested only.
   - Trusted: `files.c`, which does what the comments in `Files.lean` say.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as
