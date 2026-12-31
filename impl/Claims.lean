@@ -828,7 +828,7 @@ theorem lines_run_what_they_were_given (steps : List (Step J W)) (line : Nat) (w
   obtain ⟨l, work, job, h1, h2, h3, h4, h5⟩ := look_gives steps line wake gone h
   obtain ⟨⟨items, h6, h7⟩, -⟩ := names_right _ h1
   refine ⟨l, work, job, items, h1, h2, h3, h4, h6, fun e => by simpa [e] using h5, fun e => ?_⟩
-  rw [e, if_pos rfl, h7] at h5
+  rw [e, ite_eq_left rfl, h7] at h5
   exact h5 ▸ device_list _ _
 
 /-- When a line says what came of its action, whoever asked for that one gets it, and nobody else
