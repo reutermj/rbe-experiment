@@ -14,6 +14,7 @@ namespace Files
 @[extern "rbe_files_is_executable"] private opaque isExecutableRaw (path : @& String) : IO Bool
 @[extern "rbe_files_mode"] private opaque modeRaw (path : @& String) : IO UInt32
 @[extern "rbe_files_free"] private opaque freeRaw (path : @& String) : IO UInt64
+@[extern "rbe_files_free_files"] private opaque freeFilesRaw (path : @& String) : IO UInt64
 @[extern "rbe_files_read_some"] private opaque readSomeRaw (file : @& IO.FS.Handle) (max : UInt32) : IO ByteArray
 
 /-- What there is to read, up to `max` bytes, as soon as there is any: `IO.FS.Handle.read` waits for all of them. Empty
@@ -37,6 +38,9 @@ def mode (path : System.FilePath) : IO UInt32 := modeRaw path.toString
 
 /-- How many bytes may still be written where `path` is. -/
 def free (path : System.FilePath) : IO UInt64 := freeRaw path.toString
+
+/-- How many files may still be made there. -/
+def freeFiles (path : System.FilePath) : IO UInt64 := freeFilesRaw path.toString
 
 /-- Removes a directory and all below it, also where its owner took away the right to. Links are not
 followed. -/

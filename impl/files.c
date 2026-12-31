@@ -71,3 +71,10 @@ lean_object *rbe_files_free(b_lean_obj_arg path) {
   if (statvfs(lean_string_cstr(path), &s) < 0) return failed();
   return lean_io_result_mk_ok(lean_box_uint64((uint64_t)s.f_bavail * s.f_frsize));
 }
+
+lean_object *rbe_files_free_files(b_lean_obj_arg path) {
+  struct statvfs s;
+  if (statvfs(lean_string_cstr(path), &s) < 0) return failed();
+  // Some file systems have no limit, and say that there are none at all.
+  return lean_io_result_mk_ok(lean_box_uint64(s.f_files == 0 ? UINT64_MAX : (uint64_t)s.f_favail));
+}

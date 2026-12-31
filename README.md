@@ -155,7 +155,7 @@ one that waits for much, but only 16 times. Then the workers that could run it a
 change all that they can. As there is no authentication either, a server that runs actions listens on
 this machine alone, for workers too, and refuses any other address.
 
-- Input files stay in `rbe-shared` below the directory given, up to 8 GiB and never more than is free, and other
+- Input files stay in `rbe-shared` below the directory given, up to 8 GiB and about half of the space there is, and other
   actions get hard links to them. They are read-only, but a command can change that, and then what it
   writes is what others see that have the file at that time. A file that was changed is not given out again.
 - An action sees its inputs, its environment and the machine's own tools. Nothing keeps it from

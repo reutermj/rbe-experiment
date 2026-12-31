@@ -294,8 +294,8 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 /-! ## Input files that are kept
 
 `impl.Shared` keeps input files for the next actions. `after ops` is what it knows after any
-changes, each made under a lock. Not proved: that the files are as it knows them, for which it looks at their
-size, time and permissions, and that it removes those that it is told to. -/
+changes, each made under a lock. Not proved: that the files are as it knows them, for which it looks
+at their size, time and permissions, and that it removes those that it is told to. -/
 
 /-- All sizes together are never above `maxBytes`, nor are there more files than `maxFiles`. Files
 that have to be removed take their space until they are, and those that an action has a link to

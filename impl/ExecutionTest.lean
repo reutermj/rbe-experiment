@@ -106,6 +106,10 @@ def test : IO Unit := do
   discard <| same "chmod 755 a; chmod 600 program" held
   let again ← same links held
   check ((← log again) == "3 444\n3 444\n2 555\n") s!"other permissions than before: {← log again}"
+  -- If someone removes what is kept, actions do without.
+  Files.removeTree (directory / "rbe-shared")
+  let without ← same "stat -c %h program" held
+  check ((← log without) == "1\n") s!"not without what was kept: {without.message} {← log without}"
   -- A second one in the same directory does without.
   let second ← Worker.new directory
   let alone ← second.perform (.ofCache cache group)

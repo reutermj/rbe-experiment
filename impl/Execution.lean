@@ -152,10 +152,10 @@ private def Worker.make (w : Worker) (root : System.FilePath) : Input → IO Uni
     | .ok (), _ => pure ()
     | .error e, none => throw e
     | .error e, some shared =>
-      -- Perhaps there is no space, and what is kept for others takes it. If there was something at `path`, that stays.
-      if e matches .alreadyExists .. then throw e
+      -- If there is no space, what is kept for others may take it.
+      if !(e matches .resourceExhausted ..) then throw e
       shared.clear
-      IO.FS.removeFile path
+      discard <| (IO.FS.removeFile path).toBaseIO
       write
     IO.setAccessRights path { user := may, group := may, other := may }
     if let some shared := w.shared then
@@ -319,7 +319,8 @@ private def defaults (tmp : System.FilePath) : Array (String × Option String) :
 /-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. -/
 private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePath) (command : Messages.Command)
     (inputs : Array Input) (timeout : Nat) (devices : String) : Try (Option Unit × Messages.Outputs) := do
-  if let some shared := w.shared then shared.makeRoom
+  -- An action can do without, such as if someone removed what is kept.
+  if let some shared := w.shared then discard <| shared.makeRoom.toBaseIO
   let root := directory / "root"
   let tmp := directory / "tmp"
   IO.FS.createDir root

@@ -12,8 +12,8 @@ has no authentication, so it listens on this machine alone unless told otherwise
 if it has `--execute`, itself, or `--workers`, on the workers that connect there.
 
 `rbe worker` runs actions for a server, at most `--jobs` at once, in directories that it makes and
-removes below `--directory`. Input files stay there for the next actions, in `rbe-shared`: up to 8 GiB, and never
-more than is free.
+removes below `--directory`. Input files stay there for the next actions, in `rbe-shared`: up to 8 GiB, and
+about half of the space there is.
 
 `rbe shard` keeps blobs and results in memory for a server with `--shards`, which then has none itself. The server
 can be given any number of them, always in the same order.

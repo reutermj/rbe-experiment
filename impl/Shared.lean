@@ -153,16 +153,21 @@ def link (s : Shared) (digest : Digest) (executable : Bool) (path : System.FileP
   forget
   return false
 
-private def shrink (s : Shared) : IO Unit := s.change fun state => let (gone, state) := state.shrink; (((), gone), state)
+private def shrink (s : Shared) : IO Unit :=
+  s.change fun state => let (gone, state) := state.shrink; (((), gone), state)
 
 /-- Keeps nothing of what there is now: something else needs the space. -/
 def clear (s : Shared) : IO Unit := do s.shrink; s.shrink
 
-/-- Has what is kept take no more space than there is left for all else. -/
+/-- Has what is kept take no more space than there is left for all else, for now. Once half of what it may take is
+young, that is old. -/
 def makeRoom (s : Shared) : IO Unit := do
+  -- For bytes and for files: whether what is `young`, or that and the `old`, is too much.
+  let tooMuch (young old free : Nat) : Bool := let may := (young + old + free) / 2; young > may / 2 || young + old > may
   for _ in [0:2] do
-    let kept ← s.state.atomically (return (← get).young.bytes + (← get).old.bytes)
-    if kept > (← Files.free s.directory).toNat then s.shrink
+    let (young, old) ← s.state.atomically (return ((← get).young, (← get).old))
+    if tooMuch young.bytes old.bytes (← Files.free s.directory).toNat
+        || tooMuch young.files.size old.files.size (← Files.freeFiles s.directory).toNat then s.shrink
 
 /-- Keeps the file at `path`, which was only just written and which nobody may write to any more. -/
 def keep (s : Shared) (digest : Digest) (executable : Bool) (path : System.FilePath) : IO Unit := do
