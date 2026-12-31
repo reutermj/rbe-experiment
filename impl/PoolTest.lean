@@ -56,7 +56,7 @@ def goneWorkers : IO Unit := do
   takesNothing "a line that is gone" a
   let t ← run p []
   let b ← join p "b" "1 cpu"
-  b.finish (← take "the next worker" b) done
+  discard <| take "the next worker" b; b.finish done
   check ((← status "after a worker had gone" t).1 == RPC_OK) "it failed"
 
   -- One line goes while the other runs something: the worker does not come back with devices that are taken.
@@ -68,7 +68,7 @@ def goneWorkers : IO Unit := do
   takesNothing "the other line" a
   check (← (join p "a" "2 gpu").toBaseIO).isOk.not "a worker that was lost came back as the same"
   -- What still runs there can finish.
-  b.finish work done
+  b.finish done
   check ((← status "on a line that was left" t).1 == RPC_OK) "it failed"
   takesNothing "a line of a worker that is gone" b
 
@@ -80,7 +80,7 @@ def goneWorkers : IO Unit := do
     let t ← run p [] caller
     let work ← take "a caller who leaves" a
     let left ← IO.asTask (prio := .dedicated) (caller.leave)
-    a.fail work true
+    a.fail true
     discard <| IO.wait left
     check ((← status s!"a caller who left, {i}" t).1 == RPC_INTERNAL) "another status"
 
@@ -102,17 +102,17 @@ def limits : IO Unit := do
   for i in [0:200] do
     let names := (List.range 15).map fun j => s!" + 0 n{i * 15 + j}"
     let t ← run p [("devices", "1 cpu" ++ String.join names)]
-    a.finish (← take "many names" a) done
+    discard <| take "many names" a; a.finish done
     check ((← status "many names" t).1 == RPC_OK) "it failed"
   let b ← join p "b" "4 gpu"
   let t ← run p [("devices", "2 gpu")]
   let work ← take "a kind that came late" b
   check (work.devices.splitOn " " |>.length |> (· == 2)) s!"devices: {work.devices}"
-  b.finish work done
+  b.finish done
   check ((← status "a kind that came late" t).1 == RPC_OK) "it failed"
 
   -- Nobody can have very many different requests wait.
-  let callers ← (List.range Pool.maxDifferent).mapM fun i => do
+  let callers ← (List.range Pool.Steps.maxDifferent).mapM fun i => do
     let caller ← Execution.Caller.new
     -- Without a worker, on another platform than the others.
     return (caller, i)
@@ -142,7 +142,7 @@ def limits : IO Unit := do
   while !(← many.anyM fun (_, t) => IO.hasFinished t) do IO.sleep 10
   let c ← join r "c" "2 gpu"
   let t ← run r [("devices", "2 gpu")]
-  c.finish (← take "beside many names" c) done
+  discard <| take "beside many names" c; c.finish done
   check ((← status "beside many names" t).1 == RPC_OK) "it failed"
   for (caller, _) in many do caller.leave
 
@@ -153,7 +153,7 @@ def readme : IO Unit := do
   let t ← run p [("devices", "2 gpu in pair, 1 gpu + 2 cpu"), ("within", "board")]
   let work ← take "the example" a
   check (work.devices == "gpu2 gpu3;cpu0 cpu1 gpu0") s!"RBE_DEVICES={work.devices}"
-  a.finish work done
+  a.finish done
   check ((← status "the example" t).1 == RPC_OK) "it failed"
 
 public def main : IO UInt32 := do

@@ -62,9 +62,13 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     and it finds some if there are any (`Placement/Proofs.lean` is about the search, and
     `Placement/Model/Proofs.lean` ties it to the spec).
   - `Schedule.lean`, which action runs next: `Claims.lean` says what is proved of it, over any history of
-    `Schedule/History.lean`. `Pool.lean` gives the actions to threads, with a lock for each platform's queue,
-    and is only tested. It has to call `Queue.start` after each change to a queue. `Platform.lean` reads what
-    workers have and actions ask for.
+    `Schedule/History.lean`.
+  - `Pool/Steps.lean`, what happens to actions and workers: `Claims.lean` says what is proved of it, over any
+    steps of `Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.
+    `Pool.lean` takes the steps, with a lock for each platform, and does what they say is to be done before it
+    lets go. That layer is only tested: decide nothing in it.
+  - Tested only: `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for
+    their names.
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
     whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
     together.

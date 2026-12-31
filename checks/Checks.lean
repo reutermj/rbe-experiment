@@ -109,6 +109,9 @@ import all impl.Placement.Model.Proofs
 import all impl.Schedule
 import all impl.Schedule.History
 import all impl.Schedule.Proofs
+import all impl.Pool.Steps
+import all impl.Pool.History
+import all impl.Pool.Proofs
 import all impl.Claims
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
@@ -151,7 +154,7 @@ open CStyle.Ext.Api
   impl.Storage.Proofs, impl.Storage.Threads, impl.Storage.Model.Proofs, model.service.Placement,
   server.Placement, server.Placement.Proofs, impl.Placement, impl.Placement.Proofs,
   impl.Placement.Model.Proofs, impl.Schedule, impl.Schedule.History, impl.Schedule.Proofs,
-  impl.Claims
+  impl.Pool.Steps, impl.Pool.History, impl.Pool.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.

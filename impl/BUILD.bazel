@@ -291,6 +291,7 @@ lean_module(
         "//impl/ActionCache:Proofs",
         "//impl/Storage/Groups:Proofs",
         "//impl/Shared:Proofs",
+        "//impl/Pool:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -464,13 +465,10 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.Pool",
     public_deps = [
-        ":Execution",
-        ":Platform",
-        ":Schedule",
-        "//model/cluster:Execution",
         "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Init.Data.Queue",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+        "//impl/Pool:Steps",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
     ],
     visibility = ["//:__subpackages__"],
 )
