@@ -149,9 +149,9 @@ exec_properties = {
 The command finds the names of its devices in `RBE_DEVICES`, such as `gpu2 gpu3;cpu0 cpu1 gpu0`. So a worker cannot
 have a kind of device whose name ends in a digit: `gpu1` and `gpu` might both have a `gpu10`. This only
 reserves them: nothing keeps a command from others. The oldest action that fits runs first. So small ones may overtake
-one that waits for much, but only 16 times. Then it holds devices on one worker, which younger ones no longer get. They
-still get all others. It starts once what it holds is free, or before that if it fits elsewhere. An action goes to a
-worker where it breaks up no board or pair that is all free, if we find one.
+one that waits for much. Once 16 did, it holds devices on one worker, which younger ones no longer get. They still get all
+others. It starts once what it holds is free, or before that if it fits elsewhere. An action goes to a worker where it
+breaks up no board or pair that is all free, if we find one.
 [impl/Platform.lean](impl/Platform.lean) has the syntax.
 
 **There is no sandbox.** A command runs as the user who started the server or the worker, and can read and

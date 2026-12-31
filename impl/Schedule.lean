@@ -20,8 +20,12 @@ namespace Schedule
 
 open Placement
 
-/-- How many younger actions may start before an older one that could have had their worker. -/
+/-- How many younger actions start on workers that could run an older one, before that holds devices. -/
 def MAX_OVERTAKEN : Nat := 16
+
+/-- With so many older actions that hold devices, an action does not start to hold any. That keeps more for those that
+fit, and a round takes less time. -/
+def MAX_HOLDS : Nat := 8
 
 structure Worker where
   id : Nat
@@ -165,14 +169,15 @@ def Line.targets (l : Line) (holds : List Hold) (workers : List Worker) : List W
   let (held, others) := (l.workers workers).partition fun w => holds.any (·.worker == w.id)
   (others ++ held).take MAX_AIMS
 
-/-- It holds devices if it was overtaken too often and does not yet: if it can, none that are in `holds`, which are
-those of older ones. -/
+/-- It holds devices if it was overtaken too often and does not yet: if we find some, others than those in `holds`,
+which are those of older ones. -/
 def Line.aimed (l : Line) (holds : List Hold) (workers : List Worker) : Line :=
-  if !l.keeps || l.hold.isSome then l else
+  if !l.keeps || l.hold.isSome || holds.length ≥ MAX_HOLDS then l else
   let targets := l.targets holds workers
   { l with hold := aim l.request holds targets <|> aim l.request [] targets }
 
-/-- The same, or holds others if fewer of them are busy. That can only be on a worker where some were `freed`. -/
+/-- The same, or holds others if fewer of them are busy. We look only at workers where some were `freed`. What an older
+one no longer holds is thus found once something else leaves there. -/
 def Line.settled (l : Line) (holds : List Hold) (freed : List Nat) (workers : List Worker) : Line :=
   match l.hold with
   | none => l.aimed holds workers
@@ -219,12 +224,17 @@ def holdsOf (lines : List Line) (action : Nat) : List Hold :=
 def started (workers : List Worker) (s : Start) : List Worker :=
   workers.map fun w => if w.id == s.worker.id then w.take s.action s.gets else w
 
-/-- One of some lines, once a younger action started. `workers` are as they are then. -/
-def Line.passed (lines : List Line) (workers : List Worker) (s : Start) (l : Line) : Line :=
-  (l.overtaken s.action s.worker.id).aimed (holdsOf lines l.first) workers
+/-- A line once a younger action started. `workers` and all that are `older` are as they are then. -/
+def Line.passed (older : List Line) (workers : List Worker) (s : Start) (l : Line) : Line :=
+  (l.overtaken s.action s.worker.id).aimed (holdsOf older l.first) workers
 
-/-- Older lines, once it overtook them. -/
-def overtake (lines : List Line) (workers : List Worker) (s : Start) : List Line := lines.map (·.passed lines workers s)
+/-- Lines once a younger action overtook them. The youngest is first. -/
+def overtake (lines : List Line) (workers : List Worker) (s : Start) : List Line :=
+  match lines with
+  | [] => []
+  | l :: older =>
+    let older := overtake older workers s
+    l.passed older workers s :: older
 
 /-- What comes of a round. -/
 structure Round where
@@ -249,8 +259,8 @@ theorem insert_length (l : Line) (lines : List Line) :
   | cons m lines ih => simp only [insert]; split <;> simp_all; omega
 
 /-- Starts what can start. `todo` are the lines to go through, sorted by who is first, and `stuck` those whose
-first fits nowhere. All of these are older. `freed` are the workers that have had something freed since the last round,
-or came since. -/
+first fits nowhere, the youngest first. All of these are older. `freed` are the workers that have had something freed
+since the last round, or came since. -/
 def round (freed : List Nat) (stuck : List Line) (workers : List Worker) (starts : List Start)
     (todo : List Line) : Round :=
   match todo with

@@ -138,6 +138,27 @@ def changing : Story Unit := do
     check (← leave one).isEmpty "started too early"
   check ((← leave first) == [all]) "the large one did not start"
 
+/-- Two large ones that are overtaken at the same time hold different devices, if there are enough. -/
+def apart : Story Unit := do
+  join "quad(4 gpu)"
+  join "quad(4 gpu)"
+  let mut ones := []
+  for _ in [0:8] do ones := ones ++ [(← arrive "1 gpu").1]
+  discard <| arrive "4 gpu in quad"
+  discard <| arrive "3 gpu in quad"
+  for _ in [0:MAX_OVERTAKEN] do
+    check ((← get).queue.lines.all (·.hold.isNone)) "something is held too early"
+    let (next, now) ← arrive "1 gpu"
+    check now.isEmpty "a small one started, though all is taken"
+    let first :: rest := ones | throw (.userError "nothing runs")
+    check ((← leave first) == [next]) "the small one did not start"
+    ones := rest ++ [next]
+  let holds := (← get).queue.lines.filterMap (·.hold)
+  check (holds.length == 2) "not both hold something"
+  check ((holds.map (·.worker)).eraseDups.length == 2) "both hold devices of one worker"
+  for one in ones do discard <| leave one
+  check (← get).queue.lines.isEmpty "one of them still waits"
+
 /-- A small one goes where it breaks no pair, though another worker comes first. -/
 def choosing : Story Unit := do
   join "2 pair(2 gpu)"
@@ -162,14 +183,17 @@ def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → St
   let mut running ← start
   let begin ← IO.monoNanosNow
   let rounds := 200
+  let mut longest := 0
   for i in [0:rounds] do
+    let before ← IO.monoNanosNow
     let some a := running.head? | throw (.userError "nothing runs")
     let started ← leave a
     let (_, more) ← arrive (asks (i % kinds))
     running := running.tail ++ started ++ more
+    longest := max longest ((← IO.monoNanosNow) - before)
   let each := ((← IO.monoNanosNow) - begin) / 1000 / rounds
   IO.println s!"{workers} x {has}, {waiting} waiting, {kinds} kinds of them: \
-    {each} us for one to leave and one to come"
+    {each} us for one to leave and one to come, at most {longest / 1000}"
 
 /-- To measure how long it takes with many workers, build with `-c opt` and give their number: `--test_arg=100`. -/
 public def main (args : List String) : IO UInt32 := do
@@ -178,6 +202,7 @@ public def main (args : List String) : IO UInt32 := do
   overtaking.run' {}
   holding.run' {}
   changing.run' {}
+  apart.run' {}
   choosing.run' {}
   (full 1 "8 cpu" 1 10000 fun _ => "1 cpu").run' {}
   (full 1 "64 cpu" 1 10000 fun _ => "1 cpu").run' {}
@@ -187,4 +212,5 @@ public def main (args : List String) : IO UInt32 := do
   (full many "2 socket(32 cpu), 2 board(2 pair(2 gpu))" 4 100000
     fun i => ["1 cpu", "4 cpu in socket", "2 gpu in pair, 2 cpu", "4 gpu in board"][i]!).run' {}
   (full many "64 cpu" 1 100 fun _ => "1 cpu").run' {}
+  (full (many / 10) "64 cpu" 200 1000 fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu").run' {}
   return 0
