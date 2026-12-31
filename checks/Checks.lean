@@ -77,6 +77,9 @@ import all impl.Messages
 import all impl.Messages.Proofs
 import all impl.Store
 import all impl.Store.Proofs
+import all impl.ActionCache
+import all impl.ActionCache.Model
+import all impl.ActionCache.Proofs
 import all impl.Storage
 import all impl.Storage.Proofs
 import all impl.Storage.Threads
@@ -112,7 +115,8 @@ open CStyle.Ext.Api
   server.ActionCache, server.ActionCache.Proofs, server.ActionCache.Helpers,
   server.ActionCache.Helpers.Proofs, asm.X86, asm.Sha256, asm.Sha256.Call, asm.Sha256.Proofs,
   impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks, impl.Sha256, impl.Sha256.Proofs, impl.Hex,
-  impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs, impl.Store, impl.Store.Proofs, impl.Storage,
+  impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs, impl.Store, impl.Store.Proofs,
+  impl.ActionCache, impl.ActionCache.Model, impl.ActionCache.Proofs, impl.Storage,
   impl.Storage.Proofs, impl.Storage.Threads, impl.Storage.Model.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the

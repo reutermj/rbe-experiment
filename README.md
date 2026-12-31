@@ -83,7 +83,7 @@ what was not used for longest. The process takes up to about a third more, and u
 top. [server/Eviction.lean](server/Eviction.lean) specifies what is evicted, and
 [server/Uses.lean](server/Uses.lean) what counts as a use.
 
-Its store, its eviction and its SHA-256 are proved to do what the models do, and what it stores to
-stay within the limit however its threads interleave. The network and message layers and the action cache
-are only tested so far.
+Its store, its action cache, its eviction and its SHA-256 are proved to do what the models do, and
+what it stores to stay within the limit however its threads interleave. The network and message
+layers, and what puts the parts together, are only tested so far.
 `./bazel test //e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.

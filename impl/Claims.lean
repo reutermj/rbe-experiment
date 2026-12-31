@@ -1,6 +1,7 @@
 module
 
 public import asm.Sha256.Proofs
+public import impl.ActionCache.Proofs
 public import impl.Storage.Model.Proofs
 public import impl.Store.Proofs
 
@@ -22,8 +23,12 @@ What is not proved:
   and replies take some. And that an entry takes `Storage.overhead` bytes beside its data, which was
   measured.
 - That `asm/sha256.c` does what `asm.Sha256.Call` says.
-- For the action cache, everything but its storage.
-- HTTP/2, gRPC and the messages have tests alone. -/
+- That the calls use what those of `model.storage.Server` do, in the same order, so that what
+  `server.Uses` says is true of them. `GetActionResult` is proved to look up all that a result
+  refers to, and a lookup is a use, but a result that turns out to miss a blob is used here too, and
+  so are the blobs looked up before that one. The model uses nothing then.
+- That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer
+  to, for one. HTTP/2, gRPC and the messages have tests alone. -/
 
 public section
 
@@ -115,6 +120,43 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
   rw [Array.foldl_map]
   simp only [Store.Upload.add_eq] at h
   exact h
+
+/-! ## Answers of the action cache
+
+Its results are stored encoded, as they came. `ActionCache.toModel` is what one is in the model, as
+far as the server decodes it. -/
+
+/-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs
+that it refers to were looked up, which uses them. `found` is what the server has for the action,
+encoded, and `r.2` what it looked up. `blob?` is what the storage has, which does not change meanwhile
+here: in the server, a blob can go after it was looked up. -/
+theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
+    (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
+    (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)
+    (hac : ac.find q.action_digest = found.bind ActionCache.toModel)
+    (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
+      r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
+    let r := (ActionCache.get (ActionCache.recorded blob?) (ActionCache.find found)).run []
+    ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
+      if r.1.1 = RPC_OK then
+        ActionCache.toModel r.1.2 = some result ∧
+          ∀ d, result_refers_to cas result d = true → d ∈ r.2
+      else result = out :=
+  ActionCache.get_is_the_models hcas ac q out found hac hn
+
+/-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and
+answers `RESOURCE_EXHAUSTED` if `put` finds no room. Otherwise it answers as the model does. -/
+theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : ByteArray)
+    (out : ActionResult) (put : ByteArray → Bool) :
+    ActionCache.update (m := Id) put data =
+      match ActionCache.toModel data with
+      | none => RPC_INVALID_ARGUMENT
+      | some result =>
+        if put data then
+          (UpdateActionResult ac { action_digest := d, action_result := result } out).1
+        else RPC_RESOURCE_EXHAUSTED := by
+  rw [ActionCache.update_eq]
+  cases ActionCache.toModel data <;> simp [UpdateActionResult_eq]
 
 /-! ## Memory and eviction
 

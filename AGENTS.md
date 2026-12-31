@@ -41,7 +41,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
     proof. Keep them small, and check every instruction added against the manual.
 - `impl/`: the server, plain Lean. `Claims.lean` states what is proved of it, for people to review, and
-  `Storage/Threads.lean` what those statements are written in.
+  `Storage/Threads.lean` and `ActionCache/Model.lean` what those statements are written in.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
     `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
@@ -50,10 +50,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     Not proved: which entries go when calls overlap, and that an upload never fails then because others
     keep taking the room it made. A test with eight threads sees none fail.
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
-  - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
-    (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
-    cache (`Cache.lean`). The model has the action cache, but the server is not yet proved
-    to be it, and `tree_of` leaves open what a `Tree` refers to.
+    `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
+    (`ActionCache/Proofs.lean`), if a `Tree` refers to what we decode, which the model leaves open.
+    Not proved: that the calls use what `model/storage/Server.lean`'s do.
+  - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
+    whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
+    together.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as
     `Storage.lean` says. Keep it to that. And what an entry takes besides its data (`overhead`), which
