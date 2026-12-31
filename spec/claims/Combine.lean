@@ -7,7 +7,8 @@ public import spec.claims.Combine.Rules
 /-! What is proved of how an action that ran on several machines ended: `Combine.verdict` in `spec.claims.Combine.Rules`, from how it
 ended on each machine. Each property holds for every argument: the first lines say when it is about them.
 
-Not proved: `combine-reads` and `combine-joins` in `spec/NOT_PROVED.md`. -/
+Not proved: that `impl.Combine` reads how the action ended from the results of the machines, and that the logs and what a test
+left are those of all machines. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

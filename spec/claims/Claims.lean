@@ -17,7 +17,7 @@ public import impl.proofs.Store
 elsewhere. For each, ask whether it says what we want of the code that runs, and whether what it assumes, before the `:`, is true whenever
 the server calls that code.
 
-`spec/NOT_PROVED.md` has all that is not proved, here and in the sections below, each with a name and with what is to become of it.
+What is not proved is said here and at the top of the sections below.
 
 What is not proved:
 
@@ -368,7 +368,10 @@ Not proved:
 - That what was stored is there still when the client asks: the storage may evict it.
 - That all blobs of an action go through `store`, also what the command wrote to its standard output and error. And that the server checks
   the size again of what a worker on another host sends.
-- That hashes do not collide. And that no two entries of a directory have the same name, which the file system sees to. -/
+- That hashes do not collide. And that no two entries of a directory have the same name, which the file system sees to.
+- That a command which is run ends, or is ended after its timeout or when it is told to stop, with all that it started.
+  `impl/ExecutionTest.lean` runs one that does not end and ones that start others, and checks that the answer comes in time. No
+  test looks whether what a command started is gone, nor ends one that is told to stop. -/
 
 /-- If the outputs are stored, the result says what there was at each path, in their order: files and directories with the digest of a blob
 that was stored, and links with their targets. None of these blobs is too large. `Shows` and `IsTree` say what that is for a directory. -/

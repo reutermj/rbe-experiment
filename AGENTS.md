@@ -155,7 +155,7 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
   a lock, waits or reads the clock hands what it has to such a function and does what that says (`impl/Driver.lean`).
 - A new file of the server goes into `spec/COVERAGE.md`, or the build fails: proved, with its claims, or tested or unproved, with its
   test.
-- What a change leaves unproved goes into `spec/NOT_PROVED.md`, with a name and what is to become of it.
+- What a change leaves unproved is said at the top of the file of claims that it belongs to, under "Not proved".
 
 ## Building
 

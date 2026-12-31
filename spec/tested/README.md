@@ -7,4 +7,4 @@ A test samples. It runs the code many times, with events in random order and wit
 the statement of what happened each time. It says nothing of the runs that it did not make. So a statement here is weaker than
 one in `spec/claims/`, and stronger than one in `spec/assumptions/`, which nobody checks.
 
-A statement comes here from [NOT_PROVED.md](../NOT_PROVED.md), and leaves if it is proved.
+A statement leaves if it is proved.

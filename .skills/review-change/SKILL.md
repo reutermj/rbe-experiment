@@ -47,15 +47,14 @@ For each, say where it is made:
     seen to fail is not a test of this.
   - Does it run the thing more than once, with what can go wrong going wrong: workers that go away, callers that leave, events in
     another order?
-- **Assumed**: it is in `spec/assumptions/` or named in `spec/NOT_PROVED.md`, with what is to become of it.
-- **None of these**: a finding. A pure function with a test alone, and no entry in `spec/NOT_PROVED.md` that says why, is the
-  commonest case.
+- **Assumed**: it is in `spec/assumptions/`, or said under "Not proved" at the top of the file of claims that it belongs to.
+- **None of these**: a finding. A pure function with a test alone is the commonest case.
 
 ## 3. Are the lists true?
 
 - `spec/COVERAGE.md` has every file of the server, and the build checks that. Is each file that the change touches in the right
   group still? A file that decides something and is not proved is `unproved` there, and not `tested`.
-- Does `spec/NOT_PROVED.md` have what the change leaves unproved, and has what the change proved gone from it?
+- Do the "Not proved" lines at the top of the claims say what the change leaves unproved, and no longer what it proved?
 - Do the README and the comments say what the code does now? Look for sentences that the change made false.
 
 ## 4. What does it do to the rest?

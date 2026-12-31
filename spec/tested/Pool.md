@@ -34,4 +34,4 @@ if the time to wait is none. `not-again` fails if nothing is counted, if what is
 machine that went before the action began there is counted too.
 
 Not checked here: that a line that is woken looks again, other than by the answers coming; what the commands themselves do,
-which is `process` in [NOT_PROVED.md](../NOT_PROVED.md); and workers on other hosts, which `//tests/e2e` has with Bazel.
+which has no test of its own yet; and workers on other hosts, which `//tests/e2e` has with Bazel.

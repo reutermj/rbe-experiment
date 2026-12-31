@@ -13,7 +13,9 @@ is so at first, what one more event does after any history, and what is so after
 What is asked of the Lean code is in the functions of the next section: a property that calls `has_begun(h)` is about whatever that
 function says. They are one line each, and say what the state after a history has, or what one more event had done.
 
-Not proved: `group-driver`, `group-events` and `group-machines` in `spec/NOT_PROVED.md`. -/
+Not proved: that `impl.Pool` takes each step with a lock and does what the effects say, which `impl.Driver` is for and
+`spec/tested/Pool.md` tests; that the events are true, such as that `lost` comes for each machine that goes; and that a machine which
+is told to begin runs the action, and one that is told to stop ends it. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

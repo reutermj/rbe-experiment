@@ -23,7 +23,7 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 | [spec/model/cluster/](spec/model/cluster) | The CAS over several shards, and execution on several workers |
 | [spec/model/wire/](spec/model/wire) | Protobuf's decoder and encoder |
 | [spec/claims/](spec/claims) | What is proved of the server's own code, and what is not, with the definitions that this is said in |
-| [spec/NOT_PROVED.md](spec/NOT_PROVED.md) | Every statement about the server that is not proved, and whether it is to be proved, tested or assumed |
+| [spec/COVERAGE.md](spec/COVERAGE.md) | Every file of the server, and whether it is proved, tested or neither yet: the build checks that none is missing |
 | [spec/tested/](spec/tested) | Statements that are not proved, but checked by tests that run the server at random |
 | [spec/assumptions/](spec/assumptions) | What the proofs take for granted: what the processor's instructions do |
 | [impl/](impl) | The server |
@@ -51,8 +51,9 @@ whether the model leaves anything out. The proofs, all below `impl/proofs/`, are
 be skipped.
 
 [spec/claims/](spec/claims) says what is proved of the server's own code, as properties in C for the newer parts and as theorems in
-[Claims.lean](spec/claims/Claims.lean) for the others, and [spec/NOT_PROVED.md](spec/NOT_PROVED.md) what is not. Its
-statements need the same review. [STYLE.md](STYLE.md) says what belongs where and how much to require, and
+[Claims.lean](spec/claims/Claims.lean) for the others. What is not proved is said at the top of each file there, and
+[spec/COVERAGE.md](spec/COVERAGE.md) has the files that rest on tests alone. These statements need the same review. [STYLE.md](STYLE.md)
+says what belongs where and how much to require, and
 [AGENTS.md](AGENTS.md) how to work on it.
 
 ## Not modelled yet

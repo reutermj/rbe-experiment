@@ -3,8 +3,8 @@ module
 import impl.Pool
 import Std.Data.HashMap
 
-/-! Actions, workers and callers at random, on threads, with workers that go away and callers that leave: what
-`spec/NOT_PROVED.md` calls `pool-lock`, `pool-lines`, `group-driver` and `group-machines`, as far as they can be seen from outside.
+/-! Actions, workers and callers at random, on threads, with workers that go away and callers that leave: the
+statements of `spec/tested/Pool.md`, as far as they can be seen from outside.
 
 Checked of whatever happens:
 
