@@ -87,7 +87,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     it a result, so it keeps to this machine too. The server has nothing in memory that a shard may evict:
     it asks for all blobs of a cached result before it gives that out. The blobs that it reads for clients have a
     limit (`Shards.reserve`), and so has how many calls wait for shards. Trees that it reads for
-    `GetActionResult`, and uploads, do not have one yet.
+    `GetActionResult`, and uploads, do not have one yet. A `Read` waits 10 s for room, also if other clients take
+    what they are to get all the time: one that reads much more at once than there is room for has some refused.
   - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
     one can harm others that have it at that time, until there is a sandbox. Proved: that what is kept stays
     within its limits, and that all else is said to be removed (`Shared/Proofs.lean`, over what

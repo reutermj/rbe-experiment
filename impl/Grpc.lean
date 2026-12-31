@@ -157,8 +157,9 @@ structure Conn where
   pending : Array Pending := #[]
   /-- The calls that have a reply with something to run once it is sent. -/
   sending : Array UInt32 := #[]
-  /-- Those that the client gave up on, but for some that have ended since. -/
-  left : Array Pending := #[]
+  /-- `woken` of those that the client gave up on, but for some that have ended since. Not the replies: those may be
+  large, and nobody counts them any more. -/
+  left : Array (Task Unit) := #[]
 
 private def responseHeaders : Array Header :=
   #[.ofStrings ":status" "200", .ofStrings "content-type" "application/grpc"]
@@ -218,7 +219,7 @@ def Conn.collect (c : Conn) : IO Conn := do
 private def Conn.abandon (c : Conn) (id : UInt32) : IO Conn := do
   if let some abandon := (← c.abandoned.get)[id]? then abandon
   c.abandoned.modify (·.erase id)
-  let left ← (c.left ++ c.pending.filter (·.id == id)).filterM fun p => return !(← IO.hasFinished p.reply)
+  let left ← (c.left ++ (c.pending.filter (·.id == id)).map (·.woken)).filterM fun t => return !(← IO.hasFinished t)
   return { c with calls := c.calls.erase id, pending := c.pending.filter (·.id != id), left }
 
 private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
@@ -237,7 +238,7 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
     | .error status => return c.reply id { status }
   | .finished id => do
     let some call := c.calls[id]? | return c
-    if c.left.size ≥ maxAbandoned && !(← c.left.anyM fun p => IO.hasFinished p.reply) then
+    if c.left.size ≥ maxAbandoned && !(← c.left.anyM fun t => IO.hasFinished t) then
       return c.reply id { status := resourceExhausted "too many calls that were given up on still run" }
     match ← call.finish with
     | .now reply => c.replyWith id reply
