@@ -492,6 +492,90 @@ theorem ok_iff (shape : worker_shape) (free : Array Bool) (request : device_requ
 
 /-! ## The two ways to say it -/
 
+theorem breaks_group_iff (shape : worker_shape) (free : Array Bool) (given : Array UInt32) (group : UInt32) :
+    placement_breaks_group shape free given group = true ↔
+      (∀ d < shape.n_devices.toNat, in_group shape d.toUInt32 group = true → free[d]! = true) ∧
+      ∃ d < shape.n_devices.toNat, in_group shape d.toUInt32 group = true ∧ given[d]! ≠ 0 := by
+  generalize h : placement_breaks_group shape free given group = r
+  apply Id.of_wp_run_eq h
+  have hn := UInt32.toNat_lt shape.n_devices
+  mvcgen -trivial
+  case inv1 => exact fun s => ULift.up (shape.n_devices.toNat - s.2.2.toNat)
+  case inv2 => exact ⇓ r => match r with
+    | .inl s => ⌜s.1 = none ∧ s.2.2.toNat ≤ shape.n_devices.toNat ∧
+      (∀ d < s.2.2.toNat, in_group shape d.toUInt32 group = true → free[d]! = true) ∧
+      (s.2.1 = true ↔ ∃ d < s.2.2.toNat, in_group shape d.toUInt32 group = true ∧ given[d]! ≠ 0)⌝
+    | .inr s => ⌜(s.1 = none ∧ (∀ d < shape.n_devices.toNat, in_group shape d.toUInt32 group = true → free[d]! = true) ∧
+      (s.2.1 = true ↔ ∃ d < shape.n_devices.toNat, in_group shape d.toUInt32 group = true ∧ given[d]! ≠ 0)) ∨
+      (s.1 = some false ∧ ∃ d < shape.n_devices.toNat, in_group shape d.toUInt32 group = true ∧ free[d]! = false)⌝
+  all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
+  case vc1 =>
+    rename_i hc _
+    exact ⟨_, by omega, by simpa using hc⟩
+  case vc2 =>
+    rename_i hf hc hinv
+    obtain ⟨hm, h0, h1, h2, h3⟩ := hinv
+    rw [next_mod (by omega) hn]
+    exact ⟨by omega, by omega, forall_next h2 (by simpa using hf), _, Nat.lt_succ_self _, by simpa using hc⟩
+  case vc3 =>
+    rename_i hf hc hinv
+    obtain ⟨hm, h0, h1, h2, h3⟩ := hinv
+    rw [next_mod (by omega) hn]
+    refine ⟨by omega, by omega, forall_next h2 (by simpa using hf), h3.trans ⟨fun ⟨d, hd, h⟩ => ⟨d, by omega, h⟩, ?_⟩⟩
+    intro ⟨d, hd, h⟩
+    refine ⟨d, Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hd) ?_, h⟩
+    rintro rfl
+    exact h.2 (hc (by simpa using h.1))
+  case vc4 => omega
+  case vc5 =>
+    rename_i hinv
+    obtain ⟨hm, h0, h1, h2, h3⟩ := hinv
+    rw [Nat.le_antisymm (by assumption) h1]
+    exact ⟨h2, h3⟩
+  case vc7 | vc8 =>
+    rename_i hx hinv
+    rcases hinv with ⟨h1, h2, h3⟩ | ⟨h1, d, hd, h2, h3⟩ <;> rw [h1] at hx <;> cases hx
+    all_goals first
+      | exact h3.trans ⟨fun h => ⟨h2, h⟩, And.right⟩
+      | exact ⟨fun h => (by cases h), fun h => by have := h.1 d hd h2; rw [h3] at this; cases this⟩
+
+theorem breaks_none_iff (shape : worker_shape) (free : Array Bool) (given : Array UInt32) :
+    placement_breaks_none shape free given = true ↔ ∀ g < shape.n_groups.toNat,
+      placement_breaks_group shape free given g.toUInt32 = false := by
+  generalize h : placement_breaks_none shape free given = r
+  apply Id.of_wp_run_eq h
+  have hn := UInt32.toNat_lt shape.n_groups
+  mvcgen -trivial
+  case inv1 => exact fun s => ULift.up (shape.n_groups.toNat - s.2.2.2.toNat)
+  case inv2 => exact ⇓ r => match r with
+    | .inl s => ⌜s.1 = none ∧ s.2.1 = free ∧ s.2.2.1 = given ∧ s.2.2.2.toNat ≤ shape.n_groups.toNat ∧ ∀ g < s.2.2.2.toNat,
+      placement_breaks_group shape free given g.toUInt32 = false⌝
+    | .inr s => ⌜(s.1 = none ∧ ∀ g < shape.n_groups.toNat, placement_breaks_group shape free given g.toUInt32 = false) ∨
+      (s.1 = some false ∧ ∃ g < shape.n_groups.toNat, placement_breaks_group shape free given g.toUInt32 = true)⌝
+  all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
+  case vc1 =>
+    rename_i hv _ _ hinv
+    obtain ⟨hm, h0, hf, hg, h1, h2⟩ := hinv
+    rw [hf, hg] at hv
+    exact ⟨_, by omega, by simpa using hv⟩
+  case vc2 =>
+    rename_i hv hinv
+    obtain ⟨hm, h0, hf, hg, h1, h2⟩ := hinv
+    rw [hf, hg] at hv
+    rw [next_mod (by omega) hn]
+    exact ⟨by omega, hf, hg, by omega, forall_next h2 (by simpa using hv)⟩
+  case vc3 => omega
+  case vc4 =>
+    rename_i hinv
+    obtain ⟨hm, h0, hf, hg, h1, h2⟩ := hinv
+    exact fun g hg => h2 g (by omega)
+  case vc6 | vc7 =>
+    rename_i hx hinv
+    rcases hinv with ⟨h1, h2⟩ | ⟨h1, g, hg, h2⟩ <;> rw [h1] at hx <;> cases hx
+    all_goals first
+      | exact h2
+      | exact ⟨fun h => (by cases h), fun h => by have := h g hg; rw [h2] at this; cases this⟩
+
 theorem nodup_eraseDups (l : List UInt32) : l.eraseDups.Nodup := by
   induction h : l.length using Nat.strongRecOn generalizing l with
   | ind n ih =>
@@ -527,9 +611,9 @@ theorem asks_ne_zero {i : Nat} {k : UInt32} (h : (Problem.new shape free request
 
 theorem new_valid (hs : shape_valid shape = true) (hr : request_valid request = true) :
     (Problem.new shape free request).Valid := by
-  obtain ⟨-, h1, -⟩ := shape_valid_spec hs
+  obtain ⟨-, h1, h0⟩ := shape_valid_spec hs
   obtain ⟨h2, h3⟩ := request_valid_spec hr
-  refine ⟨h1, Nat.lt_of_le_of_lt h2 (by omega), nodup_eraseDups _, fun i hi => ?_⟩
+  refine ⟨h1, h0, Nat.lt_of_le_of_lt h2 (by omega), nodup_eraseDups _, fun i hi => ?_⟩
   obtain ⟨j, h4, h5⟩ := part_valid_spec (h3 i hi)
   refine ⟨request.parts[i]!.demands[j]!.kind, mem_kinds.mpr ⟨i, hi, j, h4, rfl⟩, ?_⟩
   rw [asks_eq, part_asks_eq, sum_ne_zero]
@@ -632,6 +716,40 @@ theorem place_spec (hs : shape_valid shape = true) (hr : request_valid request =
   rw [h3]
   exact ⟨fun given h => (ok_iff_does hs hr given).mpr (h1 given h),
     fun ⟨given, h⟩ => h2 ⟨_, (ok_iff_does hs hr given).mp h⟩⟩
+
+theorem loose_iff (hs : shape_valid shape = true) (given : Array UInt32) :
+    placement_breaks_none shape free given = true ↔ ∀ d < shape.n_devices.toNat, given[d]! ≠ 0 →
+      (Problem.new shape free request).isLoose d = true := by
+  obtain ⟨-, -, hh⟩ := shape_valid_spec hs
+  have htaken {g : Nat} (hg : g < shape.n_groups.toNat) : (Problem.new shape free request).taken g = 0 ↔
+      ∀ d < shape.n_devices.toNat, in_group shape d.toUInt32 g.toUInt32 = true → free[d]! = true := by
+    rw [Problem.taken, Problem.within', List.countP_eq_zero]
+    refine forall_congr' fun d => ?_
+    rw [List.mem_range]
+    refine imp_congr_right fun hd => ?_
+    rw [group_has (free := free) (request := request) hs hd hg]
+    simp only [Problem.new, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, not_and]
+    cases free[d]! <;> simp
+  rw [breaks_none_iff]
+  constructor
+  · intro h d hd h0
+    refine (isLoose_iff (hh d hd)).mpr fun g hg hc ht => ?_
+    refine Bool.eq_false_iff.mp (h g hg) ((breaks_group_iff ..).mpr ⟨(htaken hg).mp ht, d, hd, ?_, h0⟩)
+    exact (group_has (free := free) (request := request) hs hd hg).mpr hc
+  · intro h g hg
+    refine Bool.eq_false_iff.mpr fun hb => ?_
+    obtain ⟨h1, d, hd, h2, h3⟩ := (breaks_group_iff ..).mp hb
+    exact (isLoose_iff (hh d hd)).mp (h d hd h3) g hg
+      ((group_has (free := free) (request := request) hs hd hg).mp h2) ((htaken hg).mpr h1)
+
+theorem place_breaks_none (hs : shape_valid shape = true) (hr : request_valid request = true) (hp : request.n_parts = 1)
+    {given : Array UInt32} (h : place shape free request = some given) {other : Array UInt32}
+    (ho : placement_ok shape free request other = true) (hn : placement_breaks_none shape free other = true) :
+    placement_breaks_none shape free given = true := by
+  have h1 : place shape free request = (Problem.new shape free request).solve := by simp [place, hs, hr]
+  refine (loose_iff (request := request) hs given).mpr ?_
+  exact solve_neat (new_valid hs hr) (congrArg UInt32.toNat hp) (h1 ▸ h) ((ok_iff_does hs hr other).mp ho)
+    ((loose_iff hs other).mp hn)
 
 theorem place_gives (shape : worker_shape) (free : Array Bool) (request : device_request) (given : Array UInt32)
     (h : place shape free request = some given) : placement_ok shape free request given = true := by

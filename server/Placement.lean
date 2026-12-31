@@ -113,3 +113,25 @@ bool placement_ok(const worker_shape shape, const bool free[], const device_requ
   }
   return placement_is_together(shape, request, given, request.n_parts, request.within);
 }
+
+/-! ## Groups that are left whole -/
+
+-- Whether an action takes devices from a group that was whole: one of which all devices were free.
+bool placement_breaks_group(const worker_shape shape, const bool free[], const uint32_t given[],
+    uint32_t group) {
+  bool takes = false;
+  for (uint32_t d = 0; d < shape.n_devices; d += 1) {
+    if (in_group(shape, d, group) && !free[d]) return false;
+    if (in_group(shape, d, group) && given[d] != 0) takes = true;
+  }
+  return takes;
+}
+
+-- Whether it leaves all groups whole that were. The worker is one of them, so nothing can do that
+-- on a worker that has nothing else to do.
+bool placement_breaks_none(const worker_shape shape, const bool free[], const uint32_t given[]) {
+  for (uint32_t g = 0; g < shape.n_groups; g += 1) {
+    if (placement_breaks_group(shape, free, given, g)) return false;
+  }
+  return true;
+}

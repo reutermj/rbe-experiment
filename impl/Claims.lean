@@ -487,6 +487,22 @@ theorem place_finds_what_does (shape : worker_shape) (free : Array Bool) (reques
     placement_ok shape free request given = false :=
   Placement.place_none hs hr h given
 
+/-- If an action asks for a single part, then it takes no device from a group that is whole, if it
+can do without. So a GPU comes from a pair that is broken already, and other pairs stay for those
+that need one.
+
+Not proved: which group it breaks if it has to break one, as it always does on a worker that has
+nothing else to do, and what an action of several parts breaks. We prefer to break few, and that has
+tests, but in rare cases there is a better way that we do not find. -/
+theorem one_part_leaves_whole_groups_whole (shape : worker_shape) (free : Array Bool)
+    (request : device_request) (hs : shape_valid shape = true) (hr : request_valid request = true)
+    (one : request.n_parts = 1) (given : Array UInt32)
+    (h : Placement.place shape free request = some given)
+    (other : Array UInt32) (does : placement_ok shape free request other = true)
+    (without : placement_breaks_none shape free other = true) :
+    placement_breaks_none shape free given = true :=
+  Placement.place_breaks_none hs hr one h does without
+
 /-- A worker with four GPUs, of kind 7: a quad, of type 1, of two pairs, of type 2. -/
 def fourGpus : worker_shape :=
   { n_groups := 4, types := #[WHOLE_WORKER, 1, 2, 2], parents := #[0, 0, 1, 1]
@@ -520,6 +536,22 @@ theorem examples_of_devices :
     ok halves singles #[1, 0, 2, 0] = true ∧ ok halves singles #[1, 2, 0, 0] = false ∧
     ok halves pair #[1, 0, 1, 0] = false ∧ ok all pair #[1, 0, 0, 0] = false ∧
     ok all pair #[1, 1, 1, 0] = false := by
+  c_eval
+
+/-- With one GPU taken, its pair and the quad are not whole, and the other pair is. The last GPU
+breaks that pair, and the one that is left in the first does not. With none taken, any breaks some. -/
+theorem examples_of_whole_groups :
+    let breaks (free : Array Bool) (given : Array UInt32) (group : UInt32) :=
+      placement_breaks_group fourGpus free given group
+    let none (free : Array Bool) (given : Array UInt32) := placement_breaks_none fourGpus free given
+    let three := #[false, true, true, true]
+    let all := #[true, true, true, true]
+    breaks three #[0, 0, 0, 1] 3 = true ∧ breaks three #[0, 0, 0, 1] 1 = false ∧
+    breaks three #[0, 1, 0, 0] 2 = false ∧ breaks three #[0, 1, 0, 0] 3 = false ∧
+    none three #[0, 0, 0, 1] = false ∧ none three #[0, 1, 0, 0] = true ∧
+    breaks all #[0, 1, 0, 0] 0 = true ∧ breaks all #[0, 1, 0, 0] 2 = true ∧
+    breaks all #[0, 1, 0, 0] 3 = false ∧ none all #[0, 1, 0, 0] = false ∧
+    none all #[0, 0, 0, 0] = true := by
   c_eval
 
 /-- Two cores, of kind 3, and two GPUs, of kind 7. A core and a GPU are not two cores, and not a

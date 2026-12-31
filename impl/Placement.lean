@@ -79,27 +79,25 @@ structure Sets where
   subsets : Array (Array Parts)
   /-- For each kind, how many each set of parts needs, and how many each group has. -/
   limits : List (Array Nat × Array Nat)
-  /-- The same, but for what is in whole groups in the group. -/
+  /-- The same, but without what is in whole groups in the group. -/
   loose : List (Array Nat × Array Nat)
   /-- How many devices of each group are taken. -/
   taken : Array Nat
 
-/-- For each group, how many of `has` are not in a group in it of which nothing is `taken`: inner groups come first,
-and what is in whole ones of theirs does not count for the outer ones, either. -/
-def Problem.outside (p : Problem) (taken has : Array Nat) : Array Nat :=
-  (List.range p.groups).foldr (init := has) fun g out =>
-    if g == 0 then out else
-    out.modify (p.parent g) (· - if taken[g]! == 0 then has[g]! else has[g]! - out[g]!)
-
-def Problem.sets (p : Problem) (arounds : Array (List Nat)) : Sets :=
-  let limits := p.kinds.map fun k =>
+/-- For each kind, how many each set of parts needs, and how many free ones each group has. -/
+def Problem.limits (p : Problem) (arounds : Array (List Nat)) : List (Array Nat × Array Nat) :=
+  p.kinds.map fun k =>
     ((Array.range (2 ^ p.parts)).map fun set => (((List.range p.parts).filter set.testBit).map (p.asks · k)).sum,
       p.count arounds fun d => p.free d && p.kind d == k)
+
+def Problem.sets (p : Problem) (arounds : Array (List Nat)) : Sets :=
   let taken := p.count arounds fun d => !p.free d
   { parts := p.parts
     subsets := (Array.range (2 ^ p.parts)).map fun set => (Array.range (set + 1)).filter fun t => t &&& set == t
-    limits
-    loose := limits.map fun (needs, has) => (needs, p.outside taken has)
+    limits := p.limits arounds
+    -- A device in a whole group counts only for the one that it is in directly: that is whole as well.
+    loose := p.limits <| (Array.range p.devices).map fun d =>
+      if taken[p.home d]! == 0 then [p.home d] else arounds[d]!
     taken }
 
 /-- The candidate that costs least, with its cost, which is 0 if none is possible. -/
