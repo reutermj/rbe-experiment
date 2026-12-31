@@ -556,12 +556,78 @@ structure Stored (place : Digest → Fin n) (limit : Nat) (key : index_key) (dat
   items : ∃ g, r.2.items.Perm ((key, ⟨data, w.ledger.newest⟩) :: from' g (w.items.filter fun x => !(key == x.1))) ∧
     Fewest (w.items.filter fun x => !(key == x.1)) (limit - memoryOf data) g
 
+/-- An entry comes first in one list, and somewhere in the other. -/
+theorem items_with {w : World n} (hh : Home place w) {key : index_key} {e : Entry} (h : (key, e) ∈ w.items) :
+    w.items.Perm ((key, e) :: w.items.filter fun x => !(key == x.1)) := by
+  have he : (w.parts (place key.digest)).entries[key]? = some e := (find_iff hh key e).mpr h
+  obtain ⟨hp, -⟩ := items_part hh key (w.parts (place key.digest)) [(key, e)] (by simp) (by
+    have h1 := Store.insert_perm (w.parts (place key.digest)) key e
+    refine List.Perm.trans ?_ h1
+    rw [List.perm_ext_iff_of_nodup (Store.nodup _)
+      (Store.nodup { (w.parts (place key.digest)) with entries := (w.parts (place key.digest)).entries.insert key e })]
+    intro x
+    rw [Store.mem_iff, Store.mem_iff
+      { (w.parts (place key.digest)) with entries := (w.parts (place key.digest)).entries.insert key e }]
+    rw [Std.HashMap.getElem?_insert]
+    by_cases hk : key = x.1
+    · simp [← hk, he]
+    · simp [hk])
+  rw [show set w.parts (place key.digest) (w.parts (place key.digest)) = w.parts from set_self _ _] at hp
+  exact hp
+
+theorem run_newest_part {α β : Type} (place : Digest → Fin n) (key : index_key) (f : UInt64 → Store → β × Store)
+    (k : β → Prog n α) (w : World n) :
+    (letI := Prog.steps place; newest >>= fun group => Steps.part key.digest (f group) >>= k : Prog n α).run w =
+      (k (f w.ledger.newest (w.parts (place key.digest))).1).run
+        { w with parts := set w.parts (place key.digest) (f w.ledger.newest (w.parts (place key.digest))).2 } := rfl
+
+/-- The same if it takes the place of something as large. -/
+theorem put_run_same (limit : Nat) (key : index_key) (data : ByteArray) (hsize : memoryOf data ≤ limit) (w : World n)
+    (hh : Home place w) (hl : Says w.ledger w.items) (hw : bytesOf w.items ≤ limit) {old : Entry}
+    (hold : (w.parts (place key.digest)).entries[key]? = some old) (hsame : memoryOf old.data = memoryOf data)
+    (hren : Store.renew key { data, group := w.ledger.newest } (w.parts (place key.digest)) =
+      (none, (Store.put key { data, group := w.ledger.newest } (w.parts (place key.digest))).2)) :
+    Stored place limit key data w ((putP place limit key data).run w) := by
+  let _ := Prog.steps place
+  let i := place key.digest
+  let q := (Store.put key { data, group := w.ledger.newest } (w.parts i)).2
+  have hrun : (putP place limit key data).run w =
+      (true, { ledger := (Ledger.fill limit (memoryOf data) w.ledger).2, parts := set w.parts i q }) := by
+    show Prog.run (put limit key data : Prog n Bool) w = _
+    simp only [put]
+    rw [ite_eq_right (by omega)]
+    refine (run_newest_part place key (fun group => Store.renew key { data, group }) _ w).trans ?_
+    rw [hren]; rfl
+  rw [hrun]
+  obtain ⟨hp, hh'⟩ := items_part hh key q [(key, { data, group := w.ledger.newest })] (by simp) (Store.insert_perm _ _ _)
+  rw [List.singleton_append] at hp
+  have hb : bytesOf (World.items { w with parts := set w.parts i q }) = bytesOf w.items := by
+    rw [bytesOf_perm hp, bytesOf_perm (items_with hh ((find_iff hh key old).mp hold)), bytesOf_cons, bytesOf_cons, hsame]
+  obtain ⟨-, f2, f3⟩ := fill_eq limit (memoryOf data) w.ledger
+  refine ⟨rfl, hh', f3, ?_, Nat.le_trans (Nat.le_of_eq hb) hw, ?_, ?_, fill_filled .., 0, ?_, ?_⟩
+  · show (Ledger.fill _ _ _).2.bytes = _
+    rw [fill_bytes]; exact hl.bytes.trans hb.symm
+  · intro x hx
+    show (Ledger.fill _ _ _).2.oldest ≤ _
+    rw [f2]
+    rcases List.mem_cons.mp (hp.mem_iff.mp hx) with rfl | hx
+    · exact hl.order
+    · exact hl.oldest x (List.mem_filter.mp hx).1
+  · show (Ledger.fill _ _ _).2.oldest ≤ _
+    rw [f2]; exact hl.order
+  · refine hp.trans (.of_eq ?_)
+    exact congrArg _ (List.filter_eq_self.mpr fun x _ => by simp).symm
+  · intro g' ⟨x, _, _, h⟩
+    exact absurd h (Nat.not_lt_zero _)
+
 theorem put_run (limit : Nat) (key : index_key) (data : ByteArray) (hsize : memoryOf data ≤ limit) (w : World n)
-    (hh : Home place w) (hl : Says w.ledger w.items) :
+    (hh : Home place w) (hl : Says w.ledger w.items) (hw : bytesOf w.items ≤ limit) :
     Stored place limit key data w ((putP place limit key data).run w) := by
   let _ := Prog.steps place
   let i := place key.digest
   let s := w.parts i
+  rcases renew_eq key { data, group := w.ledger.newest } s with ⟨old, hold, hsame, hren⟩ | hren
+  · exact put_run_same limit key data hsize w hh hl hw hold hsame hren
   let w1 : World n := { ledger := { w.ledger with bytes := w.ledger.bytes - (Store.remove key s).1 },
                         parts := set w.parts i (Store.remove key s).2 }
   let r := (reserve limit (memoryOf data) : Prog n _).run w1
@@ -574,6 +640,8 @@ theorem put_run (limit : Nat) (key : index_key) (data : ByteArray) (hsize : memo
     show Prog.run (put limit key data : Prog n Bool) w = _
     simp only [put]
     rw [ite_eq_right (by omega)]
+    refine (run_newest_part place key (fun group => Store.renew key { data, group }) _ w).trans ?_
+    rw [hren]
     change Prog.run (if (Store.remove key s).1 > 0 then _ else _) _ = _
     by_cases h : (Store.remove key s).1 > 0
     · rw [ite_eq_left h]; rfl
@@ -695,25 +763,6 @@ structure Used (place : Digest → Fin n) (limit : Nat) (key : index_key) (w : W
   /-- Nothing changed, or an entry moved to the newest group. -/
   moved : r.2 = w ∨ ∃ e, (key, e) ∈ w.items ∧ Filled limit (memoryOf e.data) w.ledger r.2.ledger ∧
     r.2.items.Perm ((key, { e with group := w.ledger.newest }) :: w.items.filter fun x => !(key == x.1))
-
-/-- An entry comes first in one list, and somewhere in the other. -/
-theorem items_with {w : World n} (hh : Home place w) {key : index_key} {e : Entry} (h : (key, e) ∈ w.items) :
-    w.items.Perm ((key, e) :: w.items.filter fun x => !(key == x.1)) := by
-  have he : (w.parts (place key.digest)).entries[key]? = some e := (find_iff hh key e).mpr h
-  obtain ⟨hp, -⟩ := items_part hh key (w.parts (place key.digest)) [(key, e)] (by simp) (by
-    have h1 := Store.insert_perm (w.parts (place key.digest)) key e
-    refine List.Perm.trans ?_ h1
-    rw [List.perm_ext_iff_of_nodup (Store.nodup _)
-      (Store.nodup { (w.parts (place key.digest)) with entries := (w.parts (place key.digest)).entries.insert key e })]
-    intro x
-    rw [Store.mem_iff, Store.mem_iff
-      { (w.parts (place key.digest)) with entries := (w.parts (place key.digest)).entries.insert key e }]
-    rw [Std.HashMap.getElem?_insert]
-    by_cases hk : key = x.1
-    · simp [← hk, he]
-    · simp [hk])
-  rw [show set w.parts (place key.digest) (w.parts (place key.digest)) = w.parts from set_self _ _] at hp
-  exact hp
 
 theorem use_run (limit : Nat) (key : index_key) (w : World n) (hh : Home place w) (hl : Says w.ledger w.items) :
     Used place limit key w ((useP place limit w.ledger.newest key).run w) := by
@@ -908,7 +957,7 @@ theorem put_same {limit k : Nat} {last : index_key → Nat} {starts : Nat → Pr
     have hp : p = (false, ix) := index_put_refused _ _ _ (fun h => hfit (hle.mp h))
     rw [hr, hp]
     exact ⟨rfl, ix, .inl rfl, h⟩
-  have s : Stored place limit key data w r := put_run limit key data hfit w h.home h.ledger
+  have s : Stored place limit key data w r := put_run limit key data hfit w h.home h.ledger h.within
   obtain ⟨g, q⟩ := hd.put_spec hk key _ (hle.mpr hfit)
   refine ⟨s.ok.trans q.ok.symm, ?_⟩
   obtain ⟨g', hi, hf⟩ := s.items
@@ -1149,12 +1198,12 @@ theorem use_data (limit : Nat) (key other : index_key) (w : World n) (hh : Home 
 
 /-- What is stored is read back, and the data of every other key is what it was, or gone. -/
 theorem put_data (limit : Nat) (key other : index_key) (data : ByteArray) (hsize : memoryOf data ≤ limit) (w : World n)
-    (hh : Home place w) (hl : Says w.ledger w.items) :
+    (hh : Home place w) (hl : Says w.ledger w.items) (hw : bytesOf w.items ≤ limit) :
     let r := (putP place limit key data).run w
     r.2.data place key = some data ∧
       (other ≠ key → r.2.data place other = w.data place other ∨ r.2.data place other = none) := by
   intro r
-  have s : Stored place limit key data w r := put_run limit key data hsize w hh hl
+  have s : Stored place limit key data w r := put_run limit key data hsize w hh hl hw
   obtain ⟨g, hi, -⟩ := s.items
   refine ⟨(data_iff s.home key data).mpr ⟨_, hi.mem_iff.mpr List.mem_cons_self, rfl⟩, fun ho => ?_⟩
   cases h : r.2.data place other with

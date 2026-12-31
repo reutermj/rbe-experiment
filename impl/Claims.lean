@@ -233,8 +233,8 @@ theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt6
     (∃ other, other ≠ key ∧ w.data place other ≠ none ∧ r.2.data place other = none) →
     ∃ other d, other ≠ key ∧ w.data place other = some d ∧ r.2.data place other = none ∧
       limit.toNat < r.2.bytes + limit.toNat / 16 + Storage.memoryOf d := by
-  obtain ⟨hh, hl, -⟩ := Storage.ready place limit ops hs hlen
-  exact Storage.put_leaves hfit hh hl (Storage.even_after place limit ops hs hlen)
+  obtain ⟨hh, hl, hw, -⟩ := Storage.ready place limit ops hs hlen
+  exact Storage.put_leaves hfit hh hl hw (Storage.even_after place limit ops hs hlen)
 
 /-- After any calls, one after another: looking up a key gives the data that is stored for it, if
 any, and changes no data. -/
@@ -257,8 +257,8 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
     r.1 = true ∧ r.2.data place key = some data ∧
       (other ≠ key → r.2.data place other = w.data place other ∨ r.2.data place other = none) := by
   obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
-  exact ⟨(Storage.put_run _ key data hfit _ h.home h.ledger).ok,
-    Storage.put_data _ key other data hfit _ h.home h.ledger⟩
+  exact ⟨(Storage.put_run _ key data hfit _ h.home h.ledger h.within).ok,
+    Storage.put_data _ key other data hfit _ h.home h.ledger h.within⟩
 
 /-! ## Devices for an action
 

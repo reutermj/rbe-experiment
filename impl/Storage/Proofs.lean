@@ -145,6 +145,18 @@ theorem put_bytes (key : index_key) (e : Entry) (s : Store) :
   simp only [Store.put]
   cases he : s.entries[key]? <;> simpa only [Store.sizeAt, he, Option.map_some, Option.map_none, Option.getD_some, Option.getD_none] using this
 
+theorem renew_eq (key : index_key) (e : Entry) (s : Store) :
+    (∃ old, s.entries[key]? = some old ∧ memoryOf old.data = memoryOf e.data ∧
+      Store.renew key e s = (none, (Store.put key e s).2)) ∨
+    Store.renew key e s = (some (Store.remove key s).1, (Store.remove key s).2) := by
+  simp only [Store.renew, Store.remove, Store.put]
+  cases h : s.entries[key]? with
+  | none => exact .inr rfl
+  | some old =>
+    by_cases hs : memoryOf old.data = memoryOf e.data
+    · exact .inl ⟨old, rfl, hs, by simp only [ite_eq_left hs]⟩
+    · exact .inr (by simp only [ite_eq_right hs])
+
 /-- What a sweep adds up for one entry. -/
 def sweepOne (group : UInt64) (e : Entry) : Swept :=
   if e.group ≤ group then { bytes := memoryOf e.data } else { oldest := some e.group }
@@ -301,7 +313,18 @@ theorem put_safe (key : index_key) (data : ByteArray) : Safe limit Free (putP pl
   simp only [put]
   split
   · exact rfl
+  intro l _ hl
+  refine ⟨0, rfl, hl, ?_⟩
+  change Safe limit Free (Prog.part _ (Store.renew key { data, group := l.newest }) _) 0
   intro s
+  rcases renew_eq key { data, group := l.newest } s with ⟨old, h1, h2, h3⟩ | h3
+  · rw [h3]
+    have hb := put_bytes key { data, group := l.newest } s
+    have hq : (Store.put key { data, group := l.newest } s).1 = memoryOf data := by simp only [Store.put, h1, h2]
+    refine ⟨0, by dsimp only at hb ⊢; omega, ?_⟩
+    intro l _ hl
+    exact ⟨0, by rw [fill_bytes], by rw [fill_bytes]; exact hl, rfl⟩
+  rw [h3]
   refine ⟨(Store.remove key s).1, remove_bytes key s, ?_⟩
   -- What comes once the old entry's memory is given back.
   have rest : Safe limit Free (do

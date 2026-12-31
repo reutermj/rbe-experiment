@@ -69,6 +69,15 @@ def Store.put (key : index_key) (e : Entry) (s : Store) : Nat × Store :=
     | some e => memoryOf e.data
   (old, { s with entries := s.entries.insert key e })
 
+/-- Makes way for an entry. One that takes as much memory is replaced at once, and `none` comes back: so
+storing a blob again never has it missing. Any other is removed, with how much memory it took. -/
+def Store.renew (key : index_key) (e : Entry) (s : Store) : Option Nat × Store :=
+  match s.entries[key]? with
+  | none => (some 0, s)
+  | some old =>
+    if memoryOf old.data = memoryOf e.data then (none, { s with entries := s.entries.insert key e })
+    else (some (memoryOf old.data), { s with entries := s.entries.erase key })
+
 /-- What a sweep of some parts removed, and the oldest group left in them, if any. -/
 structure Swept where
   bytes : Nat := 0
@@ -131,7 +140,9 @@ calls took the memory every time that this one had made room. -/
 def put (limit : Nat) (key : index_key) (data : ByteArray) : m Bool := do
   let size := memoryOf data
   if size > limit then return false
-  let old ← Steps.part key.digest (Store.remove key)
+  let some old ← Steps.part key.digest (Store.renew key { data, group := ← newest }) | do
+    Steps.ledger fun l => ((), (Ledger.fill limit size l).2)
+    return true
   if old > 0 then Steps.ledger fun l => ((), { l with bytes := l.bytes - old })
   let some group ← reserve limit size | return false
   let old ← Steps.part key.digest (Store.put key { data, group })

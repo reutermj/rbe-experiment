@@ -146,8 +146,22 @@ def evictionAtOnce : IO Unit := do
   let (ledger, bytes) ← storage.bytes
   check (ledger == bytes && bytes ≤ limit) s!"{bytes} bytes, {ledger} in the ledger, {limit} allowed"
 
+/-- What is stored again, over and over, is there all the time. -/
+def storedAgain : IO Unit := do
+  let storage ← Locked.new 10000000
+  let put : IO Unit := do check (← storage.put (key 0) (sample 0)) "nothing is refused"
+  put
+  let writers ← (List.range 3).mapM fun _ => IO.asTask (prio := .dedicated) do for _ in [0:20000] do put
+  let mut looks := 0
+  while !(← writers.allM fun t => IO.hasFinished t) do
+    check (← storage.use (← storage.newest) (key 0)).1.isSome s!"it was missing while it was stored again, at look {looks}"
+    looks := looks + 1
+  for t in writers do IO.ofExcept (← IO.wait t)
+  check (looks > 100) "too few looks"
+
 public def main : IO UInt32 := do
   abandoning
+  storedAgain
   let start ← IO.monoMsNow
   eviction
   let middle ← IO.monoMsNow

@@ -112,11 +112,11 @@ theorem Even.fill {limit : Nat} {l l' : Ledger} {xs : List Item} (h : Even limit
 theorem ready (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (hs : ∀ op ∈ ops, op.small)
     (hlen : 2 * ops.length + 2 < 2 ^ 64) :
     let w := ops.foldl (Op.run place limit.toNat) {}
-    Home place w ∧ Says w.ledger w.items ∧ w.ledger.newest.toNat + 1 < 2 ^ 64 := by
+    Home place w ∧ Says w.ledger w.items ∧ bytesOf w.items ≤ limit.toNat ∧ w.ledger.newest.toNat + 1 < 2 ^ 64 := by
   obtain ⟨events, upTo, h0, h1, h⟩ := runs_throughout place limit ops hs hlen
   obtain ⟨-, -, h⟩ := h ops.length (Nat.le_refl _)
   rw [List.take_length] at h
-  refine ⟨h.home, h.ledger, ?_⟩
+  refine ⟨h.home, h.ledger, h.within, ?_⟩
   have := (inv_after limit events (upTo ops.length) (by omega)).newest
   rw [h.newest]; omega
 
@@ -142,9 +142,9 @@ theorem even_after (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (
     rw [List.length_append, List.length_singleton] at hlen
     have hs' : ∀ o ∈ ops, o.small := fun o ho => hs o (by simp [ho])
     have ih := ih hs' (by omega)
-    obtain ⟨hh, hl, hn⟩ := ready place limit ops hs' (by omega)
+    obtain ⟨hh, hl, hw, hn⟩ := ready place limit ops hs' (by omega)
     rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
-    generalize ops.foldl (Op.run place limit.toNat) {} = w at ih hh hl hn ⊢
+    generalize ops.foldl (Op.run place limit.toNat) {} = w at ih hh hl hw hn ⊢
     cases op with
     | use key =>
       rcases (use_run limit.toNat key w hh hl).moved with h | ⟨e, -, hf, hp⟩
@@ -153,7 +153,7 @@ theorem even_after (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (
       · exact (ih.fill (e := { e with group := w.ledger.newest }) hf rfl hn hl.newest _).perm hp
     | put key data =>
       by_cases hsize : memoryOf data ≤ limit.toNat
-      · have st := put_run (place := place) limit.toNat key data hsize w hh hl
+      · have st := put_run (place := place) limit.toNat key data hsize w hh hl hw
         obtain ⟨g, hp, -⟩ := st.items
         rw [from', List.filter_filter] at hp
         exact (ih.fill (e := ⟨data, w.ledger.newest⟩) st.filled rfl hn hl.newest _).perm hp
@@ -189,13 +189,13 @@ theorem exists_max {α : Type} (f : α → Nat) {p : α → Prop} {xs : List α}
 /-- If `put` evicts something, then without some entry of what it evicts, that would be a sixteenth of the limit
 at most, beyond what it had to. -/
 theorem put_leaves {limit : Nat} {key : index_key} {data : ByteArray} (hsize : memoryOf data ≤ limit) {w : World n}
-    (hh : Home place w) (hl : Says w.ledger w.items) (even : Even limit w.ledger w.items) :
+    (hh : Home place w) (hl : Says w.ledger w.items) (hw : bytesOf w.items ≤ limit) (even : Even limit w.ledger w.items) :
     let r := (putP place limit key data).run w
     (∃ other, other ≠ key ∧ w.data place other ≠ none ∧ r.2.data place other = none) →
     ∃ other d, other ≠ key ∧ w.data place other = some d ∧ r.2.data place other = none ∧
       limit < r.2.bytes + limit / 16 + memoryOf d := by
   intro r ⟨other, ho, h1, h2⟩
-  have st : Stored place limit key data w r := put_run limit key data hsize w hh hl
+  have st : Stored place limit key data w r := put_run limit key data hsize w hh hl hw
   obtain ⟨g, hp, hf⟩ := st.items
   have mem : ∀ x : Item, x ∈ from' g (w.items.filter fun x => !(key == x.1)) ↔
       (x ∈ w.items ∧ x.1 ≠ key) ∧ g ≤ x.2.group.toNat := by
