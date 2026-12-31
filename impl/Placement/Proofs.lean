@@ -287,6 +287,15 @@ structure Problem.Inside (p : Problem) (g : Nat) (among : Parts) (set : Parts) (
 def Choice.Right (c : Choice) (does : List (Nat × Nat) → Prop) : Prop :=
   (c.cost ≠ 0 → does c.places) ∧ ∀ places, does places → c.cost ≠ 0
 
+theorem Choice.Right.costing {c : Choice} {does : List (Nat × Nat) → Prop} (h : c.Right does) (more : Nat) :
+    (c.costing more).Right does := by
+  unfold Choice.costing
+  split
+  · exact h
+  · next hc =>
+    have hc : c.cost ≠ 0 := by simpa using hc
+    exact ⟨fun _ => h.1 hc, fun _ _ => by simp only; omega⟩
+
 def Problem.TableRight (p : Problem) (t : Table) (does : Parts → List (Nat × Nat) → Prop) : Prop :=
   ∀ set < 2 ^ p.parts, (t.of set).Right (does set)
 
@@ -637,6 +646,7 @@ theorem search_right (hs : p.SetsRight s) (hp : ∀ g, 0 < g → g < p.groups �
     have hbest : Choice.Right (if p.type g != p.within then best else
         let types := (p.around g).map p.type
         let all := s.fit g (setOf (fun i => types.contains (p.partType i)) p.parts) inner[g]! (2 ^ p.parts - 1)
+        let all := all.costing <| ((p.around g).drop 1).countP fun g => s.taken[g]! == 0
         if all.cost != 0 && (best.cost == 0 || all.cost < best.cost) then all else best)
         fun places => ∃ g', g ≤ g' ∧ p.Together g' places := by
       split
@@ -647,8 +657,9 @@ theorem search_right (hs : p.SetsRight s) (hp : ∀ g, 0 < g → g < p.groups �
       · next ht =>
         have hr := fit_right hs hg (setOf (fun i => ((p.around g).map p.type).contains (p.partType i)) p.parts) hin
           (set := 2 ^ p.parts - 1) (Nat.sub_lt (Nat.two_pow_pos _) Nat.one_pos)
+          |>.costing (((p.around g).drop 1).countP fun g => s.taken[g]! == 0)
         simp only
-        generalize s.fit g _ _ _ = all at hr ⊢
+        generalize (s.fit g _ _ _).costing _ = all at hr ⊢
         have ht : p.type g = p.within := by simpa using ht
         constructor
         · intro h

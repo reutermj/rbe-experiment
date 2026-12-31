@@ -44,11 +44,12 @@ def fewestBroken (s : worker_shape) (free : Array Bool) (r : device_request) : O
 def brokenGroups (s : worker_shape) : IO Unit := do
   for set in [0:256] do
     let free := (Array.range 8).map set.testBit
-    for (type, count) in [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 1), (3, 1), (3, 2), (3, 3)] do
-      let r := request 0 [part type [(7, count)]]
+    for (type, count, within) in [(0, 1, 0), (0, 2, 0), (0, 3, 0), (1, 1, 0), (1, 2, 0), (1, 3, 0), (2, 1, 0), (3, 1, 0),
+        (3, 2, 0), (3, 3, 0), (0, 1, 1), (0, 1, 2), (0, 2, 2), (1, 2, 2), (2, 1, 1), (0, 1, 3), (0, 3, 3)] do
+      let r := request within [part type [(7, count)]]
       let least := fewestBroken s free r
       let got := (place s free r).map (broken s free)
-      check (got == least) s!"{count} in a group of type {type}, free {free}: broke {got} groups, not {least}"
+      check (got == least) s!"{count} in a group of type {type} within {within}, free {free}: broke {got} groups, not {least}"
 
 public def main : IO UInt32 := do
   -- Four GPUs: a quad (type 1) of two pairs (type 2).
@@ -86,6 +87,10 @@ public def main : IO UInt32 := do
   let some fourth := place quads #[true, false, false, true, true, true, false, false] (request 0 [part 1 [(7, 1)]])
     | throw (.userError "no single in a quad")
   check (fourth[4]! == 0 && fourth[5]! == 0) "a single in a quad broke a whole pair"
+  -- Two GPUs in one pair: the one in a quad that others use already, and not one of the whole quad.
+  let some fifth := place quads #[true, false, true, true, true, true, true, true] (request 2 [part 0 [(7, 2)]])
+    | throw (.userError "no pair in a quad")
+  check (fifth[2]! == 1 && fifth[3]! == 1) "a pair broke a whole quad"
   brokenGroups quads
   -- Two boards, each with a quad in it that has two pairs.
   brokenGroups <| shape ([(0, 0), (3, 0), (3, 0), (1, 1), (1, 2)] ++ [(2, 3), (2, 3), (2, 4), (2, 4)])

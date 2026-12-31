@@ -60,6 +60,9 @@ structure Choice where
   places : List (Nat × Nat) := []
 deriving Inhabited
 
+/-- The same, but it breaks so many groups more. -/
+def Choice.costing (c : Choice) (more : Nat) : Choice := if c.cost == 0 then c else { c with cost := c.cost + more }
+
 /-- For each set of parts, the best way to have them in a group, with none for sets past the end. -/
 abbrev Table := Array Choice
 
@@ -137,6 +140,8 @@ def Problem.search (p : Problem) (s : Sets) : (g : Nat) → (inner : Array Table
       if p.type g != p.within then best else
       let types := (p.around g).map p.type
       let all := s.fit g (setOf (fun i => types.contains (p.partType i)) p.parts) inner[g]! (2 ^ p.parts - 1)
+      -- What is whole around the group is broken, too.
+      let all := all.costing <| ((p.around g).drop 1).countP fun g => s.taken[g]! == 0
       if all.cost != 0 && (best.cost == 0 || all.cost < best.cost) then all else best
     let among := setOf (fun i => p.partType i == p.type g) p.parts
     if among == 0 && inner[g]!.size == 1 then p.search s g inner best else
