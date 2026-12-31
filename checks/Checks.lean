@@ -32,6 +32,12 @@ import all clients.bazel.Capabilities
 import all clients.bazel.Capabilities.Proofs
 import all clients.bazel.ActionCache
 import all clients.bazel.ActionCache.Proofs
+import all model.storage.Index
+import all model.storage.Index.Proofs
+import all model.storage.History
+import all model.storage.History.Proofs
+import all server.Eviction
+import all server.Eviction.Proofs
 import all asm.X86
 import all asm.Sha256
 import all asm.Sha256.Call
@@ -47,6 +53,9 @@ import all impl.Messages
 import all impl.Messages.Proofs
 import all impl.Store
 import all impl.Store.Proofs
+import all impl.Storage
+import all impl.Storage.Proofs
+import all impl.Storage.Model.Proofs
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
 that no proof is missing (`sorry`) or trusts compiled code, and if every `prop_` function is proved
@@ -66,10 +75,12 @@ open CStyle.Ext.Api
   model.service.ActionResult, model.service.ActionCache, model.service.ActionCache.Proofs,
   reapi.Capabilities, reapi.Capabilities.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
   clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs, clients.bazel.ActionCache,
-  clients.bazel.ActionCache.Proofs, asm.X86, asm.Sha256, asm.Sha256.Call,
+  clients.bazel.ActionCache.Proofs, model.storage.Index, model.storage.Index.Proofs,
+  model.storage.History, model.storage.History.Proofs, server.Eviction, server.Eviction.Proofs,
+  asm.X86, asm.Sha256, asm.Sha256.Call,
   asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks, impl.Sha256,
   impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs, impl.Store,
-  impl.Store.Proofs
+  impl.Store.Proofs, impl.Storage, impl.Storage.Proofs, impl.Storage.Model.Proofs
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.
@@ -85,6 +96,13 @@ open CStyle.Ext.Api
   digest_of, digest_equal, digest_matches, blob_equal, digests_contain, empty_blob,
   write_names_blob, write_data, read_whole, cas_events_evict,
   FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
-  GetActionResult, UpdateActionResult, ac_new,
+  GetActionResult, UpdateActionResult, ac_new, ac_evict,
   GetCapabilities, bazel_supported, bazel_client_of, bazel_common_version,
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run
+
+-- Constants, then what is only pinned as far as one can see it in an index (`index_has`, `index_size` and
+-- `index_bytes`), and what the properties about eviction leave open: which of the oldest go. A wrong one may
+-- satisfy every property. `digest_equal` is `reapi.Cas`'s to specify.
+#check_pins server.Eviction except
+  INDEX_PUT, INDEX_USE, INDEX_START_GROUP, digest_equal,
+  index_new, index_run, index_last_use, index_apply, index_put, index_use, index_start_group

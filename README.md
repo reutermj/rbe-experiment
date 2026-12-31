@@ -14,6 +14,7 @@ rest of the server is tested, and still to be proved.
 | [reapi/](reapi) | What the Remote Execution API requires: properties, each quoting the API's text |
 | [clients/bazel/](clients/bazel) | What Bazel 9 and 10 require beyond that: properties, each citing Bazel's source |
 | [model/service/](model/service) | The server as clients see it: the CAS, the action cache, capabilities, and SHA-256 |
+| [server/](server), [model/storage/](model/storage) | What we require of eviction ourselves, and what one server keeps |
 | [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
 | [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
 | [impl/](impl) | The server: the store and SHA-256, proved to match the model, then HTTP/2, gRPC and messages |
@@ -38,11 +39,10 @@ Lean and can be skipped. [AGENTS.md](AGENTS.md) has the rules for changing any o
 
 - Calls that overlap, messages between hosts, and crashes: a call reaches its shard and returns at
   once.
-- Which blobs are evicted, and when.
 - What a `Tree`, the listing of an output directory, refers to: the action cache's properties hold for
   any way of decoding it.
-- Running out of space, compression, instance names, and digest functions other than
-  SHA-256.
+- The memory that uploads in progress take, which has no limit yet.
+- Compression, instance names, and digest functions other than SHA-256.
 - How each message is encoded, and resource names, which the server has all the same.
 - Execution, which the server does not have either.
 
@@ -68,7 +68,12 @@ bazel-bin/impl/server --log                       # listens on 127.0.0.1:8980
 bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 ```
 
-It is a remote cache, without remote execution. It keeps everything in memory until it stops, never
-evicts, and has no authentication. Its store and its SHA-256 are proved to do what the model does;
-the network and message layers and the action cache are only tested so far.
+It is a remote cache, without remote execution. It keeps everything in memory, loses it when it stops, and
+has no authentication. `--memory=GIB`, 4 by default, limits what it stores: once that is full, it evicts
+what was not used for longest. The process takes up to about a third more, and uploads in progress come on
+top. [server/Eviction.lean](server/Eviction.lean) specifies what is evicted.
+
+Its store, its eviction and its SHA-256 are proved to do what the models do, and what it stores to
+stay within the limit however its threads interleave. The network and message layers and the action cache
+are only tested so far.
 `./bazel test //e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.

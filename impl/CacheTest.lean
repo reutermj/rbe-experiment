@@ -2,9 +2,14 @@ module
 
 import impl.Cache
 
-/-! That blobs over the limit are refused at once. And several calls on one connection at once: that a call which another thread answers does not have
-the others' uploads copied. Lean copies what several threads can reach before each change, so a task
-that holds on to too much makes uploads take time quadratic in their size, with the same answers. -/
+/-! What the proofs do not cover:
+
+* The storage with real locks and threads: a full one evicts what was not used for longest, refuses
+  nothing that can fit, and counts its bytes right.
+* Blobs over the limit are refused before their bytes come.
+* Several calls on one connection at once: a call which another thread answers does not have the others'
+  uploads copied. Lean copies what several threads can reach before each change, so a task that holds on
+  to too much makes uploads take time quadratic in their size, with the same answers. -/
 
 open Grpc Hpack
 
@@ -67,10 +72,57 @@ def firstMessage (cache : Cache) (size : Nat) : IO (Except Status Unit) := do
   let name := s!"uploads/x/blobs/{hex}/{size}".toUTF8
   (← write).message (.ofByteArray (Messages.putBytes (Messages.putBytes .empty 1 name) 10 ⟨#[7]⟩))
 
+def check (ok : Bool) (message : String) : IO Unit := do
+  if !ok then throw (.userError message)
+
+def key (i : Nat) : index_key :=
+  blobKey { hash := Sha256.hash (toString i).toUTF8, size_bytes := i.toInt64 }
+
+/-- Data of three sizes, shared by the entries: making it would take most of the time. -/
+def samples : Array ByteArray := #[10000, 13000, 17000].map fun n => ⟨Array.replicate n 0⟩
+
+def sample (i : Nat) : ByteArray := samples[i % 3]!
+
+/-- Stores three times what fits. One entry is used all the time, and one never. -/
+def eviction : IO Unit := do
+  let limit := 10000000
+  let storage ← Locked.new limit
+  let put (i : Nat) : IO Unit := do
+    check (← storage.put (key i) (sample i)) "nothing is refused"
+  let has (i : Nat) : IO Bool := return (← storage.use (← storage.newest) (key i)).1.isSome
+  for i in [0:600] do put i
+  for i in [0:600] do check (← has i) "nothing is evicted while it fits"
+  for i in [0:2400] do
+    if i ≥ 600 then put i
+    check (← has 0) "what is used stays"
+  check (← has 2399) "the latest stays"
+  check (!(← has 1)) "what is not used goes"
+  let (ledger, bytes) ← storage.bytes
+  check (ledger == bytes && bytes ≤ limit) s!"{bytes} bytes, {ledger} in the ledger, {limit} allowed"
+  check (bytes ≥ limit * 8 / 10) s!"only {bytes} of {limit} bytes used"
+
+/-- The same from many threads, which also replace and look up each other's entries. -/
+def evictionAtOnce : IO Unit := do
+  let limit := 10000000
+  let storage ← Locked.new limit
+  let threads ← (List.range 8).mapM fun t => IO.asTask (prio := .dedicated) do
+    for i in [0:600] do
+      let k := (i * 7919 + t * 104729) % 5000
+      check (← storage.put (key k) (sample i)) "nothing is refused"
+      discard <| storage.use (← storage.newest) (key ((k * 31) % 5000))
+  for t in threads do IO.ofExcept (← IO.wait t)
+  let (ledger, bytes) ← storage.bytes
+  check (ledger == bytes && bytes ≤ limit) s!"{bytes} bytes, {ledger} in the ledger, {limit} allowed"
+
 public def main : IO UInt32 := do
+  let start ← IO.monoMsNow
+  eviction
+  let middle ← IO.monoMsNow
+  evictionAtOnce
+  IO.println s!"eviction: {middle - start} ms, with 8 threads {(← IO.monoMsNow) - middle} ms"
   -- Before their bytes have come, and with the code REAPI gives.
   let limit := MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
-  match ← firstMessage (← Cache.new) limit, ← firstMessage (← Cache.new) (limit + 1) with
+  match ← firstMessage (← Cache.new 4000000000) limit, ← firstMessage (← Cache.new 4000000000) (limit + 1) with
   | .ok (), .error { code := 3, .. } => pure ()
   | _, _ => IO.eprintln "max_cas_blob_size_bytes is not the limit"; return 1
 
@@ -78,12 +130,12 @@ public def main : IO UInt32 := do
   let d : Digest := { hash := Sha256.hash data, size_bytes := uploadSize.toInt64 }
   let hex := String.fromUTF8! (Messages.pushHash .empty d.hash)
   let name := s!"uploads/x/blobs/{hex}/{uploadSize}".toUTF8
-  let cache ← Cache.new
+  let cache ← Cache.new 4000000000
   let alone ← upload cache false name
-  if !(← cache.store.ask d (·.has d)) then
+  if (← cache.use 0 (blobKey d)).1.isNone then
     IO.eprintln "the upload was not stored"
     return 1
-  let beside ← upload (← Cache.new) true name
+  let beside ← upload (← Cache.new 4000000000) true name
   IO.println s!"{alone} ms alone, {beside} ms beside a large call"
   -- Copying the blob with each message takes about ten times as long at this size.
   if beside > 3 * alone + 200 then

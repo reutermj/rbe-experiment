@@ -12,8 +12,13 @@ public section
 
 "Implementations SHOULD ensure that any blobs referenced from the [CAS] are available at the time of
 returning the [ActionResult] and will be for some period of time afterwards." We take the first part as
-a MUST: Bazel plans a build on what a result refers to. The second waits for the model to say when blobs
-are evicted. A blob is available when `Read` finds it. -/
+a MUST: Bazel plans a build on what a result refers to. The second names no time, and neither do we.
+
+"The lifetimes of the referenced blobs SHOULD be increased if necessary and applicable." is left out:
+no model has both the results and what is evicted first. The server does it, untested by any property:
+returning a result counts as a use of it and of each blob it refers to.
+
+A blob is available when `Read` finds it. -/
 
 -- So the output files, stdout and stderr of a result can be read. `i` is any of the files.
 bool prop_GetActionResult_blobs_are_available(action_map ac, blob_map cas, GetActionResultRequest request, uint32_t i) {
@@ -101,6 +106,31 @@ bool prop_UpdateActionResult_leaves_other_actions(action_map ac, blob_map cas, U
 
   ActionResult result = {};
   UpdateActionResult<&ac>(update, &result);
+  ActionResult after = {};
+  return GetActionResult<&ac, &cas>(other, &after) == status && results_agree_at(before, after, i);
+}
+
+/-! ## Evicting results
+
+"The lifetime of entries in the action cache is implementation-specific, but the server SHOULD assume that
+more recently used entries are more likely to be used again."
+So a result may go at any time (`ac_evict`). Which go first is in `server.Eviction`, for blobs and results
+alike; no property here says that the two are of the same server. -/
+
+-- An evicted result is gone, as if it had never been uploaded.
+bool prop_evicted_results_are_gone(action_map ac, blob_map cas, GetActionResultRequest request) {
+  ac_evict<&ac>(request.action_digest);
+  ActionResult result = {};
+  return GetActionResult<&ac, &cas>(request, &result) == RPC_NOT_FOUND;
+}
+
+-- What is returned for any other action stays the same.
+bool prop_evicting_a_result_leaves_other_actions(action_map ac, blob_map cas, Digest evicted, GetActionResultRequest other, uint32_t i) {
+  if (digest_equal(evicted, other.action_digest)) return true;
+  ActionResult before = {};
+  rpc_code status = GetActionResult<&ac, &cas>(other, &before);
+
+  ac_evict<&ac>(evicted);
   ActionResult after = {};
   return GetActionResult<&ac, &cas>(other, &after) == status && results_agree_at(before, after, i);
 }

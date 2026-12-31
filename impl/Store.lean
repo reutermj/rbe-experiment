@@ -5,6 +5,7 @@ public import impl.Bytes
 public import impl.Sha256
 public import model.service.ByteStream
 public import model.service.Cas
+public import model.storage.Index
 
 /-! The store the server runs on: a hash table of blobs, read without copying them, and uploads
 hashed piece by piece as they come, on other threads if they are large. `impl.Store.Proofs` proves
@@ -18,24 +19,26 @@ def toBlob (data : ByteArray) : blob := { data, size := data.size.toUInt64 }
 /-- A SHA-256 is as good as random, so eight bytes of it will do. -/
 instance : Hashable Digest := ⟨fun d => CStyle.Words.get d.hash.storage 0⟩
 
-structure Store where
-  blobs : Std.HashMap Digest ByteArray := ∅
+instance : Hashable index_key := ⟨fun key => hash key.digest⟩
+
+/-- A blob or an encoded action result, and the group it was last used in (`model.storage.Index`). -/
+structure Entry where
+  data : ByteArray
+  group : UInt64
 deriving Inhabited
+
+structure Store where
+  entries : Std.HashMap index_key Entry := ∅
+deriving Inhabited
+
+/-- The key of a blob, and of the result of an action. -/
+def blobKey (d : Digest) : index_key := { is_result := false, digest := d }
+def resultKey (d : Digest) : index_key := { is_result := true, digest := d }
 
 namespace Store
 
 /-- The digest of the empty blob, computed once. -/
 def emptyDigest : Digest := { hash := Sha256.hash .empty, size_bytes := 0 }
-
-/-- The blob for `d`, if it can be read. The empty one always can. -/
-def get? (s : Store) (d : Digest) : Option ByteArray :=
-  if d = emptyDigest then some .empty else s.blobs[d]?
-
-/-- Whether there is a blob for `d`. -/
-def has (s : Store) (d : Digest) : Bool := d = emptyDigest || s.blobs.contains d
-
-/-- The digests of `ds` that there is no blob for. -/
-def findMissing (s : Store) (ds : Array Digest) : Array Digest := ds.filter (!s.has ·)
 
 /-- What `Read` answers with once it has the blob, and the bytes from the offset on. -/
 def readFrom (blob : Option ByteArray) (request : ReadRequest) : rpc_code × ByteArray :=
@@ -47,9 +50,6 @@ def readFrom (blob : Option ByteArray) (request : ReadRequest) : rpc_code × Byt
     if offset < 0 || data.size.toUInt64 < offset.toUInt64 then (RPC_OUT_OF_RANGE, .empty)
     else if offset == 0 then (RPC_OK, data)
     else (RPC_OK, data.extract offset.toUInt64.toNat data.size)
-
-def read (s : Store) (request : ReadRequest) : rpc_code × ByteArray :=
-  readFrom (s.get? request.resource) request
 
 /-- An upload in progress. -/
 structure Upload where
@@ -138,13 +138,14 @@ def Upload.doneWith (u : Upload) (hash : Sha256.State) : Done :=
 /-- Ends an upload. -/
 def Upload.done (u : Upload) : Done := u.doneWith u.hash.get
 
-/-- Answers a complete request. On `RPC_OK`, the size committed is what the digest says. -/
-def write (s : Store) (u : Done) : rpc_code × Store :=
-  if !u.has_resource then (RPC_INVALID_ARGUMENT, s)
-  else if s.has u.resource then (RPC_OK, s)
-  else if MAX_CAS_BLOB_SIZE_BYTES < u.resource.size_bytes then (RPC_INVALID_ARGUMENT, s)
+/-- What a complete request is answered with, if there `is` a blob for its digest already or not, and
+the data to store, if any. On `RPC_OK`, the size committed is what the digest says. -/
+def verdict (is : Bool) (u : Done) : rpc_code × Option ByteArray :=
+  if !u.has_resource then (RPC_INVALID_ARGUMENT, none)
+  else if is then (RPC_OK, none)
+  else if MAX_CAS_BLOB_SIZE_BYTES < u.resource.size_bytes then (RPC_INVALID_ARGUMENT, none)
   else match u.data with
-    | none => (RPC_INVALID_ARGUMENT, s)
-    | some data => (RPC_OK, { s with blobs := s.blobs.insert u.resource data })
+    | none => (RPC_INVALID_ARGUMENT, none)
+    | some data => (RPC_OK, some data)
 
 end Store

@@ -98,6 +98,17 @@ theorem results_agree_self (r : ActionResult) (i : uint32_t) : results_agree_at 
   · simp [prop_UpdateActionResult_leaves_other_actions, digest_equal_eq, h, UpdateActionResult_eq,
       GetActionResult_eq, action_map_put, Ne.symm h, results_agree_self]
 
+#property prop_evicted_results_are_gone by
+  intro ac cas request
+  simp [prop_evicted_results_are_gone, GetActionResult_eq, ac_evict, action_map_remove]
+
+#property prop_evicting_a_result_leaves_other_actions by
+  intro ac cas evicted other i
+  by_cases h : evicted = other.action_digest
+  · simp [prop_evicting_a_result_leaves_other_actions, digest_equal_eq, h]
+  · simp [prop_evicting_a_result_leaves_other_actions, digest_equal_eq, h, ac_evict,
+      GetActionResult_eq, action_map_remove, Ne.symm h, results_agree_self]
+
 #property prop_cas_has_all_checks_each by
   intro cas S _ digests n
   by_cases hn : n = 4294967295

@@ -11,10 +11,9 @@ import all model.service.Cas
 import all model.service.ByteStream
 import Std.Tactic.Do
 
-/-! Proof that the server's store does what the model does. `Store.model` is the model's store that
-one of ours stands for; for each call, the theorem says that running it on ours gives the model's
-answer, and a store that stands for the one the model's call leaves. So the two agree after any
-number of calls. -/
+/-! Proof that the server answers as the model does, given what its storage has: for each call, the
+theorem takes a store of the model's, and that the server looked up what that has. That it did is up to
+`impl.Storage.Proofs`. -/
 
 open Std.Do
 set_option linter.deprecated.syntax false
@@ -93,17 +92,6 @@ theorem blob_drop_toBlob (a : ByteArray) (o : UInt64) (h : a.size < 2 ^ 64) (ho 
 
 namespace Store
 
-/-- The model's store that `s` stands for. -/
-def model (s : Store) : blob_map := ⟨fun d => s.blobs[d]?.map toBlob⟩
-
-/-- No blob is too large for the model's 64-bit sizes. `write` keeps it so. -/
-def Ok (s : Store) : Prop := ∀ (d : Digest) (data : ByteArray), s.blobs[d]? = some data → data.size < 2 ^ 63
-
-theorem model_new : ({} : Store).model = cas_new := by
-  simp [model, cas_new, blob_map_empty, default]
-
-theorem ok_new : ({} : Store).Ok := fun d data h => by simp at h
-
 theorem toBlob_empty : toBlob .empty = empty_blob := rfl
 
 theorem emptyDigest_eq : emptyDigest = digest_of empty_blob := by
@@ -112,33 +100,18 @@ theorem emptyDigest_eq : emptyDigest = digest_of empty_blob := by
   rw [show Sha256.hash .empty = sha256 (toBlob .empty) from Sha256.hash_eq (toBlob .empty) rfl]
   rfl
 
-theorem get?_eq (s : Store) (d : Digest) : stored s.model d = (s.get? d).map toBlob := by
-  simp only [stored, get?, emptyDigest_eq, model]
-  split <;> simp [toBlob_empty]
-
-theorem has_eq (s : Store) (d : Digest) : s.has d = cas_has s.model d := by
-  rw [cas_has_eq, get?_eq]
-  simp only [has, get?]
-  split <;> simp_all [Std.HashMap.isSome_getElem?_eq_contains]
-
-theorem get?_size {s : Store} (h : s.Ok) {d : Digest} {data : ByteArray}
-    (hd : s.get? d = some data) : data.size < 2 ^ 63 := by
-  simp only [get?] at hd
-  split at hd
-  · rw [← Option.some.inj hd]; simp
-  · exact h d data hd
-
-/-- `read` is the model's `Read`. -/
-theorem read_eq (s : Store) (h : s.Ok) (q : ReadRequest) (out : ReadResponse) :
-    Read s.model q out = ((s.read q).1,
-      if (s.read q).1 = RPC_OK then { data := toBlob (s.read q).2 } else out) := by
-  rw [Read_eq, get?_eq]
-  simp only [read, readFrom]
+/-- `readFrom` is the model's `Read`, given the blob. -/
+theorem readFrom_eq (cas : blob_map) (q : ReadRequest) (out : ReadResponse) (b : Option ByteArray)
+    (hb : stored cas q.resource = b.map toBlob) (hsize : ∀ data, b = some data → data.size < 2 ^ 63) :
+    Read cas q out = ((readFrom b q).1,
+      if (readFrom b q).1 = RPC_OK then { data := toBlob (readFrom b q).2 } else out) := by
+  rw [Read_eq, hb]
+  simp only [readFrom]
   by_cases hl : q.read_limit = 0
-  · cases hd : s.get? q.resource with
+  · cases hd : b with
     | none => simp [hl, RPC_NOT_FOUND, RPC_OK]
     | some data =>
-      have hs := get?_size h hd
+      have hs := hsize data hd
       by_cases ho : q.read_offset < 0 ∨ (toBlob data).size < q.read_offset.toUInt64
       · have ho' : q.read_offset < 0 ∨ data.size.toUInt64 < q.read_offset.toUInt64 := ho
         simp [hl, ho, ho', RPC_OUT_OF_RANGE, RPC_OK]
@@ -253,13 +226,6 @@ theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : 
     · simp [missing]
       rfl
     · simp [missing]
-
-/-- `findMissing` lists what the model's `FindMissingBlobs` does, in the same order. -/
-theorem findMissing_eq (s : Store) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
-    Lists ds.size
-      (FindMissingBlobs s.model { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
-      (s.findMissing ds).toList :=
-  FindMissingBlobs_lists s.model s.has s.has_eq ds hn
 
 /-! ## Uploads -/
 
@@ -561,24 +527,17 @@ theorem write_is_whole_eq (rs : Array WriteRequest) (hok : SizesOk rs) (hn : rs.
     · simp [he, h3]
     · rw [h2 i (by omega)]; simp [he]
 
-theorem model_insert (s : Store) (d : Digest) (data : ByteArray) :
-    ({ s with blobs := s.blobs.insert d data } : Store).model =
-      blob_map_put s.model d (toBlob data) := by
-  simp only [model, blob_map_put, blob_map.mk.injEq]
-  funext x
-  rw [Std.HashMap.getElem?_insert]
-  by_cases h : d = x
-  · simp [h]
-  · simp [h, Ne.symm h]
-
-/-- `write`, given a complete upload, is the model's `Write`, given all of its messages. The model
+/-- `verdict`, given a complete upload, is the model's `Write`, given all of its messages. The model
 counts in 64 bits, so the messages may not hold more bytes than that, and in 32 bits how many. -/
-theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (hok : SizesOk rs)
+theorem verdict_eq (cas : blob_map) (rs : Array WriteRequest) (out : WriteResponse) (hok : SizesOk rs)
     (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
-    let r := s.write (rs.foldl Upload.addRequest {}).done
-    Write s.model rs rs.size.toUInt32 out = (r.1, r.2.model,
-      if r.1 = RPC_OK then out.modify_committed_size fun _ => rs[0]!.resource.size_bytes
-      else out) := by
+    let u := (rs.foldl Upload.addRequest {}).done
+    let r := verdict (cas_has cas u.resource) u
+    Write cas rs rs.size.toUInt32 out =
+      (r.1, match r.2 with
+        | none => cas
+        | some data => blob_map_put cas u.resource (toBlob data),
+      if r.1 = RPC_OK then out.modify_committed_size fun _ => u.resource.size_bytes else out) := by
   have hu := Upload.after_all rs
   generalize rs.foldl Upload.addRequest {} = u at hu
   have hnn : rs.size.toUInt32.toNat = rs.size := by simp; omega
@@ -620,14 +579,14 @@ theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (ho
         simp [hw, this, ← hu.whole]
       · simp [hw, hr]
   rw [Write_eq, hnames, h0, hdata]
-  simp only [write]
+  simp only [verdict]
   have e1 : u.done.has_resource = u.has_resource := rfl
   have e2 : u.done.resource = u.resource := rfl
   simp only [e1, e2]
   by_cases hh : u.has_resource = true
   · have hpos : 0 < rs.size := Nat.pos_of_ne_zero fun h => by simp [hu.unnamed h] at hh
-    rw [hdone hh, (hu.named hpos).2, has_eq, cas_has_eq]
-    by_cases hst : (stored s.model rs[0]!.resource).isSome = true
+    rw [hdone hh, (hu.named hpos).2, cas_has_eq]
+    by_cases hst : (stored cas rs[0]!.resource).isSome = true
     · simp [hh, hst]
     · by_cases hz : MAX_CAS_BLOB_SIZE_BYTES < rs[0]!.resource.size_bytes
       · simp [hh, hst, hz, RPC_INVALID_ARGUMENT, RPC_OK]
@@ -635,138 +594,45 @@ theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (ho
       by_cases hc : write_is_whole rs rs.size.toUInt32 = true ∧
           rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
       · simp only [ite_eq_left hc]
-        simp [hh, hst, model_insert]
+        simp [hh, hst]
       · simp only [ite_eq_right hc]
         simp [hh, hst, RPC_INVALID_ARGUMENT, RPC_OK]
   · simp [hh, RPC_INVALID_ARGUMENT, RPC_OK]
 
-/-- A complete upload keeps the store's sizes within bounds, whatever its messages are. -/
-theorem write_ok (s : Store) (h : s.Ok) (rs : Array WriteRequest) :
-    (s.write (rs.foldl Upload.addRequest {}).done).2.Ok := by
+/-- What is to be stored is no larger than we accept. -/
+theorem verdict_size (is : Bool) (rs : Array WriteRequest) (data : ByteArray)
+    (h : (verdict is (rs.foldl Upload.addRequest {}).done).2 = some data) :
+    data.size ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat := by
   have hu := Upload.after_all rs
-  generalize rs.foldl Upload.addRequest {} = u at hu
-  simp only [write]
-  split
-  · exact h
-  split
-  · exact h
-  split
-  · exact h
-  split
-  · exact h
-  · rename_i data hdata
-    intro d x hx
-    rw [Std.HashMap.getElem?_insert] at hx
-    split at hx
-    · rw [← Option.some.inj hx]
-      simp only [Upload.done, Upload.doneWith, Option.ite_none_right_eq_some, Bool.and_eq_true] at hdata
-      obtain ⟨⟨⟨hw, -⟩, -⟩, he⟩ := hdata
-      rw [← Option.some.inj he, (hu.data hw).1]
-      by_cases hpos : 0 < rs.size
-      · obtain ⟨h1, h2⟩ := (hu.whole.mp hw).2.2 hpos
-        have : rs[0]!.resource.size_bytes.toUInt64.toNat < 2 ^ 63 := by
-          have h : (0 : Int) ≤ rs[0]!.resource.size_bytes.toBitVec.toInt :=
-            Int64.le_iff_toInt_le.mp h1
-          have h' := rs[0]!.resource.size_bytes.toBitVec.isLt
-          rw [BitVec.toInt_eq_toNat_cond] at h
-          show rs[0]!.resource.size_bytes.toBitVec.toNat < 2 ^ 63
-          omega
-        omega
-      · rw [show rs.size = 0 by omega]; simp [bytesAfter]
-    · exact h d x hx
-
-/-! ## A store in parts
-
-The server keeps many stores, and asks the one that a digest belongs to. Whatever rule `part` says
-which that is, together they answer as the model's one store does. -/
-
-section Parts
-
-variable {ι : Type} (part : Digest → ι) (stores : ι → Store)
-
-/-- The model's store that `stores` stand for together. -/
-def whole : blob_map := ⟨fun d => (stores (part d)).model.find d⟩
-
-theorem whole_new : whole part (fun _ => {}) = cas_new := by
-  simp only [whole, model_new]
-
-theorem stored_whole (d : Digest) :
-    stored (whole part stores) d = stored (stores (part d)).model d := rfl
-
-theorem whole_has_eq (d : Digest) : (stores (part d)).has d = cas_has (whole part stores) d := by
-  rw [has_eq, cas_has_eq, cas_has_eq, stored_whole]
-
-/-- Asking for each digest's blob in its part finds what the model's `FindMissingBlobs` does. -/
-theorem whole_findMissing_eq (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
-    Lists ds.size
-      (FindMissingBlobs (whole part stores) { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
-      (ds.filter fun d => !(stores (part d)).has d).toList :=
-  FindMissingBlobs_lists _ (fun d => (stores (part d)).has d) (whole_has_eq part stores) ds hn
-
-/-- `read` in the blob's part is the model's `Read`. -/
-theorem whole_read_eq (q : ReadRequest) (h : (stores (part q.resource)).Ok) (out : ReadResponse) :
-    let r := (stores (part q.resource)).read q
-    Read (whole part stores) q out =
-      (r.1, if r.1 = RPC_OK then { data := toBlob r.2 } else out) := by
-  intro r
-  rw [← read_eq _ h q out, Read_eq, Read_eq, stored_whole]
-
-/-- `write` in the blob's part is the model's `Write`, and the other parts stay as they are. -/
-theorem whole_write_eq [DecidableEq ι] (rs : Array WriteRequest) (out : WriteResponse)
-    (hok : SizesOk rs) (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
-    let i := part rs[0]!.resource
-    let r := (stores i).write (rs.foldl Upload.addRequest {}).done
-    Write (whole part stores) rs rs.size.toUInt32 out =
-      (r.1, whole part (fun j => if j = i then r.2 else stores j),
-        if r.1 = RPC_OK then out.modify_committed_size fun _ => rs[0]!.resource.size_bytes
-        else out) := by
-  intro i r
-  have h := write_eq (stores i) rs out hok hn hs
-  simp only [] at h
-  have h0 : CArray.get rs 0 = rs[0]! := rfl
-  have same (t : Store) (ht : t.model = (stores i).model) :
-      whole part (fun j => if j = i then t else stores j) = whole part stores := by
-    simp only [whole, blob_map.mk.injEq]
-    funext d
-    split
-    · next hd => rw [ht, hd]
-    · rfl
-  have put (t : Store) (b : blob) (ht : t.model = blob_map_put (stores i).model rs[0]!.resource b) :
-      whole part (fun j => if j = i then t else stores j) =
-        blob_map_put (whole part stores) rs[0]!.resource b := by
-    simp only [whole, blob_map_put, blob_map.mk.injEq]
-    funext d
-    by_cases hd : part d = i
-    · rw [ite_eq_left hd, ht, hd]; rfl
-    · rw [ite_eq_right hd, ite_eq_right (fun e : d = rs[0]!.resource => hd (by rw [e]))]
-  rw [Write_eq, h0] at h ⊢
-  rw [stored_whole]
+  generalize rs.foldl Upload.addRequest {} = u at hu h
+  simp only [verdict] at h
   split at h
-  · next h1 =>
-    simp only [Prod.mk.injEq] at h
-    rw [ite_eq_left h1, same _ h.2.1.symm, ← h.2.2, ← h.1]
-  · next h1 =>
-    rw [ite_eq_right h1]
-    split at h
-    · next h2 =>
-      simp only [Prod.mk.injEq] at h
-      rw [ite_eq_left h2, same _ h.2.1.symm, ← h.2.2, ← h.1]
-    · next h2 =>
-      rw [ite_eq_right h2]
-      split at h
-      · next h3 =>
-        simp only [Prod.mk.injEq] at h
-        rw [ite_eq_left h3, same _ h.2.1.symm, ← h.2.2, ← h.1]
-      · next h3 =>
-        rw [ite_eq_right h3]
-        split at h
-        · next h4 =>
-          simp only [Prod.mk.injEq] at h
-          rw [ite_eq_left h4, put _ _ h.2.1.symm, ← h.2.2, ← h.1]
-        · next h4 =>
-          simp only [Prod.mk.injEq] at h
-          rw [ite_eq_right h4, same _ h.2.1.symm, ← h.2.2, ← h.1]
-
-end Parts
+  · simp at h
+  next hh =>
+  split at h
+  · simp at h
+  split at h
+  · simp at h
+  next hmax =>
+  split at h
+  · simp at h
+  next x hdata =>
+  rw [← Option.some.inj h]
+  simp only [Upload.done, Upload.doneWith, Option.ite_none_right_eq_some, Bool.and_eq_true] at hdata hh hmax
+  obtain ⟨⟨⟨hw, -⟩, -⟩, he⟩ := hdata
+  rw [← Option.some.inj he, (hu.data hw).1]
+  have hpos : 0 < rs.size := Nat.pos_of_ne_zero fun h => by simp [hu.unnamed h] at hh
+  rw [(hu.named hpos).2] at hmax
+  obtain ⟨h1, h2⟩ := (hu.whole.mp hw).2.2 hpos
+  refine Nat.le_trans h2 ?_
+  have h1 : (0 : Int) ≤ rs[0]!.resource.size_bytes.toBitVec.toInt := Int64.le_iff_toInt_le.mp h1
+  have h3 : rs[0]!.resource.size_bytes.toBitVec.toInt ≤ MAX_CAS_BLOB_SIZE_BYTES.toBitVec.toInt :=
+    Int64.le_iff_toInt_le.mp (Int64.not_lt.mp hmax)
+  have h4 := rs[0]!.resource.size_bytes.toBitVec.isLt
+  have h5 : MAX_CAS_BLOB_SIZE_BYTES.toBitVec.toInt = MAX_CAS_BLOB_SIZE_BYTES.toBitVec.toNat := by decide
+  rw [h5] at h3
+  rw [BitVec.toInt_eq_toNat_cond] at h1 h3
+  show rs[0]!.resource.size_bytes.toBitVec.toNat ≤ MAX_CAS_BLOB_SIZE_BYTES.toBitVec.toNat
+  split at h3 <;> omega
 
 end Store

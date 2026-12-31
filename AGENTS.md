@@ -18,9 +18,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `clients/bazel/`: what Bazel requires beyond REAPI, as properties that cite its source. They hold for
   every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
   releases the source was read. The `onboard-bazel-version` skill adds one.
+- `server/`: what we require of the server ourselves, as properties: what it evicts, and when.
 - `protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
 - `model/wire/`: decoding and encoding messages.
 - `model/service/`: the executable model of what clients see, one logical server.
+- `model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot
+  see it, and `model/service/` lets a server evict anything.
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server.
 - SHA-256 is [cslib-frontier](https://github.com/cslib-community/cslib-frontier)'s spec of it.
   `model/service/Sha256.lean` only converts to and from the C types.
@@ -35,12 +38,20 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `impl/`: the server, plain Lean.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
+    `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
+    number of threads and any interleaving (`Storage/Proofs.lean`), and for calls one after another it
+    holds what `model/storage/`'s index does, so `server/`'s properties hold (`Storage/Model/Proofs.lean`).
+    Not proved: which entries go when calls overlap, and that an upload never fails then because others
+    keep taking the room it made. A test with eight threads sees none fail.
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
-    cache and locking (`Cache.lean`). The model has the action cache, but the server is not yet proved
+    cache (`Cache.lean`). The model has the action cache, but the server is not yet proved
     to be it, and `tree_of` leaves open what a `Tree` refers to.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
+  - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as
+    `Storage.lean` says. Keep it to that. And what an entry takes besides its data (`overhead`), which
+    was measured.
   - Trusted: `socket.c`, which does what the comments in `Socket.lean` say. Each connection has a
     thread, which waits in its calls: Lean's own sockets pass every byte through one thread for all.
   - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with
@@ -61,6 +72,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - Measure before making something faster.
 - Lean never updates in place what several threads can reach, such as a value in a `Mutex`: every
   change copies the array or table it is in. Keep shared tables small, as `Cache.lean`'s parts are.
+- Take what all threads share as a borrowed argument (`@&`), and do not put it into objects made for each
+  call: counting references to one object from eight threads halved the rate of `FindMissingBlobs`.
 - Measure with small blobs, many of them and several connections too, not only with one large blob.
 - A proof that takes gigabytes or minutes is a mistake in the proof, usually Lean's kernel computing
   with something large. Split it into lemmas about variables rather than give it more memory.

@@ -5,9 +5,7 @@ public import model.service.ActionResult
 public import model.service.ByteStream
 
 /-! The action cache as its clients see it: results by the digest of the action they are of. It
-refers to blobs of the CAS, and gives no result that refers to a missing one.
-
-Results are kept forever so far, as they are in the server. -/
+refers to blobs of the CAS, and gives no result that refers to a missing one. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -16,6 +14,11 @@ public section
 -- An action cache no result was uploaded to.
 action_map ac_new(void) {
   return action_map_empty();
+}
+
+-- Not a call a client can make. As with `cas_evict`, the server may do this to any result at any time.
+export void ac_evict<action_map *ac>(Digest action_digest) {
+  *ac = action_map_remove(*ac, action_digest);
 }
 
 -- Whether all `n` blobs can be read.

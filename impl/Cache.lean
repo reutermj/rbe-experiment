@@ -3,7 +3,7 @@ module
 public import Std.Sync.Mutex
 public import impl.Grpc
 public import impl.Messages
-public import impl.Store
+public import impl.Storage
 
 /-! The cache's calls, on one store in memory. `FindMissingBlobs`, `Read` and `Write` answer with the
 functions of `impl.Store`, which are proved to be the model's, also for a store in parts. The action
@@ -13,54 +13,90 @@ public section
 
 open Grpc
 
-/-- A value for each of many parts of the digests, with a lock of its own.
+/-- The storage, each part with a lock of its own.
 
 Lean never updates in place what several threads can reach, so adding to a table copies all of it.
-In parts, that is a few entries, and calls rarely wait for each other. `Store.whole_read_eq` and the
-theorems around it prove that a store in parts answers as one store. -/
-structure Sharded (α : Type) where
+In parts, that is a few entries, and calls rarely wait for each other. -/
+structure Locked where
   private mk ::
-  private shards : Array (Std.Mutex α)
-  private nonempty : 0 < shards.size
+  /-- The most memory that entries may take. -/
+  limit : Nat
+  private ledger : Std.Mutex Ledger
+  private evicting : Std.Mutex Unit
+  private parts : Array (Std.Mutex Store)
+  private nonempty : 0 < parts.size
 
-namespace Sharded
+namespace Locked
 
 /-- How many parts: a million digests make 61 in each. -/
 def count : Nat := 16384
 
-def new (a : α) : IO (Sharded α) := do
-  let first ← Std.Mutex.new a
-  let mut shards : { s : Array (Std.Mutex α) // 0 < s.size } := ⟨#[first], by simp⟩
+def new (limit : Nat) : IO Locked := do
+  let ledger ← Std.Mutex.new {}
+  let evicting ← Std.Mutex.new ()
+  let first ← Std.Mutex.new {}
+  let mut parts : { s : Array (Std.Mutex Store) // 0 < s.size } := ⟨#[first], by simp⟩
   for _ in [1:count] do
-    shards := ⟨shards.val.push (← Std.Mutex.new a), by simp⟩
-  return { shards := shards.val, nonempty := shards.property }
+    parts := ⟨parts.val.push (← Std.Mutex.new {}), by simp⟩
+  return { limit, ledger, evicting, parts := parts.val, nonempty := parts.property }
 
 /-- The part that `d` is in, by high bits of the hash: a `HashMap` in it uses the low ones. -/
-@[inline] private def shard (s : Sharded α) (d : Digest) : Std.Mutex α :=
-  s.shards[(hash d >>> 32).toNat % s.shards.size]'(Nat.mod_lt _ s.nonempty)
+@[inline] private def part (s : Locked) (d : Digest) : Std.Mutex Store :=
+  s.parts[(hash d >>> 32).toNat % s.parts.size]'(Nat.mod_lt _ s.nonempty)
 
-/-- Runs `f` on the value for `d`'s part. It is locked meanwhile, so `f` should only look `d` up. -/
-@[inline] def ask (s : Sharded α) (d : Digest) (f : α → β) : IO β :=
-  (s.shard d).atomically do return f (← get)
+/-- What calls do with the storage. -/
+abbrev Step := ReaderT Locked IO
 
-/-- Changes the value for `d`'s part. -/
-@[inline] def change (s : Sharded α) (d : Digest) (f : α → β × α) : IO β :=
-  (s.shard d).atomically (modifyGet f)
+@[always_inline] private instance : Steps Step where
+  ledger f s := s.ledger.atomically (modifyGet f)
+  part d f s := (s.part d).atomically (modifyGet f)
+  parts f init and s := s.parts.foldlM (init := init) fun all part => return and all (← part.atomically (modifyGet f))
+  alone steps s := s.evicting.atomically (steps s)
 
-end Sharded
+/-- `Storage.newest`, `use` and `put`, with these locks. -/
+def newest (s : @& Locked) : IO UInt64 := (Storage.newest : Step UInt64) s
+def use (s : @& Locked) (group : UInt64) (key : index_key) : IO (Option ByteArray × UInt64) :=
+  (Storage.use s.limit group key : Step _) s
+def put (s : Locked) (key : index_key) (data : ByteArray) : IO Bool := (Storage.put s.limit key data : Step _) s
 
-structure Cache where
-  /-- Each blob is in its digest's part. Hashing, decoding and copying happen outside the lock. -/
-  store : Sharded Store
-  /-- Encoded `ActionResult`s, by their action's digest. -/
-  actions : Sharded (Std.HashMap Digest ByteArray)
+/-- How much memory the ledger says is taken, and how much entries take. The same between calls. -/
+def bytes (s : Locked) : IO (Nat × Nat) := do
+  let ledger ← s.ledger.atomically get
+  let mut bytes := 0
+  for part in s.parts do
+    bytes := bytes + (← part.atomically get).entries.fold (init := 0) fun n _ e => n + Storage.memoryOf e.data
+  return (ledger.bytes, bytes)
 
-def Cache.new : IO Cache := return { store := ← Sharded.new {}, actions := ← Sharded.new ∅ }
+end Locked
 
-private def Cache.has (c : Cache) (d : Digest) : IO Bool := c.store.ask d (·.has d)
-private def Cache.get? (c : Cache) (d : Digest) : IO (Option ByteArray) := c.store.ask d (·.get? d)
+/-- The newest group, which each call asks for once, and keeps. It is apart from the storage so that
+looking something up only borrows that: counting references to it, all threads on one place in memory,
+would take longer than the rest. -/
+abbrev Group := IO.Ref UInt64
+
+def Locked.group (s : Locked) : IO Group := do IO.mkRef (← s.newest)
+
+private def Locked.get? (s : @& Locked) (g : Group) (key : index_key) : IO (Option ByteArray) := do
+  let group ← g.get
+  let (data, now) ← s.use group key
+  if now != group then g.set now
+  return data
+
+/-- The blob for a digest, if it can be read. The empty one always can. -/
+private def Locked.blob? (s : @& Locked) (g : Group) (d : Digest) : IO (Option ByteArray) :=
+  if d = Store.emptyDigest then return some .empty else s.get? g (blobKey d)
+
+private def Locked.has (s : @& Locked) (g : Group) (d : Digest) : IO Bool := return (← s.blob? g d).isSome
+
+abbrev Cache := Locked
+
+/-- A cache whose blobs and action results take at most `limit` bytes. -/
+def Cache.new (limit : Nat) : IO Cache := Locked.new limit
 
 private def malformed : Reply := { status := invalidArgument "malformed or unsupported request" }
+
+/-- The answer when other calls take all the memory that one makes room for, again and again. -/
+private def full : Reply := { status := resourceExhausted "no memory for this now" }
 
 /-- From how many bytes to parse or hash on, a call is worth another thread. Handing it over takes
 several µs of work, and this many bytes take more. -/
@@ -68,17 +104,18 @@ private def largeSize : Nat := 4096
 private def largeHash : Nat := 32768
 
 private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := answering (data.size ≥ largeSize) fun _ => do
+  let group ← c.group
   if let some request := Messages.decodeUsualFindMissingBlobs data then
-    return .one (← Messages.copyDigests data request fun d => return !(← c.has d))
+    return .one (← Messages.copyDigests data request fun d => return !(← c.has group d))
   let some request := Messages.decodeAnyFindMissingBlobs data | return malformed
-  return .one (Messages.encodeDigests (← request.filterM fun d => return !(← c.has d)))
+  return .one (Messages.encodeDigests (← request.filterM fun d => return !(← c.has group d)))
 
 /-- The bytes of a blob in each message of a `Read`. -/
 private def readPiece : Nat := 65536
 
 private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := answering false fun _ => do
   let some request := Messages.decodeRead data | return malformed
-  let blob ← c.get? request.resource
+  let blob ← c.blob? (← c.group) request.resource
   let (code, blob) := Store.readFrom blob request
   if code != RPC_OK then return { status := { code } }
   -- What comes before each piece, which stays where it is stored.
@@ -101,8 +138,10 @@ private def maxUnhashed : Nat := 1048576
 private def Cache.write (c : Cache) : IO Handler := do
   let upload ← IO.mkRef ({} : Store.Upload)
   let answer (upload : Store.Done) : IO Reply := do
-    let code ← c.store.change upload.resource (·.write upload)
+    let (code, data) := Store.verdict (← c.has (← c.group) upload.resource) upload
     if code != RPC_OK then return { status := { code } }
+    if let some data := data then
+      if !(← c.put (blobKey upload.resource) data) then return full
     return .one (Messages.encodeWrite upload.resource.size_bytes)
   -- What was being hashed a while ago, and up to where. We wait for it before going much further.
   let earlier ← IO.mkRef (Task.pure Sha256.initial, 0)
@@ -128,26 +167,27 @@ private def Cache.write (c : Cache) : IO Handler := do
 
 /-- Whether every blob an action result refers to, these and those in the trees, can be read. REAPI
 has a server check that when it returns a result, as Bazel does not. -/
-private def Cache.complete (c : Cache) (blobs trees : Array Digest) : IO Bool := do
-  if !(← blobs.allM c.has) then return false
+private def Cache.complete (c : Cache) (group : Group) (blobs trees : Array Digest) : IO Bool := do
+  if !(← blobs.allM (c.has group)) then return false
   for tree in trees do
-    let some tree ← c.get? tree | return false
+    let some tree ← c.blob? group tree | return false
     let some files := Messages.treeFiles tree | return false
-    if !(← files.allM c.has) then return false
+    if !(← files.allM (c.has group)) then return false
   return true
 
 private def Cache.getActionResult (c : Cache) (data : ByteArray) : IO Answer := do
   let some digest := Messages.decodeGetActionResult data | return .now malformed
   let notFound : Reply := { status := { code := RPC_NOT_FOUND } }
-  let some result ← c.actions.ask digest (·[digest]?) | return .now notFound
+  let group ← c.group
+  let some result ← c.get? group (resultKey digest) | return .now notFound
   let some (blobs, trees) := Messages.actionResultBlobs result | return .now notFound
   answering (result.size ≥ largeSize || !trees.isEmpty) fun _ => do
-    return if ← c.complete blobs trees then .one result else notFound
+    return if ← c.complete group blobs trees then .one result else notFound
 
 private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer := answering false fun _ => do
   let some (digest, result) := Messages.decodeUpdateActionResult data | return malformed
   if (Messages.actionResultBlobs result).isNone then return malformed
-  c.actions.change digest fun actions => ((), actions.insert digest result)
+  if !(← c.put (resultKey digest) result) then return full
   return .one result
 
 def Cache.service (c : Cache) : Service

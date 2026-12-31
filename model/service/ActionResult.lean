@@ -57,3 +57,7 @@ instance : Inhabited action_map := ⟨⟨fun _ => none⟩⟩
 /-- `m`, holding `r` for `d`. -/
 @[expose] def action_map_put (m : action_map) (d : Digest) (r : ActionResult) : action_map :=
   ⟨fun x => if x = d then some r else m.find x⟩
+
+/-- `m` without the result for `d`. -/
+@[expose] def action_map_remove (m : action_map) (d : Digest) : action_map :=
+  ⟨fun x => if x = d then none else m.find x⟩

@@ -11,7 +11,7 @@ lean_module(
         ":Messages",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
-        ":Store",
+        ":Storage",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -164,6 +164,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
         ":Bytes",
+        "//model/storage:Index",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -254,4 +255,16 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Cache"],
+)
+
+lean_module(
+    name = "Storage",
+    src = "Storage.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Storage",
+    public_deps = [
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
 )
