@@ -60,9 +60,9 @@ def contents (blob? : Digest → Option ByteArray) (path : String) (directory : 
     (directory.symlinks.toList.map fun (name, target) => .symlink (below path name) target) ++
     directory.directories.toList.map fun (name, _) => .directory (below path name)
 
-/-- `IsListing blob? directories inputs`: that `inputs` lists all that is below some directories, each
-given with its path, and as often as it is referred to: what is in the first one, then what is below
-those in it, and then what is below the others. -/
+/-- `IsListing blob? directories inputs`: that `inputs` lists all that is below some directories,
+each given with its path, and as often as it is referred to: what is in the first one, then what is
+below those in it, and then what is below the others. -/
 inductive IsListing (blob? : Digest → Option ByteArray) :
     List (String × Digest) → List Input → Prop where
   | done : IsListing blob? [] []

@@ -256,9 +256,9 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
     cmd := command.arguments[0]!, args := command.arguments.extract 1, cwd
     env := defaults tmp ++ (if devices.isEmpty then #[] else #[("RBE_DEVICES", some devices)])
       ++ command.environment.map fun (name, value) => (name, some value), inheritEnv := false }
-  let log (data : ByteArray) : Try (Option Digest) := do
-    if data.isEmpty then return none else return some (← store blobs.disk data)
-  let logs : Messages.Outputs := { stdout := ← log stdout, stderr := ← log stderr }
+  let log (name : String) (data : ByteArray) : Try (Option Digest) := do
+    if data.isEmpty then return none else return some (← store blobs.disk name data)
+  let logs : Messages.Outputs := { stdout := ← log "standard output" stdout, stderr := ← log "standard error" stderr }
   match ended with
   | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog} bytes to its output")
   | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")

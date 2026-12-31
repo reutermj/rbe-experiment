@@ -130,8 +130,8 @@ theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes)
   exact h
 
 /-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read`
-relies on. The only other blobs that come into the storage are those of an action's outputs, for
-which `outputs_are_what_was_left` says it. `is` says whether the blob is there already. -/
+relies on. The only other blobs that come into the storage are those of actions, and
+`stored_outputs_are_not_too_large` says it for them. `is` says whether the blob is there already. -/
 theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × Bytes))
     (data : ByteArray)
     (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done).2 =
@@ -308,14 +308,17 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 `Execution.inputs` walks all that is below an action's input root. `fits` says how large all of it
 may be: in the server that is `Size.fits`. `blob?` is what the storage has, which does not change
 meanwhile here. In the server it can, but each reference to a blob is looked up once, and what that
-finds is kept.
+finds is kept. `Id` means that a lookup does nothing else.
 
 Not proved:
 
 - That `impl.Execution` answers as `found` says, and makes the inputs on disk as they are found, in
   their order. Two may have the same path, and then making the second one has to fail. That matters:
   a link may point anywhere, and what is in a directory of the same name must not go there.
-- What happens if a lookup fails, other than that nothing is found. The walk ends then.
+- What happens if a lookup fails with an error: the walk ends then, and so does the action. Here a
+  lookup finds a blob, or does not.
+- If some are missing: that files that are count towards the limit, too, so that the walk ends soon,
+  which has a test. And that `refused` has a reason then.
 - That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties`
   assumes. -/
 
@@ -342,8 +345,7 @@ theorem only_large_inputs_are_too_large (blob? : Digest → Option ByteArray) (r
   Execution.inputs_too_large blob? root h
 
 /-- And all that are too large are refused. The `size` of what was found is that of all inputs, if
-none is missing, and else also counts files that are, as each was looked for. However the walk ends,
-it had no more inputs than fit, but for the last one. -/
+none is missing. However the walk ends, it had no more inputs than fit, but for the last one. -/
 theorem inputs_fit (blob? : Digest → Option ByteArray) (root : Digest) :
     let found := Execution.inputs (m := Id) blob? Execution.Size.fits root
     (found.refused = none → found.size.fits = true) ∧
@@ -405,7 +407,7 @@ theorem outputs_are_what_was_left (room : ByteArray → Bool)
   Execution.storeOutputs_shows left before outputs stored stored' h
 
 /-- If they are not, the answer is an error, and that has a reason: something there cannot be an
-output, or there was no room for a blob that has to be stored for one, or that is too large. There
+output, or a blob that has to be stored for one is too large, or there was no room for it. There
 may be 4096 directories in one another, more than fit into a path. -/
 theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
     (left : List (String × Execution.Node)) (before : Messages.Outputs)
@@ -417,6 +419,15 @@ theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
         ∃ data, Execution.IsBlobOf data output.2 ∧
           (Execution.IsSmall data → room data = false)) :=
   Execution.storeOutputs_error left before stored stored' failure h
+
+/-- Nothing that is stored for an action is too large, whether it fails or not: all of it goes
+through this, also what the command wrote to its standard output and error. -/
+theorem stored_outputs_are_not_too_large (room : ByteArray → Bool) (path : String)
+    (data : ByteArray) (stored : Execution.Stored) :
+    let after := (Execution.runOutputs (Execution.store (Execution.Node.disk room) path data)
+      stored).2
+    after = stored ∨ after = (Execution.digestOf data, data) :: stored ∧ Execution.IsSmall data :=
+  Execution.store_small path data stored
 
 /-- `byName` has the same entries, sorted by name. -/
 theorem by_name_is_sorted (entries : List (String × Execution.Node)) :

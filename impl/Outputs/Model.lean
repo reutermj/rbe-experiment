@@ -40,12 +40,13 @@ def Node.disk (room : ByteArray → Bool) : Disk (StateM Stored) Node where
     if room data then (true, (digest, data) :: stored) else (false, stored)
 
 /-- What comes of storing outputs: the answer, and all that is stored then. -/
-def runOutputs (x : ExceptT Failure (StateM Stored) α) (stored : Stored) : Except Failure α × Stored :=
+def runOutputs (x : ExceptT Failure (StateM Stored) α) (stored : Stored) :
+    Except Failure α × Stored :=
   StateT.run (ExceptT.run x) stored
 
 /-- What the size of a blob may be: the limit that clients are told. -/
 def IsSmall (data : ByteArray) : Prop :=
-  data.size.toUInt64 ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64
+  data.size ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
 
 /-- `Shows children stored directory entries`: that the message `directory` says what `entries` are,
 in their order. Each file is `stored` under the digest that it has there. And each directory is in
@@ -122,7 +123,7 @@ inductive CanBeOutput : (depth : Nat) → Node → Prop where
   | directory {depth entries} :
     (∀ entry ∈ entries, CanBeOutput depth entry.2) → CanBeOutput (depth + 1) (.directory entries)
 
-/-- Whether a blob has to be stored for an output: a file, or the `Tree` of a directory. -/
+/-- Whether a blob is a file of an output, or a `Tree` of a directory. -/
 def IsBlobOf (data : ByteArray) : Node → Prop
   | .file held _ => data = held
   | .directory entries =>

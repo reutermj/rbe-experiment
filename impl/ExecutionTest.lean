@@ -134,10 +134,12 @@ def test : IO Unit := do
   -- One that cannot be looked at is not the same as none, and errors say where.
   let hidden ← run { arguments := sh "mkdir -p p; echo a > p/a; chmod 0 p", outputs := ["p/a"] }
   check (hidden.status == RPC_INTERNAL) s!"an output that cannot be seen is left out"
-  let none ← run { arguments := sh "echo a > f", outputs := ["f/a", "g/a"] }
-  check (none.status == RPC_OK) s!"nothing below a file is an error: {none.message}"
+  let none ← run { arguments := sh "rmdir f && echo a > f", outputs := ["f/a", "g/a"] }
+  check (none.status == RPC_OK && exit none == 0) s!"nothing below a file is an error: {none.message}"
   let pipe ← run { arguments := sh "mkdir -p d/s; mkfifo d/s/p", outputs := ["d"] }
   check (pipe.status == RPC_INVALID_ARGUMENT && pipe.message == "the output 'd/s/p' is no file, directory or link") s!"stored a pipe: {pipe.message}"
+  let all ← run { arguments := sh "mkfifo p", outputs := [""] }
+  check (all.message == "the output 'p' is no file, directory or link") s!"stored a pipe: {all.message}"
 
   -- Failures are answered as they are, and not kept.
   for _ in [0:2] do

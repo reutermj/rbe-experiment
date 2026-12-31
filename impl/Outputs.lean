@@ -51,25 +51,25 @@ variable {m : Type → Type} [Monad m] {π : Type} (disk : Disk m π)
 /-- What failed, with why. -/
 abbrev Failure := rpc_code × String
 
-/-- Stores a blob, unless it is one that a client could not have stored. -/
-@[inline] def store (data : ByteArray) : ExceptT Failure m Digest := do
-  if data.size.toUInt64 > MAX_CAS_BLOB_SIZE_BYTES.toUInt64 then
-    throw (RPC_RESOURCE_EXHAUSTED, "an output is larger than max_cas_blob_size_bytes")
+/-- Stores a blob, unless it is one that a client could not have stored. `path` is for people, as below. -/
+@[inline] def store (path : String) (data : ByteArray) : ExceptT Failure m Digest := do
+  if data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat then
+    throw (RPC_RESOURCE_EXHAUSTED, s!"the output '{path}' is larger than max_cas_blob_size_bytes")
   let digest := digestOf data
   if ← disk.put digest data then return digest
-  else throw (RPC_RESOURCE_EXHAUSTED, "no memory for the outputs")
+  else throw (RPC_RESOURCE_EXHAUSTED, s!"no memory for the output '{path}'")
 
 /-- Stores a file. `size` is how large it was: one that is too large is not read. `path` is for people, as below. -/
 @[inline] def storeFile (path : String) (place : π) (size : UInt64) : ExceptT Failure m Digest := do
   if size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64 then
     throw (RPC_RESOURCE_EXHAUSTED, s!"the output '{path}' is larger than max_cas_blob_size_bytes")
-  store disk (← disk.read place)
+  store disk path (← disk.read place)
 
 /-- Sorted by name, as REAPI has directories. -/
 def byName (entries : List (String × π)) : List (String × π) := entries.mergeSort fun a b => a.1 ≤ b.1
 
 /-- The path of what is called `name` in the output `path`. -/
-def inOutput (path name : String) : String := s!"{path}/{name}"
+def inOutput (path name : String) : String := if path.isEmpty then name else s!"{path}/{name}"
 
 /-- Adds one entry of the directory `path` to what is known of it. `storeBelow` is `storeDirectory`, for one in it. -/
 @[specialize] def addEntry (path : String) (storeBelow : String → π → Children → ExceptT Failure m (Messages.Directory × Children)) :
@@ -109,7 +109,7 @@ another. -/
     | .symlink target => return { out with symlinks := out.symlinks.push (path, target) }
     | .directory =>
       let (root, children) ← storeDirectory disk maxDepth path place {}
-      let tree ← store disk (Messages.encodeTree (Messages.encodeDirectory root) children.all.reverse)
+      let tree ← store disk path (Messages.encodeTree (Messages.encodeDirectory root) children.all.reverse)
       return { out with directories := out.directories.push (path, tree) }
     | .other => throw (RPC_INVALID_ARGUMENT, s!"the output '{path}' is no file, directory or link")
 

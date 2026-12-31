@@ -43,15 +43,15 @@ theorem run_entries (l : List (String × Node)) (f : List (String × Node) → M
 /-- Whether a blob is stored. -/
 def Stores (room : ByteArray → Bool) (data : ByteArray) : Prop := IsSmall data ∧ room data = true
 
-theorem run_store (data : ByteArray) (s : Stored) :
-    (Stores room data ∧ runOutputs (store (Node.disk room) data) s = (.ok (digestOf data), (digestOf data, data) :: s)) ∨
-    (¬Stores room data ∧ ∃ why, runOutputs (store (Node.disk room) data) s = (.error (RPC_RESOURCE_EXHAUSTED, why), s)) := by
+theorem run_store (path : String) (data : ByteArray) (s : Stored) :
+    (Stores room data ∧ runOutputs (store (Node.disk room) path data) s = (.ok (digestOf data), (digestOf data, data) :: s)) ∨
+    (¬Stores room data ∧ ∃ why, runOutputs (store (Node.disk room) path data) s = (.error (RPC_RESOURCE_EXHAUSTED, why), s)) := by
   unfold store
-  by_cases hs : data.size.toUInt64 > MAX_CAS_BLOB_SIZE_BYTES.toUInt64
+  by_cases hs : data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
   · rw [ite_eq_left hs]
-    exact .inr ⟨fun h => UInt64.not_lt.mpr h.1 hs, _, rfl⟩
+    exact .inr ⟨fun h => Nat.not_lt.mpr h.1 hs, _, rfl⟩
   · rw [ite_eq_right hs]
-    have hs : IsSmall data := UInt64.not_lt.mp hs
+    have hs : IsSmall data := Nat.not_lt.mp hs
     cases hr : room data with
     | true =>
       refine .inl ⟨⟨hs, hr⟩, ?_⟩
@@ -59,10 +59,17 @@ theorem run_store (data : ByteArray) (s : Stored) :
         | (a, s) => runOutputs (if a = true then pure (digestOf data) else throw _ : M Digest) s) = _
       rw [hr]; rfl
     | false =>
-      refine .inr ⟨fun h => by simp [h.2] at hr, "no memory for the outputs", ?_⟩
+      refine .inr ⟨fun h => by simp [h.2] at hr, s!"no memory for the output '{path}'", ?_⟩
       show (match (if room data then (true, (digestOf data, data) :: s) else (false, s) : Bool × Stored) with
         | (a, s) => runOutputs (if a = true then pure (digestOf data) else throw _ : M Digest) s) = _
       rw [hr]; rfl
+
+theorem store_small (path : String) (data : ByteArray) (s : Stored) :
+    (runOutputs (store (Node.disk room) path data) s).2 = s ∨
+      (runOutputs (store (Node.disk room) path data) s).2 = (digestOf data, data) :: s ∧ IsSmall data := by
+  rcases run_store (room := room) path data s with ⟨h, h'⟩ | ⟨-, _, h'⟩ <;> rw [h']
+  · exact .inr ⟨rfl, h.1⟩
+  · exact .inl rfl
 
 theorem run_storeFile (name : String) (data : ByteArray) (executable : Bool) (s : Stored) :
     (Stores room data ∧ runOutputs (storeFile (Node.disk room) name (.file data executable) data.size.toUInt64) s =
@@ -71,8 +78,10 @@ theorem run_storeFile (name : String) (data : ByteArray) (executable : Bool) (s 
       (.error (RPC_RESOURCE_EXHAUSTED, why), s)) := by
   unfold storeFile
   split
-  · rename_i hs; exact .inr ⟨fun h => UInt64.not_lt.mpr h.1 hs, _, rfl⟩
-  · exact run_store data s
+  · rename_i hs
+    refine .inr ⟨fun h => UInt64.not_lt.mpr (UInt64.le_iff_toNat_le.mpr ?_) hs, _, rfl⟩
+    exact Nat.le_trans (by simpa using Nat.mod_le _ _) h.1
+  · exact run_store _ data s
 
 /-! ### Directories -/
 
@@ -266,7 +275,7 @@ theorem storeOutputs_shows (outputs : List (String × Node)) (before o : Message
       · cases h
       · obtain ⟨f1, f2⟩ := storeDirectory_isTree hf
         simp only [run_bind] at h
-        rcases run_store (room := room) (Messages.encodeTree (Messages.encodeDirectory root) c.all.reverse) s₁ with
+        rcases run_store (room := room) path (Messages.encodeTree (Messages.encodeDirectory root) c.all.reverse) s₁ with
           ⟨hsmall, hf⟩ | ⟨-, _, hf⟩
         · rw [hf] at h
           have hs : ∀ (t : Digest × ByteArray), ∀ x ∈ s₁, x ∈ t :: s₁ := fun _ _ h => List.mem_cons_of_mem _ h
@@ -355,7 +364,7 @@ theorem storeOutputs_error (outputs : List (String × Node)) (before : Messages.
       exact ⟨h1, by simp, h2.imp id fun ⟨below, name, data, executable, h3, h4, h5⟩ =>
         ⟨data, .inl ⟨below, name, executable, h3, h4⟩, refused h5⟩⟩
     · simp only [run_bind] at h
-      rcases run_store (room := room) (Messages.encodeTree (Messages.encodeDirectory root) c.all.reverse) s₂ with
+      rcases run_store (room := room) path (Messages.encodeTree (Messages.encodeDirectory root) c.all.reverse) s₂ with
         ⟨-, hs⟩ | ⟨hs, _, hs'⟩
       · rw [hs] at h; cases h
       · rw [hs'] at h; cases h
