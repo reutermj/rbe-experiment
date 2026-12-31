@@ -78,7 +78,6 @@ and this file is empty in the end.
 | Name | What is not proved | To do |
 |---|---|---|
 | `nodes-shape` | `Nodes.shapeOf` has the places as the machines say them and is a valid shape, and `requestOf` asks for as many machines as the action does, in a place of that type. | prove |
-| `nodes-history` | What holds of one step of `impl.Nodes` holds after many: that no two machines have one name, and that no machine is two actions'. | prove |
 | `nodes-whole-machine` | `impl.Pool` asks for the action on each machine with all of that machine's devices, so that nothing else runs there. | prove that `Asked.all` asks for all, with `names-to-numbers` |
 | `nodes-stall` | An action that has its machines begins some time. It may not: while it waits for one machine it has the others, and eight older actions may hold devices there. | defect: its machines are to be held whatever others hold |
 | `nodes-least-busy` | The machines that an action gets have little else to do. | quality |

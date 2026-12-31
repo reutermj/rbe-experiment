@@ -142,6 +142,7 @@ lean_module(
         "//spec/requirements:Execution",
         "//spec/requirements:Placement",
         "//spec/requirements:Uses",
+        "//spec/claims/Nodes:History",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

@@ -1,8 +1,9 @@
 module
 
-public import impl.Nodes
+public import spec.claims.Nodes.History
 public import impl.proofs.Placement.Model
 import all impl.Nodes
+import all spec.claims.Nodes.History
 import all impl.Placement
 
 /-! Proof of what `spec.claims.Claims` says of the machines for actions that run on several. -/
@@ -338,5 +339,56 @@ theorem find_nodup (hu : (nodes.map (·.name)).Nodup) (h : find nodes free g = s
 theorem arrive_last (s : State) (count : Nat) (within : Option String) :
     (s.arrive count within).2.waiting = s.waiting ++ [{ id := (s.arrive count within).1, count, within }] ∧
       (s.arrive count within).2.nodes = s.nodes := ⟨rfl, rfl⟩
+
+/-! ## Whatever happens -/
+
+/-- What is so of the machines at all times. -/
+structure Sound (s : State) : Prop where
+  unlike : (s.nodes.map (·.name)).Nodup
+  few : s.nodes.length ≤ maxNodes
+
+theorem Sound.then {s : State} (h : Sound s) (e : Event) : Sound (s.then e) := by
+  cases e with
+  | join name location gang =>
+    simp only [State.then]
+    cases hj : s.join name location gang with
+    | error _ => exact h
+    | ok s' =>
+      refine ⟨join_unlike hj h.unlike, ?_⟩
+      unfold State.join at hj
+      split at hj
+      · cases hj
+      · split at hj
+        · cases hj
+        · next hl =>
+          split at hj
+          · cases hj
+          · obtain rfl := Except.ok.inj hj
+            simp only [List.length_append, List.length_cons, List.length_nil]
+            omega
+  | lose name =>
+    simp only [State.then, State.lose]
+    exact ⟨(List.filter_sublist.map _).nodup h.unlike, Nat.le_trans (List.length_filter_le ..) h.few⟩
+  | arrive count within => exact ⟨h.unlike, h.few⟩
+  | grant =>
+    have hg := grant_right s h.few h.unlike
+    simp only [State.then]
+    refine ⟨hg.names ▸ h.unlike, ?_⟩
+    have := congrArg List.length hg.names
+    simp only [List.length_map] at this
+    rw [this]; exact h.few
+  | release id =>
+    simp only [State.then]
+    refine ⟨(release_right s id).1 ▸ h.unlike, ?_⟩
+    have := congrArg List.length (release_right s id).1
+    simp only [List.length_map] at this
+    rw [this]; exact h.few
+
+theorem after_sound (events : List Event) : Sound (after events) := by
+  have : ∀ s, Sound s → Sound (events.foldl .then s) := by
+    induction events with
+    | nil => exact fun _ h => h
+    | cons e events ih => exact fun s h => ih _ (h.then e)
+  exact this {} ⟨.nil, Nat.zero_le _⟩
 
 end Nodes

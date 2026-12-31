@@ -854,8 +854,6 @@ Not proved:
   are about that. But while it waits for one machine it has the others, with nothing running there.
   If eight older actions hold devices of such machines, and the last machine always has something
   to do, then nothing moves until whoever asked leaves.
-- What comes of many steps: these theorems are about one, and that no two machines have one name is
-  said of each step alone.
 - That the machines it gets have little else to do. They are the first that do. -/
 
 section Nodes
@@ -912,6 +910,20 @@ theorem machines_have_names_of_their_own (s : State) (unlike : (s.nodes.map (·.
     ∀ id, (s.release id).nodes.map (·.name) = s.nodes.map (·.name) :=
   ⟨fun _ _ _ _ h => join_unlike h unlike, fun few => (grant_right s few unlike).names,
     fun id => (release_right s id).1⟩
+
+/-- Whatever happens, no two machines have one name, and there are at most `maxNodes`. `Nodes.after
+events` is what came of any events, one after the other: machines that come and go, actions that
+ask for machines and are done, and machines being given. So the last theorem holds at all times,
+and with it a machine is one action's at most. -/
+theorem machines_stay_apart (events : List Nodes.Event) :
+    ((Nodes.after events).nodes.map (·.name)).Nodup ∧
+      (Nodes.after events).nodes.length ≤ maxNodes ∧
+      ((Nodes.after events).grant.1.Pairwise fun a b => ∀ name ∈ a.2, name ∉ b.2) ∧
+      ∀ p ∈ (Nodes.after events).grant.1, ∀ m ∈ (Nodes.after events).grant.2.nodes,
+        m.name ∈ p.2 → m.gang = some p.1 :=
+  have h := after_sound events
+  have g := grant_right _ h.few h.unlike
+  ⟨h.unlike, h.few, g.apart, g.taken⟩
 
 /-- The oldest goes first, and none overtakes. An action still waits, though it could have machines
 if no other had any, only if there are none for `first` among those that are free: that is itself,

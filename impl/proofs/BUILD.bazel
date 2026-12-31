@@ -88,13 +88,14 @@ lean_module(
     all_deps = [
         "//impl:Nodes",
         "//impl:Placement",
+        "//spec/claims/Nodes:History",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Nodes",
     public_deps = [
         "//impl/proofs/Placement:Model",
-        "//impl:Nodes",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/claims/Nodes:History",
     ],
     visibility = ["//:__subpackages__"],
 )
