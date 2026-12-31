@@ -88,6 +88,11 @@ def test : IO Unit := do
   let names := ((← log environment).splitOn "\n").filterMap fun l => if l.isEmpty then none else (l.splitOn "=").head?
   check (names.all (["PATH", "TMPDIR", "PWD"].contains ·)) s!"more variables than expected: {names}"
 
+  -- Inputs that are the same take their space once, if they may be used in the same way.
+  let same ← run { arguments := sh "stat -c '%h %a' a b program; cmp a program"
+                   root := { empty with files := #[("a", data, false), ("b", data, false), ("program", data, true)] } }
+  check ((← log same) == "2 444\n2 444\n1 555\n" && exit same == 0) s!"unexpected files: {← log same}"
+
   -- Outputs: files, directories, links, and what is not there.
   let outputs ← run { arguments := sh "echo x > a/b/file; chmod +x a/b/file; mkdir -p d/same d/other; echo y > d/same/f; echo y > d/other/f; ln -s nowhere d/l; ln -s f link; echo no > unnamed; echo e >&2"
                       outputs := ["a/b/file", "d", "link", "none"] }

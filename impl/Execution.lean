@@ -73,7 +73,7 @@ def Worker.new (directory : System.FilePath) : IO Worker := do
 /-- One thing to make, its path relative to the input root. What comes before it has its directory. -/
 inductive Input where
   | directory (path : String)
-  | file (path : String) (data : ByteArray) (executable : Bool)
+  | file (path : String) (digest : Digest) (data : ByteArray) (executable : Bool)
   | symlink (path target : String)
 
 /-- The most files and links an action's inputs may have, and the most bytes, each counted as often as
@@ -111,7 +111,7 @@ def inputs (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array I
       | none => missing := missing.insert digest
       | some data =>
         bytes := bytes + data.size
-        found := found.push (.file (below path name) data executable)
+        found := found.push (.file (below path name) digest data executable)
       if bytes > maxInputBytes || files > maxInputFiles then break
     count := count + directory.directories.size
     if count > MAX_INPUT_DIRECTORIES.toNat || files > maxInputFiles || bytes > maxInputBytes then
@@ -132,16 +132,24 @@ def inputs (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array I
   file.flush
 
 /-- Makes an input below `root`. That fails if there is something already, a link for one: so nothing
-is made outside of `root`, whatever a client says. -/
-private def Worker.make (w : Worker) (root : System.FilePath) : Input → IO Unit
+is made outside of `root`, whatever a client says.
+
+A file that is there `already` under another name is linked to that, and not copied: compilers come as one large
+program with twenty names. Only files of one action share anything, so none can change the inputs of another. -/
+private def Worker.make (w : Worker) (root : System.FilePath)
+    (already : IO.Ref (Std.HashMap (Digest × Bool) System.FilePath)) : Input → IO Unit
   | .directory path => IO.FS.createDir (root / path)
   | .symlink path target => Files.symlink target (root / path)
-  | .file path data executable => do
+  | .file path digest data executable => do
     let path := root / path
+    if let some same := (← already.get)[(digest, executable)]? then
+      -- A file can have only so many names. If this fails for another reason, then so does writing.
+      if ← (IO.FS.hardLink same path).toBaseIO <&> (·.isOk) then return
     let may : IO.AccessRight := { read := true, execution := executable }
     if executable then w.starting.atomicallyRead do writeNew path data
     else writeNew path data
     IO.setAccessRights path { user := may, group := may, other := may }
+    already.modify (·.insert (digest, executable) path)
 
 /-! ## The process -/
 
@@ -304,8 +312,9 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   let tmp := directory / "tmp"
   IO.FS.createDir root
   IO.FS.createDir tmp
+  let already ← IO.mkRef ∅
   for input in inputs do
-    if let .error e ← (w.make root input).toBaseIO then
+    if let .error e ← (w.make root already input).toBaseIO then
       throw (RPC_INVALID_ARGUMENT, s!"cannot set up the inputs: {e}")
   let cwd := if command.workingDirectory.isEmpty then root else root / command.workingDirectory
   if !(← cwd.isDir) then throw (RPC_INVALID_ARGUMENT, "the working directory is not among the inputs")
