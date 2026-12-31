@@ -2,7 +2,8 @@ module
 
 public import impl.Shared
 
-/-! What can happen to the input files that `impl.Shared` keeps: what the claims about them are about. -/
+/-! What can happen to the input files that `impl.Shared` keeps: what the claims about them are
+about. -/
 
 @[expose] public section
 

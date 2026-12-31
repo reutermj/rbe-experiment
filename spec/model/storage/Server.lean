@@ -6,8 +6,8 @@ public import spec.model.service.Cas.History
 public import spec.model.storage.History
 
 /-! One server with a limit on its memory: the calls of `model.service`, on a store that evicts what
-`spec.model.storage.Index` does. Each call says what it uses, and what the index evicts is gone for all
-calls after it. -/
+`spec.model.storage.Index` does. Each call says what it uses, and what the index evicts is gone for
+all calls after it. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

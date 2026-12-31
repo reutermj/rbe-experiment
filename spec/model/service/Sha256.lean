@@ -4,9 +4,9 @@ public import CStyle
 public import spec.model.service.Sha256.Spec
 
 /-! Blobs, and their SHA-256. The spec of SHA-256 is cslib-frontier's, `Cslib.Crypto.SHA2`, which
-takes and returns lists of bytes: `spec.model.service.Sha256.Standard` proves that `sha256` is that. The two
-Lean definitions here only convert between those and the C types. A fast SHA-256, such as assembly, has
-to be proved equal to it. -/
+takes and returns lists of bytes: `spec.model.service.Sha256.Standard` proves that `sha256` is that.
+The two Lean definitions here only convert between those and the C types. A fast SHA-256, such as
+assembly, has to be proved equal to it. -/
 
 open CStyle.Ext.Lean
 

@@ -8,7 +8,8 @@ public import spec.model.service.Execution
 `src/main/java/com/google/devtools/build/lib/`.
 
 What it needs that REAPI allows a server to do otherwise, and that our own rules say, is in
-`spec.requirements.Execution`: that a missing blob is named, and that actions with all they need run.
+`spec.requirements.Execution`: that a missing blob is named, and that actions with all they need
+run.
 
 Not modelled yet: Bazel crashes if a finished operation has no `response`, or one without a `result`
 though its status is `OK` (`getOperationResponse` in remote/GrpcRemoteExecutor.java). The model

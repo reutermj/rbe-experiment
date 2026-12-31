@@ -5,8 +5,9 @@ public import spec.model.storage.Server.History
 public import spec.external.reapi.ActionCache
 
 /-! What the calls do to what is stored, on one server with a limit on its memory: they answer as
-those of `model.service` do, on a store that evicts what `spec.requirements.Eviction` allows, and what was used
-least recently goes first. What the helpers mean is in `spec.requirements.Uses.Helpers`.
+those of `model.service` do, on a store that evicts what `spec.requirements.Eviction` allows, and
+what was used least recently goes first. What the helpers mean is in
+`spec.requirements.Uses.Helpers`.
 
 REAPI on uses:
 
@@ -24,14 +25,14 @@ some group started stays as long as it fits.
 
 What is open:
 
-- How often the server starts groups, as in `spec.requirements.Eviction`, and with it how much more than
-  necessary goes at once. The history says when groups start, and the properties allow a server that
-  starts more of them, even within a call.
+- How often the server starts groups, as in `spec.requirements.Eviction`, and with it how much more
+  than necessary goes at once. The history says when groups start, and the properties allow a server
+  that starts more of them, even within a call.
 - What goes first of what one call used.
 - Whether a call that fails uses what it names.
 
-That the calls of `impl/` use what those here do is not proved, and `spec/claims/Claims.lean` says where
-they differ. -/
+That the calls of `impl/` use what those here do is not proved, and `spec/claims/Claims.lean` says
+where they differ. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

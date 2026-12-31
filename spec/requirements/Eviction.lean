@@ -16,9 +16,9 @@ So what was not used for longest goes first. What is open: how often groups star
 much is evicted at once, beyond what has to be, and how long exactly something stays after its last
 use. That is tuning, for measurements to decide.
 
-This is about the names and sizes that `spec.model.storage.Index` has. `spec.requirements.Uses` says what it means
-for the calls: that clients see what the index has, which calls count as uses, and that nothing but
-an upload evicts. -/
+This is about the names and sizes that `spec.model.storage.Index` has. `spec.requirements.Uses` says
+what it means for the calls: that clients see what the index has, which calls count as uses, and
+that nothing but an upload evicts. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

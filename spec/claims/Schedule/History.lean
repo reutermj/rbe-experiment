@@ -2,7 +2,8 @@ module
 
 public import impl.Schedule
 
-/-! What happens to the queue of a platform, and what it did so far: what the claims about it are about. -/
+/-! What happens to the queue of a platform, and what it did so far: what the claims about it are
+about. -/
 
 public section
 
@@ -37,7 +38,9 @@ structure History where
 
 def History.next (h : History) : Event → History
   | .arrive request =>
-    { h with queue := h.queue.arrive request, arrived := (h.queue.nextAction, request) :: h.arrived }
+    { h with
+      queue := h.queue.arrive request
+      arrived := (h.queue.nextAction, request) :: h.arrived }
   | .leave action =>
     { h with
       queue := h.queue.leave action

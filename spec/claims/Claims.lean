@@ -33,13 +33,13 @@ What is not proved:
   and replies take some. And that an entry takes `Storage.overhead` bytes beside its data, which was
   measured.
 - That `impl/asm/sha256.c` does what `impl.asm.Sha256.Call` says.
-- That what `spec.requirements.Uses` says holds of the calls here. They do not use quite what those of
-  `spec.model.storage.Server` do:
+- That what `spec.requirements.Uses` says holds of the calls here. They do not use quite what those
+  of `spec.model.storage.Server` do:
   - A group may start in the middle of a call here, as `FindMissingBlobs` and `GetActionResult` look
     up one blob after another, and then part of what the call uses goes before the rest. In the
-    model, groups start between calls. `spec.requirements.Uses` allows both. With that the order matters:
-    `GetActionResult` looks up files, stdout, stderr, and then each tree with its files, and the
-    model uses stdout, stderr, files, all trees, and then their files.
+    model, groups start between calls. `spec.requirements.Uses` allows both. With that the order
+    matters: `GetActionResult` looks up files, stdout, stderr, and then each tree with its files,
+    and the model uses stdout, stderr, files, all trees, and then their files.
   - `GetActionResult` is proved to look up all that a result refers to, and a lookup is a use. But
     it looks up a result that turns out to miss a blob too, and what comes before that one. The
     model uses nothing then. `spec.requirements.Uses` allows both.
@@ -65,10 +65,10 @@ theorem hash_is_sha256 (b : blob) (hb : b.size.toNat = b.data.size) :
     Sha256.hash b.data = sha256 b :=
   Sha256.hash_eq b hb
 
-/-- The assembly does what `Sha256.blocks` does, as far as `spec.assumptions.X86` describes the processor. Called
-with the state at `rdi`, at `rsi` the blocks of `data` from byte `i` on, and in `rdx` how many, `n`,
-it ends, leaves the new state at `rdi`, and changes no other memory. The checks of `state`, `n` and
-`data` are in `impl/asm/sha256.c`. -/
+/-- The assembly does what `Sha256.blocks` does, as far as `spec.assumptions.X86` describes the
+processor. Called with the state at `rdi`, at `rsi` the blocks of `data` from byte `i` on, and in
+`rdx` how many, `n`, it ends, leaves the new state at `rdi`, and changes no other memory. The checks
+of `state`, `n` and `data` are in `impl/asm/sha256.c`. -/
 theorem assembly_computes_blocks (m : X86.Machine) (state data : ByteArray) (i n : USize)
     (hstate : Sha256.Asm.At m.mem (m.gpr .rdi) state 0 32)
     (hdata : Sha256.Asm.At m.mem (m.gpr .rsi) data i.toNat (64 * n.toNat))
@@ -177,8 +177,8 @@ theorem one_by_one_asks_all (blob? : Digest → Option ByteArray) :
     ActionCache.AsksAll blob? (ActionCache.oneByOne blob?) :=
   ActionCache.oneByOne_asks
 
-/-- So is asking shards, for many at once, if they answer (`ActionCache.found`) and the empty blob is
-there, as it is for every `blob?` that has the `Ties` above. -/
+/-- So is asking shards, for many at once, if they answer (`ActionCache.found`) and the empty blob
+is there, as it is for every `blob?` that has the `Ties` above. -/
 theorem shards_ask_all (blob? : Digest → Option ByteArray)
     (he : (blob? Store.emptyDigest).isSome) :
     ActionCache.AsksAll blob? fun digests =>
@@ -249,8 +249,9 @@ theorem memory_stays_within_the_limit {n : Nat} {place : Digest → Fin n} {limi
 
 /-- For calls that come one after another, there is one history of the model's index, with groups
 started in between, that the storage follows: after the first `k` calls, for every `k`, it has just
-the entries that the index has `upTo k` events into that history. So what `spec.requirements.Eviction` says of
-which entries are there, and of what one more call does to them, holds for it. -/
+the entries that the index has `upTo k` events into that history. So what
+`spec.requirements.Eviction` says of which entries are there, and of what one more call does to
+them, holds for it. -/
 theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UInt64)
     (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64) :
     ∃ (events : Array index_event) (upTo : Nat → Nat), ∀ k ≤ ops.length,
@@ -472,8 +473,8 @@ theorem kept_inputs_are_what_was_asked_for (ops : List Shared.Op) (digest : Dige
 
 /-! ## Devices for an action
 
-`spec.requirements.Placement` says which devices do for a request, on a worker of some shape of which some
-are free. -/
+`spec.requirements.Placement` says which devices do for a request, on a worker of some shape of
+which some are free. -/
 
 /-- What the server gives an action does, and says so for each device. -/
 theorem place_gives_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
@@ -543,7 +544,8 @@ theorem examples_of_devices :
   c_eval
 
 /-- With one GPU taken, its pair and the quad are not whole, and the other pair is. The last GPU
-breaks that pair, and the one that is left in the first does not. With none taken, any breaks some. -/
+breaks that pair, and the one that is left in the first does not. With none taken, any breaks some.
+-/
 theorem examples_of_whole_groups :
     let breaks (free : Array Bool) (given : Array UInt32) (group : UInt32) :=
       placement_breaks_group fourGpus free given group
@@ -940,9 +942,9 @@ end Nodes
 /-! ## One action on its machines
 
 Once an action has machines, it is one action for each of them to the queue of the platform, and
-`spec.claims.Pool.Group` says what follows from what happens to these. `Group.after count events` is the
-state after any events, and all effects that they had: a machine has the action and is `ready`, a
-machine has `said` what came of it, one is `lost`, or whoever asked has `left`. Ranks are the
+`spec.claims.Pool.Group` says what follows from what happens to these. `Group.after count events` is
+the state after any events, and all effects that they had: a machine has the action and is `ready`,
+a machine has `said` what came of it, one is `lost`, or whoever asked has `left`. Ranks are the
 numbers of the machines, below `count`.
 
 The theorems about `after` say what never goes wrong, whatever happens. Those about `step` say what
@@ -1070,9 +1072,9 @@ end Group
 
 /-! ## What an action on several machines ended with
 
-`spec.claims.Combine.Rules` says what the action ended with, from how it ended on each machine. An `Ended`
-`succeeded` or `failed` with an exit code, was `stopped`, or `broke`: something else kept it from
-an exit code, such as a timeout.
+`spec.claims.Combine.Rules` says what the action ended with, from how it ended on each machine. An
+`Ended` `succeeded` or `failed` with an exit code, was `stopped`, or `broke`: something else kept it
+from an exit code, such as a timeout.
 
 Not proved: that `impl.Combine` reads this from the results of the machines, and that the logs and
 what a test left are those of all machines. That has tests, also with Bazel. -/

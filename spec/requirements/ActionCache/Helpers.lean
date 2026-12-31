@@ -5,8 +5,8 @@ public import spec.model.service.ActionCache
 public import spec.model.service.Cas.History
 public import spec.external.reapi.ActionCache
 
-/-! What `cas_has_result` means, which `spec.requirements.ActionCache` relies on, and what evicting a result
-does. -/
+/-! What `cas_has_result` means, which `spec.requirements.ActionCache` relies on, and what evicting
+a result does. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

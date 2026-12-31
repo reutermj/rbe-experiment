@@ -4,8 +4,8 @@ public import CStyle
 public import CslibFrontier.Crypto.Primitives.Hash.SHA2
 public import spec.model.service.Sha256
 
-/-! `sha256` is the standard's, as cslib-frontier has it. Nothing but the checks imports this, since it
-takes a thousand modules of Mathlib. -/
+/-! `sha256` is the standard's, as cslib-frontier has it. Nothing but the checks imports this, since
+it takes a thousand modules of Mathlib. -/
 
 @[expose] public section
 

@@ -4,8 +4,8 @@ public import CStyle
 public import spec.model.service.Placement
 
 /-! Which devices of a worker an action may get. REAPI has only properties of a platform, whose
-meaning it leaves to the server. `spec.claims.Claims` says that the server follows `placement_ok`, and when
-an action satisfies `placement_breaks_none`.
+meaning it leaves to the server. `spec.claims.Claims` says that the server follows `placement_ok`,
+and when an action satisfies `placement_breaks_none`.
 
 `given` says for each device what it is for: 0 if the action does not get it, or 1 more than the
 number of the part it is for. So no device is for two parts. `free` says which ones no other action

@@ -58,7 +58,8 @@ def AsksAll (blob? : Digest → Option ByteArray)
   ∀ digests, Looks (hasAll digests) (digests.all fun d => (blob? d).isSome) fun d =>
     d ∈ digests ∧ d ≠ Store.emptyDigest
 
-/-- What shards answer for some blobs, all of them looked up: `Shards.find`, if they can be reached. -/
+/-- What shards answer for some blobs, all of them looked up: `Shards.find`, if they can be reached.
+-/
 def found (blob? : Digest → Option ByteArray) (digests : List Digest) :
     StateM (List Digest) (List Bool) :=
   modifyGet fun log => (digests.map fun d => (blob? d).isSome, digests ++ log)

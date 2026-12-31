@@ -5,18 +5,19 @@ public import spec.model.cluster.Execution
 public import spec.external.reapi.ActionCache
 
 /-! Workers that come and go do not show: clients see what a single server with one outcome answers.
-So all that `spec.external.reapi.Execution` and `spec.requirements.Execution` say of `Execute`, for any outcome, holds of this
-model of a cluster.
+So all that `spec.external.reapi.Execution` and `spec.requirements.Execution` say of `Execute`, for
+any outcome, holds of this model of a cluster.
 
 Not modelled, and different in the implementation:
 
 - With no worker there is no answer, not even one that a blob is missing: a worker looks for the
   command and the inputs.
 - A worker keeps blobs it has seen. So an action may run although the server has evicted its command
-  or inputs, and then they do not count as used. What `spec.requirements.Execution` says of a run without them
-  holds only if the worker's own copies count as there.
+  or inputs, and then they do not count as used. What `spec.requirements.Execution` says of a run
+  without them holds only if the worker's own copies count as there.
 - Only workers that had said they are there count as lost.
-- Which worker an action may run on, by its platform properties: see `spec.requirements.Execution`. -/
+- Which worker an action may run on, by its platform properties: see `spec.requirements.Execution`.
+  -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

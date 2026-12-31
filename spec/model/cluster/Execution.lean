@@ -6,9 +6,9 @@ public import spec.model.service.Execution
 /-! `Execute` where workers run the actions. One server has the CAS and the action cache, and hands
 each action to a worker. If that goes away before it is done, the action goes to another.
 
-The server waits for a worker as long as it takes, so there is always a next one here. That an action
-may be run twice, by a worker that is only cut off, does not show: a server hears no more from it.
-Messages between server and workers are not modelled, nor which worker takes what. -/
+The server waits for a worker as long as it takes, so there is always a next one here. That an
+action may be run twice, by a worker that is only cut off, does not show: a server hears no more
+from it. Messages between server and workers are not modelled, nor which worker takes what. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

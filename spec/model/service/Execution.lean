@@ -16,8 +16,8 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 public section
 
 -- A blob holding a REAPI `Action`. Not `valid` if it holds none, or one we do not support: see
--- `spec.requirements.Execution`. `timeout_seconds` is rounded up, or down if it is below 0. Left out: `salt`,
--- which only makes digests differ.
+-- `spec.requirements.Execution`. `timeout_seconds` is rounded up, or down if it is below 0. Left
+-- out: `salt`, which only makes digests differ.
 typedef lean struct {
   bool valid;
   Digest command_digest;

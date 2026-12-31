@@ -16,16 +16,17 @@ Not modelled yet:
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
 - That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many
   that ask for different devices.
-- Platform properties. `devices` and `within` are what an action needs, by `spec.requirements.Placement`: it is
-  refused with `INVALID_ARGUMENT` if no worker that is there has that, even with nothing else to do.
-  If no worker is there at all, it waits until one comes, however long that takes.
-  All others have to be the properties of the worker that runs it, and the call ends with
-  `UNAVAILABLE` until there was one. Which action goes first is in `spec.claims.Claims`.
+- Platform properties. `devices` and `within` are what an action needs, by
+  `spec.requirements.Placement`: it is refused with `INVALID_ARGUMENT` if no worker that is there
+  has that, even with nothing else to do. If no worker is there at all, it waits until one comes,
+  however long that takes. All others have to be the properties of the worker that runs it, and the
+  call ends with `UNAVAILABLE` until there was one. Which action goes first is in
+  `spec.claims.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run
   if it has not begun. If it has, it goes on, and its result is cached,
   unless it fails or its worker is lost.
-- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is
-  no memory for its outputs. -/
+- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there
+  is no memory for its outputs. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -60,9 +61,9 @@ bool prop_Execute_runs_what_is_complete(action_map ac, blob_map cas, ExecuteRequ
   return ran || inputs_check<&cas>(action.input_root_digest, &missing, &count) != INPUTS_COMPLETE;
 }
 
--- Nothing runs without its action and its command. REAPI says that they MUST be in the CAS, which is
--- up to the client. This is about one server and its CAS: in a cluster a worker's own copy of the
--- command, or of an input, counts as there, as `spec.model.cluster.Execution.Properties` says.
+-- Nothing runs without its action and its command. REAPI says that they MUST be in the CAS, which
+-- is up to the client. This is about one server and its CAS: in a cluster a worker's own copy of
+-- the command, or of an input, counts as there, as `spec.model.cluster.Execution.Properties` says.
 bool prop_Execute_runs_only_what_is_there(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome) {
   bool ran = false;

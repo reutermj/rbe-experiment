@@ -184,11 +184,13 @@ def Instr.print (i : Instr) (constants : Array V) : String × Array V :=
   | loadu d b o => (s!"movdqu {printXmm d}, {printAddress b o}", constants)
   | storeu b o s => (s!"movdqu {printAddress b o}, {printXmm s}", constants)
   | const d v =>
-    (s!"movdqa {printXmm d}, xmmword ptr [rip + .Lconstants + {16 * constants.size}]", constants.push v)
+    (s!"movdqa {printXmm d}, xmmword ptr [rip + .Lconstants + {16 * constants.size}]",
+      constants.push v)
   | mov d s => (s!"movdqa {printXmm d}, {printXmm s}", constants)
   | paddd d s => (s!"paddd {printXmm d}, {printXmm s}", constants)
   | pshufd d s i0 i1 i2 i3 =>
-    (s!"pshufd {printXmm d}, {printXmm s}, {i0.val + 4 * i1.val + 16 * i2.val + 64 * i3.val}", constants)
+    (s!"pshufd {printXmm d}, {printXmm s}, {i0.val + 4 * i1.val + 16 * i2.val + 64 * i3.val}",
+      constants)
   | pshufb d s => (s!"pshufb {printXmm d}, {printXmm s}", constants)
   | palignr4 d s => (s!"palignr {printXmm d}, {printXmm s}, 4", constants)
   | sha256rnds2 d s => (s!"sha256rnds2 {printXmm d}, {printXmm s}, xmm0", constants)
@@ -211,7 +213,8 @@ def Program.print (p : Program) (name : String) : String := Id.run do
       lines := lines.push ("  " ++ line)
       constants := next
     lines := lines ++ ending
-  lines := lines ++ #[s!".size {name}, . - {name}", ".section .rodata", ".p2align 4", ".Lconstants:"]
+  lines := lines ++
+    #[s!".size {name}, . - {name}", ".section .rodata", ".p2align 4", ".Lconstants:"]
   for v in constants do
     lines := lines.push s!"  .long {v.x0}, {v.x1}, {v.x2}, {v.x3}"
   lines := lines.push ".section .note.GNU-stack,\"\",@progbits"

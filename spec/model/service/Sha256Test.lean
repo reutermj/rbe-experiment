@@ -3,8 +3,8 @@ module
 import CStyle
 import spec.model.service.Sha256
 
-/-! `sha256` on known hashes: that blobs are converted right for cslib-frontier's SHA-256, and a check
-of that spec itself, on lengths on both sides of where the padding needs another block. -/
+/-! `sha256` on known hashes: that blobs are converted right for cslib-frontier's SHA-256, and a
+check of that spec itself, on lengths on both sides of where the padding needs another block. -/
 
 /-- The hash in hexadecimal. -/
 def hex (h : sha256_hash) : String :=

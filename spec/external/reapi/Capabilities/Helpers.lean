@@ -3,7 +3,8 @@ module
 public import CStyle
 public import spec.model.service.Capabilities
 
-/-! What the helper means that `spec.external.reapi.Capabilities` and other properties are written with. -/
+/-! What the helper means that `spec.external.reapi.Capabilities` and other properties are written
+with. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

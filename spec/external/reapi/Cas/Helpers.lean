@@ -3,8 +3,8 @@ module
 public import CStyle
 public import spec.model.service.Cas.History
 
-/-! What the helpers mean that `spec.external.reapi.Cas` and other properties are written with. A wrong one could
-leave a property saying nothing. -/
+/-! What the helpers mean that `spec.external.reapi.Cas` and other properties are written with. A
+wrong one could leave a property saying nothing. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

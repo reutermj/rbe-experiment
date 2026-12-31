@@ -2,15 +2,15 @@ module
 
 public import spec.model.service.Rpc
 
-/-! What an action that ran on several machines ended with, from what it ended with on each. `impl.Combine` makes its
-result of that.
+/-! What an action that ran on several machines ended with, from what it ended with on each.
+`impl.Combine` makes its result of that.
 
-- If something kept it from an exit code on a machine, by itself, then that is what the action failed with: a
-  timeout, or an error. The first such machine counts.
+- If something kept it from an exit code on a machine, by itself, then that is what the action
+  failed with: a timeout, or an error. The first such machine counts.
 - Else, if it had an exit code other than 0 on a machine, then it has the first such.
-- Else, if it was stopped on a machine, it was stopped. `impl.Pool` stops it once it failed on one machine, and then
-  that machine says why. So this is what it ends with only if no machine does: whoever asked has left, or a line of a
-  worker went away while another of its lines had the action.
+- Else, if it was stopped on a machine, it was stopped. `impl.Pool` stops it once it failed on one
+  machine, and then that machine says why. So this is what it ends with only if no machine does:
+  whoever asked has left, or a line of a worker went away while another of its lines had the action.
 - Else it succeeded on all, and has exit code 0. -/
 
 public section
