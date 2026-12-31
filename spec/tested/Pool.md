@@ -1,0 +1,28 @@
+# Actions and workers, on threads
+
+`impl.Pool` gives the queue of a platform to threads: callers that ask for actions, and the lines of workers that run them. What
+it decides is proved (`spec/claims/`). That the threads then do what was decided is tested by `//impl:pool_fuzz_test`
+([impl/PoolFuzzTest.lean](../../impl/PoolFuzzTest.lean)).
+
+The test has three machines of two cores each, with three lines each, and four callers. They ask for one or two cores, or for
+one to three machines. A line that has finished an action goes away two times in a hundred, and its machine with it, which then
+comes back under the same name. One caller in ten leaves before the answer. Each run is 240 actions and then twelve more when no
+machine goes away any more, and the test makes four runs. `bazel-bin/impl/pool_fuzz_test 60 100` makes sixty runs of 400.
+
+It checks, of whatever happens:
+
+| Name | Statement | How |
+|---|---|---|
+| `pool-room` | No worker runs more at once than it has cores. | Each line counts its cores in and out for its machine. |
+| `pool-alone` | An action that has a machine to itself runs alone there. | The same count: nothing else is in when it comes, and it takes all. |
+| `group-all-or-none` | An action for several machines begins on all of them or on none. | On how many it began, and on how many it was called off, when it is answered. |
+| `group-success` | If it is answered as a success, it ran on each machine to its end, and succeeded there. | The successes that the lines counted. |
+| `group-stopped` | Once it fails on one machine, it is stopped on the others within 20 ms. | A line that runs it for 40 ms looks at the end when it first failed elsewhere. |
+| `pool-answers` | Whoever asks has an answer within twenty seconds, also if a machine went away or they left. | Each caller waits for its answer. |
+| `pool-nothing-left` | In the end, when no machine goes away any more, every core and every machine can be had again. | One more action for all three machines, and three for one core each, three times over. |
+
+Shown to fail when the code is wrong: with an action that asks for one core of each of its machines and not for all,
+`pool-alone` fails at once, and with nobody told to stop, `group-stopped` does.
+
+Not checked here: that a line that is woken looks again, other than by the answers coming; what the commands themselves do,
+which is `process` in [NOT_PROVED.md](../NOT_PROVED.md); and workers on other hosts, which `//tests/e2e` has with Bazel.

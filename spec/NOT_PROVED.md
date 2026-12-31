@@ -69,8 +69,8 @@ and this file is empty in the end.
 | `fewest-busy` | What an action holds has the fewest busy devices that there could be. | quality |
 | `holds-overlap` | Two actions hold the same devices only if there are no others. | quality |
 | `placement-fast` | Finding devices is fast. | test: the times, as now |
-| `pool-lock` | `Pool.Site.step` takes each step with the lock, does what is in `out`, and lets nobody in before. | restructure: the shared driver |
-| `pool-lines` | A line that is woken looks again, says when it is done, and a worker has as many lines as it can have actions. | test: what each line did against what the steps said |
+| `pool-lock` | `Pool.Site.step` takes each step with the lock, does what is in `out`, and lets nobody in before. | restructure: the shared driver. Tested meanwhile: [tested/Pool.md](tested/Pool.md) |
+| `pool-lines` | A line that is woken looks again, says when it is done, and a worker has as many lines as it can have actions. | tested, as far as it shows in the answers: [tested/Pool.md](tested/Pool.md) |
 | `runtime` | The lock, promises and wakers do what Lean and `socket.c` say. | assume |
 
 ## Several machines
@@ -82,9 +82,9 @@ and this file is empty in the end.
 | `nodes-whole-machine` | `impl.Pool` asks for the action on each machine with all of that machine's devices, so that nothing else runs there. | prove that `Asked.all` asks for all, with `names-to-numbers` |
 | `nodes-stall` | An action that has its machines begins some time. It may not: while it waits for one machine it has the others, and eight older actions may hold devices there. | defect: its machines are to be held whatever others hold |
 | `nodes-least-busy` | The machines that an action gets have little else to do. | quality |
-| `group-driver` | `impl.Pool` takes each step of `Pool.Group` with a lock and does what the effects say. | restructure: the shared driver |
+| `group-driver` | `impl.Pool` takes each step of `Pool.Group` with a lock and does what the effects say. | restructure: the shared driver. Tested meanwhile: [tested/Pool.md](tested/Pool.md) |
 | `group-events` | The events are true: the count, that a machine is ready when a line has the action, that `lost` comes for each machine that goes, and what a machine said. | restructure: what came of an action as a function to `Said`, and prove that; test the rest |
-| `group-machines` | A machine that is told to begin runs the action, one that is told to stop ends it, and each says something in the end. | test, with `process` |
+| `group-machines` | A machine that is told to begin runs the action, one that is told to stop ends it, and each says something in the end. | tested for lines in this process: [tested/Pool.md](tested/Pool.md). Still to test with `process` |
 | `combine-reads` | `impl.Combine` reads how the action ended from the results of the machines. | prove |
 | `combine-joins` | The logs and what a test left are those of all machines. | restructure: joining as a function of the blobs, and prove it |
 | `worker-messages` | The messages between the server and its workers (`impl.Workers`). | restructure: both ends as state machines, and prove that they agree |
