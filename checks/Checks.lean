@@ -42,10 +42,18 @@ import all model.storage.Index
 import all model.storage.Index.Proofs
 import all model.storage.History
 import all model.storage.History.Proofs
+import all model.storage.Server
+import all model.storage.Server.Proofs
+import all model.storage.Server.History
+import all model.storage.Server.History.Proofs
 import all server.Eviction
 import all server.Eviction.Proofs
 import all server.Eviction.Helpers
 import all server.Eviction.Helpers.Proofs
+import all server.Uses
+import all server.Uses.Proofs
+import all server.Uses.Helpers
+import all server.Uses.Helpers.Proofs
 import all server.Capabilities
 import all server.Capabilities.Proofs
 import all server.Cas
@@ -96,14 +104,16 @@ open CStyle.Ext.Api
   reapi.Capabilities.Helpers.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
   clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs, clients.bazel.ActionCache,
   clients.bazel.ActionCache.Proofs, model.storage.Index, model.storage.Index.Proofs,
-  model.storage.History, model.storage.History.Proofs, server.Eviction, server.Eviction.Proofs,
-  server.Eviction.Helpers, server.Eviction.Helpers.Proofs, server.Capabilities,
-  server.Capabilities.Proofs, server.Cas, server.Cas.Proofs, server.ActionCache,
-  server.ActionCache.Proofs, server.ActionCache.Helpers, server.ActionCache.Helpers.Proofs, asm.X86,
-  asm.Sha256, asm.Sha256.Call, asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks,
-  impl.Sha256, impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs,
-  impl.Store, impl.Store.Proofs, impl.Storage, impl.Storage.Proofs, impl.Storage.Threads,
-  impl.Storage.Model.Proofs, impl.Claims
+  model.storage.History, model.storage.History.Proofs, model.storage.Server,
+  model.storage.Server.Proofs, model.storage.Server.History, model.storage.Server.History.Proofs,
+  server.Eviction, server.Eviction.Proofs, server.Eviction.Helpers, server.Eviction.Helpers.Proofs,
+  server.Uses, server.Uses.Proofs, server.Uses.Helpers, server.Uses.Helpers.Proofs,
+  server.Capabilities, server.Capabilities.Proofs, server.Cas, server.Cas.Proofs,
+  server.ActionCache, server.ActionCache.Proofs, server.ActionCache.Helpers,
+  server.ActionCache.Helpers.Proofs, asm.X86, asm.Sha256, asm.Sha256.Call, asm.Sha256.Proofs,
+  impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks, impl.Sha256, impl.Sha256.Proofs, impl.Hex,
+  impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs, impl.Store, impl.Store.Proofs, impl.Storage,
+  impl.Storage.Proofs, impl.Storage.Threads, impl.Storage.Model.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.
@@ -142,3 +152,15 @@ open CStyle.Ext.Api
 #check_pins server.Eviction, server.Eviction.Helpers except
   INDEX_PUT, INDEX_USE, INDEX_START_GROUP,
   index_new, index_run, index_last_use, index_apply, index_put, index_use, index_start_group
+
+-- Constants; what only puts a call or a value together; the calls and histories of `model.service`,
+-- as above; and those of the server. Their answers and what they store are said for each, but which
+-- of the oldest go is open, as for the index.
+#check_pins server.Uses, server.Uses.Helpers except
+  RPC_OK, RPC_RESOURCE_EXHAUSTED, ENTRY_OVERHEAD, SERVER_FIND_MISSING, SERVER_READ, SERVER_WRITE,
+  SERVER_GET_RESULT, SERVER_UPDATE_RESULT, SERVER_START_GROUP,
+  digest_of, empty_blob, read_whole, action_map_has, action_map_get,
+  FindMissingBlobs, Read, Write, GetActionResult, UpdateActionResult, cas_new, ac_new,
+  index_new, index_start_group,
+  server_FindMissingBlobs, server_Read, server_Write, server_GetActionResult,
+  server_UpdateActionResult, server_apply, server_run

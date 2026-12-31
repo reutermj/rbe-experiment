@@ -16,33 +16,19 @@ So what was not used for longest goes first. What is open: how much is evicted a
 has to be, and so how long exactly something stays after its last use. That is tuning, for
 measurements to decide.
 
-No property says that this is about the same server as `server.Cas` and `server.ActionCache`, whose
-stores have no limit and evict only when told to. `impl/Claims.lean` ties the server's storage to
-the model here, and single calls of the CAS to `model.service`; that both are one is not proved.
-
-Not modelled yet: which calls count as uses. A property would need a model with both the calls and
-what is evicted. These two say more, and our server does both, though no property says so:
-
-- FindMissingBlobs: "Servers SHOULD increase the lifetimes of the referenced blobs if necessary and
-  applicable."
-- GetActionResult: "The lifetimes of the referenced blobs SHOULD be increased if necessary and
-  applicable." -/
+This is about the names and sizes that `model.storage.Index` has. `server.Uses` says what it means
+for the calls: that clients see what the index has, which calls count as uses, and that nothing but
+an upload evicts. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- What is stored never takes more memory than the limit, whatever clients do, and `index_bytes`
--- says how much that is.
+-- What is stored never takes more memory than the limit, whatever clients do.
 bool prop_memory_stays_within_the_limit(uint64_t limit, const index_event events[], uint64_t n) {
   storage_index ix = index_new(limit);
   index_run<&ix>(events, n);
-  uint64_t bytes = 0;
-  for (uint64_t i = 0; i < ix.n; i += 1) {
-    if (ix.entries[i].size > limit - bytes) return false;
-    bytes += ix.entries[i].size;
-  }
-  return index_bytes(ix) == bytes;
+  return index_fits(ix, limit);
 }
 
 -- No key has two entries, so nothing that was replaced still takes memory. `i` and `j` are any two.

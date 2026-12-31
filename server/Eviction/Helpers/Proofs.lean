@@ -102,6 +102,40 @@ theorem by_entries {P : storage_index → Prop} (h0 : ∀ ix, ix.n = 0 → P ix)
     simp only [prop_index_bytes_adds_every_entry, hn, ih] at h1 h2
     simp_all
 
+theorem index_fits_last (ix : storage_index) (limit : uint64_t) (h : ix.n ≠ 0) : index_fits ix limit =
+    (decide (ix.entries[(ix.n - 1).toNat]!.size ≤ limit) &&
+      index_fits (ix.modify_n (· - 1)) (limit - ix.entries[(ix.n - 1).toNat]!.size)) := by
+  rw [Bool.eq_iff_iff, Bool.and_eq_true, index_fits_to, index_fits_to, less_one h, totalTo]
+  simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
+  show _ ↔ _ ∧ totalTo ix.entries (ix.n - 1).toNat ≤ _
+  constructor
+  · intro h1
+    have h2 : ix.entries[(ix.n - 1).toNat]!.size.toNat ≤ limit.toNat := by omega
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr h2)]
+    omega
+  · rintro ⟨h2, h1⟩
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr h2)] at h1
+    omega
+
+#property prop_index_fits_adds_every_entry by
+  intro ix limit
+  by_cases h : ix.n = 0
+  · simp [prop_index_fits_adds_every_entry, h, index_fits_to, totalTo]
+  · simp only [prop_index_fits_adds_every_entry, h, index_fits_last ix limit h]
+    by_cases h1 : ix.entries[(ix.n - 1).toNat]!.size ≤ limit <;> simp [h, h1]
+
+#pins index_fits from prop_index_fits_adds_every_entry by
+  intro g h ix
+  refine by_entries (P := fun ix => ∀ limit, g ix limit = index_fits ix limit) (fun ix hn limit => ?_)
+    (fun ix hn ih limit => ?_) ix
+  · have h1 := h ix limit
+    simp only [prop_index_fits_adds_every_entry, hn] at h1
+    simpa [index_fits_to, hn, totalTo] using h1
+  · have h1 := h ix limit
+    rw [index_fits_last ix limit hn]
+    simp only [prop_index_fits_adds_every_entry, hn, ih] at h1
+    by_cases h2 : ix.entries[(ix.n - 1).toNat]!.size ≤ limit <;> simpa [hn, h2] using h1
+
 #property prop_index_apply_makes_the_call by
   intro limit S _ events n event T _ later m key
   simp only [prop_index_apply_makes_the_call]

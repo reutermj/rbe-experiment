@@ -14,6 +14,18 @@ set_option linter.deprecated.syntax false
 
 /-! ## One event at a time -/
 
+theorem room {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : n.toNat + 1 < 2 ^ 64 := by
+  have h1 := UInt64.toNat_lt n
+  have h2 : n.toNat ≠ 18446744073709551615 := fun h => hn (UInt64.toNat_inj.mp h)
+  omega
+
+theorem next_toNat {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : (n + 1).toNat = n.toNat + 1 := by
+  have h1 := UInt64.toNat_lt n
+  have h2 : n.toNat ≠ 18446744073709551615 := fun h => hn (UInt64.toNat_inj.mp h)
+  rw [UInt64.toNat_add]
+  simp
+  omega
+
 section
 variable {S : Type} [CArray S index_event]
 
@@ -241,7 +253,7 @@ structure Held (max : UInt64) (k : Nat) (last : index_key → Nat) (start : Nat)
 theorem Held.start (limit : UInt64) : Held limit 0 (fun _ => 0) 0 (index_new limit) := by
   have h : (index_new limit).ents = [] := rfl
   refine ⟨Nat.zero_le _, rfl, Nat.le_refl _, ?_, ?_, ?_, ?_, fun _ => Nat.le_refl _, ?_, ?_, Nat.le_refl _, ?_⟩ <;>
-    simp [h, sizes, UInt64.le_iff_toNat_le]
+    simp [h, UInt64.le_iff_toNat_le]
 
 /-- Nothing changed. -/
 theorem Held.same {limit k last start ix} (h : Held limit k last start ix) : Held limit (k + 1) last start ix :=
@@ -397,18 +409,21 @@ structure Put (ix : storage_index) (key : index_key) (size : UInt64) (r : Bool �
     r.2.ents = (ix.ents.filter fun e => e.key != key) ++ [⟨key, size, ix.newest⟩]
   least : Least (ix.ents.filter fun e => e.key != key) (ix.limit - size) g
 
-theorem Held.put_spec {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
-    (size : UInt64) (hs : size ≤ ix.limit) : ∃ g, Put ix key size (index_put ix key size) g := by
-  obtain ⟨a1, a2, a3, a4⟩ := index_remove_ents ix key h.wf
-  have hg : ∀ e ∈ (index_remove ix key).2.ents, e.group ≤ (index_remove ix key).2.newest := by
+/-- `index_put` does what `Put` says, for an index that fits its limit and has room for one more entry. -/
+theorem index_put_puts {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.map (·.key)).Nodup)
+    (hg : ∀ e ∈ ix.ents, e.group ≤ ix.newest) (hb : total ix.ents ≤ ix.limit.toNat)
+    (hk : ix.ents.length + 1 < 2 ^ 64) (key : index_key) (size : UInt64) (hs : size ≤ ix.limit) :
+    ∃ g, Put ix key size (index_put ix key size) g := by
+  obtain ⟨a1, a2, a3, a4⟩ := index_remove_ents ix key hw
+  have hg' : ∀ e ∈ (index_remove ix key).2.ents, e.group ≤ (index_remove ix key).2.newest := by
     intro e he
     rw [a1] at he
     rw [a3]
-    exact h.groups e (List.mem_filter.mp he).1
-  obtain ⟨⟨g, hr, hl⟩, m2, m3⟩ := index_make_room_spec (index_remove ix key).2 size a2 hg
-  have hlen : (index_make_room (index_remove ix key).2 size).2.n.toNat ≤ k := by
+    exact hg e (List.mem_filter.mp he).1
+  obtain ⟨⟨g, hr, hl⟩, m2, m3⟩ := index_make_room_spec (index_remove ix key).2 size a2 hg'
+  have hlen : (index_make_room (index_remove ix key).2 size).2.n.toNat ≤ ix.ents.length := by
     rw [← storage_index.length_ents _ hr.wf, hr.ents, a1]
-    exact Nat.le_trans (List.length_filter_le _ _) (Nat.le_trans (List.length_filter_le _ _) h.length)
+    exact Nat.le_trans (List.length_filter_le _ _) (List.length_filter_le _ _)
   obtain ⟨p1, p2, p3, p4, p5⟩ := index_put_spec ix key size hs _ rfl hr.wf (by omega)
   have hents := hr.ents
   rw [a1, List.filter_filter] at hents
@@ -424,12 +439,16 @@ theorem Held.put_spec {limit k last start ix} (h : Held limit k last start ix) (
     have h2 := UInt64.le_iff_toNat_le.mp hs
     have h3 : total (index_make_room (index_remove ix key).2 size).2.ents ≤ ix.limit.toNat := by
       rw [hents]
-      exact Nat.le_trans (total_filter _ _) (h.limit ▸ h.bytes)
+      exact Nat.le_trans (total_filter _ _) hb
     rw [UInt64.toNat_sub_of_le _ _ hs, sizes_total h3] at h1
     rw [p2, total_append]
     simp only [total_cons, total_nil]
     omega
-  · rw [p2, m3 (by rw [a1, sizes_without _ _ h.keys]; exact hf), a1]
+  · rw [p2, m3 (by rw [a1, sizes_without _ _ hd]; exact hf), a1]
+
+theorem Held.put_spec {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
+    (size : UInt64) (hs : size ≤ ix.limit) : ∃ g, Put ix key size (index_put ix key size) g :=
+  index_put_puts h.wf h.keys h.groups (h.limit ▸ h.bytes) (by have := h.length; omega) key size hs
 
 theorem Held.put {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
     (size : UInt64) (hs : size ≤ ix.limit) :
@@ -554,3 +573,88 @@ theorem inv_after {S : Type} [CArray S index_event] (limit : UInt64) (events : S
       rw [ite_eq_right hg] at yes no
       rw [ite_eq_right hg]
       exact no _ he rfl ih.same
+
+/-! ## The memory that all entries take -/
+
+/-- The sizes of the first `k` entries of an array, added up. -/
+def totalTo (es : Array index_entry) : Nat → Nat
+  | 0 => 0
+  | k + 1 => totalTo es k + es[k]!.size.toNat
+
+theorem totalTo_mono (es : Array index_entry) {j k : Nat} (h : j ≤ k) : totalTo es j ≤ totalTo es k := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step _ ih => exact Nat.le_trans ih (Nat.le_add_right _ _)
+
+theorem index_fits_to (ix : storage_index) (limit : uint64_t) :
+    index_fits ix limit = decide (totalTo ix.entries ix.n.toNat ≤ limit.toNat) := by
+  generalize h : index_fits ix limit = r
+  apply Id.of_wp_run_eq h
+  mvcgen
+  invariants
+  | inv1 => fun s => ULift.up (ix.n.toNat - s.2.2.toNat)
+  | inv2 => ⇓ r => match r with
+    | .inl s => ⌜s.1 = none ∧ s.2.2 ≤ ix.n ∧ s.2.1.toNat = totalTo ix.entries s.2.2.toNat ∧ s.2.1 ≤ limit⌝
+    | .inr s => ⌜(s.1 = none ∧ totalTo ix.entries ix.n.toNat ≤ limit.toNat) ∨
+        (s.1 = some false ∧ ¬ totalTo ix.entries ix.n.toNat ≤ limit.toNat)⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
+  case vc1 =>
+    rename_i s _ _ _ i hi _ _ hc hinv
+    obtain ⟨-, -, -, h2, h3⟩ := hinv
+    have hi' : s.2.2 < ix.n := by simpa +zetaDelta using hi
+    have hc' : limit - s.2.1 < ix.entries[s.2.2.toNat]!.size := by simpa +zetaDelta using hc
+    refine .inr ⟨trivial, ?_⟩
+    have h4 := totalTo_mono ix.entries (Nat.succ_le_of_lt (UInt64.lt_iff_toNat_lt.mp hi'))
+    rw [totalTo] at h4
+    have h5 := UInt64.lt_iff_toNat_lt.mp hc'
+    rw [UInt64.toNat_sub_of_le _ _ h3] at h5
+    omega
+  case vc2 =>
+    rename_i s _ _ _ i hi _ _ hc hinv
+    obtain ⟨hv, -, h1, h2, h3⟩ := hinv
+    have hi' : s.2.2 < ix.n := by simpa +zetaDelta using hi
+    have hc' : ix.entries[s.2.2.toNat]!.size ≤ limit - s.2.1 := by simpa +zetaDelta using hc
+    obtain ⟨hs, hle⟩ := succ_u64 hi'
+    have := UInt64.lt_iff_toNat_lt.mp hi'
+    have h5 := UInt64.le_iff_toNat_le.mp hc'
+    rw [UInt64.toNat_sub_of_le _ _ h3] at h5
+    have h3' := UInt64.le_iff_toNat_le.mp h3
+    have hl := UInt64.toNat_lt limit
+    have h6 : (s.2.1 + ix.entries[s.2.2.toNat]!.size).toNat = s.2.1.toNat + ix.entries[s.2.2.toNat]!.size.toNat := by
+      rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by omega)
+    refine ⟨_, rfl, ?_, trivial, hle, ?_, ?_⟩
+    · simp +zetaDelta [hs] at hv ⊢
+      omega
+    · show (s.2.1 + ix.entries[s.2.2.toNat]!.size).toNat = totalTo ix.entries (s.2.2 + 1).toNat
+      rw [hs, totalTo, h6, h2]
+    · show s.2.1 + ix.entries[s.2.2.toNat]!.size ≤ limit
+      exact UInt64.le_iff_toNat_le.mpr (by omega)
+  case vc5 =>
+    rename_i s _ _ _ i hi hinv
+    obtain ⟨-, -, h1, h2, h3⟩ := hinv
+    have hi' : ix.n ≤ s.2.2 := by simpa +zetaDelta using hi
+    rw [UInt64.le_antisymm h1 hi'] at h2
+    exact .inl ⟨trivial, h2 ▸ UInt64.le_iff_toNat_le.mp h3⟩
+  case vc6 => exact ⟨trivial, by simp [UInt64.le_iff_toNat_le], rfl, by simp [UInt64.le_iff_toNat_le]⟩
+  case vc7 =>
+    rename_i hx hinv
+    rcases hinv with ⟨h1, -⟩ | ⟨h1, h2⟩ <;> rw [h1] at hx
+    · cases hx
+    · cases hx; exact (decide_eq_false h2).symm
+  case vc8 =>
+    rename_i hx hinv
+    rcases hinv with ⟨-, h2⟩ | ⟨h1, -⟩
+    · exact (decide_eq_true h2).symm
+    · rw [h1] at hx; cases hx
+
+theorem totalTo_total (ix : storage_index) (hw : ix.Wf) : totalTo ix.entries ix.n.toNat = total ix.ents := by
+  have h : ∀ k, k ≤ ix.entries.size → totalTo ix.entries k = total (ix.entries.toList.take k) := by
+    intro k
+    induction k with
+    | zero => intro _; rfl
+    | succ k ih => intro hk; rw [totalTo, take_next _ _ hk, total_append, ih (by omega)]; simp
+  exact h _ hw
+
+theorem index_fits_iff (ix : storage_index) (hw : ix.Wf) (limit : uint64_t) :
+    index_fits ix limit = true ↔ total ix.ents ≤ limit.toNat := by
+  rw [index_fits_to, decide_eq_true_iff, totalTo_total ix hw]

@@ -27,18 +27,6 @@ theorem last_use_lt (limit : uint64_t) (events : S) (n : uint64_t) (a b : index_
       used_after limit events a n.toNat < used_after limit events b n.toNat := by
   rw [UInt64.lt_iff_toNat_lt, index_last_use_eq, index_last_use_eq]
 
-theorem room {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : n.toNat + 1 < 2 ^ 64 := by
-  have h1 := UInt64.toNat_lt n
-  have h2 : n.toNat ≠ 18446744073709551615 := fun h => hn (UInt64.toNat_inj.mp h)
-  omega
-
-theorem next_toNat {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : (n + 1).toNat = n.toNat + 1 := by
-  have h1 := UInt64.toNat_lt n
-  have h2 : n.toNat ≠ 18446744073709551615 := fun h => hn (UInt64.toNat_inj.mp h)
-  rw [UInt64.toNat_add]
-  simp
-  omega
-
 theorem run_next (ix : storage_index) (events : S) {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) :
     (index_run ix events (n + 1)).2 =
       (index_apply (index_run ix events n).2 (CArray.get events n.toNat)).2 := by
@@ -50,75 +38,11 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
     (h : (∃ e ∈ ix'.ents, e.key = key) ↔ ∃ e ∈ ix.ents, e.key = key) : index_has ix' key = index_has ix key := by
   rw [Bool.eq_iff_iff, index_has_iff _ _ hw, index_has_iff _ _ hw', h]
 
-/-- The next entry of a loop over them fits the limit too. -/
-theorem next_total {limit : UInt64} {k last start} {ix : storage_index} (h : Held limit k last start ix) {i : UInt64}
-    (hi : i < ix.n) :
-    total (ix.entries.toList.take i.toNat) + ix.entries[i.toNat]!.size.toNat ≤ limit.toNat := by
-  have h1 := ix.next h.wf hi
-  have h2 : ix.entries.toList.take (i.toNat + 1) = ix.ents.take (i.toNat + 1) := by
-    have := UInt64.lt_iff_toNat_lt.mp hi
-    rw [storage_index.ents, List.take_take, Nat.min_eq_left (by omega)]
-  have h3 : total (ix.ents.take (i.toNat + 1)) + total (ix.ents.drop (i.toNat + 1)) = total ix.ents := by
-    rw [← total_append, List.take_append_drop]
-  have h4 := h.bytes
-  rw [← h2, h1, total_append] at h3
-  simp only [total_cons, total_nil] at h3
-  omega
-
 #property prop_memory_stays_within_the_limit by
   intro limit S _ events n
-  have held := after limit events n
-  generalize h : prop_memory_stays_within_the_limit limit events n = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up ((index_run (index_new limit) events n).2.n.toNat - s.2.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.2 ≤ (index_run (index_new limit) events n).2.n ∧
-        s.2.1 = sizes ((index_run (index_new limit) events n).2.entries.toList.take s.2.2.toNat)⌝
-    | .inr s => ⌜s.1 = none ∧ s.2.1 = sizes (index_run (index_new limit) events n).2.ents⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 =>
-    rename_i s _ _ _ i hi _ _ hc hinv
-    exfalso
-    revert held hinv hi hc
-    simp +zetaDelta only [decide_eq_true_eq]
-    generalize (index_run (index_new limit) events n).2 = ix
-    intro held hi hc hinv
-    obtain ⟨-, -, h2, h3⟩ := hinv
-    have h1 := next_total held hi
-    have h4 := sizes_total (limit := limit) (es := ix.entries.toList.take s.2.2.toNat) (by omega)
-    rw [← h3] at h4
-    have h5 := UInt64.lt_iff_toNat_lt.mp hc
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))] at h5
-    have h6 : ix.entries[s.2.2.toNat]!.size.toNat ≤ limit.toNat - s.2.1.toNat := by omega
-    exact absurd h5 (Nat.not_lt.mpr h6)
-  case vc2 =>
-    rename_i s _ _ _ i hi _ _ _ hinv
-    obtain ⟨hv, -, h2, h3⟩ := hinv
-    have hi' : s.2.2 < (index_run (index_new limit) events n).2.n := by simpa +zetaDelta using hi
-    obtain ⟨hs, hle⟩ := succ_u64 hi'
-    have := UInt64.lt_iff_toNat_lt.mp hi'
-    refine ⟨_, rfl, ?_, trivial, hle, ?_⟩
-    · simp +zetaDelta [hs] at hv ⊢
-      omega
-    · show s.2.1 + _ = sizes (List.take (s.2.2 + 1).toNat _)
-      rw [hs, storage_index.next _ held.wf hi', sizes_append, h3]
-      rfl
-  case vc5 =>
-    rename_i s _ _ _ i hi hinv
-    obtain ⟨-, -, h2, h3⟩ := hinv
-    have hi' : (index_run (index_new limit) events n).2.n ≤ s.2.2 := by simpa +zetaDelta using hi
-    rw [UInt64.le_antisymm h2 hi'] at h3
-    exact ⟨trivial, h3⟩
-  case vc6 => exact ⟨trivial, by simp [UInt64.le_iff_toNat_le], by simp [sizes]⟩
-  case vc7 =>
-    rename_i hx hinv
-    simp [hinv.1] at hx
-  case vc8 =>
-    rename_i hx hinv
-    rw [hinv.2]
-    exact beq_iff_eq.mpr (index_bytes_eq _ held.wf)
+  have h := after limit events n
+  simp only [prop_memory_stays_within_the_limit]
+  exact (index_fits_iff _ h.wf limit).mpr h.bytes
 
 #property prop_each_key_has_one_entry by
   intro limit S _ events n i j

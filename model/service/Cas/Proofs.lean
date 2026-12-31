@@ -457,7 +457,7 @@ theorem Read_eq (cas : blob_map) (q : ReadRequest) (out : ReadResponse) :
         unfold stored at hs
         by_cases h : q.resource = digest_of empty_blob
         · simpa [digest_matches_eq, ← h] using hs
-        · simp only [h, if_false] at hs
+        · simp only [h, ite_false] at hs
           simp [digest_matches_eq, h, blob_map_get, hs]
       by_cases h1 : q.read_offset < 0
       · simp [Read, hl, cas_has_eq, hs, h1, int64_zero]
@@ -918,59 +918,14 @@ theorem cas_events_evict_iff {S : Type} [CArray S cas_event] (events : S) (n : u
     (d : Digest) : cas_events_evict events n d = true ↔ ∃ i : uint32_t, i < n ∧
       (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT ∧
         (CArray.getU events (UInt32.toUSize i)).evicted = d := by
-  generalize h : cas_events_evict events n d = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (n.toNat - s.2.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = events ∧ ∀ i : uint32_t, i < s.2.2 →
-        (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT →
-        (CArray.getU events (UInt32.toUSize i)).evicted ≠ d⌝
-    | .inr s => ⌜(s.1 = some true ∧ ∃ i : uint32_t, i < n ∧
-        (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT ∧
-        (CArray.getU events (UInt32.toUSize i)).evicted = d) ∨ (s.1 = none ∧ ∀ i : uint32_t, i < n →
-        (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT →
-        (CArray.getU events (UInt32.toUSize i)).evicted ≠ d)⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 =>
-    rename_i s _ _ _ i hi _ _ _ _ hk he hinv
-    simp +zetaDelta only [decide_eq_true_eq] at hi
-    refine .inl ⟨trivial, i, hi, ?_⟩
-    rw [← hinv.2.2.1]
-    exact ⟨by simpa +zetaDelta using hk, by simpa +zetaDelta [digest_equal_eq] using he⟩
-  case vc2 | vc4 =>
-    rename_i s _ _ _ i hi _ _ _ _ hc hne hinv
-    simp +zetaDelta only [decide_eq_true_eq] at hi
-    have hi' := UInt32.lt_iff_toNat_lt.mp hi
-    obtain ⟨hsum, -⟩ := succ_u32 hi
-    refine ⟨_, rfl, ?_, trivial, hinv.2.2.1, fun j hj hk => ?_⟩
-    · have := hinv.1
-      simp +zetaDelta [hsum] at this ⊢
-      omega
-    · rcases lt_succ_u32 hi hj with h | h
-      · exact hinv.2.2.2 j h hk
-      · subst h
-        rw [← hinv.2.2.1] at hk ⊢
-        first
-        | simpa +zetaDelta [digest_equal_eq] using hne
-        | exact absurd hk (by simpa +zetaDelta using hc)
-  case vc7 =>
-    rename_i hge hinv
-    refine .inr ⟨trivial, fun j hj => hinv.2.2.2 j ?_⟩
-    simp +zetaDelta only [decide_eq_true_eq, UInt32.not_lt] at hge
-    exact UInt32.lt_of_lt_of_le hj hge
-  case vc8 => exact ⟨trivial, trivial, fun j hj => absurd hj (by simp)⟩
-  case vc9 =>
-    rename_i x hx hinv
-    rcases hinv with ⟨h1, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at hx
-    · simp only [← Option.some.inj hx, true_iff]; exact h2
-    · simp at hx
-  case vc10 =>
-    rename_i hx hinv
-    rcases hinv with ⟨h1, -⟩ | ⟨-, h2⟩
-    · simp [h1] at hx
-    · simpa using h2
+  unfold cas_events_evict
+  refine (Bool.eq_iff_iff.mp (search_loop events n (fun events i => (CArray.getU events (UInt32.toUSize i)).kind ==
+    CAS_EVICT && digest_equal (CArray.getU events (UInt32.toUSize i)).evicted d) true (fun s => ?_)
+    fun s => ?_)).trans ?_
+  · by_cases hi : s.2.2 < n <;> by_cases h : (CArray.getU s.2.1 (UInt32.toUSize s.2.2)).kind = CAS_EVICT <;>
+      cases hd : digest_equal (CArray.getU s.2.1 (UInt32.toUSize s.2.2)).evicted d <;> simp [searching, hi, h, hd]
+  · cases s.1 <;> rfl
+  · simp [digest_equal_eq]
 
 theorem cas_events_evict_eq_false {S : Type} [CArray S cas_event] (events : S) (n : uint32_t)
     (d : Digest) (h : cas_events_evict events n d = false) (i : uint32_t) (hi : i < n)
@@ -1168,4 +1123,4 @@ theorem blob_equal_append {a b : blob} (c : blob) (h : blob_equal a b = true) :
   rw [f2 i hi, g2 i (hs ▸ hi)]
   by_cases ha : i < a.size
   · simp [ha, hs ▸ ha, hd i ha]
-  · simp [ha, hs ▸ ha, hs]
+  · simp [show ¬ i < b.size from hs ▸ ha, ha, hs]

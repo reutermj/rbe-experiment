@@ -25,3 +25,18 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Server",
+    src = "Server.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.storage.Server",
+    public_deps = [
+        ":History",
+        "//model/service/Cas:History",
+        "//model/service:ActionCache",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -19,14 +19,15 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
   releases the source was read. The `onboard-bazel-version` skill adds one.
 - `server/`: what we require of the server ourselves, as properties: what REAPI only says it SHOULD do, our
-  picks where it leaves them to us, what we do not support, and what is evicted.
+  picks where it leaves them to us, what we do not support, what is evicted, and which calls count as uses.
 - `grpc/`: the numbers of gRPC's status codes.
 - `Helpers.lean` files, below these: what the helpers mean that the properties are written with.
 - `protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
 - `model/wire/`: decoding and encoding messages.
 - `model/service/`: the executable model of what clients see, one logical server.
 - `model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot
-  see it, and `model/service/` lets a server evict anything.
+  see it, and `model/service/` lets a server evict anything. `Server.lean` has both: the calls, on a store
+  with a limit.
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server.
 - SHA-256 is [cslib-frontier](https://github.com/cslib-community/cslib-frontier)'s spec of it.
   `model/service/Sha256.lean` only converts to and from the C types.

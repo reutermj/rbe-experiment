@@ -52,3 +52,13 @@ uint64_t index_size(const storage_index ix, index_key key) {
   }
   return 0;
 }
+
+-- Whether all entries together take at most `limit` bytes.
+bool index_fits(const storage_index ix, uint64_t limit) {
+  uint64_t bytes = 0;
+  for (uint64_t i = 0; i < ix.n; i += 1) {
+    if (ix.entries[i].size > limit - bytes) return false;
+    bytes += ix.entries[i].size;
+  }
+  return true;
+}
