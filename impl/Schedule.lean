@@ -9,7 +9,7 @@ The oldest action that fits somewhere starts first. So small ones may overtake a
 `MAX_OVERTAKEN` of them started on workers that could run it, it holds devices that do for it, on one worker.
 Younger ones no longer get these, and may still have all others. So what it waits for only becomes less: it
 starts once all that it holds are free, or before that if it fits elsewhere. It holds others instead only if
-fewer of those are busy.
+fewer of those are busy. With `MAX_HOLDS` older ones that hold devices, it holds none until one of these starts.
 
 Actions that ask for the same are in one line: if the first one does not fit, then none of them does. So a
 queue of thousands takes as long to look through as it has different requests. -/

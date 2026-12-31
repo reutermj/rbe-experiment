@@ -2102,12 +2102,14 @@ theorem holds_often (events : List Event) {action : Nat} {request : device_reque
   have h1 := (after_good events).lines l hl
   exact h1.keeps_iff.mp (h1.often hold hk)
 
+theorem some_hold : 0 < MAX_HOLDS := by decide
+
 theorem holds_fit (events : List Event) {action : Nat} {hold : Hold} (h : (after events).holds action hold) :
     ∃ request, (after events).waits action request ∧ ∃ w ∈ (after events).queue.workers, w.id = hold.worker ∧
-      placement_ok w.shape (allFree w.shape) request hold.gets = true := by
+      couldRun w.shape request = true ∧ placement_ok w.shape (allFree w.shape) request hold.gets = true := by
   obtain ⟨l, hl, rfl, hk⟩ := h
   obtain ⟨w, hw, e, h1⟩ := ((after_good events).lines l hl).fits hold hk
-  exact ⟨_, ⟨l, hl, first_mem l, rfl⟩, w, hw, e, h1.2⟩
+  exact ⟨_, ⟨l, hl, first_mem l, rfl⟩, w, hw, e, h1⟩
 
 theorem held_is_not_given (events : List Event) {action : Nat} {request : device_request} {hold : Hold}
     (h : (after (events ++ [.start])).holds action hold) (hw : (after (events ++ [.start])).waits action request)

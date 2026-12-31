@@ -638,8 +638,9 @@ theorem no_action_is_forgotten (events : List Event) : ∀ p ∈ (after events).
 
 /-! Small actions would keep a large one waiting for ever if they took each device that becomes
 free. So an action that was overtaken `MAX_OVERTAKEN` times holds devices on one worker, which
-younger ones do not get. They still get all others, and may go on to overtake it with these.
-`Schedule.Hold` has the worker and the devices, and `busy` says how many of these some action has.
+younger ones do not get, unless `MAX_HOLDS` older ones hold some already. Younger ones still get
+all others, and may go on to overtake it with these. `Schedule.Hold` has the worker and the devices,
+and `busy` says how many of these some action has.
 
 No action that some worker could run waits for ever, if each that runs ends some time and workers
 are not lost all the time. That is not a theorem here, but follows from those up to
@@ -653,11 +654,14 @@ are not lost all the time. That is not a theorem here, but follows from those up
   forth.
 - With none busy, it starts. Then another is the oldest.
 
-If the worker is lost, then the action holds others at the next `start`.
+If the worker is lost, then the action starts elsewhere or holds others with the next `start`, if
+some worker could still run it. If one joins that could run an older action, then that is the oldest
+now. But only so many are older.
 
 Not proved: that what is held has the fewest busy devices that there could be, which it often has
-not, as we look at few workers. That has tests. And two actions may hold the same devices, if we
-find no others for the younger one. Then the older one gets them first. -/
+not, as we look at few workers. That has tests. And two actions may hold the same devices: if we
+find no others for the younger one, or if the older one comes to hold them later. Then the older one
+gets them first. -/
 
 /-- An action waits, though there are devices that do for it on a worker, only if some of these are
 held for an older one. -/
@@ -696,12 +700,16 @@ theorem only_what_is_overtaken_often_holds_devices (events : List Event) (action
       fun s => action < s.action && couldRun s.worker.shape request :=
   holds_often events h hw
 
+/-- `MAX_HOLDS` older ones that hold devices, as above, are at least one. -/
+theorem some_may_hold_devices : 0 < MAX_HOLDS := some_hold
+
 /-- What an action holds would do for it, if it were free. The action waits, and the worker is
 there. -/
 theorem what_is_held_does (events : List Event) (action : Nat) (hold : Hold)
     (h : (after events).holds action hold) :
     ∃ request, (after events).waits action request ∧
       ∃ w ∈ (after events).queue.workers, w.id = hold.worker ∧
+        couldRun w.shape request = true ∧
         placement_ok w.shape (allFree w.shape) request hold.gets = true :=
   holds_fit events h
 
