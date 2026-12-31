@@ -3,6 +3,9 @@ module
 public import asm.Sha256.Proofs
 public import impl.ActionCache.Proofs
 public import impl.Inputs.Proofs
+public import impl.Nodes.Proofs
+public import impl.Combine.Proofs
+public import impl.Pool.Group.Proofs
 public import impl.Outputs.Proofs
 public import impl.Placement.Model.Proofs
 public import impl.Pool.Proofs
@@ -825,6 +828,286 @@ theorem free_devices_are_nobodys (events : List Event) (w : Worker)
     w.free[d]! = true ↔
       ¬∃ r ∈ (after events).running, r.worker.id = w.id ∧ r.gets[d]! ≠ 0 :=
   free_iff_nobodys events hw hd
+
+/-! ## Machines for an action that runs on several
+
+An action may ask for several machines, each of which it has to itself, and that they are in one
+place of a type: `nodes` and `nodes-within` in Bazel's `exec_properties`. `impl.Nodes` says which
+machines it is to have: `State.grant` gives machines to those that wait, the oldest first. The
+machines are taken for the devices of one large worker, whose groups are the places that the
+machines say they are in, and so `server.Placement` says which ones do.
+
+Not proved:
+
+- That `impl.Pool` asks for the action on each of its machines with all of that machine's devices,
+  so that nothing else runs there, as the last sections say of any devices. That has tests, also
+  with Bazel. When it begins and stops, and what it ends with, is in the next two sections.
+- That `Nodes.shapeOf` has the places as the machines say them, and is a valid shape, and that
+  `Nodes.requestOf` asks for as many machines as the action does, in a place of that type.
+- That an action which has its machines begins some time. On each machine it waits like any that
+  asks for all devices, behind those that waited there before, and the claims of the last section
+  are about that. But while it waits for one machine it has the others, with nothing running there.
+  If eight older actions hold devices of such machines, and the last machine always has something
+  to do, then nothing moves until whoever asked leaves.
+- What comes of many steps: these theorems are about one, and that no two machines have one name is
+  said of each step alone.
+- That the machines it gets have little else to do. They are the first that do. -/
+
+section Nodes
+
+open Nodes
+
+/-- The machines that an action gets do for what it asks, of those that are `free`. `named` are the
+names of those that `gets` has, and they are different ones. -/
+theorem machines_do (nodes : List Node) (free : Node → Bool) (g : Gang) (names : List String)
+    (unlike : (nodes.map (·.name)).Nodup) (h : find nodes free g = some names) :
+    names.Nodup ∧
+    ∃ gets, placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+        (requestOf (nodes.map (·.location)) g.count g.within) gets = true ∧
+      names = named nodes gets :=
+  ⟨find_nodup unlike h, find_gives h⟩
+
+/-- It gets none only if none do. -/
+theorem machines_are_found (nodes : List Node) (free : Node → Bool) (g : Gang)
+    (hs : shape_valid (shapeOf (nodes.map (·.location))) = true)
+    (hr : request_valid (requestOf (nodes.map (·.location)) g.count g.within) = true)
+    (asks : g.count ≠ 0) (few : g.count ≤ nodes.length) (h : find nodes free g = none)
+    (gets : Array UInt32) :
+    placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+      (requestOf (nodes.map (·.location)) g.count g.within) gets = false :=
+  find_none hs hr asks few h gets
+
+/-- What an action is given is what was found for it: for one that waited, among the machines that
+are there, of which some may have just been given to older ones. With `machines_do`, these do for
+what it asks. -/
+theorem machines_given_are_those_found (s : State) : ∀ p ∈ s.grant.1, ∃ g ∈ s.waiting,
+    g.id = p.1 ∧ ∃ before : List Node, before.map (·.name) = s.nodes.map (·.name) ∧
+      before.map (·.location) = s.nodes.map (·.location) ∧
+      find before (·.gang.isNone) g = some p.2 :=
+  grant_found s
+
+/-- No machine is given to two actions. What is given was nobody's, and is that action's then. No
+two actions are given a machine of one name at once. And who had a machine before has it still. -/
+theorem no_machine_is_given_twice (s : State) (few : s.nodes.length ≤ maxNodes)
+    (unlike : (s.nodes.map (·.name)).Nodup) :
+    (∀ p ∈ s.grant.1, ∀ name ∈ p.2, ∃ n ∈ s.nodes, n.name = name ∧ n.gang = none) ∧
+    (∀ p ∈ s.grant.1, ∀ m ∈ s.grant.2.nodes, m.name ∈ p.2 → m.gang = some p.1) ∧
+    s.grant.1.Pairwise (fun a b => ∀ name ∈ a.2, name ∉ b.2) ∧
+    ∀ (i : Nat) (n m : Node), s.nodes[i]? = some n → s.grant.2.nodes[i]? = some m →
+      n.gang.isSome → m = n :=
+  have h := grant_right s few unlike
+  ⟨h.unused, h.taken, h.apart, h.kept⟩
+
+/-- No two machines have one name: one that comes with a name that is there is refused, and the
+names stay as they are when machines are given, and given back. -/
+theorem machines_have_names_of_their_own (s : State) (unlike : (s.nodes.map (·.name)).Nodup) :
+    (∀ name location gang after, s.join name location gang = .ok after →
+      (after.nodes.map (·.name)).Nodup) ∧
+    (s.nodes.length ≤ maxNodes → s.grant.2.nodes.map (·.name) = s.nodes.map (·.name)) ∧
+    ∀ id, (s.release id).nodes.map (·.name) = s.nodes.map (·.name) :=
+  ⟨fun _ _ _ _ h => join_unlike h unlike, fun few => (grant_right s few unlike).names,
+    fun id => (release_right s id).1⟩
+
+/-- The oldest goes first, and none overtakes. An action still waits, though it could have machines
+if no other had any, only if there are none for `first` among those that are free: that is itself,
+or an older one that could have machines too. No action that came after `first` is given any. One
+that can never run is thus in nobody's way. -/
+theorem machines_go_to_the_oldest (s : State) (g : Gang) (waits : g ∈ s.grant.2.waiting)
+    (could : s.could g = true) :
+    ∃ older first younger, s.waiting = older ++ first :: younger ∧ g ∈ first :: younger ∧
+      s.could first = true ∧ find s.grant.2.nodes (·.gang.isNone) first = none ∧
+      (∀ p ∈ s.grant.1, ∃ o ∈ older, o.id = p.1) ∧
+      ∃ before, s.grant.2.waiting = before ++ first :: younger :=
+  grant_order s g waits could
+
+/-- Whoever waits is given machines, or still waits. And one that comes is the last of those that
+wait, so that their order is the order in which they came. -/
+theorem none_that_waits_is_forgotten (s : State) :
+    (∀ g ∈ s.waiting, g ∈ s.grant.2.waiting ∨ ∃ p ∈ s.grant.1, p.1 = g.id) ∧
+    ∀ count within, (s.arrive count within).2.waiting =
+      s.waiting ++ [{ id := (s.arrive count within).1, count, within }] :=
+  ⟨grant_keeps s, fun count within => (arrive_last s count within).1⟩
+
+/-- An action that is done has no machine any more, and the others have theirs. -/
+theorem done_gives_machines_back (s : State) (id : Nat) :
+    (∀ n ∈ (s.release id).nodes, n.gang ≠ some id) ∧
+    ∀ (i : Nat) (n : Node), s.nodes[i]? = some n → n.gang ≠ some id →
+      (s.release id).nodes[i]? = some n :=
+  (release_right s id).2
+
+end Nodes
+
+/-! ## One action on its machines
+
+Once an action has machines, it is one action for each of them to the queue of the platform, and
+`impl.Pool.Group` says what follows from what happens to these. `Group.after count events` is the
+state after any events, and all effects that they had: a machine has the action and is `ready`, a
+machine has `said` what came of it, one is `lost`, or whoever asked has `left`. Ranks are the
+numbers of the machines, below `count`.
+
+The theorems about `after` say what never goes wrong, whatever happens. Those about `step` say what
+one event does, from any state: what it leaves in the state, when that has it begin, what the answer
+is, and just when it is called off.
+
+Not proved:
+
+- That `impl.Pool` takes each step with a lock and does what the effects say. They are done after
+  the lock is given back, so those of two steps may come in either order.
+- That the events are true: that `count` is the number of machines it was given, that a machine is
+  `ready` when a line of its worker has the action, that `lost` comes for each machine that goes,
+  and that what a machine `said` is what came of the action there. It `failed` also if it never got
+  to run, such as for a missing blob.
+- That a machine which is told to begin runs the action, and one that is told to stop ends it; and
+  that each machine says something in the end, without which there is no answer.
+
+That has tests, also with Bazel. Few of them are about what happens once it has begun. -/
+
+section Group
+
+open Pool Pool.Group
+
+/-- It is told to begin, or not to, at most once. It begins only when each machine has it: as many
+as it has machines, each another one, and each has said that it is ready. -/
+theorem begins_on_all_machines_or_none (count : Nat) (events : List Group.Event) :
+    (begun (Group.after count events).2).length ≤ 1 ∧
+    (true ∈ begun (Group.after count events).2 →
+      (Group.after count events).1.ready.Nodup ∧ (Group.after count events).1.ready.length = count ∧
+      ∀ rank ∈ (Group.after count events).1.ready, rank < count ∧ .ready rank ∈ events) :=
+  begins_together count events
+
+/-- It has at most one answer, and has it just when every machine has said something: so nothing of
+it runs any more then, and it does not wait for ever once they have. -/
+theorem answered_once_all_machines_are_done (count : Nat) (events : List Group.Event)
+    (any : events ≠ []) :
+    (answers (Group.after count events).2).length ≤ 1 ∧
+    (answers (Group.after count events).2 ≠ [] ↔
+      ∀ rank < count, ∃ what, .said rank what ∈ events) :=
+  answers_once count events any
+
+/-- What an event leaves in the state, which the theorems below are about: no more and no less than
+it says. That a machine went, or whoever asked left, is known from then on. A machine is ready from
+when it says so, if nothing is decided yet, and no other becomes ready. What a machine says first is
+added, and nothing else. And it has begun just if it had, or is told to now, and likewise for that
+it does not begin. When `stop` and `withdraw` are told is said below, and that there is one answer
+above. -/
+theorem events_are_what_the_state_knows (s : Group.State) (e : Group.Event) :
+    ((s.step e).1.lost = true ↔ s.lost = true ∨ e = .lost) ∧
+    ((s.step e).1.left = true ↔ s.left = true ∨ e = .left) ∧
+    ((s.step e).1.ready = s.ready ∨ ∃ rank, e = .ready rank ∧ s.began = none ∧ rank < s.count ∧
+      rank ∉ s.ready ∧ (s.step e).1.ready = rank :: s.ready) ∧
+    (∀ rank, e = .ready rank → s.began = none → rank < s.count → rank ∉ s.ready →
+      (s.step e).1.ready = rank :: s.ready) ∧
+    ((s.step e).1.said = s.said ∨ ∃ rank what, e = .said rank what ∧ rank < s.count ∧
+      s.said.any (·.1 == rank) = false ∧ (s.step e).1.said = (rank, what) :: s.said) ∧
+    ((s.step e).1.began = some true ↔ s.began = some true ∨ .begin true ∈ (s.step e).2) ∧
+    ((s.step e).1.began = some false ↔ s.began = some false ∨ .begin false ∈ (s.step e).2) :=
+  records s e
+
+/-- It begins just when the last machine has it and nothing was decided before: so it does begin
+once all have it. -/
+theorem begins_once_all_machines_have_it (s : Group.State) (e : Group.Event) :
+    .begin true ∈ (s.step e).2 ↔ ∃ rank, e = .ready rank ∧ s.began = none ∧ rank < s.count ∧
+      rank ∉ s.ready ∧ s.ready.length + 1 = s.count :=
+  begin_when s e
+
+/-- It is answered just when the last machine has said something, with what `verdict` says then. -/
+theorem answered_with_the_verdict (s : Group.State) (e : Group.Event) (f : Final) :
+    .answer f ∈ (s.step e).2 ↔
+      s.final = none ∧ (s.take e).1.allSaid = true ∧ f = (s.take e).1.verdict :=
+  answer_when s e f
+
+/-- The answer is what the machines made of it just if it began, no machine went away, and none
+said that it did not run there. It is that nobody wants it just if it had not begun when whoever
+asked left. Else it is that the client may ask again. -/
+theorem what_the_verdict_is (s : Group.State) :
+    (s.verdict = .all ↔ s.began = some true ∧ s.lost = false ∧ ∀ p ∈ s.said, p.2 ≠ .unwanted) ∧
+    (s.verdict = .nobody ↔ s.began ≠ some true ∧ s.left = true) :=
+  verdict_right s
+
+/-- Just when it is called off. It is told not to begin if nothing was decided yet, and a machine
+went away, whoever asked left, or a machine says something already, which can only be that it will
+not run there. It is told to stop, once, for the same, or if a machine says anything but that it
+succeeded. And it is taken back from where it waits, once, for the same as it is told not to begin,
+also if it has been by then. Never else. -/
+theorem called_off_just_for_a_reason (s : Group.State) (e : Group.Event) :
+    (.begin false ∈ (s.step e).2 ↔
+      s.began = none ∧ (e = .lost ∨ e = .left ∨ First s e fun _ => True)) ∧
+    (.stop ∈ (s.step e).2 ↔ s.stopping = false ∧
+      (e = .lost ∨ e = .left ∨ First s e fun what => s.began ≠ some true ∨ what ≠ .succeeded)) ∧
+    (.withdraw ∈ (s.step e).2 ↔ s.withdrawn = false ∧
+      (e = .lost ∨ e = .left ∨ First s e fun _ => s.began ≠ some true)) :=
+  called_off_when s e
+
+/-- What a machine says first is what is known of it. Once the action has begun, anything but that
+it succeeded has the others stop, unless they were told to before. -/
+theorem a_failure_stops_the_others (s : Group.State) (rank : Nat) (what : Said)
+    (known : rank < s.count) (first : s.said.any (·.1 == rank) = false) :
+    (rank, what) ∈ (s.step (.said rank what)).1.said ∧
+      (s.began = some true → what ≠ .succeeded → s.stopping = false →
+        .stop ∈ (s.step (.said rank what)).2) :=
+  failed_stops s rank what known first
+
+/-- Its answer is what the machines made of it only if it began, on all of them, and ran to an end
+on each. -/
+theorem result_only_if_it_ran_on_all (count : Nat) (events : List Group.Event)
+    (h : Final.all ∈ answers (Group.after count events).2) :
+    true ∈ begun (Group.after count events).2 ∧
+      ∀ rank < count, .said rank .succeeded ∈ events ∨ .said rank .failed ∈ events :=
+  answer_right count events h
+
+/-- Once it has begun, it was told to stop if anything is known of a machine but that it succeeded
+there. If a machine goes, or whoever asked leaves, then it is told to stop, is taken back from where
+it waits, and has begun or is told not to. -/
+theorem stopped_when_it_cannot_go_on (count : Nat) (events : List Group.Event) :
+    (true ∈ begun (Group.after count events).2 →
+      (∃ p ∈ (Group.after count events).1.said, p.2 ≠ .succeeded) →
+      .stop ∈ (Group.after count events).2) ∧
+    ((.lost ∈ events ∨ .left ∈ events) → (begun (Group.after count events).2).length = 1 ∧
+      .stop ∈ (Group.after count events).2 ∧ .withdraw ∈ (Group.after count events).2) :=
+  stops_right count events
+
+end Group
+
+/-! ## What an action on several machines ended with
+
+`impl.Combine.Rules` says what the action ended with, from how it ended on each machine. An `Ended`
+`succeeded` or `failed` with an exit code, was `stopped`, or `broke`: something else kept it from
+an exit code, such as a timeout.
+
+Not proved: that `impl.Combine` reads this from the results of the machines, and that the logs and
+what a test left are those of all machines. That has tests, also with Bazel. -/
+
+section Combine
+
+open Combine
+
+/-- It succeeded just if it did on every machine. So nothing else is cached. -/
+theorem succeeds_only_on_all_machines (all : List Ended) :
+    verdict all = .exited 0 ↔ ∀ e ∈ all, e.succeeded = true :=
+  succeeded_iff all
+
+/-- If it ends with the status of a machine, that is no success. That it was stopped is the status
+only if all others succeeded or were stopped too: what a machine failed with by itself is not hidden
+by another that was stopped for it. Any other status is that of the first machine that has one. -/
+theorem a_status_is_a_machines_own (all : List Ended) (machine : Nat)
+    (h : verdict all = .status machine) :
+    ∃ e, all[machine]? = some e ∧ e.status ≠ RPC_OK ∧
+      (e.stopped = true → ∀ x ∈ all, x.succeeded = true ∨ x.stopped = true) ∧
+      (e.stopped = false →
+        ∀ (i : Nat) (x : Ended), i < machine → all[i]? = some x → x.broke = false) :=
+  status_right all machine h
+
+/-- If it ends with an exit code, then nothing kept it from one on any machine. One that is not 0
+is that of the first machine on which it failed. -/
+theorem an_exit_code_is_a_machines_own (all : List Ended) (code : UInt32)
+    (h : verdict all = .exited code) :
+    (∀ e ∈ all, e.broke = false) ∧
+      (code ≠ 0 → ∃ (machine : Nat) (e : Ended), all[machine]? = some e ∧ e.failed = true ∧
+        e.exit = code ∧
+        ∀ (i : Nat) (x : Ended), i < machine → all[i]? = some x → x.failed = false) :=
+  exited_right all code h
+
+end Combine
 
 /-! ## Actions and workers
 

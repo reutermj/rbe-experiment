@@ -154,6 +154,36 @@ others. It starts once what it holds is free, or before that if it fits elsewher
 breaks up no board or pair that is all free, if we find one.
 [impl/Platform.lean](impl/Platform.lean) has the syntax.
 
+An action may also run on several machines at once, each of which it has to itself. A worker that takes part says what
+it is called, and where it is, the largest place first:
+
+```sh
+bazel-bin/impl/rbe worker ... --node=n7 --address=n7.cluster --location=spine1/leaf3/ultra2
+```
+
+```python
+exec_properties = {
+    "nodes": "4",             # four machines, which run nothing else meanwhile
+    "nodes-within": "ultra",  # all in one ultraserver: a place is of the type that its name is without the digits
+}
+```
+
+- The same command runs on each machine. It finds `RBE_NODE_RANK`, from 0 on, `RBE_NODE_COUNT`, in `RBE_NODES` the
+  addresses of all its machines, in that order, and in `RBE_NODE` the name of its own.
+- To Bazel it is one action. It succeeds if it does on every machine. What the machines wrote is all there, each below a
+  line that says which machine it is, and what a test left in `TEST_UNDECLARED_OUTPUTS_DIR` is in `machine0`,
+  `machine1` and so on. All other outputs are those of the first machine.
+- Once it fails on one machine, it is stopped on the others. If a machine goes away, the action fails as `UNAVAILABLE`,
+  so that Bazel asks again.
+- Such actions get machines in the order they came, and none overtakes another, but for one that fits nowhere at all,
+  which waits for machines to come. An action then waits until nothing else runs on its machines, like any that asks
+  for all devices of a worker: behind what waited there before, and then overtaken only so often. Machines that are
+  ready early wait for the others, with nothing to do.
+- It cannot ask for `devices` too. Up to 64 machines for one action, 400 on a platform, each in at most 8 places.
+- While no machine of a platform has a `--node`, such actions wait there.
+- A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
+  finds out. Until then it cannot come back under that name.
+
 **There is no sandbox.** A command runs as the user who started the server or the worker, and can read and
 change all that they can. As there is no authentication either, a server that runs actions listens on
 this machine alone, for workers too, and refuses any other address.

@@ -47,3 +47,12 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Group",
+    src = "Group.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Pool.Group",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+)

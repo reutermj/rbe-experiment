@@ -78,6 +78,7 @@ lean_module(
         ":Execution",
         ":Workers",
         ":ShardServer",
+        ":Combine",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -297,6 +298,9 @@ lean_module(
         "//impl/Pool:Proofs",
         "//impl/Inputs:Proofs",
         "//impl/Outputs:Proofs",
+        "//impl/Nodes:Proofs",
+        "//impl/Combine:Proofs",
+        "//impl/Pool/Group:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -422,6 +426,18 @@ lean_test(
 )
 
 lean_test(
+    name = "combine_test",
+    size = "small",
+    main = ":CombineTest",
+)
+
+lean_test(
+    name = "nodes_test",
+    size = "small",
+    main = ":NodesTest",
+)
+
+lean_test(
     name = "schedule_test",
     size = "small",
     main = ":ScheduleTest",
@@ -476,6 +492,8 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
         "//impl/Pool:Steps",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
+        ":Nodes",
+        "//impl/Pool:Group",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -613,4 +631,52 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
     ],
     visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Nodes",
+    src = "Nodes.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Nodes",
+    public_deps = [
+        ":Placement",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "NodesTest",
+    src = "NodesTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.NodesTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Nodes"],
+)
+
+lean_module(
+    name = "Combine",
+    src = "Combine.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Combine",
+    public_deps = [
+        ":Execution",
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/Combine:Rules",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "CombineTest",
+    src = "CombineTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.CombineTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Combine",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
 )

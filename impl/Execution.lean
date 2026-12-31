@@ -148,20 +148,23 @@ private def Log.start (pipe : IO.FS.Handle) : IO Log := do
 private inductive End where
   | exited (code : UInt32)
   | timedOut
+  /-- It was told to stop before its time was over. -/
+  | stopped
   | wroteTooMuch
   /-- It ended, but something that it left running goes on writing to its output. -/
   | neverQuiet
 
 /-- Waits for a process until `deadline`, in milliseconds. It looks after 1 ms, and then ever more
 rarely, so that it notices the end at most a tenth of the time or 10 ms late. -/
-private partial def waitUntil {cfg} (child : IO.Process.Child cfg) (logs : List Log) (start deadline : Nat) :
-    IO End := do
+private partial def waitUntil {cfg} (child : IO.Process.Child cfg) (logs : List Log) (start deadline : Nat)
+    (stopped : BaseIO Bool) : IO End := do
   if let some code ← child.tryWait then return .exited code
   let now ← IO.monoMsNow
   if now ≥ deadline then return .timedOut
+  if ← stopped then return .stopped
   if ← logs.anyM (·.tooLarge.get) then return .wroteTooMuch
   IO.sleep (min (min 10 (1 + (now - start) / 10)) (deadline - now)).toUInt32
-  waitUntil child logs start deadline
+  waitUntil child logs start deadline stopped
 
 /-- For how long nothing more may come from a process that has ended, in milliseconds, before we take what it
 wrote for complete. A process that left our group may still hold the pipe, for ever. -/
@@ -183,9 +186,9 @@ private partial def Log.finish (log : Log) (deadline size since : Nat) : IO (Opt
   IO.sleep 1
   if current == size then log.finish deadline size since else log.finish deadline current now
 
-/-- Runs a command to its end, or for at most `timeout` milliseconds. Then ends whatever it started
-and left running, unless that has left its process group. -/
-private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat) :
+/-- Runs a command to its end, or for at most `timeout` milliseconds, or until it is `stopped`, which is as if the
+time were over. Then ends whatever it started and left running, unless that has left its process group. -/
+private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat) (stopped : BaseIO Bool) :
     Try (End × ByteArray × ByteArray) := do
   let args := { args with stdin := .null, stdout := .piped, stderr := .piped, setsid := true }
   let child ← match ← (w.starting.atomically (IO.Process.spawn args) : IO _).toBaseIO with
@@ -194,7 +197,7 @@ private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat
   let start ← IO.monoMsNow
   let stdout ← Log.start child.stdout
   let stderr ← Log.start child.stderr
-  let ended : Except IO.Error End ← (waitUntil child [stdout, stderr] start (start + timeout)).toBaseIO
+  let ended : Except IO.Error End ← (waitUntil child [stdout, stderr] start (start + timeout) stopped).toBaseIO
   try child.kill catch _ => pure () -- which finds nobody, most of the time
   let now ← IO.monoMsNow
   let out ← stdout.finish (now + allOutput) 0 now
@@ -203,6 +206,7 @@ private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat
   match ended, out, err with
   | _, some out, some err => return (ended, out, err)
   | .timedOut, _, _ => return (.timedOut, out.getD .empty, err.getD .empty)
+  | .stopped, _, _ => return (.stopped, out.getD .empty, err.getD .empty)
   -- Also if it ended by itself: what is missing from its output must not look like success.
   | _, _, _ =>
     let tooMuch ← [stdout, stderr].anyM (·.tooLarge.get)
@@ -236,9 +240,11 @@ def isBelow (path : String) : Bool := path.isEmpty || (path.splitOn "/").all Mes
 private def defaults (tmp : System.FilePath) : Array (String × Option String) :=
   #[("PATH", some "/usr/local/bin:/usr/bin:/bin"), ("TMPDIR", some tmp.toString)]
 
-/-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. -/
+/-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. Whether it ran to
+its end, or its time was over, which is `false`; nothing if it was stopped. -/
 private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePath) (command : Messages.Command)
-    (inputs : Array Input) (timeout : Nat) (devices : String) : Try (Option Unit × Messages.Outputs) := do
+    (inputs : Array Input) (timeout : Nat) (devices : String) (more : Array (String × String))
+    (stopped : BaseIO Bool) : Try (Option Bool × Messages.Outputs) := do
   -- An action can do without, such as if someone removed what is kept.
   if let some shared := w.shared then discard <| shared.makeRoom.toBaseIO
   let root := directory / "root"
@@ -252,9 +258,10 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   if !(← cwd.isDir) then throw (RPC_INVALID_ARGUMENT, "the working directory is not among the inputs")
   for path in command.outputPaths do
     if let some parent := (cwd / path).parent then IO.FS.createDirAll parent
-  let (ended, stdout, stderr) ← w.run (timeout := timeout) {
+  let (ended, stdout, stderr) ← w.run (timeout := timeout) (stopped := stopped) {
     cmd := command.arguments[0]!, args := command.arguments.extract 1, cwd
     env := defaults tmp ++ (if devices.isEmpty then #[] else #[("RBE_DEVICES", some devices)])
+      ++ more.map (fun (name, value) => (name, some value))
       ++ command.environment.map fun (name, value) => (name, some value), inheritEnv := false }
   let log (name : String) (data : ByteArray) : Try (Option Digest) := do
     if data.isEmpty then return none else return some (← store blobs.disk name data)
@@ -262,10 +269,11 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   match ended with
   | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog} bytes to its output")
   | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")
-  | .timedOut => return (none, logs)
+  | .timedOut => return (some false, logs)
+  | .stopped => return (none, logs)
   | .exited code =>
     let places := command.outputPaths.toList.map fun path => (path, if path.isEmpty then cwd else cwd / path)
-    return (some (), ← storeOutputs blobs.disk places { logs with exitCode := code })
+    return (some true, ← storeOutputs blobs.disk places { logs with exitCode := code })
 
 /-- Gives an action a directory, which is gone afterwards. -/
 private def Worker.withDirectory (w : Worker) (act : System.FilePath → Try α) : Try α := do
@@ -300,8 +308,11 @@ private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Mess
   return action
 
 /-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and
-the run. The command finds `devices` in a variable, `RBE_DEVICES`, unless there is nothing in it. -/
-def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : String := "") : IO Performed := do
+the run. The command finds `devices` in a variable, `RBE_DEVICES`, unless there is nothing in it, and `env`, which is
+what `impl.Pool` says of the machines of an action that runs on several. Once `stopped` says so, the command is
+ended, and the action was `RPC_ABORTED`. -/
+def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : String := "")
+    (env : Array (String × String) := #[]) (stopped : BaseIO Bool := pure false) : IO Performed := do
   let result : Except (rpc_code × String) Performed ← ExceptT.run <| show Try Performed from do
     let action ← liftExcept (acceptedAction data)
     let some command ← blobs.get action.command | return { executed := missing #[action.command] }
@@ -315,9 +326,11 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
       | .error digests => return { executed := missing digests }
       | .ok inputs => pure inputs
     let timeout := action.timeout.getD limit
-    let (finished, outputs) ← w.withDirectory (w.runIn blobs · command inputs timeout.toNat devices)
+    let (finished, outputs) ← w.withDirectory (w.runIn blobs · command inputs timeout.toNat devices env stopped)
     let result := Messages.encodeActionResult outputs
     if finished.isNone then
+      return { executed := { result, status := RPC_ABORTED, message := "stopped, as the action cannot go on" } }
+    if finished == some false then
       return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := s!"stopped after {timeout} ms" } }
     return { executed := { result }, succeeded := outputs.exitCode == 0 }
   match result with

@@ -125,6 +125,12 @@ import all impl.Shared.Proofs
 import all impl.Pool.Steps
 import all impl.Pool.History
 import all impl.Pool.Proofs
+import all impl.Nodes
+import all impl.Nodes.Proofs
+import all impl.Pool.Group
+import all impl.Pool.Group.Proofs
+import all impl.Combine.Rules
+import all impl.Combine.Proofs
 import all impl.Claims
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
@@ -168,6 +174,8 @@ open CStyle.Ext.Api
   server.Placement, server.Placement.Proofs, impl.Placement, impl.Placement.Proofs,
   impl.Placement.Model.Proofs, impl.Schedule, impl.Schedule.History, impl.Schedule.Proofs,
   impl.Platform, impl.Platform.Proofs, impl.Pool.Steps, impl.Pool.History, impl.Pool.Proofs,
+  impl.Nodes, impl.Nodes.Proofs, impl.Pool.Group, impl.Pool.Group.Proofs, impl.Combine.Rules,
+  impl.Combine.Proofs,
   impl.Shards, impl.Shards.Proofs, impl.Shared, impl.Shared.History, impl.Shared.Proofs,
   impl.Inputs, impl.Inputs.Model, impl.Inputs.Proofs, impl.Outputs,
   impl.Outputs.Model, impl.Outputs.Proofs, impl.Claims
@@ -179,7 +187,7 @@ open CStyle.Ext.Api
 -- gRPC's numbers.
 #check_pins grpc.Status except
   RPC_OK, RPC_INVALID_ARGUMENT, RPC_DEADLINE_EXCEEDED, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED,
-  RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED, RPC_INTERNAL, RPC_UNAVAILABLE
+  RPC_FAILED_PRECONDITION, RPC_ABORTED, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED, RPC_INTERNAL, RPC_UNAVAILABLE
 
 -- The exceptions, in this order:
 -- - Constants, whose numbers `grpc.Status` and `reapi.Capabilities` say, or that are free, and the

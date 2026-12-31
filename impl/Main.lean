@@ -1,5 +1,6 @@
 module
 
+public import impl.Combine
 public import impl.Execution
 public import impl.ShardServer
 public import impl.Socket
@@ -26,8 +27,9 @@ def usage : String :=
   "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
        rbe shard --listen=ADDRESS:PORT [--memory=GIB]
        rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
-MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...]
-DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'"
+MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...] [--node=NAME [--address=HOST] [--location=PLACES]]
+DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'
+PLACES: such as 'spine1/leaf3/ultra2', for actions that run on several machines"
 
 /-- Has each call write a line to standard error once it is answered. -/
 def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
@@ -128,36 +130,57 @@ def announce (what : String) (listen : String) (s : Socket) : IO Unit := do
   (← IO.getStdout).flush
 
 /-- The platform properties of a worker, as `Platform.keyOf`, and its devices: `--jobs` is short for that many cores. -/
-def machine (args : List (String × String)) : Parse (String × String) := do
+def machine (args : List (String × String)) : Parse (String × String × Option Pool.Node) := do
   if (args.lookup "--jobs").isSome && (args.lookup "--devices").isSome then throw "either --jobs or --devices"
   let properties ← Platform.readProperties ((args.lookup "--platform").getD "")
-  if properties.any fun p => p.1 == "devices" || p.1 == "within" then
+  if properties.any fun p => ["devices", "within", "nodes", "nodes-within"].contains p.1 then
     throw "what a worker has goes into --devices, and not into --platform"
   let devices := (args.lookup "--devices").getD s!"{← number args "--jobs" 1 8} cpu"
   if (Platform.deviceNames (← Platform.readItems devices)).isEmpty then throw "a worker needs a device"
-  return (Platform.keyOf properties, devices)
+  let node ← match args.lookup "--node" with
+    | none =>
+      if (args.lookup "--address").isSome || (args.lookup "--location").isSome then
+        throw "--address and --location go with --node"
+      pure none
+    | some name =>
+      if name.isEmpty || !name.all (fun c => c.isAlphanum || c == '_' || c == '-' || c == '.') || name.length > 60 then
+        throw "--node is a name of letters, digits, '_', '-' and '.'"
+      let word (s : String) := !s.isEmpty && s.all fun c => c.isAlphanum || c == '_' || c == '-' || c == '.' || c == ':'
+      let address := (args.lookup "--address").getD name
+      let location := (args.lookup "--location").getD ""
+      if !word address then throw "--address has letters, digits, '_', '-', '.' and ':'"
+      if !((location.splitOn "/").filter (!·.isEmpty)).all word then
+        throw "--location is places of letters, digits, '_', '-', '.' and ':', with '/' between them"
+      pure (some { name, address, location : Pool.Node })
+  -- The device that only this machine has: see `Platform.nodeKind`.
+  let devices := match node with
+    | none => devices
+    | some node => s!"{devices}, 1 {Platform.nodeKind node.name}"
+  discard <| Platform.readItems devices
+  return (Platform.keyOf properties, devices, node)
 
 def server (args : List (String × String)) : Parse (IO Unit) := do
   let execute := args.lookup "--execute"
   let workers := args.lookup "--workers"
   if execute.isSome && workers.isSome then throw "either --execute or --workers"
   if execute == some "" then throw "--execute needs a directory"
-  if execute.isNone && ["--jobs", "--devices", "--platform"].any (fun name => (args.lookup name).isSome) then
-    throw "--jobs, --devices and --platform go with --execute"
+  if execute.isNone && ["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any
+      (fun name => (args.lookup name).isSome) then
+    throw "--jobs, --devices, --platform and --node go with --execute"
   let listen := (args.lookup "--listen").getD "127.0.0.1:8980"
   let (address, port) ← addressOf "--listen" listen (execute.isSome || workers.isSome)
   let forWorkers ← workers.mapM (addressOf "--workers" · true)
   let memory ← memoryOf args
   let shards ← (args.lookup "--shards").mapM fun names => do
     return (names, ← (names.splitOn ",").mapM (addressOf "--shards" · true))
-  let (key, devices) ← machine args
+  let (key, devices, node) ← machine args
   return do
     let cache ← match shards with
       | none => Cache.new memory
       | some (names, addresses) => Cache.shards <$> Shards.new names addresses memory
-    let pool ← Pool.new
+    let pool ← Pool.new (Combine.results (return .ofCache cache (← cache.group)))
     if let some directory := execute then
-      pool.work (← Execution.Worker.new directory) (return .ofCache cache (← cache.group)) key devices
+      pool.work (← Execution.Worker.new directory) (return .ofCache cache (← cache.group)) key devices node
     let service ← if execute.isNone && workers.isNone then pure cache.service
       else pure (← Execution.Executor.new cache pool.run).service
     let service := if (args.lookup "--log").isSome then logged service else service
@@ -183,15 +206,17 @@ def worker (args : List (String × String)) : Parse (IO Unit) := do
   let some directory := (args.lookup "--directory").filter (!·.isEmpty) | throw "--directory is missing"
   let (address, port) ← addressOf "--server" server true
   let memory ← memoryOf args
-  let (key, devices) ← machine args
-  return do Workers.work address port (← Execution.Worker.new directory) key devices (← Cache.new memory)
+  let (key, devices, node) ← machine args
+  return do
+    Workers.work address port (← Execution.Worker.new directory) key devices (← Cache.new memory) (node := node)
 
 public def main (args : List String) : IO UInt32 := do
   let role := match args with
     | "server" :: args => (parseArguments ["--listen", "--memory", "--execute", "--jobs", "--devices", "--platform",
-        "--workers", "--shards", "--log"] args).map server
+        "--workers", "--shards", "--log", "--node", "--address", "--location"] args).map server
     | "shard" :: args => (parseArguments ["--listen", "--memory"] args).map shard
-    | "worker" :: args => (parseArguments ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory"] args).map worker
+    | "worker" :: args => (parseArguments ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory",
+        "--node", "--address", "--location"] args).map worker
     | _ => none
   match role with
   | none => IO.eprintln usage; return 2

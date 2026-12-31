@@ -223,3 +223,54 @@ lean_module(
         ":Workspace",
     ],
 )
+
+lean_test(
+    name = "bazel_9_nodes_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_9_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_9_linux_x86_64//file",
+    ],
+    main = ":NodesTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
+    name = "bazel_10_nodes_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_10_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_10_linux_x86_64//file",
+    ],
+    main = ":NodesTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_module(
+    name = "NodesTest",
+    src = "NodesTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "e2e.NodesTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Bazel",
+        ":Workspace",
+    ],
+)

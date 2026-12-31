@@ -75,8 +75,9 @@ structure State (J W : Type) where
   /-- What is to be done, the last first. -/
   out : List (Effect J W) := []
 
-/-- The most different requests that may wait on one platform: each takes time whenever something starts. -/
-def maxDifferent : Nat := 200
+/-- The most different requests that may wait on one platform: each takes time whenever something starts. An action
+for several machines is one for each machine that it waits for (`impl.Pool`), and there are up to `Nodes.maxNodes`. -/
+def maxDifferent : Nat := 600
 
 /-- How many workers that were lost are remembered. -/
 def maxGone : Nat := 1000

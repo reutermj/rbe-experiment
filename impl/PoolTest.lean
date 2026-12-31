@@ -153,6 +153,142 @@ def names : IO Unit := do
   | .ok _ => throw (.userError "two devices may have one name")
   | .error _ => discard <| join p "a" "11 gpu, 1 board1(1 gpu)"
 
+/-- A machine that takes part in actions for several, with one line. -/
+def machine (p : Pool) (name location : String) : IO Pool.Line :=
+  p.join name.toUTF8 "" s!"2 cpu, 1 {Platform.nodeKind name}" (some { name, address := s!"{name}.example", location })
+
+/-- Whether an action may begin, once that is known. -/
+def begins (work : Pool.Work) : IO (Task (Except IO.Error Bool)) := IO.asTask (prio := .dedicated) work.begin
+
+def begun (what : String) (t : Task (Except IO.Error Bool)) : IO Bool := do
+  for _ in [0:1000] do
+    if ← IO.hasFinished t then return ← IO.ofExcept t.get
+    IO.sleep 10
+  throw (.userError s!"it neither begins nor is called off: {what}")
+
+def severalMachines : IO Unit := do
+  let p ← Pool.new
+  let a ← machine p "a" "spine1/ultra1"
+  let b ← machine p "b" "spine1/ultra1"
+  let c ← machine p "c" "spine1/ultra2"
+  -- Something runs on one machine. An action for the two machines of an ultraserver has the other at once, and
+  -- does not begin there until it has both.
+  let single ← run p [("devices", s!"1 cpu + 1 {Platform.nodeKind "a"}")]
+  let alone ← take "an action for one machine" a
+  let both ← run p [("nodes", "2"), ("nodes-within", "ultra")]
+  let onB ← take "the machine with nothing to do" b
+  let beginsB ← begins onB
+  IO.sleep 100
+  check (!(← IO.hasFinished beginsB)) "it began on one machine before it had the other"
+  check (!(← IO.hasFinished both)) "it has an answer already"
+  -- A third machine is not in its way, and one for a single machine goes there.
+  let other ← run p [("nodes", "1")]
+  let onC ← take "the third machine" c
+  check (← begun "one machine" (← begins onC)) "one machine was called off"
+  check (onC.env.contains ("RBE_NODES", "c.example")) s!"{onC.env}"
+  c.finish done
+  check ((← status "one machine" other).1 == RPC_OK) "it failed"
+  -- Once the first machine has nothing else to do, both begin, and each knows which one it is.
+  a.finish done
+  check ((← status "the single one" single).1 == RPC_OK) "it failed"
+  let onA ← take "the machine that was busy" a
+  check (← begun "the second machine" (← begins onA)) "it was called off"
+  check (← begun "the first machine" beginsB) "it was called off"
+  check (onA.env.contains ("RBE_NODE_COUNT", "2") && onA.env.contains ("RBE_NODES", "a.example b.example"))
+    s!"{onA.env}"
+  check (onA.env.contains ("RBE_NODE_RANK", "0") && onB.env.contains ("RBE_NODE_RANK", "1")) s!"{onA.env} {onB.env}"
+  a.finish done
+  check (!(← IO.hasFinished both)) "it has an answer before all machines are done"
+  b.finish done
+  check ((← status "two machines" both).1 == RPC_OK) "it failed"
+  -- A machine that is refused leaves no worker behind that would get actions: in too many places, or with a name
+  -- that another has.
+  let deep := "a/b/c/d/e/f/g/h/i"
+  check (← (machine p "d" deep).toBaseIO).isOk.not "a machine in nine places"
+  check (← (p.join "other".toUTF8 "" s!"2 cpu, 1 {Platform.nodeKind "a"}"
+    (some { name := "a", address := "a.example", location := "" })).toBaseIO).isOk.not "two machines of one name"
+  for _ in [0:6] do
+    let plain ← run p []
+    let work ← take "an action for any worker" a
+    a.finish done
+    check ((← status "any worker" plain).1 == RPC_OK) "it failed"
+  -- Nor does it change the order of those that wait.
+  let q ← Pool.new
+  let only ← machine q "a" ""
+  let asks := ["2 cpu", "1 cpu + 1 cpu", "cpu + cpu", "1 cpu, 1 cpu"]
+  let waiting ← asks.mapM fun devices => do
+    let t ← run q [("devices", devices)]
+    IO.sleep 20
+    pure t
+  let first ← take "the first" only
+  check (← (q.join "other".toUTF8 "" s!"2 cpu, 1 {Platform.nodeKind "a"}"
+    (some { name := "a", address := "a.example", location := "" })).toBaseIO).isOk.not "two machines of one name"
+  only.finish done
+  for devices in asks.drop 1 do
+    let work ← take s!"the one that asks for {devices}" only
+    check (work.job.action == action [("devices", devices)]) s!"not {devices} next"
+    only.finish done
+  for t in waiting do check ((← status "in order" t).1 == RPC_OK) "it failed"
+  discard <| pure first
+
+  -- A machine that goes once the action has begun stops it on the other, and the client may ask again.
+  let r ← Pool.new
+  let x ← machine r "x" ""
+  let y ← machine r "y" ""
+  let running ← run r [("nodes", "2")]
+  let onX ← take "the first machine" x
+  let onY ← take "the second machine" y
+  let beginsX ← begins onX
+  let beginsY ← begins onY
+  check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it did not begin"
+  check (!(← onY.stopped)) "it was stopped without a reason"
+  x.fail true
+  for _ in [0:500] do
+    if ← onY.stopped then break
+    IO.sleep 10
+  check (← onY.stopped) "it was not stopped when a machine went"
+  y.finish { executed := { status := RPC_ABORTED } }
+  check ((← status "a machine went later" running).1 == RPC_UNAVAILABLE) "another status once a machine went"
+
+  -- More than any ultraserver has is refused, and so is asking for devices too.
+  check ((← status "three in two" (← run p [("nodes", "3"), ("nodes-within", "ultra")])).1 == RPC_INVALID_ARGUMENT)
+    "three machines in an ultraserver of two"
+  check ((← status "devices too" (← run p [("nodes", "2"), ("devices", "1 cpu")])).1 == RPC_INVALID_ARGUMENT)
+    "devices of machines that it has to itself"
+  -- Whoever leaves before it has all machines has none of them any more.
+  let single ← run p [("devices", s!"1 cpu + 1 {Platform.nodeKind "a"}")]
+  discard <| take "an action for one machine" a
+  let caller ← Execution.Caller.new
+  let both ← run p [("nodes", "3")] caller
+  let onB ← take "a machine with nothing to do" b
+  let beginsB ← begins onB
+  let onC ← take "the other machine with nothing to do" c
+  let beginsC ← begins onC
+  caller.leave
+  check (!(← begun "after the caller left" beginsB) && !(← begun "after the caller left" beginsC)) "it began for nobody"
+  b.finish done
+  c.finish done
+  check ((← status "nobody waits" both).1 == RPC_INTERNAL) "another status for one that nobody waits for"
+  let next ← run p [("nodes", "2"), ("nodes-within", "ultra")]
+  let onB ← take "the machine once more" b
+  let beginsB ← begins onB
+  -- A machine that goes away takes the action with it, and the other machine is free again.
+  a.fail true
+  check (!(← begun "after a machine went" beginsB)) "it began without a machine"
+  b.finish done
+  check ((← status "a machine went" next).1 == RPC_UNAVAILABLE) "another status for one whose machine went"
+  -- The single one waits for its machine to come back.
+  check (!(← IO.hasFinished single)) "it ran without its machine"
+  let last ← run p [("nodes", "2")]
+  let onB ← take "what is left" b
+  let onC ← take "what is left" c
+  let beginsB ← begins onB
+  let beginsC ← begins onC
+  check ((← begun "b" beginsB) && (← begun "c" beginsC)) "the machines that are left"
+  b.finish done
+  c.finish done
+  check ((← status "two that are left" last).1 == RPC_OK) "it failed"
+
 /-- What the README has. -/
 def readme : IO Unit := do
   let p ← Pool.new
@@ -168,6 +304,7 @@ public def main : IO UInt32 := do
     goneWorkers
     limits
     names
+    severalMachines
     readme
     IO.println "all as expected"
     -- Threads that still wait do not keep the process.

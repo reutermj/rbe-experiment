@@ -14,6 +14,7 @@ const rpc_code RPC_DEADLINE_EXCEEDED = 4;
 const rpc_code RPC_NOT_FOUND = 5;
 const rpc_code RPC_RESOURCE_EXHAUSTED = 8;
 const rpc_code RPC_FAILED_PRECONDITION = 9;
+const rpc_code RPC_ABORTED = 10;
 const rpc_code RPC_OUT_OF_RANGE = 11;
 const rpc_code RPC_UNIMPLEMENTED = 12;
 const rpc_code RPC_INTERNAL = 13;

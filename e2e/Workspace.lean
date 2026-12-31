@@ -21,7 +21,7 @@ echo deep > \"$dir/a/b/deep\"
 ln -s a/b/deep \"$dir/link\"
 echo \"tool ran for $file\"
 "),
-  ("BUILD.bazel", "load(\":defs.bzl\", \"devices\", \"exits\", \"outputs\", \"slow\", \"pair_test\", \"waits_test\")
+  ("BUILD.bazel", "load(\":defs.bzl\", \"devices\", \"exits\", \"outputs\", \"slow\", \"pair_test\", \"waits_test\", \"nodes\", \"nodes_test\")
 [outputs(name = \"o%d\" % i) for i in range(40)]
 outputs(name = \"dependent\", deps = [\":o1\", \":o2\"])
 [slow(name = \"slow%d\" % i, tags = [\"manual\"]) for i in range(12)]
@@ -33,6 +33,22 @@ outputs(name = \"dependent\", deps = [\":o1\", \":o2\"])
 pair_test(
     name = \"pair_test\",
     exec_properties = {\"test.pool\": \"gpus\", \"test.devices\": \"2 gpu in pair, 1 cpu\"},
+    tags = [\"manual\"],
+)
+nodes(
+    name = \"on_nodes\",
+    exec_properties = {\"pool\": \"cluster\", \"nodes\": \"2\", \"nodes-within\": \"ultra\"},
+    tags = [\"manual\"],
+)
+nodes_test(
+    name = \"nodes_test\",
+    exec_properties = {\"test.pool\": \"cluster\", \"test.nodes\": \"2\", \"test.nodes-within\": \"ultra\"},
+    tags = [\"manual\"],
+)
+nodes_test(
+    name = \"one_node_fails_test\",
+    fails_on = \"1\",
+    exec_properties = {\"test.pool\": \"cluster\", \"test.nodes\": \"3\"},
     tags = [\"manual\"],
 )
 exits(name = \"fails\", tags = [\"manual\"])
@@ -93,6 +109,30 @@ case \"$RBE_DEVICES\" in \"gpu0 gpu1;cpu\"?|\"gpu2 gpu3;cpu\"?) ;; *) exit 1;; e
     return [DefaultInfo(executable = out)]
 
 pair_test = rule(implementation = _pair_test_impl, test = True)
+
+def _nodes_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.run_shell(
+        outputs = [out],
+        command = \"echo $RBE_NODE_RANK of $RBE_NODE_COUNT: $RBE_NODES > %s; echo machine $RBE_NODE says hello\" % out.path,
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+nodes = rule(implementation = _nodes_impl)
+
+def _nodes_test_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + \".sh\")
+    ctx.actions.write(out, \"\"\"#!/bin/sh
+echo \"rank $RBE_NODE_RANK of $RBE_NODE_COUNT on $RBE_NODE\"
+echo \"from $RBE_NODE\" > \"$TEST_UNDECLARED_OUTPUTS_DIR/who.txt\"
+fails_on=\"%s\"
+[ \"$RBE_NODE_RANK\" = \"$fails_on\" ] && exit 1
+# The others would go on for long.
+[ -z \"$fails_on\" ] || sleep 300
+\"\"\" % ctx.attr.fails_on, is_executable = True)
+    return [DefaultInfo(executable = out)]
+
+nodes_test = rule(implementation = _nodes_test_impl, test = True, attrs = {\"fails_on\": attr.string()})
 
 def _waits_test_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + \".sh\")

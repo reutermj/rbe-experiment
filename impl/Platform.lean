@@ -35,6 +35,9 @@ def maxAsked : Nat := 1000
 def maxItems : Nat := 10000
 def maxName : Nat := 100
 
+/-- The most machines that one action may run on. -/
+def maxNodes : Nat := 64
+
 /-- The most properties, and the most bytes in all their names and values. -/
 def maxProperties : Nat := 100
 def maxPropertyBytes : Nat := 10000
@@ -224,6 +227,37 @@ def Asked.names (a : Asked) : List String :=
 def numbersOfRequest (r : device_request) : List UInt32 :=
   r.within :: r.parts.toList.flatMap fun p => p.type :: p.demands.toList.map (·.kind)
 
+/-! ## Whole machines
+
+An action that runs on several machines has each of them to itself (`impl.Nodes`). A machine that takes part has one
+device more, of a kind that is its name and `.node`, and so of no other machine. The action then asks for all the
+devices of each of its machines, by name, like any other asks for some. -/
+
+/-- The kind of the device that only the machine of a name has. -/
+def nodeKind (name : String) : String := s!"{name}.node"
+
+/-- How many devices of each kind there are in some items. -/
+partial def totals (all : List Item) : List (String × Nat) :=
+  (all.foldl (add 1) (∅ : Std.HashMap String Nat)).toList.mergeSort fun a b => a.1 ≤ b.1
+where
+  add (times : Nat) (counts : Std.HashMap String Nat) : Item → Std.HashMap String Nat
+    | .devices n kind => if n * times = 0 then counts else counts.insert kind (counts.getD kind 0 + n * times)
+    | .groups n _ items => items.foldl (add (n * times)) counts
+
+/-- All devices of a machine: in as many parts as it takes, as a part has only so many kinds. None if there are too
+many kinds for that. -/
+def Asked.all (has : List Item) : Option Asked :=
+  let rec split (kinds : List (String × Nat)) (fuel : Nat) : List Part :=
+    match fuel with
+    | 0 => []
+    | fuel + 1 =>
+      if kinds.isEmpty then [] else
+      { demands := (kinds.take MAX_PART_DEMANDS.toNat).map fun (kind, n) => (n, kind), type := none }
+        :: split (kinds.drop MAX_PART_DEMANDS.toNat) fuel
+  let kinds := totals has
+  if kinds.isEmpty || kinds.length > MAX_REQUEST_PARTS.toNat * MAX_PART_DEMANDS.toNat then none
+  else some { parts := split kinds MAX_REQUEST_PARTS.toNat, within := none }
+
 /-! ## Properties -/
 
 /-- What the properties of a platform say. -/
@@ -233,6 +267,10 @@ structure Wanted where
   asked : Asked
   /-- Whether the action says what devices it needs, and so may want to know which ones it has. -/
   says : Bool
+  /-- On how many machines it runs at once, each of which it has to itself, if it says so. -/
+  nodes : Option Nat := none
+  /-- The type of a place that has all of these machines. -/
+  nodesWithin : Option String := none
 
 /-- Which worker properties these are, whatever their order. -/
 def keyOf (properties : Array (String × String)) : String :=
@@ -250,12 +288,21 @@ def wanted (properties : Array (String × String)) : Except String Wanted := do
     | _ => .error s!"the property {name} is there twice"
   let parts ← (← one "devices").mapM (read parts maxAsked)
   let within ← (← one "within").mapM (read word maxAsked)
+  let nodes ← (← one "nodes").mapM fun n => match n.trimAscii.toString.toNat? with
+    | some n => if n = 0 || n > maxNodes then .error s!"nodes is a number from 1 to {maxNodes}" else .ok n
+    | none => .error s!"nodes is a number, and not {short n}"
+  let nodesWithin ← (← one "nodes-within").mapM (read word maxAsked)
+  if nodes.isNone && nodesWithin.isSome then throw "nodes-within goes with nodes"
+  if nodes.isSome && (parts.isSome || within.isSome) then
+    throw "an action has each of its nodes to itself, and so cannot ask for devices too"
   let asked := { parts := parts.getD Asked.default.parts, within }
   -- With numbers of its own for names, only for what is asked for to be looked at.
   let request ← asked.request.run' {}
   if !request_valid request then
     throw s!"devices are for at most {MAX_REQUEST_PARTS} parts, with at most {MAX_PART_DEMANDS} kinds in each, and none is empty"
-  return { asked, key := keyOf (properties.filter fun p => p.1 != "devices" && p.1 != "within"), says := parts.isSome || within.isSome }
+  let ours := ["devices", "within", "nodes", "nodes-within"]
+  return { asked, key := keyOf (properties.filter fun p => !ours.contains p.1), says := parts.isSome || within.isSome
+           nodes, nodesWithin }
 
 /-- `name=value,name=value` -/
 def readProperties (s : String) : Except String (Array (String × String)) := do

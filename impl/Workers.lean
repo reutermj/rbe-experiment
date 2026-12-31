@@ -28,11 +28,12 @@ next, and in the end `done`. From when it gets the action until then, it also sa
 answer, at once and every few seconds. -/
 
 /-- The first frame, so that a worker of another version is refused. Change it with the protocol. -/
-def version : ByteArray := "rbe-worker 4".toUTF8
+def version : ByteArray := "rbe-worker 5".toUTF8
 
 /-- `encodeHello`. -/
 def Frame.hello : UInt8 := 1
-/-- An encoded `Action` in field 1, and its devices in field 2: `Pool.Work.devices`. -/
+/-- An encoded `Action` in field 1, its devices in field 2, which is `Pool.Work.devices`, and in fields 3 variables
+for the command, each a name, `=` and a value: `Pool.Work.env`. -/
 def Frame.run : UInt8 := 2
 /-- An encoded `Digest`, answered with `blob` or `no`. -/
 def Frame.get : UInt8 := 3
@@ -48,6 +49,9 @@ def Frame.no : UInt8 := 9
 def Frame.alive : UInt8 := 10
 /-- `Shards.names`, or nothing if the server has the storage itself. -/
 def Frame.shards : UInt8 := 11
+/-- From the server, at any time while a worker has an action: it is to stop the command, and then says `done` as ever.
+With the number of the action among those of this connection, from 1 on, as a varint: one that is done is not meant. -/
+def Frame.stop : UInt8 := 12
 
 /-- How often a worker says that it is alive, in milliseconds. -/
 def beat : Nat := 5000
@@ -64,10 +68,16 @@ structure Hello where
   key : String
   /-- Its devices, for `Platform.readItems`. -/
   has : String
+  /-- What the machine is called, where others reach it and where it is, if it takes part in actions for several
+  machines. -/
+  node : Option Pool.Node := none
 
 def encodeHello (h : Hello) : ByteArray :=
-  [h.token, h.key.toUTF8, h.has.toUTF8].zipIdx.foldl (init := Messages.putBytes .empty 1 version) fun out (data, i) =>
-    Messages.putBytes out (i + 2).toUInt64 data
+  let node := match h.node with
+    | none => []
+    | some n => [n.name.toUTF8, n.address.toUTF8, n.location.toUTF8]
+  ([h.token, h.key.toUTF8, h.has.toUTF8] ++ node).zipIdx.foldl (init := Messages.putBytes .empty 1 version)
+    fun out (data, i) => Messages.putBytes out (i + 2).toUInt64 data
 
 private def decodeHello (data : ByteArray) : Option Hello := do
   let fs ← Messages.fields data
@@ -75,7 +85,12 @@ private def decodeHello (data : ByteArray) : Option Hello := do
   return {
     token := Messages.lastBytes fs 2
     key := ← String.fromUTF8? (Messages.lastBytes fs 3)
-    has := ← String.fromUTF8? (Messages.lastBytes fs 4) }
+    has := ← String.fromUTF8? (Messages.lastBytes fs 4)
+    node := ← do
+      let name ← String.fromUTF8? (Messages.lastBytes fs 5)
+      if name.isEmpty then pure none else
+      pure (some { name, address := ← String.fromUTF8? (Messages.lastBytes fs 6)
+                   location := ← String.fromUTF8? (Messages.lastBytes fs 7) }) }
 
 private def encodeDone (p : Execution.Performed) : ByteArray :=
   let e := p.executed
@@ -100,9 +115,20 @@ private def decodeDone (data : ByteArray) : Option Execution.Performed := do
 
 /-- Gives a worker one action, and answers what it asks for until it is done. `began` is set once the
 worker has said anything: before that, it may have been gone already, and the action is not why. -/
-private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (began : IO.Ref Bool) :
-    IO Execution.Performed := do
-  Frames.send s Frame.run (Messages.putBytes (Messages.putBytes .empty 1 work.job.action) 2 work.devices.toUTF8)
+private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (began : IO.Ref Bool)
+    (running : Std.Mutex (Nat × Bool)) : IO Execution.Performed := do
+  let run := Messages.putBytes (Messages.putBytes .empty 1 work.job.action) 2 work.devices.toUTF8
+  -- Another thread may say `stop`, so whatever is sent is sent with the lock.
+  let send (kind : UInt8) (data : ByteArray) : IO Unit := running.atomically do Frames.send s kind data
+  let number ← running.atomically do
+    modify fun (n, _) => (n + 1, true)
+    Frames.send s Frame.run <| work.env.foldl (init := run) fun out (name, value) =>
+      Messages.putBytes out 3 s!"{name}={value}".toUTF8
+    return (← get).1
+  work.onStop do
+    discard <| (running.atomically do
+      if (← get) == (number, true) then Frames.send s Frame.stop (Messages.putVarint .empty number.toUInt64)
+      : IO Unit).toBaseIO
   let blobs := Execution.Blobs.ofCache cache (← cache.group)
   let digest (data : ByteArray) : IO Digest := do
     let some d := Messages.decodeDigest data | throw <| .userError "a malformed digest"
@@ -113,16 +139,17 @@ private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (be
     if kind == Frame.alive then continue
     else if kind == Frame.get then
       match ← blobs.get (← digest data) with
-      | some data => Frames.send s Frame.blob data
-      | none => Frames.send s Frame.no .empty
-    else if kind == Frame.has then Frames.send s (if ← blobs.has (← digest data) then Frame.yes else Frame.no) .empty
+      | some data => send Frame.blob data
+      | none => send Frame.no .empty
+    else if kind == Frame.has then send (if ← blobs.has (← digest data) then Frame.yes else Frame.no) .empty
     else if kind == Frame.put then
       -- Checked and hashed here, so that whatever a worker sends, no blob is stored that is too large, or under a
       -- wrong digest.
       if data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat then throw <| .userError "a blob that is too large"
       let d : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
-      Frames.send s (if ← blobs.put d data then Frame.yes else Frame.no) .empty
+      send (if ← blobs.put d data then Frame.yes else Frame.no) .empty
     else if kind == Frame.done then
+      running.atomically (modify fun (n, _) => (n, false))
       let some performed := decodeDone data | throw <| .userError "a malformed result"
       return performed
     else throw <| .userError s!"a frame of kind {kind}"
@@ -137,12 +164,20 @@ private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) 
     | .here _ => ""
     | .shards s => s.names
   Frames.send s Frame.shards names.toUTF8
-  let line ← p.join hello.token hello.key hello.has
-  repeat
-    let work ← line.take waker.wake (s.wait waker)
-    let began ← IO.mkRef false
-    try line.finish (← serveJob s cache work began)
-    catch e => do line.fail (← began.get); throw e
+  let line ← p.join hello.token hello.key hello.has hello.node
+  let running ← Std.Mutex.new (0, false)
+  let serve : IO Unit := do
+    repeat
+      let work ← line.take waker.wake (s.wait waker)
+      let began ← IO.mkRef false
+      -- The worker is not looked at while this waits. If it is gone by then, the action finds out.
+      if !(← work.begin) then line.finish Pool.Steps.abandoned; continue
+      try line.finish (← serveJob s cache work began running)
+      catch e => do line.fail (← began.get); throw e
+  try serve
+  finally
+    -- Nobody says `stop` any more: the socket is closed next, and its number may be another's then.
+    running.atomically (modify fun (n, _) => (n, false))
 
 /-- Takes workers in, for ever. One that has an action is taken for gone if it is silent for `patience`
 seconds. -/
@@ -169,10 +204,47 @@ private inductive State where
   | gone
 deriving BEq
 
-/-- The connection of a worker. Two threads send, so a frame is only sent with the lock. -/
+/-- What came from the server and nobody has taken yet, and who waits for more. `kind` 0 is the end. -/
+private structure Inbox where
+  frames : Array (UInt8 × ByteArray) := #[]
+  waiter : Option (IO.Promise Unit) := none
+
+/-- The connection of a worker. Two threads send, so a frame is only sent with the lock. One thread alone reads, as
+`stop` may come at any time. -/
 private structure Line where
   socket : Socket
   state : Std.Mutex State
+  inbox : Std.Mutex Inbox
+  /-- The number of the last action that is to stop, among those of this connection. -/
+  stop : IO.Ref Nat
+
+/-- Reads what the server sends, until the connection ends. -/
+private partial def Line.read (l : Line) : BaseIO Unit := do
+  let frame ← match ← (Frames.receive l.socket).toBaseIO with
+    | .ok frame => pure frame
+    | .error _ => pure (0, .empty)
+  if frame.1 == Frame.stop then
+    l.stop.set ((Messages.varintIn frame.2 0 frame.2.size 0 0).getD 0).toNat
+  else
+    let waiter ← l.inbox.atomically (modifyGet fun i => (i.waiter, { frames := i.frames.push frame, waiter := none }))
+    if let some waiter := waiter then waiter.resolve ()
+  if frame.1 != 0 then l.read
+
+/-- The next frame from the server that is no `stop`. -/
+private partial def Line.receive (l : Line) : IO (UInt8 × ByteArray) := do
+  let next : (UInt8 × ByteArray) ⊕ IO.Promise Unit ← l.inbox.atomically do
+    let i ← get
+    if let some frame := i.frames[0]? then
+      -- The end stays, for whoever asks next.
+      if frame.1 != 0 then set { i with frames := i.frames.extract 1 }
+      return .inl frame
+    let waiter ← IO.Promise.new
+    set { i with waiter := some waiter }
+    return .inr waiter
+  match next with
+  | .inl (0, _) => throw <| .userError "the connection to the server ended"
+  | .inl frame => return frame
+  | .inr waiter => discard <| IO.wait waiter.result?; l.receive
 
 private def Line.send (l : Line) (kind : UInt8) (data : ByteArray) : IO Unit :=
   l.state.atomically do Frames.send l.socket kind data
@@ -198,7 +270,7 @@ actions. -/
 private def remote (l : Line) (near : Cache) (group : Group) (shards : Option Cache) : Execution.Blobs :=
   let ask (kind : UInt8) (data : ByteArray) : IO (Option ByteArray) := do
     l.send kind data
-    let (kind, data) ← Frames.receive l.socket
+    let (kind, data) ← l.receive
     if kind == Frame.no then return none
     if kind != Frame.yes && kind != Frame.blob then throw <| .userError s!"a frame of kind {kind}"
     return some data
@@ -256,41 +328,54 @@ private def shardsOf (known : Std.Mutex (Option Shards)) (names : ByteArray) : I
 private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (session : Session)
     (near : Cache) (known : Std.Mutex (Option Shards)) (beat : Nat) : IO Unit := do
   let s ← Socket.connect address port
-  let l : Line := { socket := s, state := ← Std.Mutex.new .idle }
+  let l : Line := { socket := s, state := ← Std.Mutex.new .idle, inbox := ← Std.Mutex.new {}, stop := ← IO.mkRef 0 }
+  let reading ← IO.mkRef none
+  let mut number := 0
   try
     session.lines.atomically (modify (·.map (l :: ·)))
     if ← session.isOver then return
     l.send Frame.hello (encodeHello session.hello)
     discard <| IO.asTask (prio := .dedicated) (l.keepAlive beat)
-    let (kind, names) ← Frames.receive s
+    reading.set (some (← BaseIO.asTask (prio := .dedicated) l.read))
+    let (kind, names) ← l.receive
     if kind != Frame.shards then throw <| .userError s!"a frame of kind {kind}"
     let shards ← shardsOf known names
     repeat
       if ← session.isOver then return
-      let (kind, data) ← Frames.receive s
+      let (kind, data) ← l.receive
+      number := number + 1
+      let current := number
       if kind != Frame.run then throw <| .userError s!"a frame of kind {kind}"
-      let some (action, devices) := (do
+      let some (action, devices, env) := (do
           let fs ← Messages.fields data
-          return (Messages.lastBytes fs 1, ← String.fromUTF8? (Messages.lastBytes fs 2)))
+          let env ← (Messages.repeated fs 3).mapM fun pair => do
+            let pair ← String.fromUTF8? pair
+            let name := (pair.splitOn "=").head!
+            return (name, (pair.drop (name.length + 1)).toString)
+          return (Messages.lastBytes fs 1, ← String.fromUTF8? (Messages.lastBytes fs 2), env))
         | throw <| .userError "a malformed action"
       l.turn .busy Frame.alive .empty
-      let performed ← try worker.perform (remote l near (← near.group) shards) action devices
+      let stopped : BaseIO Bool := return (← l.stop.get) == current
+      let performed ← try worker.perform (remote l near (← near.group) shards) action devices env stopped
         -- Such as an output that cannot be read. If it is the connection, `done` fails too.
         catch e => pure { executed := Execution.failed e }
       l.turn .idle Frame.done (encodeDone performed)
   finally
     l.state.atomically (set State.gone)
+    -- The thread that reads has to be done before the socket's number can be another's.
+    try s.abort catch _ => pure ()
+    if let some reading ← reading.get then discard <| IO.wait reading
     s.close
 
 /-- The same for ever, connecting again whenever the server is gone, with a connection for each device. `key` and
 `has` as in `Hello`. -/
 def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has : String) (near : Cache)
-    (beat : Nat := beat) : IO Unit := do
+    (beat : Nat := beat) (node : Option Pool.Node := none) : IO Unit := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
   let known ← Std.Mutex.new none
   repeat
     let session : Session :=
-      { hello := { token := ← IO.getRandomBytes 16, key, has }, lines := ← Std.Mutex.new (some []) }
+      { hello := { token := ← IO.getRandomBytes 16, key, has, node }, lines := ← Std.Mutex.new (some []) }
     let threads ← (Platform.deviceNames items).toList.mapM fun _ => IO.asTask (prio := .dedicated) do
       let ended ← (workOnce address port worker session near known beat).toBaseIO
       -- The others fail as this one did, or because of it.
