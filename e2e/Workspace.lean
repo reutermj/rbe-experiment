@@ -1,0 +1,79 @@
+module
+
+public import Init
+
+/-! A workspace for Bazel to build remotely. Every action writes where it ran, and a random number,
+into its outputs. -/
+
+public section
+
+def workspace : List (String × String) := [
+  ("MODULE.bazel", ""),
+  ("tool.sh", "#!/bin/sh
+# Writes to a file and a directory, and reads what other actions made.
+set -e
+file=$1; dir=$2; shift 2
+{ pwd; cat /proc/sys/kernel/random/uuid \"$@\"; } > \"$file\"
+chmod +x \"$file\"
+mkdir -p \"$dir/a/b\"
+echo deep > \"$dir/a/b/deep\"
+: > \"$dir/empty\"
+ln -s a/b/deep \"$dir/link\"
+echo \"tool ran for $file\"
+"),
+  ("BUILD.bazel", "load(\":defs.bzl\", \"exits\", \"outputs\", \"slow\", \"waits_test\")
+[outputs(name = \"o%d\" % i) for i in range(40)]
+outputs(name = \"dependent\", deps = [\":o1\", \":o2\"])
+[slow(name = \"slow%d\" % i, tags = [\"manual\"]) for i in range(12)]
+exits(name = \"fails\", tags = [\"manual\"])
+waits_test(name = \"passes_test\", seconds = 0, tags = [\"manual\"])
+waits_test(name = \"hangs_test\", seconds = 1000, tags = [\"manual\"])
+"),
+  ("defs.bzl", "def _outputs_impl(ctx):
+    file = ctx.actions.declare_file(ctx.label.name + \".file\")
+    dir = ctx.actions.declare_directory(ctx.label.name + \".dir\")
+    link = ctx.actions.declare_symlink(ctx.label.name + \".link\")
+    ctx.actions.run(
+        executable = ctx.executable._tool,
+        inputs = [f for f in ctx.files.deps if not f.is_directory and not f.is_symlink],
+        outputs = [file, dir],
+        arguments = [file.path, dir.path] + [f.path for f in ctx.files.deps if not f.is_directory and not f.is_symlink],
+    )
+    ctx.actions.run_shell(
+        outputs = [link],
+        command = \"ln -s somewhere/else \" + link.path,
+    )
+    return [DefaultInfo(files = depset([file, dir, link]))]
+
+outputs = rule(
+    implementation = _outputs_impl,
+    attrs = {
+        \"deps\": attr.label_list(),
+        \"_tool\": attr.label(default = \"//:tool.sh\", allow_single_file = True, executable = True, cfg = \"exec\"),
+    },
+)
+
+def _exits_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.run_shell(outputs = [out], command = \"echo the reason >&2; exit 7\")
+    return [DefaultInfo(files = depset([out]))]
+
+exits = rule(implementation = _exits_impl)
+
+def _slow_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.run_shell(outputs = [out], command = \"pwd > %s; sleep 2\" % out.path)
+    return [DefaultInfo(files = depset([out]))]
+
+slow = rule(implementation = _slow_impl)
+
+def _waits_test_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + \".sh\")
+    ctx.actions.write(out, \"#!/bin/sh\\necho begun in $PWD\\nsleep %d\\n\" % ctx.attr.seconds, is_executable = True)
+    return [DefaultInfo(executable = out)]
+
+waits_test = rule(implementation = _waits_test_impl, test = True, attrs = {\"seconds\": attr.int()})
+")]
+
+/-- Each of the 41 targets has two. -/
+def actions : Nat := 82

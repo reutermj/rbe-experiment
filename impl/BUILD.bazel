@@ -74,6 +74,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         ":Socket",
         ":Execution",
+        ":Workers",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -96,7 +97,7 @@ lean_module(
 )
 
 lean_binary(
-    name = "server",
+    name = "rbe",
     main = ":Main",
     visibility = ["//:__subpackages__"],
 )
@@ -345,6 +346,21 @@ lean_module(
     public_deps = [
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Init.System.IO",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Workers",
+    src = "Workers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Workers",
+    public_deps = [
+        ":Execution",
+        ":Socket",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Sync.Channel",
+        "//model/cluster:Execution",
     ],
     visibility = ["//:__subpackages__"],
 )

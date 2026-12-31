@@ -8,7 +8,7 @@ which are C ([cstyle-lean](https://github.com/reutermj/cstyle-lean)); Lean check
 Only the calls Bazel makes, the way it makes them; Bazel's source decides. Anything else answers
 `UNIMPLEMENTED`, or is not modelled. The first goal is a remote cache Bazel can use:
 `FindMissingBlobs`, `ByteStream`'s `Read` and `Write`, the action cache and `GetCapabilities`. The second
-is `Execute`, on one machine: see `server/Execution.lean`. Bazel
+is `Execute`, on workers of one machine: see `server/Execution.lean`. Bazel
 never calls `BatchReadBlobs` or `BatchUpdateBlobs`.
 
 Calls, messages and fields have REAPI's names, and so do the properties about them.
@@ -28,7 +28,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `model/service/`: the executable model of what clients see, one logical server.
 - `model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot
   see it, and `model/service/` lets a server evict anything.
-- `model/cluster/`: the same calls over several hosts, proved to look like the one server.
+- `model/cluster/`: the same calls over several hosts, proved to look like the one server: the CAS in
+  shards, which the server does not have yet, and `Execute` on workers, which it has.
 - SHA-256 is [cslib-frontier](https://github.com/cslib-community/cslib-frontier)'s spec of it.
   `model/service/Sha256.lean` only converts to and from the C types.
 - `Proofs.lean` files, anywhere: proofs. No other file holds one, except that `impl/Claims.lean` refers to
@@ -54,8 +55,10 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
     cache (`Cache.lean`). The model has the action cache, but the server is not yet proved
     to be it, and `tree_of` leaves open what a `Tree` refers to.
-  - Tested only, too: running actions (`Execution.lean`, `ExecutionMessages.lean`). `Worker.execute` takes
-    the steps of the model's `Execute` in the same order: change both together. It runs whatever it is
+  - Tested only, too: running actions (`Execution.lean`, `ExecutionMessages.lean`). `Executor.execute` takes
+    the steps of the model's `Execute` in the same order, `Worker.perform` some of them: change both
+    together. `Workers.lean` has other processes run them, over a protocol of our own that it describes.
+    Change `version` in it with the protocol. It runs whatever it is
     sent, without a sandbox, so `Main.lean` allows it on a loopback address alone. Keep that until there
     is a sandbox and authentication.
   - Trusted: `files.c`, which does what the comments in `Files.lean` say.

@@ -55,6 +55,20 @@ lean_object *rbe_socket_accept(uint32_t fd) {
   return lean_io_result_mk_ok(lean_box_uint32((uint32_t)client));
 }
 
+lean_object *rbe_socket_connect(uint32_t address, uint16_t port) {
+  int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (fd < 0) return failed();
+  int on = 1;
+  setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on); // only a matter of speed
+  struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(address)};
+  if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+    lean_object *error = failed();
+    close(fd);
+    return error;
+  }
+  return lean_io_result_mk_ok(lean_box_uint32((uint32_t)fd));
+}
+
 // Takes `buffer`, and uses its memory again if no one else has it and it is large enough.
 lean_object *rbe_socket_recv(uint32_t fd, lean_object *buffer, size_t start, size_t max) {
   size_t size = lean_sarray_size(buffer);

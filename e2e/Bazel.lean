@@ -16,6 +16,9 @@ structure Setup where
   bazel : String
   /-- The server's, `grpc://…`. -/
   address : String
+  /-- Our program, and the next line that the server prints. -/
+  rbe : String
+  line : IO String
 
 def Setup.workspace (s : Setup) : System.FilePath := s.tmp / "workspace"
 
@@ -67,11 +70,12 @@ def endToEnd (args : List String) (workspace : List (String × String))
   let tmp : System.FilePath := tmp
   IO.FS.createDirAll (tmp / "workspace")
   for (name, text) in workspace do IO.FS.writeFile (tmp / "workspace" / name) text
-  let server ← IO.Process.spawn { cmd := server, args := #["--listen=127.0.0.1:0"] ++ more tmp, stdout := .piped }
+  let rbe := server
+  let server ← IO.Process.spawn { cmd := rbe, args := #["server", "--listen=127.0.0.1:0"] ++ more tmp, stdout := .piped }
   try
     let address := ((← server.stdout.getLine).trimAscii.toString.splitOn " ").getLast!
     check (address.startsWith "grpc://") s!"no address from the server: {address}"
-    test { tmp, bazel := bazel.toString, address }
+    test { tmp, bazel := bazel.toString, address, rbe, line := server.stdout.getLine }
     check ((← server.tryWait).isNone) "the server stopped"
     return 0
   catch e =>

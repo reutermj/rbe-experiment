@@ -31,11 +31,12 @@ public def main : IO UInt32 := do
   let some tmp ← IO.getEnv "TEST_TMPDIR" | IO.eprintln "TEST_TMPDIR is not set"; return 2
   let directory := System.FilePath.mk tmp / "actions"
   let cache ← Cache.new 1073741824
-  let worker ← Worker.new cache directory 2
+  let worker ← Worker.new directory 2
+  let executor ← worker.executor cache
   let group ← cache.group
   let store (data : ByteArray) : IO Digest := do
     let d := digestOf data
-    check (← cache.put (blobKey d) data) "no room"
+    check (← (Blobs.ofCache cache group).put d data) "no room"
     return d
   let read (d : Digest) : IO String := do
     let some data ← cache.blob? group d | throw (.userError "a blob of a result is not there")
@@ -54,9 +55,7 @@ public def main : IO UInt32 := do
     let action := if j.platform then putBytes action 10 (putBytes .empty 1 (field .empty 1 "x")) else action
     return { action_digest := ← store action, skip_cache_lookup := false }
   let execute (r : ExecuteRequest) : IO Executed := do
-    match ← worker.execute r with
-    | .ok e => return e
-    | .error (status, message) => return { status, message }
+    executor.execute r
   let run (j : Job) : IO Executed := do execute (← request j)
   let sh (script : String) : List String := ["/bin/sh", "-c", script]
   -- The standard output, or error if `n` is 8, of a result.

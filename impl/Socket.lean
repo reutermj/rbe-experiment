@@ -17,6 +17,7 @@ namespace Socket
 @[extern "rbe_socket_listen"] private opaque listenRaw (address : UInt32) (port : UInt16) : IO UInt32
 @[extern "rbe_socket_port"] private opaque portRaw (fd : UInt32) : IO UInt16
 @[extern "rbe_socket_accept"] private opaque acceptRaw (fd : UInt32) : IO UInt32
+@[extern "rbe_socket_connect"] private opaque connectRaw (address : UInt32) (port : UInt16) : IO UInt32
 @[extern "rbe_socket_recv"]
 private opaque recvRaw (fd : UInt32) (buffer : ByteArray) (start max : USize) : IO ByteArray
 @[extern "rbe_socket_send"] private opaque sendRaw (fd : UInt32) (data : @& ByteArray) : IO Unit
@@ -32,6 +33,9 @@ def listen (address : UInt32) (port : UInt16) : IO Socket := return ⟨← liste
 
 /-- The port of a socket that listens. -/
 def port (s : Socket) : IO UInt16 := portRaw s.fd
+
+/-- Connects to an address and port, as in `listen`. -/
+def connect (address : UInt32) (port : UInt16) : IO Socket := return ⟨← connectRaw address port⟩
 
 /-- Waits for a client. -/
 def accept (s : Socket) : IO Socket := return ⟨← acceptRaw s.fd⟩

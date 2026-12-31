@@ -38,6 +38,9 @@ import all clients.bazel.Execution
 import all clients.bazel.Execution.Proofs
 import all server.Execution
 import all server.Execution.Proofs
+import all model.cluster.Execution
+import all model.cluster.Execution.Properties
+import all model.cluster.Execution.Proofs
 import all reapi.Capabilities
 import all reapi.Capabilities.Proofs
 import all reapi.Capabilities.Helpers
@@ -105,6 +108,7 @@ open CStyle.Ext.Api
   model.service.Execution, model.service.Execution.Proofs, reapi.Execution, reapi.Execution.Proofs,
   reapi.Execution.Helpers, reapi.Execution.Helpers.Proofs, server.Execution,
   server.Execution.Proofs, clients.bazel.Execution, clients.bazel.Execution.Proofs,
+  model.cluster.Execution, model.cluster.Execution.Properties, model.cluster.Execution.Proofs,
   reapi.Capabilities, reapi.Capabilities.Proofs, reapi.Capabilities.Helpers,
   reapi.Capabilities.Helpers.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
   clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs, clients.bazel.ActionCache,
@@ -140,17 +144,17 @@ open CStyle.Ext.Api
   reapi.ActionCache, clients.bazel.Capabilities, clients.bazel.ActionCache, server.Cas,
   reapi.Capabilities.Helpers, server.Capabilities, server.ActionCache,
   server.ActionCache.Helpers, reapi.Execution, reapi.Execution.Helpers, server.Execution,
-  clients.bazel.Execution except
+  clients.bazel.Execution, model.cluster.Execution.Properties except
   RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE,
   RPC_UNIMPLEMENTED, DIGEST_FUNCTION_UNKNOWN, DIGEST_FUNCTION_SHA256,
   SYMLINK_ABSOLUTE_PATH_DISALLOWED, SYMLINK_ABSOLUTE_PATH_ALLOWED,
   CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, MAX_INPUT_DIRECTORIES,
-  MAX_TIMEOUT_SECONDS, sha256,
+  MAX_TIMEOUT_SECONDS, MAX_LOST_WORKERS, RPC_INTERNAL, sha256,
   digest_of, empty_blob, read_whole, write_names_blob, bazel_supported,
   bazel_client_of, cas_has,
   FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
   GetActionResult, UpdateActionResult, ac_new, ac_evict, GetCapabilities,
-  Execute, WaitExecution,
+  Execute, WaitExecution, cluster_Execute,
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
   bazel_common_version, inputs_check
 

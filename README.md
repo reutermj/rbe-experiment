@@ -4,8 +4,8 @@ An exploration of a remote build execution backend for Bazel, written spec first
 are in C syntax, through [cstyle-lean](https://github.com/reutermj/cstyle-lean), and everything
 builds with Bazel and [rules_lean](https://github.com/reutermj/rules_lean).
 
-So far there is a remote cache that Bazel can use, and a first version of remote execution, on one
-machine and without a sandbox. The calls are specified. The cache's storage is proved; the rest of the
+So far there is a remote cache that Bazel can use, and a first version of remote execution, with any
+number of workers but all on one machine, and without a sandbox. The calls are specified. The cache's storage is proved; the rest of the
 server is tested, and still to be proved.
 
 ## Layout
@@ -17,7 +17,7 @@ server is tested, and still to be proved.
 | [model/service/](model/service) | The server as clients see it: the CAS, the action cache, execution, capabilities, and SHA-256 |
 | [server/](server) | What we require ourselves: what REAPI leaves to a server, and what is evicted |
 | [model/storage/](model/storage) | What one server keeps in memory, and what it evicts |
-| [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
+| [model/cluster/](model/cluster) | The CAS over several shards, and execution on several workers, and the proofs that clients cannot tell either from one server |
 | [grpc/](grpc) | The numbers of gRPC's status codes |
 | [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
 | [impl/](impl) | The server: the store and SHA-256, proved to match the model, then HTTP/2, gRPC and messages |
@@ -53,7 +53,7 @@ statements need the same review. [STYLE.md](STYLE.md) says what belongs where an
 - What a `Tree`, the listing of an output directory, refers to: the action cache's properties hold for
   any way of decoding it.
 - The memory that uploads in progress take, which has no limit yet.
-- Several machines that run actions, and queues: the server has neither.
+- The messages between the server and its workers, and which worker takes what.
 - Compression, instance names, and digest functions other than SHA-256.
 - How each message is encoded, and resource names, which the server has all the same.
 - What running a command does: the model takes its outcome as given, and says what comes before and after.
@@ -75,8 +75,8 @@ editor alone: Bazel is the build, and they pin the same cstyle-lean commit as `M
 ## Running the server
 
 ```sh
-./bazel build -c opt //impl:server
-bazel-bin/impl/server --log                       # listens on 127.0.0.1:8980
+./bazel build -c opt //impl:rbe
+bazel-bin/impl/rbe server --log                       # listens on 127.0.0.1:8980
 bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 ```
 
@@ -93,23 +93,35 @@ are only tested so far.
 ### Remote execution
 
 ```sh
-bazel-bin/impl/server --execute=/var/tmp/actions --jobs=8
+bazel-bin/impl/rbe server --execute=/var/tmp/actions --jobs=8
 bazel build //... --remote_executor=grpc://127.0.0.1:8980   # in another workspace
 ```
 
-With `--execute`, the server also runs actions, up to `--jobs` at once, each in a directory of its own
-below the one given.
+With `--execute`, the server runs actions itself. With `--workers`, it leaves them to workers, which are
+the same program and connect to it:
 
-**There is no sandbox.** A command runs as the user who started the server, and can read and change all
-that they can. As there is no authentication either, the server then listens on this machine alone, and
-refuses any other address.
+```sh
+bazel-bin/impl/rbe server --workers=127.0.0.1:8981
+bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/one --jobs=4
+bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/two --jobs=4
+```
+
+Workers can come and go. An action whose worker goes away is run by another, and fails once three have
+gone while they had it. While there is no worker, actions wait. All blobs stay on the server, and a worker
+keeps what it fetched, up to its own `--memory`.
+
+Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
+
+**There is no sandbox.** A command runs as the user who started the server or the worker, and can read and
+change all that they can. As there is no authentication either, a server that runs actions listens on
+this machine alone, for workers too, and refuses any other address.
 
 - An action sees its inputs, its environment and the machine's own tools. Nothing keeps it from
   using files that it did not declare.
-- A command is stopped, with all it started, after its timeout: at most an hour. If the server is killed,
-  commands that run then are not stopped.
+- A command is stopped, with all it started, after its timeout: at most an hour. If the server or
+  worker is killed, commands that run then are not stopped.
 - Actions that ask for platform properties are refused.
 - Only what succeeded is cached.
 
 [server/Execution.lean](server/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and
-10 run a workspace on it, too.
+10 run a workspace on it, too, by itself and with two workers, one of which is killed.

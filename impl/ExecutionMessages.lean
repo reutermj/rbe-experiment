@@ -165,6 +165,7 @@ structure Executed where
   message : String := ""
   /-- Blobs without which it cannot run. -/
   missing : Array Digest := #[]
+deriving Inhabited
 
 /-- An `ExecuteResponse`. Its `status` names each missing blob as REAPI asks: a `PreconditionFailure`
 with a `Violation` for it, whose `type` is `MISSING`. -/

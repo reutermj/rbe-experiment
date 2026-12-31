@@ -1,0 +1,55 @@
+module
+
+import e2e.Bazel
+import e2e.Workspace
+
+/-! Bazel has a server run all actions of `e2e.Workspace` on two workers. Then one of the workers is
+killed while it runs some, and the build goes on.
+
+Run as `workers_test RBE BAZEL`. -/
+
+/-- Waits until `done`, for at most a minute. -/
+partial def waitFor (what : String) (done : IO Bool) (tries : Nat := 6000) : IO Unit := do
+  if ← done then return
+  check (tries > 0) s!"waited in vain for {what}"
+  IO.sleep 10
+  waitFor what done (tries - 1)
+
+public def main (args : List String) : IO UInt32 :=
+  endToEnd args workspace (fun _ => #["--workers=127.0.0.1:0"]) fun s => do
+    let address := ((← s.line).trimAscii.toString.splitOn " ").getLast!
+    let worker (name : String) := IO.Process.spawn {
+      cmd := s.rbe, args := #["worker", s!"--server={address}", s!"--directory={s.tmp / name}", "--jobs=2"] }
+    let bazel (name : String) (args : Array String) : IO Ran := do
+      let ran ← s.run name (#["build", s!"--remote_executor={s.address}", "--spawn_strategy=remote",
+        "--noremote_local_fallback"] ++ args)
+      check (ran.exitCode == 0) s!"the {name} build failed:\n{ran.log}"
+      return ran
+    /- How many of the outputs with this ending or beginning a worker made. -/
+    let madeBy (worker : String) (ran : Ran) (which : String → Bool) : Nat :=
+      (ran.outputs.filter fun (path, bytes) => which path &&
+        ((String.fromUTF8? bytes).getD "").startsWith (s.tmp / worker).toString).size
+    let one ← worker "one"
+    let two ← worker "two"
+    try
+      let first ← bazel "first" #["//..."]
+      check (first.log.contains s!"{actions} remote") s!"not every action ran remotely:\n{first.log}"
+      let byOne := madeBy "one" first (·.endsWith ".file")
+      let byTwo := madeBy "two" first (·.endsWith ".file")
+      check (byOne > 0 && byTwo > 0 && byOne + byTwo == 41) s!"one made {byOne} of 41, and two {byTwo}"
+      let second ← bazel "second" #["//..."]
+      check (second.log.contains s!"{actions} remote cache hit") s!"not every action was cached:\n{second.log}"
+      check (first.outputs == second.outputs) "the outputs differ"
+
+      let slow := (Array.range 12).map (s!"//:slow{·}")
+      let building ← IO.asTask (prio := .dedicated) (bazel "third" (slow.push "--jobs=12"))
+      waitFor "the second worker to have two actions" do return (← (s.tmp / "two").readDir).size == 2
+      two.kill
+      let third ← IO.ofExcept (← IO.wait building)
+      let slowBy (worker : String) := madeBy worker third (·.contains "slow")
+      check (slowBy "one" + slowBy "two" == 12 && slowBy "one" > 0) s!"one made {slowBy "one"} of 12, and two {slowBy "two"}"
+      check (← (s.tmp / "one").readDir).isEmpty "directories of actions are left"
+      IO.println s!"{byOne} and {byTwo} on the two workers; after one was killed, {slowBy "one"} and {slowBy "two"}"
+    finally
+      try one.kill catch _ => pure ()
+      try two.kill catch _ => pure ()
