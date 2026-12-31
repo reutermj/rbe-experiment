@@ -210,8 +210,9 @@ open CStyle.Ext.Api
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
   bazel_common_version
 
--- Limits, and what properties speak of for valid workers alone. `placement_ok`, and what it is made
--- of, is not in any property: `impl.Claims` is about it, and its C has to be read.
+-- Limits, and what properties speak of for valid workers alone. `placement_ok`,
+-- `placement_breaks_none` and what they are made of are not in any property: `impl.Claims` is about
+-- them, and their C has to be read.
 #check_pins server.Placement except MAX_REQUEST_PARTS, MAX_PART_DEMANDS, shape_valid, in_group
 
 -- Constants; then what is only pinned as far as one can see it in an index (`index_has`,

@@ -48,8 +48,8 @@ What is not proved:
   `impl.Execution` is tested, and follows the model's `Execute` by hand. Nor is it proved that a
   command is kept to its own directory, as it is not: there is no sandbox.
 - That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
-- That finding devices for an action leaves whole groups whole where it could, and that it is
-  fast. That has a test. -/
+- Which whole groups an action takes devices from, but for what
+  `one_part_leaves_whole_groups_whole` says, and that finding devices is fast. Both have tests. -/
 
 public section
 
@@ -488,12 +488,14 @@ theorem place_finds_what_does (shape : worker_shape) (free : Array Bool) (reques
   Placement.place_none hs hr h given
 
 /-- If an action asks for a single part, then it takes no device from a group that is whole, if it
-can do without. So a GPU comes from a pair that is broken already, and other pairs stay for those
-that need one.
+can do without on that worker. So a GPU comes from a pair that is broken already, and other pairs
+stay for those that need one.
 
-Not proved: which group it breaks if it has to break one, as it always does on a worker that has
-nothing else to do, and what an action of several parts breaks. We prefer to break few, and that has
-tests, but in rare cases there is a better way that we do not find. -/
+Not proved: which groups it breaks if it has to break any, as it always does on a worker that has
+nothing else to do. Then this says nothing of the others, either. Nor what an action of several
+parts breaks. We prefer to break few, and that has tests, but in rare cases there is a better way
+that we do not find. And the worker is the first one with room (`Schedule.find`), even if the action
+breaks a group there and would not on another. -/
 theorem one_part_leaves_whole_groups_whole (shape : worker_shape) (free : Array Bool)
     (request : device_request) (hs : shape_valid shape = true) (hr : request_valid request = true)
     (one : request.n_parts = 1) (given : Array UInt32)
