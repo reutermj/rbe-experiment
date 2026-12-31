@@ -26,6 +26,28 @@ theorem next_toNat {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : (n + 1).toNa
   simp
   omega
 
+/-- Whether event `s`, counted from 1, is one of the first `k` and started a group, if `p` says which do, counted
+from 0. The first group starts at 0. -/
+def started (p : Nat → Prop) (k s : Nat) : Prop := s = 0 ∨ ∃ i < k, s = i + 1 ∧ p i
+
+theorem started_next {p : Nat → Prop} {k s : Nat} (h : started p (k + 1) s) : started p k s ∨ (s = k + 1 ∧ p k) := by
+  rcases h with h | ⟨i, hi, rfl, hk⟩
+  · exact .inl (.inl h)
+  · by_cases he : i = k
+    · subst he; exact .inr ⟨rfl, hk⟩
+    · exact .inl (.inr ⟨i, by omega, rfl, hk⟩)
+
+/-- As the properties check it. -/
+theorem started_of {p : Nat → Prop} {n s : uint64_t} (h1 : ¬ s > n) (h2 : s > 0 → p (s - 1).toNat) :
+    started p n.toNat s.toNat := by
+  by_cases h0 : s = 0
+  · exact .inl (by simp [h0])
+  have hp : 0 < s.toNat := Nat.pos_of_ne_zero fun h => h0 (UInt64.toNat_inj.mp h)
+  have h3 := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp h1)
+  have h4 : (s - 1).toNat = s.toNat - 1 := by
+    rw [UInt64.toNat_sub_of_le _ _ (show 1 ≤ s from UInt64.le_iff_toNat_le.mpr hp)]; rfl
+  exact .inr ⟨s.toNat - 1, by omega, by omega, h4 ▸ h2 (UInt64.lt_iff_toNat_lt.mpr hp)⟩
+
 section
 variable {S : Type} [CArray S index_event]
 
@@ -44,11 +66,6 @@ def used_after (limit : UInt64) (events : S) (key : index_key) : Nat → Nat
     if (index_apply (index_after (index_new limit) events k) (event_at events k)).1 = true ∧
         (event_at events k).key = key then k + 1
     else used_after limit events key k
-
-/-- Which of the first `k` events started the last group. -/
-def started_after (events : S) : Nat → Nat
-  | 0 => 0
-  | k + 1 => if (event_at events k).kind = INDEX_START_GROUP then k + 1 else started_after events k
 
 theorem used_after_le (limit : UInt64) (events : S) (key : index_key) (k : Nat) :
     used_after limit events key k ≤ k := by
@@ -229,11 +246,22 @@ theorem sizes_without (es : List index_entry) (key : index_key) (hd : (es.map (�
       simp only [look] at this
       simp [h, look, sizes_cons, this, UInt64.sub_eq_add_neg, UInt64.add_assoc]
 
+theorem keys_differ {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.map (·.key)).Nodup) {i j : uint64_t} (hi : i < j)
+    (hj : j < ix.n) : ix.entries[i.toNat]!.key ≠ ix.entries[j.toNat]!.key := by
+  have h1 := UInt64.lt_iff_toNat_lt.mp hi
+  have h2 := UInt64.lt_iff_toNat_lt.mp hj
+  have hlen := ix.length_ents hw
+  have at' (k : Nat) (hk : k < ix.n.toNat) : (ix.ents.map (·.key))[k]'(by simp; omega) = ix.entries[k]!.key := by
+    have hs : k < ix.entries.size := Nat.lt_of_lt_of_le hk hw
+    simp [storage_index.ents, getElem!_pos ix.entries k hs]
+  rw [← at' _ (by omega), ← at' _ h2]
+  exact fun he => absurd ((List.Nodup.getElem_inj_iff hd).mp he) (by omega)
+
 /-! ## What holds after every event -/
 
 /-- What holds of an index after `k` events, if `last` says when each key was last used,
-and `start` when the last group started. -/
-structure Held (max : UInt64) (k : Nat) (last : index_key → Nat) (start : Nat) (ix : storage_index) : Prop where
+and `starts` when groups started. -/
+structure Held (max : UInt64) (k : Nat) (last : index_key → Nat) (starts : Nat → Prop) (ix : storage_index) : Prop where
   wf : ix.Wf
   limit : ix.limit = max
   newest : ix.newest.toNat ≤ k
@@ -246,30 +274,34 @@ structure Held (max : UInt64) (k : Nat) (last : index_key → Nat) (start : Nat)
   older : ∀ a ∈ ix.ents, ∀ b ∈ ix.ents, a.group < b.group → last a.key < last b.key
   /-- What is gone was used before all that is left. -/
   gone : ∀ a ∈ ix.ents, ∀ key, (∀ e ∈ ix.ents, e.key ≠ key) → last key < last a.key
-  start_le : start ≤ k
-  /-- The newest group is what was used since it started. -/
-  fresh : ∀ e ∈ ix.ents, start < last e.key ↔ e.group = ix.newest
+  start_le : ∀ s, starts s → s ≤ k
+  /-- What was used after a group started is in that group and those after it. -/
+  since : ∀ s, starts s → ∃ g ≤ ix.newest.toNat, ∀ e ∈ ix.ents, s < last e.key ↔ g ≤ e.group.toNat
 
-theorem Held.start (limit : UInt64) : Held limit 0 (fun _ => 0) 0 (index_new limit) := by
+theorem Held.start (limit : UInt64) : Held limit 0 (fun _ => 0) (· = 0) (index_new limit) := by
   have h : (index_new limit).ents = [] := rfl
-  refine ⟨Nat.zero_le _, rfl, Nat.le_refl _, ?_, ?_, ?_, ?_, fun _ => Nat.le_refl _, ?_, ?_, Nat.le_refl _, ?_⟩ <;>
-    simp [h, UInt64.le_iff_toNat_le]
+  refine ⟨Nat.zero_le _, rfl, Nat.le_refl _, ?_, ?_, ?_, ?_, fun _ => Nat.le_refl _, ?_, ?_, ?_,
+    fun _ _ => ⟨0, Nat.zero_le _, ?_⟩⟩ <;> simp [h, UInt64.le_iff_toNat_le]
 
 /-- Nothing changed. -/
-theorem Held.same {limit k last start ix} (h : Held limit k last start ix) : Held limit (k + 1) last start ix :=
+theorem Held.same {limit k last starts ix} (h : Held limit k last starts ix) : Held limit (k + 1) last starts ix :=
   { h with
     newest := Nat.le_succ_of_le h.newest
     length := Nat.le_succ_of_le h.length
     last_le := fun key => Nat.le_succ_of_le (h.last_le key)
-    start_le := Nat.le_succ_of_le h.start_le }
+    start_le := fun s hs => Nat.le_succ_of_le (h.start_le s hs) }
+
+theorem Held.of_starts {limit k last starts starts' ix} (h : Held limit k last starts ix) (hs : ∀ s, starts' s → starts s) :
+    Held limit k last starts' ix :=
+  { h with start_le := fun s h' => h.start_le s (hs s h'), since := fun s h' => h.since s (hs s h') }
 
 /-- Only the entries matter, not the array that has them. -/
-theorem Held.congr {limit k last start ix ix'} (h : Held limit k last start ix) (hw : ix'.Wf) (he : ix'.ents = ix.ents)
-    (hn : ix'.newest = ix.newest) (hl : ix'.limit = ix.limit) : Held limit k last start ix' := by
+theorem Held.congr {limit k last starts ix ix'} (h : Held limit k last starts ix) (hw : ix'.Wf) (he : ix'.ents = ix.ents)
+    (hn : ix'.newest = ix.newest) (hl : ix'.limit = ix.limit) : Held limit k last starts ix' := by
   refine ⟨hw, hl.trans h.limit, hn ▸ h.newest, he ▸ h.length, he ▸ h.keys, he ▸ h.bytes, ?_, h.last_le,
     he ▸ h.older, he ▸ h.gone, h.start_le, ?_⟩ <;> rw [he, hn]
   · exact h.groups
-  · exact h.fresh
+  · exact h.since
 
 theorem index_put_refused (ix : storage_index) (key : index_key) (size : UInt64) (h : ¬ size ≤ ix.limit) :
     index_put ix key size = (false, ix) := by
@@ -290,26 +322,30 @@ theorem index_use_absent {ix : storage_index} {key : index_key} (hw : ix.Wf)
 def use_now (last : index_key → Nat) (k : Nat) (key : index_key) (other : index_key) : Nat :=
   if key = other then k + 1 else last other
 
-theorem Held.start_group {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) :
-    Held limit (k + 1) last (k + 1) (index_start_group ix).2 := by
+theorem Held.start_group {limit k last starts ix} (h : Held limit k last starts ix) (hk : k + 1 < 2 ^ 64) :
+    Held limit (k + 1) last (fun s => starts s ∨ s = k + 1) (index_start_group ix).2 := by
   have hn : (ix.newest + 1).toNat = ix.newest.toNat + 1 := by
     have := h.newest
     rw [UInt64.toNat_add]; simp; omega
   refine ⟨h.wf, h.limit, ?_, Nat.le_succ_of_le h.length, h.keys, h.bytes, fun e he => ?_,
-    fun key => Nat.le_succ_of_le (h.last_le key), h.older, h.gone, Nat.le_refl _, fun e he => ?_⟩
+    fun key => Nat.le_succ_of_le (h.last_le key), h.older, h.gone, ?_, ?_⟩
   · show (ix.newest + 1).toNat ≤ _
     have := h.newest
     omega
   · show e.group ≤ ix.newest + 1
     have := UInt64.le_iff_toNat_le.mp (h.groups e he)
     exact UInt64.le_iff_toNat_le.mpr (by omega)
-  · have h1 := h.last_le e.key
-    have h2 := UInt64.le_iff_toNat_le.mp (h.groups e he)
-    constructor
-    · intro; omega
-    · intro h3
-      have h3 : e.group = ix.newest + 1 := h3
-      rw [h3] at h2; omega
+  · rintro s (hs | rfl)
+    · exact Nat.le_succ_of_le (h.start_le s hs)
+    · exact Nat.le_refl _
+  · show ∀ s, _ → ∃ g ≤ (ix.newest + 1).toNat, ∀ e ∈ ix.ents, _
+    rintro s (hs | rfl)
+    · obtain ⟨g, hg, hi⟩ := h.since s hs
+      exact ⟨g, by omega, hi⟩
+    · refine ⟨ix.newest.toNat + 1, by omega, fun e he => ?_⟩
+      have h1 := h.last_le e.key
+      have h2 := UInt64.le_iff_toNat_le.mp (h.groups e he)
+      omega
 
 theorem used_key (key : index_key) (g : UInt64) (e : index_entry) : (used key g e).key = e.key := by
   unfold used; split <;> rfl
@@ -333,14 +369,14 @@ theorem look_used (key other : index_key) (g : UInt64) (es : List index_entry) :
     look (es.map (used key g)) other = look es other := by
   simp only [look, List.find?_map, Function.comp_def, used_key, Option.map_map, used_size]
 
-theorem Held.use {limit k last start ix} (h : Held limit k last start ix) (key : index_key)
+theorem Held.use {limit k last starts ix} (h : Held limit k last starts ix) (key : index_key)
     (hp : ∃ e ∈ ix.ents, e.key = key) :
-    Held limit (k + 1) (use_now last k key) start (index_use ix key).2 := by
+    Held limit (k + 1) (use_now last k key) starts (index_use ix key).2 := by
   obtain ⟨-, h1, h2, h3, h4⟩ := index_use_spec ix key h.wf h.keys
   have hle : ∀ o, use_now last k key o ≤ k + 1 := by
     intro o; have := h.last_le o; unfold use_now; split <;> omega
   refine ⟨h2, h4.trans h.limit, by rw [h3]; exact Nat.le_succ_of_le h.newest, ?_, ?_, ?_, ?_, hle, ?_, ?_,
-    Nat.le_succ_of_le h.start_le, ?_⟩
+    fun s hs => Nat.le_succ_of_le (h.start_le s hs), fun s hs => ?_⟩
   · rw [h1, List.length_map]; exact Nat.le_succ_of_le h.length
   · rw [h1, List.map_map]
     simpa only [Function.comp_def, used_key] using h.keys
@@ -385,16 +421,18 @@ theorem Held.use {limit k last start ix} (h : Held limit k last start ix) (key :
     split
     · exact Nat.lt_succ_of_le (h.last_le _)
     · exact h.gone a ha o ho'
-  · rw [h1, h3]
+  · obtain ⟨g, hg, hi⟩ := h.since s hs
+    rw [h1, h3]
+    refine ⟨g, hg, ?_⟩
     simp only [List.mem_map]
     rintro _ ⟨e, he, rfl⟩
     rw [used_key]
     by_cases hek : e.key = key
-    · have := h.start_le
+    · have := h.start_le s hs
       simp only [use_now, hek, ite_true, used]
-      exact ⟨fun _ => trivial, fun _ => by omega⟩
+      omega
     · rw [use_now, ite_eq_right (Ne.symm hek), show used key ix.newest e = e from ite_eq_right hek]
-      exact h.fresh e he
+      exact hi e he
 
 /-- What storing something leaves: the others of some group and newer, and what is stored. -/
 structure Put (ix : storage_index) (key : index_key) (size : UInt64) (r : Bool × storage_index) (g : Nat) :
@@ -446,13 +484,13 @@ theorem index_put_puts {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.map (·.
     omega
   · rw [p2, m3 (by rw [a1, sizes_without _ _ hd]; exact hf), a1]
 
-theorem Held.put_spec {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
+theorem Held.put_spec {limit k last starts ix} (h : Held limit k last starts ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
     (size : UInt64) (hs : size ≤ ix.limit) : ∃ g, Put ix key size (index_put ix key size) g :=
   index_put_puts h.wf h.keys h.groups (h.limit ▸ h.bytes) (by have := h.length; omega) key size hs
 
 /-- Something was stored, and used by that. -/
-theorem Held.puts {limit k last start ix key size r g} (h : Held limit k last start ix) (p : Put ix key size r g) :
-    Held limit (k + 1) (use_now last k key) start r.2 := by
+theorem Held.puts {limit k last starts ix key size r g} (h : Held limit k last starts ix) (p : Put ix key size r g) :
+    Held limit (k + 1) (use_now last k key) starts r.2 := by
   have hle : ∀ o, use_now last k key o ≤ k + 1 := by
     intro o; have := h.last_le o; unfold use_now; split <;> omega
   have old : ∀ e, e ∈ r.2.ents ↔
@@ -461,7 +499,7 @@ theorem Held.puts {limit k last start ix key size r g} (h : Held limit k last st
   have now : use_now last k key key = k + 1 := ite_eq_left rfl
   have others : ∀ o, o ≠ key → use_now last k key o = last o := fun o ho => ite_eq_right (Ne.symm ho)
   refine ⟨p.wf, p.limit.trans h.limit, by rw [p.newest]; exact Nat.le_succ_of_le h.newest, ?_, ?_,
-    h.limit ▸ p.bytes, ?_, hle, ?_, ?_, Nat.le_succ_of_le h.start_le, ?_⟩
+    h.limit ▸ p.bytes, ?_, hle, ?_, ?_, fun s hs => Nat.le_succ_of_le (h.start_le s hs), fun s hs => ?_⟩
   · rw [p.ents, List.length_append]
     exact Nat.succ_le_succ (Nat.le_trans (List.length_filter_le _ _) h.length)
   · rw [p.ents, List.map_append, List.nodup_append]
@@ -503,113 +541,102 @@ theorem Held.puts {limit k last start ix key size r g} (h : Held limit k last st
       · exact h.gone a ha o fun e he hk => hin ⟨e, he, hk⟩
     · rw [now]
       exact Nat.lt_succ_of_le (h.last_le _)
-  · intro e he
+  · obtain ⟨g', hg, hi⟩ := h.since s hs
     rw [p.newest]
+    refine ⟨g', hg, fun e he => ?_⟩
     rcases (old e).mp he with ⟨he, hek, -⟩ | rfl
     · rw [others _ hek]
-      exact h.fresh e he
-    · have := h.start_le
+      exact hi e he
+    · have := h.start_le s hs
       rw [now]
-      exact ⟨fun _ => rfl, fun _ => by omega⟩
+      show _ ↔ g' ≤ ix.newest.toNat
+      omega
 
-theorem Held.put {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
+theorem Held.put {limit k last starts ix} (h : Held limit k last starts ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
     (size : UInt64) (hs : size ≤ ix.limit) :
-    Held limit (k + 1) (use_now last k key) start (index_put ix key size).2 :=
+    Held limit (k + 1) (use_now last k key) starts (index_put ix key size).2 :=
   have ⟨_, p⟩ := h.put_spec hk key size hs
   h.puts p
 
-/-- What was used since the last group started stays, if all of it fits next to what is stored. -/
-theorem Held.latest_stays {limit k last start ix key size r g} (h : Held limit k last start ix)
-    (p : Put ix key size r g) {other : index_key}
-    (hfit : sizes (ix.ents.filter fun e => e.key != key && decide (start < last e.key)) ≤ limit - size)
-    (hhas : index_has ix other = true) (hlate : start < last other) :
+/-- What was used since some group started stays, if all of it fits next to what is stored. -/
+theorem Held.latest_stays {limit k last starts ix key size r g} (h : Held limit k last starts ix)
+    (p : Put ix key size r g) {s : Nat} (hs : starts s) {other : index_key}
+    (hfit : sizes (ix.ents.filter fun e => e.key != key && decide (s < last e.key)) ≤ limit - size)
+    (hhas : index_has ix other = true) (hlate : s < last other) :
     index_has r.2 other = true := by
   rw [← h.limit] at hfit
   rw [index_has_iff _ _ p.wf, p.ents]
   by_cases hko : key = other
   · exact ⟨⟨key, size, ix.newest⟩, by simp, hko⟩
   obtain ⟨e, he, rfl⟩ := (index_has_iff _ _ h.wf).mp hhas
-  have hnew : e.group = ix.newest := (h.fresh e he).mp hlate
+  obtain ⟨g', -, hi⟩ := h.since s hs
   refine ⟨e, ?_, rfl⟩
   suffices hg : g ≤ e.group.toNat by simp [he, hg, Ne.symm hko]
   refine Nat.not_lt.mp fun hlt => ?_
-  -- Else what is left of the newest group would not fit, though all of it does.
-  refine p.least e.group.toNat ⟨e, by simp [he, Ne.symm hko], Nat.le_refl _, hlt⟩ ?_
-  have hsub : ((ix.ents.filter fun e => e.key != key).filter fun x => decide (e.group.toNat ≤ x.group.toNat)) =
-      ix.ents.filter fun e => e.key != key && decide (start < last e.key) := by
+  -- Else that group and those after it would not fit, though they do.
+  refine p.least g' ⟨e, by simp [he, Ne.symm hko], (hi e he).mp hlate, hlt⟩ ?_
+  have hsub : ((ix.ents.filter fun e => e.key != key).filter fun x => decide (g' ≤ x.group.toNat)) =
+      ix.ents.filter fun e => e.key != key && decide (s < last e.key) := by
     rw [List.filter_filter]
-    apply List.filter_congr
-    intro x hx
-    have h1 := h.fresh x hx
-    have h2 := UInt64.le_iff_toNat_le.mp (h.groups x hx)
-    have h3 : e.group.toNat ≤ x.group.toNat ↔ start < last x.key := by
-      rw [h1, hnew, ← UInt64.toNat_inj]
-      omega
-    rw [Bool.and_comm]
-    simp [h3]
+    refine List.filter_congr fun x hx => ?_
+    rw [Bool.and_comm, decide_eq_decide.mpr (hi x hx)]
   rw [hsub]
   exact hfit
 
 /-- What the index is after any history. -/
 theorem inv_after {S : Type} [CArray S index_event] (limit : UInt64) (events : S) (k : Nat) (hk : k < 2 ^ 64) :
-    Held limit k (fun key => used_after limit events key k) (started_after events k)
-      (index_after (index_new limit) events k) := by
+    Held limit k (fun key => used_after limit events key k)
+      (started (fun i => (event_at events i).kind = INDEX_START_GROUP) k) (index_after (index_new limit) events k) := by
   induction k with
-  | zero => exact Held.start limit
+  | zero => exact (Held.start limit).of_starts fun s hs => hs.resolve_right fun ⟨_, h, _⟩ => absurd h (Nat.not_lt_zero _)
   | succ k ih =>
     have ih := ih (by omega)
     have hk : k + 1 < 2 ^ 64 := hk
-    simp only [index_after, used_after, started_after]
+    have next := fun s => started_next (p := fun i => (event_at events i).kind = INDEX_START_GROUP) (k := k) (s := s)
+    simp only [index_after, used_after]
     generalize index_after (index_new limit) events k = ix at ih ⊢
-    generalize event_at events k = event
-    generalize started_after events k = start at ih ⊢
+    generalize started _ k = starts at ih next
+    generalize started _ (k + 1) = starts' at next ⊢
+    generalize event_at events k = event at next ⊢
+    have none (hg : event.kind ≠ INDEX_START_GROUP) (s : Nat) (hs : starts' s) : starts s :=
+      (next s hs).resolve_right fun h => hg h.2
     have yes : ∀ r : Bool × storage_index, index_apply ix event = r → r.1 = true →
-        Held limit (k + 1) (use_now (fun key => used_after limit events key k) k event.key) (if event.kind = INDEX_START_GROUP then k + 1 else start) r.2 →
+        Held limit (k + 1) (use_now (fun key => used_after limit events key k) k event.key) starts' r.2 →
         Held limit (k + 1) (fun key => if (index_apply ix event).1 = true ∧ event.key = key then k + 1
-          else used_after limit events key k) (if event.kind = INDEX_START_GROUP then k + 1 else start) (index_apply ix event).2 := by
+          else used_after limit events key k) starts' (index_apply ix event).2 := by
       intro r hr h1 h2
       simp only [hr, h1, true_and]
       exact h2
     have no : ∀ r : Bool × storage_index, index_apply ix event = r → r.1 = false →
-        Held limit (k + 1) (fun key => used_after limit events key k) (if event.kind = INDEX_START_GROUP then k + 1 else start) r.2 →
+        Held limit (k + 1) (fun key => used_after limit events key k) starts' r.2 →
         Held limit (k + 1) (fun key => if (index_apply ix event).1 = true ∧ event.key = key then k + 1
-          else used_after limit events key k) (if event.kind = INDEX_START_GROUP then k + 1 else start) (index_apply ix event).2 := by
+          else used_after limit events key k) starts' (index_apply ix event).2 := by
       intro r hr h1 h2
       simpa only [hr, h1, Bool.false_eq_true, false_and, ite_false] using h2
     have he := index_apply_eq ix event
     split at he
     next hkind =>
-      have hg : event.kind ≠ INDEX_START_GROUP := by rw [hkind]; decide
-      rw [ite_eq_right hg] at yes no
-      rw [ite_eq_right hg]
+      have hg := none (by rw [hkind]; decide)
       by_cases hs : event.size ≤ ix.limit
       · obtain ⟨g, p⟩ := ih.put_spec hk event.key event.size hs
-        exact yes _ he p.ok (ih.put hk _ _ hs)
+        exact yes _ he p.ok ((ih.put hk _ _ hs).of_starts hg)
       · rw [index_put_refused _ _ _ hs] at he
-        exact no _ he rfl ih.same
+        exact no _ he rfl (ih.same.of_starts hg)
     next =>
     split at he
     next hkind =>
-      have hg : event.kind ≠ INDEX_START_GROUP := by rw [hkind]; decide
-      rw [ite_eq_right hg] at yes no
-      rw [ite_eq_right hg]
+      have hg := none (by rw [hkind]; decide)
       by_cases hp : ∃ e ∈ ix.ents, e.key = event.key
-      · refine yes _ he ?_ (ih.use _ hp)
+      · refine yes _ he ?_ ((ih.use _ hp).of_starts hg)
         rw [(index_use_spec ix event.key ih.wf ih.keys).1]
         exact (index_has_iff ix _ ih.wf).mpr hp
       · obtain ⟨u1, u2⟩ := index_use_absent ih.wf ih.keys hp
         obtain ⟨-, -, u3, u4, u5⟩ := index_use_spec ix event.key ih.wf ih.keys
-        exact no _ he u1 (ih.same.congr u3 u2 u4 u5)
+        exact no _ he u1 ((ih.same.congr u3 u2 u4 u5).of_starts hg)
     next =>
     split at he
-    next hg =>
-      rw [ite_eq_left hg] at yes no
-      rw [ite_eq_left hg]
-      exact no _ he rfl (ih.start_group hk)
-    next hg =>
-      rw [ite_eq_right hg] at yes no
-      rw [ite_eq_right hg]
-      exact no _ he rfl ih.same
+    next => exact no _ he rfl ((ih.start_group hk).of_starts fun s hs => (next s hs).imp_right (·.1))
+    next hg => exact no _ he rfl (ih.same.of_starts (none hg))
 
 /-! ## The memory that all entries take -/
 

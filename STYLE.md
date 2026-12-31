@@ -201,6 +201,6 @@ Too weak:
 
 Proofs:
 
-- `server/Eviction/Proofs.lean` proves one property with loops directly, in 103 lines.
+- `server/Eviction/Proofs.lean` proves one property with a loop directly, in 70 lines.
 - `impl/Storage/Model/Proofs.lean` has two theorems of 120 lines and more.
 - Nothing turns warnings into errors.

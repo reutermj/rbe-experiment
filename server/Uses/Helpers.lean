@@ -108,8 +108,9 @@ bool prop_result_needs_itself_and_its_blobs(blob_map cas, Digest action_digest,
 
 /-! ## Uses -/
 
--- `FindMissingBlobs` and `Read` use what they name and find, uploads what they store or find, and
--- `GetActionResult` what the result needs that it returns. Starting a group uses nothing.
+-- `FindMissingBlobs` and a `Read` that succeeds use what they name and find, uploads what they
+-- store or find, and `GetActionResult` what the result needs that it returns. Starting a group uses
+-- nothing.
 bool prop_event_uses_what_the_call_does(storage_index ix, blob_map cas, action_map ac,
     server_event event, index_key key) {
   bool uses = event_uses(ix, cas, ac, event, key);
@@ -120,6 +121,9 @@ bool prop_event_uses_what_the_call_does(storage_index ix, blob_map cas, action_m
     return uses == (there && !key.is_result && named);
   }
   if (event.kind == SERVER_READ) {
+    ReadResponse response = {};
+    rpc_code status = server_Read<&ix, &cas>(event.read, &response);
+    if (status != RPC_OK) return !uses;
     return uses == (there && index_key_equal(key, blob_key(event.read.resource)));
   }
   if (event.kind == SERVER_GET_RESULT) {
@@ -142,39 +146,53 @@ bool prop_event_uses_what_the_call_does(storage_index ix, blob_map cas, action_m
   return uses == (status == RPC_OK && index_key_equal(key, stored_key(event)));
 }
 
+-- What a call uses, it may use. Else it may use only what is there and it names, or what a result
+-- needs that it names.
+bool prop_event_may_use_what_the_call_names(storage_index ix, blob_map cas, action_map ac,
+    server_event event, index_key key) {
+  bool may = event_may_use(ix, cas, ac, event, key);
+  if (event_uses(ix, cas, ac, event, key)) return may;
+  bool there = server_has<&cas, &ac>(key);
+  if (event.kind == SERVER_GET_RESULT) {
+    Digest action_digest = event.get_result.action_digest;
+    ActionResult result = action_map_get(ac, action_digest);
+    return may == (there && result_needs<&cas>(action_digest, result, key));
+  }
+  if (event.kind == SERVER_READ) {
+    return may == (there && index_key_equal(key, blob_key(event.read.resource)));
+  }
+  bool upload = event.kind == SERVER_WRITE || event.kind == SERVER_UPDATE_RESULT;
+  return may == (there && upload && index_key_equal(key, stored_key(event)));
+}
+
 -- No events use nothing, and event `n + 1` is the last use of `key` if it used that, or else the
--- last use stays what it was.
+-- last use stays what it was. With `failed`, it is enough that the event may use the key.
 bool prop_server_last_use_is_the_last(uint64_t limit, const server_event events[], uint64_t n,
-    index_key key) {
-  if (server_last_use(limit, events, 0, key) != 0) return false;
+    index_key key, bool failed) {
+  if (server_last_use(limit, events, 0, key, failed) != 0) return false;
   if (n == 0xffffffffffffffff) return true; -- no room for one more
   storage_index ix = index_new(limit);
   blob_map cas = cas_new();
   action_map ac = ac_new();
   server_run<&ix, &cas, &ac>(events, n);
-  bool used = event_uses(ix, cas, ac, events[n], key);
-  uint64_t last = server_last_use(limit, events, n + 1, key);
-  return last == (used ? n + 1 : server_last_use(limit, events, n, key));
+  bool uses = event_uses(ix, cas, ac, events[n], key);
+  bool may = event_may_use(ix, cas, ac, events[n], key);
+  bool used = failed ? may : uses;
+  uint64_t last = server_last_use(limit, events, n + 1, key, failed);
+  return last == (used ? n + 1 : server_last_use(limit, events, n, key, failed));
 }
 
--- The same for the start of a group.
-bool prop_last_group_start_is_the_last(const server_event events[], uint64_t n) {
-  if (last_group_start(events, 0) != 0) return false;
-  if (n == 0xffffffffffffffff) return true; -- no room for one more
-  bool starts = events[n].kind == SERVER_START_GROUP;
-  return last_group_start(events, n + 1) == (starts ? n + 1 : last_group_start(events, n));
-}
-
--- The last entry counts if its key is another and was used in time, and the rest as without it.
-bool prop_latest_bytes_adds_what_was_used(uint64_t limit, const server_event events[], uint64_t n,
-    storage_index ix, index_key key) {
-  uint64_t bytes = latest_bytes(limit, events, n, ix, key);
+-- The last entry counts if its key is another and may have been used in time, and the rest as
+-- without it.
+bool prop_bytes_used_since_adds_what_was_used(uint64_t limit, const server_event events[],
+    uint64_t n, uint64_t start, storage_index ix, index_key key) {
+  uint64_t bytes = bytes_used_since(limit, events, n, start, ix, key);
   if (ix.n == 0) return bytes == 0;
   index_entry last = ix.entries[ix.n - 1];
   bool counts = !index_key_equal(last.key, key)
-      && server_last_use(limit, events, n, last.key) > last_group_start(events, n);
+      && server_last_use(limit, events, n, last.key, true) > start;
   ix.n -= 1;
-  return bytes == latest_bytes(limit, events, n, ix, key) + (counts ? last.size : 0);
+  return bytes == bytes_used_since(limit, events, n, start, ix, key) + (counts ? last.size : 0);
 }
 
 /-! ## Histories -/

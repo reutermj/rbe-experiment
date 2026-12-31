@@ -158,7 +158,9 @@ theorem uses_iff {uses : Bool} {ix : storage_index} {cas : blob_map} {ac : actio
     {key : index_key} : event_uses ix cas ac e key = uses ↔
       if e.kind = SERVER_FIND_MISSING then uses = (server_has cas ac key && !key.is_result &&
         digests_contain e.find_missing.blob_digests e.find_missing.n_blob_digests key.digest)
-      else if e.kind = SERVER_READ then uses = (server_has cas ac key && decide (key = blob_key e.read.resource))
+      else if e.kind = SERVER_READ then
+        uses = (decide ((Read cas e.read default).1 = RPC_OK) &&
+          (server_has cas ac key && decide (key = blob_key e.read.resource)))
       else if e.kind = SERVER_WRITE then
         uses = (decide ((server_Write ix cas ac e.writes e.n_writes default).1 = RPC_OK) &&
           decide (key = blob_key (CArray.get e.writes 0).resource))
@@ -173,16 +175,17 @@ theorem uses_iff {uses : Bool} {ix : storage_index} {cas : blob_map} {ac : actio
   simp only at h
   rw [h]
   repeat' split
-  all_goals simp [eq_comm (b := uses), Bool.and_comm]
+  all_goals simp [eq_comm (b := uses), Bool.and_comm, Bool.and_assoc]
 
 #property prop_event_uses_what_the_call_does by
   intro ix cas ac e key
   have h := (uses_iff (ix := ix) (cas := cas) (ac := ac) (e := e) (key := key)).mp rfl
-  simp only [prop_event_uses_what_the_call_does, index_key_equal_eq]
+  simp only [prop_event_uses_what_the_call_does, index_key_equal_eq, server_Read_eq]
   by_cases c1 : e.kind = SERVER_FIND_MISSING
   · cases h1 : server_has cas ac key <;> cases h2 : key.is_result <;> simp [c1, h1, h2] at h <;> simp [h, c1]
   by_cases c2 : e.kind = SERVER_READ
-  · cases h1 : server_has cas ac key <;> simp [c2, h1] at h <;> simp [h, c2]
+  · by_cases h2 : (Read cas e.read default).1 = RPC_OK <;> cases h1 : server_has cas ac key <;>
+      simp [c2, h1, h2] at h <;> simp [h, c2, h2]
   by_cases c3 : e.kind = SERVER_WRITE
   · by_cases h1 : (server_Write ix cas ac e.writes e.n_writes default).1 = RPC_OK <;>
       simp [c3, h1] at h <;> simp [h, c3, h1, stored_key]
@@ -199,12 +202,13 @@ theorem uses_iff {uses : Bool} {ix : storage_index} {cas : blob_map} {ac : actio
   intro g h ix cas ac e key
   have hg := h ix cas ac e key
   refine (uses_iff.mpr ?_).symm
-  simp only [index_key_equal_eq] at hg
+  simp only [index_key_equal_eq, server_Read_eq] at hg
   generalize g ix cas ac e key = uses at hg ⊢
   by_cases c1 : e.kind = SERVER_FIND_MISSING
   · cases h1 : server_has cas ac key <;> cases h2 : key.is_result <;> simp [c1, h1, h2] at hg <;> simp [hg, c1]
   by_cases c2 : e.kind = SERVER_READ
-  · cases h1 : server_has cas ac key <;> simp [c2, h1] at hg <;> simp [hg, c2]
+  · by_cases h2 : (Read cas e.read default).1 = RPC_OK <;> cases h1 : server_has cas ac key <;>
+      simp [c2, h1, h2] at hg <;> simp [hg, c2, h2]
   by_cases c3 : e.kind = SERVER_WRITE
   · by_cases h1 : (server_Write ix cas ac e.writes e.n_writes default).1 = RPC_OK <;>
       simp [c3, h1] at hg <;> simp [hg, c3, h1, stored_key]
@@ -216,6 +220,50 @@ theorem uses_iff {uses : Bool} {ix : storage_index} {cas : blob_map} {ac : actio
       simp [c5, h1] at hg <;> simp [hg, c5, h1, stored_key]
   simp [c1, c2, c3, c4, c5] at hg
   simp [hg, c1, c2, c3, c4, c5]
+
+/-- What the property says of any `may`. -/
+theorem may_iff {may : Bool} {ix : storage_index} {cas : blob_map} {ac : action_map} {e : server_event}
+    {key : index_key} : (
+      if event_uses ix cas ac e key then may
+      else if e.kind == SERVER_GET_RESULT then may == (server_has cas ac key &&
+        result_needs cas e.get_result.action_digest (action_map_get ac e.get_result.action_digest) key)
+      else if e.kind == SERVER_READ then
+        may == (server_has cas ac key && index_key_equal key (blob_key e.read.resource))
+      else may == (server_has cas ac key && (e.kind == SERVER_WRITE || e.kind == SERVER_UPDATE_RESULT) &&
+        index_key_equal key (stored_key e))) = true ↔ may = event_may_use ix cas ac e key := by
+  have h := event_may_use_eq (ix, cas, ac) e key
+  simp only at h
+  rw [h]
+  cases event_uses ix cas ac e key
+  · by_cases c2 : e.kind = SERVER_READ
+    · simp [c2, index_key_equal_eq]
+    by_cases c3 : e.kind = SERVER_WRITE
+    · simp [c3, index_key_equal_eq, stored_key]
+    by_cases c4 : e.kind = SERVER_GET_RESULT
+    · simp [c4]
+    by_cases c5 : e.kind = SERVER_UPDATE_RESULT
+    · simp [c5, index_key_equal_eq, stored_key]
+    simp [c2, c3, c4, c5, beq_false_of_ne c3, beq_false_of_ne c5]
+  · simp
+
+#property prop_event_may_use_what_the_call_names by
+  intro ix cas ac e key
+  have h := may_iff.mpr (rfl : event_may_use ix cas ac e key = _)
+  simp only [prop_event_may_use_what_the_call_names]
+  generalize event_may_use ix cas ac e key = may at h ⊢
+  cases h1 : server_has cas ac key <;> cases h2 : event_uses ix cas ac e key <;>
+    by_cases c1 : e.kind = SERVER_GET_RESULT <;> by_cases c2 : e.kind = SERVER_READ <;>
+    simp [h1, h2, c1, c2] at h <;> simp [h, c1, c2]
+
+#pins event_may_use from prop_event_may_use_what_the_call_names by
+  intro g h ix cas ac e key
+  have h := h ix cas ac e key
+  refine may_iff.mp ?_
+  simp only at h
+  generalize g ix cas ac e key = may at h ⊢
+  cases h1 : server_has cas ac key <;> cases h2 : event_uses ix cas ac e key <;>
+    by_cases c1 : e.kind = SERVER_GET_RESULT <;> by_cases c2 : e.kind = SERVER_READ <;>
+    simp [h1, h2, c1, c2] at h <;> simp [h, c1, c2]
 
 /-- A count that starts at 0, and is said of `n + 1` in terms of `n`, is said of every number. -/
 theorem same_counts {f g : uint64_t → uint64_t} {p : uint64_t → Bool} (f0 : f 0 = 0) (g0 : g 0 = 0)
@@ -234,74 +282,58 @@ theorem same_counts {f g : uint64_t → uint64_t} {p : uint64_t → Bool} (f0 : 
     have h4 := ih (n - 1) (by omega)
     rw [← h3, fs _ h2, gs _ h2, h4]
 
+theorem counts_eq (failed : Bool) (s : server_state) (e : server_event) (key : index_key) : counts failed s e key =
+    if failed then event_may_use s.1 s.2.1 s.2.2 e key else event_uses s.1 s.2.1 s.2.2 e key := rfl
+
 #property prop_server_last_use_is_the_last by
-  intro limit S _ events n key
-  have h0 : server_last_use limit events 0 key = 0 := UInt64.toNat_inj.mp (by rw [server_last_use_eq]; rfl)
+  intro limit S _ events n key failed
+  have h0 : server_last_use limit events 0 key failed = 0 := UInt64.toNat_inj.mp (by rw [server_last_use_eq]; rfl)
   by_cases hn : n = 0xffffffffffffffff
   · simp [prop_server_last_use_is_the_last, h0, hn]
-  · simp [prop_server_last_use_is_the_last, h0, hn, last_use_next _ _ hn]
+  · simp [prop_server_last_use_is_the_last, h0, hn, last_use_next _ _ hn, counts_eq]
 
 #pins server_last_use from prop_server_last_use_is_the_last by
-  intro g h limit events n key
-  have g0 : g limit events 0 key = 0 := by
-    have h := h limit events 0xffffffffffffffff key
+  intro g h limit events n key failed
+  have g0 : g limit events 0 key failed = 0 := by
+    have h := h limit events 0xffffffffffffffff key failed
     refine Decidable.byContradiction fun h0 => ?_
     simp [h0] at h
-  refine same_counts (f := (server_last_use limit events · key)) (g := (g limit events · key))
-    (UInt64.toNat_inj.mp (by rw [server_last_use_eq]; rfl)) g0 (fun n hn => last_use_next limit events hn key)
+  refine same_counts (f := (server_last_use limit events · key failed)) (g := (g limit events · key failed))
+    (UInt64.toNat_inj.mp (by rw [server_last_use_eq]; rfl)) g0 (fun n hn => last_use_next limit events hn key failed)
     (fun n hn => ?_) n
-  have h := h limit events n key
-  simpa [prop_server_last_use_is_the_last, g0, hn] using h
+  have h := h limit events n key failed
+  simpa [prop_server_last_use_is_the_last, g0, hn, counts_eq] using h
 
-#property prop_last_group_start_is_the_last by
-  intro S _ events n
-  have h0 : last_group_start events 0 = 0 := UInt64.toNat_inj.mp (by rw [last_group_start_eq]; rfl)
-  by_cases hn : n = 0xffffffffffffffff
-  · simp [prop_last_group_start_is_the_last, h0, hn]
-  · simp [prop_last_group_start_is_the_last, h0, hn, last_group_next _ hn]
+theorem latest_eq {S : Type} [CArray S server_event] (limit : uint64_t) (events : S) (n start : uint64_t)
+    (key : index_key) (e : index_entry) : latest limit events n.toNat start.toNat key e =
+      (!decide (e.key = key) && decide (server_last_use limit events n e.key true > start)) := by
+  simp [latest, UInt64.lt_iff_toNat_lt, server_last_use_eq, bne, BEq.beq]
 
-#pins last_group_start from prop_last_group_start_is_the_last by
-  intro g h events n
-  have g0 : g events 0 = 0 := by
-    have h := h events 0xffffffffffffffff
-    refine Decidable.byContradiction fun h0 => ?_
-    simp [h0] at h
-  refine same_counts (f := (last_group_start events ·)) (g := (g events ·))
-    (p := fun n => (CArray.get events n.toNat).kind == SERVER_START_GROUP)
-    (UInt64.toNat_inj.mp (by rw [last_group_start_eq]; rfl)) g0 (fun n hn => by simp [last_group_next events hn])
-    (fun n hn => ?_) n
-  have h := h events n
-  simpa [prop_last_group_start_is_the_last, g0, hn] using h
-
-theorem latest_eq {S : Type} [CArray S server_event] (limit : uint64_t) (events : S) (n : uint64_t) (key : index_key)
-    (e : index_entry) : latest limit events n.toNat key e =
-      (!decide (e.key = key) && decide (server_last_use limit events n e.key > last_group_start events n)) := by
-  simp [latest, UInt64.lt_iff_toNat_lt, server_last_use_eq, last_group_start_eq, bne, BEq.beq]
-
-#property prop_latest_bytes_adds_what_was_used by
-  intro limit S _ events n ix key
+#property prop_bytes_used_since_adds_what_was_used by
+  intro limit S _ events n start ix key
   by_cases h : ix.n = 0
-  · simp [prop_latest_bytes_adds_what_was_used, h, latest_bytes_to, bytesOf]
-  · have h1 : latest_bytes limit events n ix key = latest_bytes limit events n (ix.modify_n (· - 1)) key +
-        if latest limit events n.toNat key ix.entries[(ix.n - 1).toNat]! then ix.entries[(ix.n - 1).toNat]!.size
-        else 0 := by
-      rw [latest_bytes_to, latest_bytes_to, less_one h, bytesOf]
+  · simp [prop_bytes_used_since_adds_what_was_used, h, bytes_used_since_to, bytesOf]
+  · have h1 : bytes_used_since limit events n start ix key =
+        bytes_used_since limit events n start (ix.modify_n (· - 1)) key +
+        if latest limit events n.toNat start.toNat key ix.entries[(ix.n - 1).toNat]!
+        then ix.entries[(ix.n - 1).toNat]!.size else 0 := by
+      rw [bytes_used_since_to, bytes_used_since_to, less_one h, bytesOf]
       show _ = bytesOf _ ix.entries (ix.n - 1).toNat + _
       split <;> simp
-    simp only [prop_latest_bytes_adds_what_was_used, h1, latest_eq, index_key_equal_eq]
+    simp only [prop_bytes_used_since_adds_what_was_used, h1, latest_eq, index_key_equal_eq]
     by_cases h2 : ix.entries[(ix.n - 1).toNat]!.key = key <;> simp [h, h2]
 
-#pins latest_bytes from prop_latest_bytes_adds_what_was_used by
-  intro g h limit events n ix key
+#pins bytes_used_since from prop_bytes_used_since_adds_what_was_used by
+  intro g h limit events n start ix key
   revert ix
   refine by_entries (fun ix hn => ?_) fun ix hn ih => ?_
-  · have h1 := h limit events n ix key
-    have h2 := prop_latest_bytes_adds_what_was_used.holds limit events n ix key
-    simp only [prop_latest_bytes_adds_what_was_used, hn] at h1 h2
+  · have h1 := h limit events n start ix key
+    have h2 := prop_bytes_used_since_adds_what_was_used.holds limit events n start ix key
+    simp only [prop_bytes_used_since_adds_what_was_used, hn] at h1 h2
     simp_all
-  · have h1 := h limit events n ix key
-    have h2 := prop_latest_bytes_adds_what_was_used.holds limit events n ix key
-    simp only [prop_latest_bytes_adds_what_was_used, ih] at h1 h2
+  · have h1 := h limit events n start ix key
+    have h2 := prop_bytes_used_since_adds_what_was_used.holds limit events n start ix key
+    simp only [prop_bytes_used_since_adds_what_was_used, ih] at h1 h2
     cases h3 : index_key_equal ix.entries[(ix.n - 1).toNat]!.key key <;> simp [hn, h3] at h1 h2 <;> rw [h1, h2]
 
 /-! ## Histories -/

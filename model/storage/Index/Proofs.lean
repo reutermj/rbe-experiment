@@ -887,6 +887,17 @@ theorem total_filter (es : List index_entry) (p : index_entry → Bool) : total 
   | nil => simp
   | cons e es ih => cases h : p e <;> simp [h] <;> omega
 
+theorem total_filter_le {es : List index_entry} {p q : index_entry → Bool} (h : ∀ e ∈ es, p e = true → q e = true) :
+    total (es.filter p) ≤ total (es.filter q) := by
+  have : es.filter p = (es.filter q).filter p := by
+    rw [List.filter_filter]
+    refine List.filter_congr fun e he => ?_
+    cases hp : p e
+    · rfl
+    · simp [h e he hp]
+  rw [this]
+  exact total_filter _ _
+
 theorem sizes_toNat (es : List index_entry) : (sizes es).toNat = total es % 2 ^ 64 := by
   have : ∀ (es : List index_entry) (a : UInt64), (es.foldl (· + ·.size) a).toNat = (a.toNat + total es) % 2 ^ 64 := by
     intro es

@@ -20,11 +20,18 @@ REAPI on uses:
 
 We take these as a MUST, in a form that names no time. `event_uses` says which blobs and results a
 call uses. Then what was used least recently goes first, after any history, and what was used since
-the last group started stays as long as it fits.
+some group started stays as long as it fits.
 
-How often the server starts groups is open, as in `server.Eviction`, and with it how much more than
-necessary goes at once. That the calls of `impl/` use what those here do is not proved, and
-`impl/Claims.lean` says where they differ. -/
+What is open:
+
+- How often the server starts groups, as in `server.Eviction`, and with it how much more than
+  necessary goes at once. The history says when groups start. A server that starts more of them,
+  even within a call, has these properties too.
+- What goes first of what one call used.
+- Whether a call that fails uses what it names.
+
+That the calls of `impl/` use what those here do is not proved, and `impl/Claims.lean` says where
+they differ. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -63,6 +70,17 @@ bool prop_calls_stay_within_the_limit(uint64_t limit, const server_event events[
   action_map ac = ac_new();
   server_run<&ix, &cas, &ac>(events, n);
   return index_fits(ix, limit);
+}
+
+-- Nothing counts twice: no key has two entries. `i` and `j` are any two.
+bool prop_each_key_counts_once(uint64_t limit, const server_event events[], uint64_t n, uint64_t i,
+    uint64_t j) {
+  storage_index ix = index_new(limit);
+  blob_map cas = cas_new();
+  action_map ac = ac_new();
+  server_run<&ix, &cas, &ac>(events, n);
+  if (i >= j || j >= ix.n) return true;
+  return !index_key_equal(ix.entries[i].key, ix.entries[j].key);
 }
 
 /-! ## Answers
@@ -311,7 +329,7 @@ bool result_needs<const blob_map *cas>(Digest action_digest, ActionResult result
 }
 
 -- Whether a call uses a blob or a result, which then is there. `ix`, `cas` and `ac` are what is
--- stored before the call.
+-- stored before the call. A call that fails need not use anything.
 bool event_uses(storage_index ix, blob_map cas, action_map ac, const server_event event,
     index_key key) {
   -- What `FindMissingBlobs` does not list as missing, the client does not upload.
@@ -320,9 +338,10 @@ bool event_uses(storage_index ix, blob_map cas, action_map ac, const server_even
         && digests_contain(event.find_missing.blob_digests, event.find_missing.n_blob_digests,
             key.digest);
   }
-  -- Also if the client asks for a part that the blob does not have.
   if (event.kind == SERVER_READ) {
-    return index_key_equal(key, blob_key(event.read.resource)) && server_has<&cas, &ac>(key);
+    ReadResponse response = {};
+    return Read<&cas>(event.read, &response) == RPC_OK
+        && index_key_equal(key, blob_key(event.read.resource)) && server_has<&cas, &ac>(key);
   }
   -- Whether the blob was there already or not.
   if (event.kind == SERVER_WRITE) {
@@ -347,22 +366,43 @@ bool event_uses(storage_index ix, blob_map cas, action_map ac, const server_even
   return false;
 }
 
+-- Whether a call may count as a use. One that fails may, of what it names and what a result that it
+-- names refers to, as far as that is there.
+bool event_may_use(storage_index ix, blob_map cas, action_map ac, const server_event event,
+    index_key key) {
+  if (event_uses(ix, cas, ac, event, key)) return true;
+  if (!server_has<&cas, &ac>(key)) return false;
+  if (event.kind == SERVER_READ) return index_key_equal(key, blob_key(event.read.resource));
+  if (event.kind == SERVER_WRITE) return index_key_equal(key, blob_key(event.writes[0].resource));
+  if (event.kind == SERVER_GET_RESULT) {
+    ActionResult result = action_map_get(ac, event.get_result.action_digest);
+    return result_needs<&cas>(event.get_result.action_digest, result, key);
+  }
+  if (event.kind == SERVER_UPDATE_RESULT) {
+    return index_key_equal(key, result_key(event.update_result.action_digest));
+  }
+  return false;
+}
+
 -- Which of the first `n` events used `key` last, counted from 1, on a server that starts out empty.
--- 0 if none did.
-uint64_t server_last_use(uint64_t limit, const server_event events[], uint64_t n, index_key key) {
+-- 0 if none did. With `failed`, what a failed call may have used counts as well.
+uint64_t server_last_use(uint64_t limit, const server_event events[], uint64_t n, index_key key,
+    bool failed) {
   storage_index ix = index_new(limit);
   blob_map cas = cas_new();
   action_map ac = ac_new();
   uint64_t last = 0;
   for (uint64_t i = 0; i < n; i += 1) {
-    if (event_uses(ix, cas, ac, events[i], key)) last = i + 1;
+    bool used = failed ? event_may_use(ix, cas, ac, events[i], key)
+        : event_uses(ix, cas, ac, events[i], key);
+    if (used) last = i + 1;
     server_apply<&ix, &cas, &ac>(events[i]);
   }
   return last;
 }
 
--- Oldest first: once `gone` was evicted, everything still there, such as `kept`, was used after it.
--- What one call uses goes together or not at all.
+-- Oldest first: once `gone` was evicted, nothing still there, such as `kept`, was last used before
+-- it. The same call may have used both. That only failed calls used `kept` since is enough.
 bool prop_the_least_recently_used_go_first(uint64_t limit, const server_event events[], uint64_t n,
     index_key kept, index_key gone) {
   storage_index ix = index_new(limit);
@@ -371,46 +411,40 @@ bool prop_the_least_recently_used_go_first(uint64_t limit, const server_event ev
   server_run<&ix, &cas, &ac>(events, n);
   if (!server_has<&cas, &ac>(kept) || server_has<&cas, &ac>(gone)) return true;
   if (is_empty_blob(kept)) return true;
-  return server_last_use(limit, events, n, gone) < server_last_use(limit, events, n, kept);
+  return server_last_use(limit, events, n, gone, false)
+      <= server_last_use(limit, events, n, kept, true);
 }
 
--- Which of the first `n` events started the last group, counted from 1, or 0.
-uint64_t last_group_start(const server_event events[], uint64_t n) {
-  uint64_t start = 0;
-  for (uint64_t i = 0; i < n; i += 1) {
-    if (events[i].kind == SERVER_START_GROUP) start = i + 1;
-  }
-  return start;
-}
-
--- The memory of the entries that the first `n` events used since the last group started, without
--- that of `key`.
-uint64_t latest_bytes(uint64_t limit, const server_event events[], uint64_t n,
+-- The memory of the entries that one of the first `n` events after event `start` used, or may have
+-- used, without that of `key`.
+uint64_t bytes_used_since(uint64_t limit, const server_event events[], uint64_t n, uint64_t start,
     const storage_index ix, index_key key) {
-  uint64_t start = last_group_start(events, n);
   uint64_t bytes = 0;
   for (uint64_t i = 0; i < ix.n; i += 1) {
     if (!index_key_equal(ix.entries[i].key, key)
-        && server_last_use(limit, events, n, ix.entries[i].key) > start) {
+        && server_last_use(limit, events, n, ix.entries[i].key, true) > start) {
       bytes += ix.entries[i].size;
     }
   }
   return bytes;
 }
 
--- What was used last is not evicted: as long as everything used since the last group started, such
--- as `other`, fits next to an upload, that evicts none of it. What a result replaces does not
+-- What was used last is not evicted, and no more groups go than have to. `start` is any event that
+-- started a group, counted from 1, or 0 for the first group. As long as everything used after it,
+-- such as `other`, fits next to an upload, that evicts none of it. What a result replaces does not
 -- count.
 bool prop_the_latest_used_stay_if_they_fit(uint64_t limit, const server_event events[], uint64_t n,
-    server_event event, index_key other) {
+    uint64_t start, server_event event, index_key other) {
+  if (start > n) return true;
+  if (start > 0 && events[start - 1].kind != SERVER_START_GROUP) return true;
   storage_index ix = index_new(limit);
   blob_map cas = cas_new();
   action_map ac = ac_new();
   server_run<&ix, &cas, &ac>(events, n);
-  uint64_t bytes = latest_bytes(limit, events, n, ix, stored_key(event));
+  uint64_t bytes = bytes_used_since(limit, events, n, start, ix, stored_key(event));
   if (!can_fit(limit - bytes, stored_size(event))) return true;
   if (!server_has<&cas, &ac>(other)) return true;
-  if (server_last_use(limit, events, n, other) <= last_group_start(events, n)) return true;
+  if (server_last_use(limit, events, n, other, false) <= start) return true;
   server_apply<&ix, &cas, &ac>(event);
   return server_has<&cas, &ac>(other);
 }

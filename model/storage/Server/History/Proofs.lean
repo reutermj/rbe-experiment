@@ -208,8 +208,8 @@ theorem Good.next {limit k r s s'} (h : Good limit k s) (hk : k + 1 < 2 ^ 64) (e
     exact ⟨h.tidy.start_group hk, fun key => (h.same key).trans (index_has_start_group h.tidy.wf key).symm, h.real⟩
 
 /-- What was used is in the newest group, and so was used after all else. -/
-theorem Held.touch {limit k last start ix p ix'} (h : Held limit k last start ix) (t : Touch p ix ix') :
-    Held limit (k + 1) (fun key => if p key && index_has ix key then k + 1 else last key) start ix' := by
+theorem Held.touch {limit k last starts ix p ix'} (h : Held limit k last starts ix) (t : Touch p ix ix') :
+    Held limit (k + 1) (fun key => if p key && index_has ix key then k + 1 else last key) starts ix' := by
   have there : ∀ e ∈ ix.ents, index_has ix e.key = true := fun e he => (index_has_iff _ _ h.wf).mpr ⟨e, he, rfl⟩
   have hg : ∀ e ∈ ix.ents, (touched p ix.newest e).group ≤ ix.newest := by
     intro e he
@@ -217,7 +217,7 @@ theorem Held.touch {limit k last start ix p ix'} (h : Held limit k last start ix
     · exact UInt64.le_refl _
     · exact h.groups e he
   refine ⟨t.wf, t.limit.trans h.limit, t.newest ▸ Nat.le_succ_of_le h.newest, ?_, t.keys ▸ h.keys, ?_, ?_,
-    fun key => ?_, ?_, ?_, Nat.le_succ_of_le h.start_le, ?_⟩
+    fun key => ?_, ?_, ?_, fun s hs => Nat.le_succ_of_le (h.start_le s hs), fun s hs => ?_⟩
   · rw [t.ents, List.length_map]; exact Nat.le_succ_of_le h.length
   · rw [t.ents, total_touched]; exact h.bytes
   · rw [t.ents, t.newest]
@@ -249,13 +249,15 @@ theorem Held.touch {limit k last start ix p ix'} (h : Held limit k last start ix
     have h3 := h.last_le o
     simp only [touched_key, h1, there a ha, Bool.and_false, Bool.and_true, Bool.false_eq_true, ite_false]
     split <;> omega
-  · rw [t.ents, t.newest]
+  · obtain ⟨g, hg, hi⟩ := h.since s hs
+    rw [t.ents, t.newest]
+    refine ⟨g, hg, ?_⟩
     simp only [List.mem_map]
     rintro _ ⟨e, he, rfl⟩
-    have := h.start_le
+    have := h.start_le s hs
     simp only [touched_key, there e he, Bool.and_true]
     cases hp : p e.key
-    · simpa [touched, hp] using h.fresh e he
+    · simpa [touched, hp] using hi e he
     · simp [touched, hp]; omega
 
 /-! ## Each call -/
