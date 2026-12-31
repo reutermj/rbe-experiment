@@ -256,10 +256,11 @@ theorem get_is_the_models (ac : action_map) (q : GetActionResultRequest) (out : 
 
 end
 
-/-- `UpdateActionResult` stores what decodes, and only that. -/
+/-- `UpdateActionResult` stores what decodes, once and as it is, and nothing else. -/
 theorem update_eq (put : ByteArray → Bool) (result : ByteArray) :
-    update (m := Id) put result = if (toModel result).isNone then RPC_INVALID_ARGUMENT
-      else if put result then RPC_OK else RPC_RESOURCE_EXHAUSTED := by
-  cases hr : Messages.actionResultBlobs result <;> cases hp : put result <;> simp [update, toModel, hr, hp] <;> rfl
+    (update (recordedPut put) result).run [] = if (toModel result).isNone then (RPC_INVALID_ARGUMENT, [])
+      else (if put result then RPC_OK else RPC_RESOURCE_EXHAUSTED, [result]) := by
+  cases hr : Messages.actionResultBlobs result <;> cases hp : put result <;>
+    simp [update, toModel, recordedPut, hr, hp] <;> rfl
 
 end ActionCache

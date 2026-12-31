@@ -42,4 +42,8 @@ def recorded (blob? : Digest → Option ByteArray) (d : Digest) :
     StateM (List Digest) (Option ByteArray) :=
   modifyGet fun log => (blob? d, d :: log)
 
+/-- Stores with `put`, and writes down what it was given, in order. -/
+def recordedPut (put : ByteArray → Bool) (result : ByteArray) : StateM (List ByteArray) Bool :=
+  modifyGet fun log => (put result, log ++ [result])
+
 end ActionCache

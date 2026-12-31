@@ -23,10 +23,15 @@ What is not proved:
   and replies take some. And that an entry takes `Storage.overhead` bytes beside its data, which was
   measured.
 - That `asm/sha256.c` does what `asm.Sha256.Call` says.
-- That the calls use what those of `model.storage.Server` do, in the same order, so that what
-  `server.Uses` says is true of them. `GetActionResult` is proved to look up all that a result
-  refers to, and a lookup is a use, but a result that turns out to miss a blob is used here too, and
-  so are the blobs looked up before that one. The model uses nothing then.
+- That what `server.Uses` says holds of the calls here. They do not use quite what those of
+  `model.storage.Server` do:
+  - `GetActionResult` is proved to look up all that a result refers to, and a lookup is a use. But
+    it looks up a result that turns out to miss a blob too, and what comes before that one. The
+    model uses nothing then.
+  - It looks up files, stdout, stderr, and then each tree with its files, and the model uses
+    stdout, stderr, files, all trees, and then their files. That makes a difference only as a group
+    may start in the middle of a call here, so that part of what the call uses goes before the rest.
+    In the model, groups start between calls.
 - That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer
   to, for one. HTTP/2, gRPC and the messages have tests alone. -/
 
@@ -129,7 +134,8 @@ far as the server decodes it. -/
 /-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs
 that it refers to were looked up, which uses them. `found` is what the server has for the action,
 encoded, and `r.2` what it looked up. `blob?` is what the storage has, which does not change
-meanwhile here: in the server, a blob can go after it was looked up. -/
+meanwhile here: in the server, a blob can go after it was looked up. `hcas` also assumes that a tree
+refers to what we decode, as `tree_of` leaves that open. -/
 theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
     (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)
@@ -145,23 +151,27 @@ theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
   ActionCache.get_is_the_models hcas ac q out found hac hn
 
 /-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and
-answers `RESOURCE_EXHAUSTED` if `put` finds no room. Otherwise it answers as the model does. -/
+stores nothing then. Else it stores what it was sent, once and as it is, and answers as the model
+does, or `RESOURCE_EXHAUSTED` if `put` finds no room. The list is what it gave to `put`. -/
 theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : ByteArray)
     (out : ActionResult) (put : ByteArray → Bool) :
-    ActionCache.update (m := Id) put data =
+    (ActionCache.update (ActionCache.recordedPut put) data).run [] =
       match ActionCache.toModel data with
-      | none => RPC_INVALID_ARGUMENT
+      | none => (RPC_INVALID_ARGUMENT, [])
       | some result =>
         if put data then
-          (UpdateActionResult ac { action_digest := d, action_result := result } out).1
-        else RPC_RESOURCE_EXHAUSTED := by
+          ((UpdateActionResult ac { action_digest := d, action_result := result } out).1, [data])
+        else (RPC_RESOURCE_EXHAUSTED, [data]) := by
   rw [ActionCache.update_eq]
-  cases ActionCache.toModel data <;> simp [UpdateActionResult_eq]
+  cases ActionCache.toModel data <;> cases put data <;> simp [UpdateActionResult_eq]
 
 /-! ## Memory and eviction
 
 `limit` is the server's `--memory`, in bytes. `place` says which part of the storage a digest is in,
 and may be anything. The words these are written in are in `impl.Storage.Threads`. -/
+
+/-- What an entry takes besides its data is the same number in the model. -/
+theorem overhead_is_the_models : Storage.overhead = ENTRY_OVERHEAD.toNat := rfl
 
 /-- Whatever calls any number of threads make, and in whichever order they take their steps: what is
 stored never takes more memory than the limit. -/

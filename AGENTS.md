@@ -52,7 +52,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
     `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
     (`ActionCache/Proofs.lean`), if a `Tree` refers to what we decode, which the model leaves open.
-    Not proved: that the calls use what `model/storage/Server.lean`'s do.
+    Not proved: that `server/Uses.lean` holds here. `Claims.lean` says how the uses differ.
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
     whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
     together.
