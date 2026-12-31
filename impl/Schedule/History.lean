@@ -61,4 +61,8 @@ def after (events : List Event) : History := events.foldl .next {}
 def History.waits (h : History) (action : Nat) (request : device_request) : Prop :=
   ∃ l ∈ h.queue.lines, action ∈ l.waiting ∧ l.request = request
 
+/-- Whether an action that waits holds these devices. -/
+def History.holds (h : History) (action : Nat) (hold : Hold) : Prop :=
+  ∃ l ∈ h.queue.lines, l.first = action ∧ l.hold = some hold
+
 end Schedule

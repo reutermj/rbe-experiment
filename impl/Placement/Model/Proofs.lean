@@ -742,6 +742,15 @@ theorem loose_iff (hs : shape_valid shape = true) (given : Array UInt32) :
     exact (isLoose_iff (hh d hd)).mp (h d hd h3) g hg
       ((group_has (free := free) (request := request) hs hd hg).mp h2) ((htaken hg).mpr h1)
 
+theorem leavesWhole_iff (hs : shape_valid shape = true) (given : Array UInt32) :
+    leavesWhole shape free request given = true ↔ placement_breaks_none shape free given = true := by
+  obtain ⟨-, -, hh⟩ := shape_valid_spec hs
+  rw [loose_iff (request := request) hs, leavesWhole]
+  simp only [List.all_eq_true, List.mem_range]
+  refine forall_congr' fun d => imp_congr_right fun hd => ?_
+  rw [count_eq rfl _ (hh d hd)]
+  by_cases h0 : given[d]! = 0 <;> simp [h0, Problem.isLoose, Problem.taken]
+
 theorem place_breaks_none (hs : shape_valid shape = true) (hr : request_valid request = true) (hp : request.n_parts = 1)
     {given : Array UInt32} (h : place shape free request = some given) {other : Array UInt32}
     (ho : placement_ok shape free request other = true) (hn : placement_breaks_none shape free other = true) :
@@ -773,7 +782,9 @@ theorem place_size (h : place shape free request = some given) : given.size = sh
   · cases h
   · split at h
     · cases h
-    · rw [← Option.some.inj h, give_size]; simp [Problem.new]
+    · split at h
+      · cases h
+      · rw [← Option.some.inj h, give_size]; simp [Problem.new]
 
 theorem place_none (hs : shape_valid shape = true) (hr : request_valid request = true)
     (h : place shape free request = none) (given : Array UInt32) : placement_ok shape free request given = false := by

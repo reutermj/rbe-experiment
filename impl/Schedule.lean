@@ -5,8 +5,11 @@ public import impl.Placement
 /-! Which action runs next, and where: the queue of one platform. Nothing here knows of threads or
 connections, and actions are numbers, given out in the order they came.
 
-The oldest action that fits somewhere starts first. So a small one may overtake a large one that waits, but
-only `MAX_OVERTAKEN` times on workers that could run the large one. From then on those are kept for it.
+The oldest action that fits somewhere starts first. So small ones may overtake a large one that waits. Once
+`MAX_OVERTAKEN` of them started on workers that could run it, it holds devices that do for it, on one worker.
+Younger ones no longer get these, and may still have all others. So what it waits for only becomes less: it
+starts once all that it holds are free, or before that if it fits elsewhere. It holds others instead only if
+fewer of those are busy.
 
 Actions that ask for the same are in one line: if the first one does not fit, then none of them does. So a
 queue of thousands takes as long to look through as it has different requests. -/
@@ -31,6 +34,30 @@ def Worker.new (id : Nat) (shape : worker_shape) : Worker :=
 
 def Worker.free (w : Worker) : Array Bool := w.holders.map (·.isNone)
 
+/-- Devices that are kept for an action that waits. -/
+structure Hold where
+  worker : Nat
+  /-- As if it had them: `given` in `server.Placement`. -/
+  gets : Array UInt32
+
+/-- What of a worker is not held, and either free or with an action that `gone` says will be. -/
+def Worker.once (w : Worker) (holds : List Hold) (gone : (device action : Nat) → Bool) : Array Bool :=
+  let holds := holds.filter (·.worker == w.id)
+  w.holders.mapIdx fun d h => (match h with | none => true | some a => gone d a) && !holds.any (·.gets[d]! != 0)
+
+/-- What of a worker is free and not held. -/
+def Worker.open (w : Worker) (holds : List Hold) : Array Bool := w.once holds fun _ _ => false
+
+/-- How many of some devices are busy. -/
+def Worker.busy (w : Worker) (gets : Array UInt32) : Nat :=
+  (List.range w.shape.n_devices.toNat).countP fun d => gets[d]! != 0 && w.holders[d]!.isSome
+
+/-- How many of the devices that are held are busy. -/
+def Hold.busy (h : Hold) (workers : List Worker) : Nat :=
+  match workers.find? (·.id == h.worker) with
+  | some w => w.busy h.gets
+  | none => 0
+
 /-- Gives an action the devices that `gets` has for it: `given` in `server.Placement`. -/
 def Worker.take (w : Worker) (action : Nat) (gets : Array UInt32) : Worker :=
   { w with holders := w.holders.mapIdx fun d h => if gets[d]! != 0 then some action else h }
@@ -53,16 +80,18 @@ structure Line where
   back : List Nat := []
   /-- The workers that could run it, if they had nothing else to do. -/
   able : List Nat
-  /-- The younger actions that started on one of these while `first` waited. For any other in the line, those
-  that are younger than it are the ones that overtook it. -/
+  /-- The younger actions that started on one of these while `first` waited, or the `MAX_OVERTAKEN` youngest of
+  them, the youngest first. For any other in the line, those that are younger than it overtook it. -/
   overtakers : List Nat := []
+  /-- What is held for `first`. -/
+  hold : Option Hold := none
 
 def Line.waiting (l : Line) : List Nat := l.first :: (l.rest ++ l.back.reverse)
 
 /-- A line of some actions, for the same as this one. -/
 def Line.of (l : Line) (rest back : List Nat) : Option Line :=
   let starting (first : Nat) (rest : List Nat) (back : List Nat) : Line :=
-    { l with first, rest, back, overtakers := l.overtakers.filter (· > first) }
+    { l with first, rest, back, overtakers := l.overtakers.filter (· > first), hold := none }
   match rest with
   | first :: rest => some (starting first rest back)
   | [] => match back.reverse with
@@ -77,12 +106,82 @@ def Line.without (action : Nat) (l : Line) : Option Line :=
   if l.first == action then l.next
   else some { l with rest := l.rest.filter (· != action), back := l.back.filter (· != action) }
 
-/-- Whether its workers are kept for it. -/
+/-- Whether it was overtaken too often, and so may hold devices. -/
 def Line.keeps (l : Line) : Bool := l.overtakers.length ≥ MAX_OVERTAKEN
+
+/-- Puts a number among others, the largest first. -/
+def insertDown (n : Nat) : List Nat → List Nat
+  | [] => [n]
+  | m :: ns => if m ≤ n then n :: m :: ns else m :: insertDown n ns
 
 /-- A younger action starts on a worker. -/
 def Line.overtaken (action worker : Nat) (l : Line) : Line :=
-  if l.able.contains worker then { l with overtakers := action :: l.overtakers } else l
+  if l.able.contains worker then { l with overtakers := (insertDown action l.overtakers).take MAX_OVERTAKEN } else l
+
+/-- The actions that have any of some devices, each once. -/
+def Worker.users (w : Worker) (gets : Array UInt32) : List Nat :=
+  ((List.range w.holders.size).filterMap fun (d : Nat) => if gets[d]! != 0 then w.holders[d]! else none).eraseDups
+
+/-- Devices that a request could have on a worker with as few of the actions there `gone` as we find. `gets` has
+some, and `actions` are what is still to try without. -/
+def Worker.spare (w : Worker) (holds : List Hold) (request : device_request) :
+    (actions : List Nat) → (gets : Array UInt32) → Array UInt32
+  | [], gets => gets
+  | a :: actions, gets =>
+    let others := (w.users gets).filter (· != a)
+    match place w.shape (w.once holds fun _ b => others.contains b) request with
+    | some gets => w.spare holds request actions gets
+    | none => w.spare holds request actions gets
+
+/-- Devices of a worker that a request could have some time, with few of them busy: for all that is busy there, and
+for what is busy in one group that the request may need, as if that were gone. -/
+def Worker.soon (w : Worker) (holds : List Hold) (request : device_request) : Option (Array UInt32) :=
+  let types := request.within :: (List.range request.n_parts.toNat).map fun i => request.parts[i]!.type
+  let groups := (List.range w.shape.n_groups.toNat).filter fun g => g != 0 && types.contains w.shape.types[g]!
+  let all := place w.shape (w.once holds fun _ _ => true) request
+  groups.foldl (init := all) fun best g =>
+    match best, place w.shape (w.once holds fun d _ => in_group w.shape d.toUInt32 g.toUInt32) request with
+    | some b, some gets => if w.busy gets < w.busy b then some gets else best
+    | none, some gets => some gets
+    | _, none => best
+
+/-- The devices with the fewest busy ones that we find for a request. -/
+def aim (request : device_request) (holds : List Hold) (workers : List Worker) : Option Hold :=
+  let best := workers.foldl (init := none) fun (best : Option (Worker × Array UInt32)) w =>
+    match best, w.soon holds request with
+    | some b, some gets => if w.busy gets < b.1.busy b.2 then some (w, gets) else best
+    | none, some gets => some (w, gets)
+    | _, none => best
+  best.map fun (w, gets) => { worker := w.id, gets := w.spare holds request (w.users gets) gets }
+
+/-- On how many workers we look for devices to hold, at first. Once something leaves on another, we look there. -/
+def MAX_AIMS : Nat := 8
+
+/-- The workers that could run what a line asks for. -/
+def Line.workers (l : Line) (workers : List Worker) : List Worker := workers.filter fun w => l.able.contains w.id
+
+/-- Some of them, and first those where nothing is held. -/
+def Line.targets (l : Line) (holds : List Hold) (workers : List Worker) : List Worker :=
+  let (held, others) := (l.workers workers).partition fun w => holds.any (·.worker == w.id)
+  (others ++ held).take MAX_AIMS
+
+/-- It holds devices if it was overtaken too often and does not yet: if it can, none that are in `holds`, which are
+those of older ones. -/
+def Line.aimed (l : Line) (holds : List Hold) (workers : List Worker) : Line :=
+  if !l.keeps || l.hold.isSome then l else
+  let targets := l.targets holds workers
+  { l with hold := aim l.request holds targets <|> aim l.request [] targets }
+
+/-- The same, or holds others if fewer of them are busy. That can only be on a worker where some were `freed`. -/
+def Line.settled (l : Line) (holds : List Hold) (freed : List Nat) (workers : List Worker) : Line :=
+  match l.hold with
+  | none => l.aimed holds workers
+  | some h =>
+    let now := h.busy workers
+    if now ≤ 1 then l else
+    match aim l.request holds ((l.workers workers).filter fun w => freed.contains w.id) with
+    | some better => if better.busy workers < now then { l with hold := some better } else l
+    | none => l
 
 /-- An action that starts. -/
 structure Start where
@@ -93,29 +192,39 @@ structure Start where
   /-- Its devices: `given` in `server.Placement`. -/
   gets : Array UInt32
 
-/-- The first worker with room, but for those that are kept. -/
-def find (request : device_request) (able : List Nat) (kept : Nat → Bool) : List Worker → Option (Worker × Array UInt32)
-  | [] => none
+/-- The first worker where the request leaves whole groups whole, or else the first with room, which is `best` if there
+was one before. -/
+def find (request : device_request) (able : List Nat) (holds : List Hold) (best : Option (Worker × Array UInt32)) :
+    List Worker → Option (Worker × Array UInt32)
+  | [] => best
   | w :: workers =>
-    if !able.contains w.id || kept w.id then find request able kept workers else
-    match place w.shape w.free request with
-    | some gets => some (w, gets)
-    | none => find request able kept workers
+    if !able.contains w.id then find request able holds best workers else
+    let free := w.open holds
+    match place w.shape free request with
+    | none => find request able holds best workers
+    | some gets =>
+      if leavesWhole w.shape free request gets then some (w, gets)
+      else find request able holds (best <|> some (w, gets)) workers
 
 /-- Puts a line among others, which are sorted by who is first. -/
 def insert (l : Line) : List Line → List Line
   | [] => [l]
   | m :: lines => if l.first < m.first then l :: m :: lines else m :: insert l lines
 
-/-- Whether a worker is kept for one of some lines. -/
-def kept (lines : List Line) (worker : Nat) : Bool := lines.any fun l => l.keeps && l.able.contains worker
+/-- What is held for the lines that are older than an action. -/
+def holdsOf (lines : List Line) (action : Nat) : List Hold :=
+  lines.filterMap fun l => if l.first < action then l.hold else none
 
 /-- The workers once one of them has the action. -/
 def started (workers : List Worker) (s : Start) : List Worker :=
   workers.map fun w => if w.id == s.worker.id then w.take s.action s.gets else w
 
+/-- One of some lines, once a younger action started. `workers` are as they are then. -/
+def Line.passed (lines : List Line) (workers : List Worker) (s : Start) (l : Line) : Line :=
+  (l.overtaken s.action s.worker.id).aimed (holdsOf lines l.first) workers
+
 /-- Older lines, once it overtook them. -/
-def overtake (lines : List Line) (s : Start) : List Line := lines.map (·.overtaken s.action s.worker.id)
+def overtake (lines : List Line) (workers : List Worker) (s : Start) : List Line := lines.map (·.passed lines workers s)
 
 /-- What comes of a round. -/
 structure Round where
@@ -140,18 +249,21 @@ theorem insert_length (l : Line) (lines : List Line) :
   | cons m lines ih => simp only [insert]; split <;> simp_all; omega
 
 /-- Starts what can start. `todo` are the lines to go through, sorted by who is first, and `stuck` those whose
-first fits nowhere. All of these are older. -/
-def round (stuck : List Line) (workers : List Worker) (starts : List Start) (todo : List Line) : Round :=
+first fits nowhere. All of these are older. `freed` are the workers that have had something freed since the last round,
+or came since. -/
+def round (freed : List Nat) (stuck : List Line) (workers : List Worker) (starts : List Start)
+    (todo : List Line) : Round :=
   match todo with
   | [] => { lines := stuck, workers, starts }
   | l :: todo =>
-    match find l.request l.able (kept stuck) workers with
-    | none => round (l :: stuck) workers starts todo
+    let holds := holdsOf stuck l.first
+    match find l.request l.able holds none workers with
+    | none => round freed (l.settled holds freed workers :: stuck) workers starts todo
     | some (w, gets) =>
       let s := { action := l.first, request := l.request, worker := w, gets }
       match h : l.next with
-      | none => round (overtake stuck s) (started workers s) (s :: starts) todo
-      | some l => round (overtake stuck s) (started workers s) (s :: starts) (insert l todo)
+      | none => round freed (overtake stuck (started workers s) s) (started workers s) (s :: starts) todo
+      | some l => round freed (overtake stuck (started workers s) s) (started workers s) (s :: starts) (insert l todo)
 termination_by (todo.map (·.waiting.length)).sum
 decreasing_by
   · simp [Line.waiting]
@@ -163,6 +275,8 @@ structure Queue where
   /-- Mostly sorted by who is first, so that sorting them takes no time. -/
   lines : List Line := []
   workers : List Worker := []
+  /-- The workers where something left since the last round, and those that came since. -/
+  freed : List Nat := []
   /-- The number for the next action, and for the next worker. -/
   nextAction : Nat := 0
   nextWorker : Nat := 0
@@ -170,8 +284,8 @@ deriving Inhabited
 
 /-- Starts what can start, the oldest first. What starts last comes first in the list. -/
 def Queue.start (q : Queue) : Queue × List Start :=
-  let r := round [] q.workers [] (q.lines.foldr insert [])
-  ({ q with lines := r.lines.reverse, workers := r.workers }, r.starts)
+  let r := round q.freed [] q.workers [] (q.lines.foldr insert [])
+  ({ q with lines := r.lines.reverse, workers := r.workers, freed := [] }, r.starts)
 
 /-- Whether an action could run some time. If there are no workers, one that could run it may yet come. -/
 def Queue.accepts (q : Queue) (request : device_request) : Bool :=
@@ -189,7 +303,10 @@ def Queue.arrive (q : Queue) (request : device_request) : Queue :=
 
 /-- An action no longer waits, nor runs. -/
 def Queue.leave (q : Queue) (action : Nat) : Queue :=
-  { q with lines := q.lines.filterMap (·.without action), workers := q.workers.map (·.release action) }
+  { q with
+    lines := q.lines.filterMap (·.without action)
+    workers := q.workers.map (·.release action)
+    freed := (q.workers.filter (·.holders.contains (some action))).map (·.id) ++ q.freed }
 
 /-- A worker comes, with the number `nextWorker`. -/
 def Queue.join (q : Queue) (shape : worker_shape) : Queue :=
@@ -197,12 +314,14 @@ def Queue.join (q : Queue) (shape : worker_shape) : Queue :=
   { q with
     nextWorker := id + 1
     workers := q.workers ++ [Worker.new id shape]
+    freed := id :: q.freed
     lines := q.lines.map fun l => if couldRun shape l.request then { l with able := id :: l.able } else l }
 
 /-- A worker goes. What it ran is no longer known here, and has to `arrive` again. -/
 def Queue.lose (q : Queue) (worker : Nat) : Queue :=
   { q with
     workers := q.workers.filter (·.id != worker)
-    lines := q.lines.map fun l => { l with able := l.able.filter (· != worker) } }
+    lines := q.lines.map fun l =>
+      { l with able := l.able.filter (· != worker), hold := l.hold.filter (·.worker != worker) } }
 
 end Schedule

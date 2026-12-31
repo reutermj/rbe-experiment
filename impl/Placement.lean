@@ -179,7 +179,14 @@ def Problem.wants (p : Problem) (places : List (Nat × Nat)) : List Want :=
   (places.mergeSort fun a b => b.2 ≤ a.2).flatMap fun (part, group) =>
     p.kinds.flatMap fun kind => List.replicate (p.asks part kind) { part, group, kind }
 
+/-- Whether a part asks for more of a kind than are free. That takes less time to see than the search does. -/
+def Problem.lacks (p : Problem) : Bool :=
+  p.kinds.any fun k =>
+    let free := (List.range p.devices).countP fun d => p.free d && p.kind d == k
+    (List.range p.parts).any fun i => free < p.asks i k
+
 def Problem.solve (p : Problem) : Option (Array UInt32) :=
+  if p.lacks then none else
   let arounds := (Array.range p.devices).map fun d => p.around (p.home d)
   let best := p.search (p.sets arounds) p.groups (Array.replicate p.groups .empty) {}
   if best.cost == 0 then none else
@@ -204,5 +211,12 @@ def Problem.new (shape : worker_shape) (free : Array Bool) (request : device_req
 a request that is not valid, which it does not tell apart: ask `request_valid` first. -/
 def place (shape : worker_shape) (free : Array Bool) (request : device_request) : Option (Array UInt32) :=
   if !request_valid request || !shape_valid shape then none else (Problem.new shape free request).solve
+
+/-- Whether an action that gets these devices leaves all groups whole that were: `placement_breaks_none` in
+`server.Placement`. A device is in no whole group just if the one that it is in directly is not whole. -/
+def leavesWhole (shape : worker_shape) (free : Array Bool) (request : device_request) (gets : Array UInt32) : Bool :=
+  let p := Problem.new shape free request
+  let taken := p.count ((Array.range p.devices).map fun d => p.around (p.home d)) fun d => !p.free d
+  (List.range p.devices).all fun d => gets[d]! == 0 || taken[p.home d]! != 0
 
 end Placement

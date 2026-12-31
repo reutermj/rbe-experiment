@@ -77,9 +77,85 @@ def overtaking : Story Unit := do
   check ((← leave first) == [both]) "the large one did not get its turn"
   check ((← leave both) == [late]) "the last one was forgotten"
 
+/-- What one waits for is held on one quad, and the others go on with the rest, however many there are. -/
+def holding : Story Unit := do
+  join "4 cpu, 2 quad(4 gpu)"
+  -- Three have some of one quad, and one of the other.
+  let (a, _) ← arrive "1 gpu"
+  let (b, _) ← arrive "1 gpu"
+  let (c, _) ← arrive "1 gpu"
+  let (d, now) ← arrive "2 gpu in quad"
+  check (now == [d]) "nothing fits in the other quad"
+  let (all, now) ← arrive "4 gpu in quad"
+  check now.isEmpty "both quads had some taken"
+  for i in [0:MAX_OVERTAKEN] do
+    let (small, now) ← arrive "1 gpu"
+    check (now == [small]) s!"the {i}th small one waits"
+    check (← leave small).isEmpty "something else started"
+  -- The quad where one has two is held. One GPU of the other is free, and all cores are.
+  let mut waiting := []
+  for i in [0:100] do
+    let (small, now) ← arrive "1 gpu"
+    check (now == [small]) s!"the {i}th small one after that waits"
+    let (core, now) ← arrive "1 cpu"
+    check (now == [core]) s!"the {i}th waits for a core"
+    let (two, now) ← arrive "1 gpu"
+    check now.isEmpty "it got a GPU that is held"
+    waiting := waiting ++ [two]
+    -- Whichever of them has it, the one GPU that is not held goes from one to the next.
+    check ((← leave small) == waiting.take 1) "the free one was not used"
+    discard <| leave core
+    check (← leave (waiting.head!)).isEmpty "something else started"
+    waiting := waiting.tail
+  check ((← leave d) == [all]) "the large one did not start once its quad was free"
+  for x in [a, b, c, all] do discard <| leave x
+
+/-- It changes to devices of which fewer are busy, and what comes meanwhile gets the others. -/
+def changing : Story Unit := do
+  join "2 quad(4 gpu)"
+  let (left, _) ← arrive "1 gpu, 1 gpu, 1 gpu" "quad"
+  let mut ones := []
+  for _ in [0:4] do
+    let (one, now) ← arrive "1 gpu"
+    check (now == [one]) "there was one free"
+    ones := ones ++ [one]
+  let (all, _) ← arrive "4 gpu in quad"
+  for i in [0:MAX_OVERTAKEN] do
+    let (small, now) ← arrive "1 gpu"
+    check (now == [small]) s!"the {i}th small one waits"
+    check (← leave small).isEmpty "something else started"
+  let held : Story Nat := do
+    let some h := (← get).queue.lines.findSome? (·.hold) | throw (.userError "nothing is held")
+    return h.busy (← get).queue.workers
+  check ((← held) == 3) "not the quad with fewer busy ones"
+  -- Three of the other quad become free at once, and the last one there is all that is waited for now.
+  let [first, second, third, fourth] := ones | throw (.userError "not four")
+  check (← leave left).isEmpty "something started"
+  check ((← held) == 1) "it still waits for more"
+  for one in [second, third, fourth] do
+    let (other, now) ← arrive "1 gpu"
+    check (now == [other]) "the quad that is not held any more is not used"
+    check (← leave one).isEmpty "started too early"
+  check ((← leave first) == [all]) "the large one did not start"
+
+/-- A small one goes where it breaks no pair, though another worker comes first. -/
+def choosing : Story Unit := do
+  join "2 pair(2 gpu)"
+  join "2 pair(2 gpu)"
+  -- The first worker has one pair taken, and the second one GPU.
+  let (whole, _) ← arrive "2 gpu in pair, 2 gpu in pair"
+  let (one, _) ← arrive "1 gpu"
+  let (pair, _) ← arrive "2 gpu in pair"
+  discard <| leave whole
+  let (small, _) ← arrive "1 gpu"
+  let workers := (← get).queue.workers
+  let workerOf (a : Nat) : Option Nat := (workers.find? (·.holders.contains (some a))).map (·.id)
+  check (workerOf small == workerOf one) "it broke a pair of the first worker"
+  check (workerOf pair == some 1) "the pair is elsewhere"
+
 /-- Time for each action that comes and goes, with this many waiting. -/
-def full (has : String) (kinds waiting : Nat) (asks : Nat → String) : Story Unit := do
-  join has
+def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → String) : Story Unit := do
+  for _ in [0:workers] do join has
   for i in [0:waiting] do
     let r ← request (asks (i % kinds))
     modify fun s => { s with queue := s.queue.arrive r }
@@ -91,14 +167,24 @@ def full (has : String) (kinds waiting : Nat) (asks : Nat → String) : Story Un
     let started ← leave a
     let (_, more) ← arrive (asks (i % kinds))
     running := running.tail ++ started ++ more
-  IO.println s!"{has}, {waiting} waiting, {kinds} kinds of them: {((← IO.monoNanosNow) - begin) / 1000 / rounds} us for one to leave and one to come"
+  let each := ((← IO.monoNanosNow) - begin) / 1000 / rounds
+  IO.println s!"{workers} x {has}, {waiting} waiting, {kinds} kinds of them: \
+    {each} us for one to leave and one to come"
 
-public def main : IO UInt32 := do
+/-- To measure how long it takes with many workers, build with `-c opt` and give their number: `--test_arg=100`. -/
+public def main (args : List String) : IO UInt32 := do
+  let many := (args.head?.bind (·.toNat?)).getD 10
   topology.run' {}
   overtaking.run' {}
-  (full "8 cpu" 1 10000 fun _ => "1 cpu").run' {}
-  (full "64 cpu" 1 10000 fun _ => "1 cpu").run' {}
-  (full "64 cpu" 8 10000 fun i => s!"{i + 1} cpu").run' {}
-  (full "2 socket(32 cpu), 2 board(2 pair(2 gpu))" 4 10000
+  holding.run' {}
+  changing.run' {}
+  choosing.run' {}
+  (full 1 "8 cpu" 1 10000 fun _ => "1 cpu").run' {}
+  (full 1 "64 cpu" 1 10000 fun _ => "1 cpu").run' {}
+  (full 1 "64 cpu" 8 10000 fun i => s!"{i + 1} cpu").run' {}
+  (full 1 "2 socket(32 cpu), 2 board(2 pair(2 gpu))" 4 10000
     fun i => ["1 cpu", "4 cpu in socket", "2 gpu in pair, 2 cpu", "4 gpu in board"][i]!).run' {}
+  (full many "2 socket(32 cpu), 2 board(2 pair(2 gpu))" 4 100000
+    fun i => ["1 cpu", "4 cpu in socket", "2 gpu in pair, 2 cpu", "4 gpu in board"][i]!).run' {}
+  (full many "64 cpu" 1 100 fun _ => "1 cpu").run' {}
   return 0

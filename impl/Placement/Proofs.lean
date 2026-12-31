@@ -1634,11 +1634,26 @@ theorem together_of_does (hv : p.Valid) {out : Nat → UInt32} (h : p.Does out) 
     have h0 : out d ≠ 0 := by rw [ho.1]; exact number_ne_zero (Nat.lt_trans hi hv.parts)
     exact ⟨⟨⟨(h.free d hd h0).1, hl d hd h0⟩, ho.2⟩, hinner i hi d hd ho.1⟩
 
+theorem not_lacks (hv : p.Valid) {out : Nat → UInt32} (h : p.Does out) : p.lacks = false := by
+  refine Bool.eq_false_iff.mpr fun hl => ?_
+  obtain ⟨k, hk, h1⟩ := List.any_eq_true.mp hl
+  obtain ⟨i, hi, h2⟩ := List.any_eq_true.mp h1
+  have hi := List.mem_range.mp hi
+  have h2 := of_decide_eq_true h2
+  rw [← h.counts i hi k hk] at h2
+  refine Nat.not_le.mpr h2 (List.countP_mono_left fun d hd ho => ?_)
+  simp only [Bool.and_eq_true, beq_iff_eq] at ho ⊢
+  exact ⟨(h.free d (List.mem_range.mp hd) (by rw [ho.1]; exact number_ne_zero (Nat.lt_trans hi hv.parts))).1, ho.2⟩
+
 /-- The search finds what does, if anything does. -/
 theorem solve_right (hv : p.Valid) :
     (∀ out, p.solve = some out → p.Does (out[·]!)) ∧ ((∃ out, p.Does out) → p.solve.isSome) := by
   have h := (search_solves hv rfl).right
+  by_cases hl : p.lacks = true
+  · refine ⟨fun out ho => ?_, fun ⟨out, ho⟩ => by rw [not_lacks hv ho] at hl; cases hl⟩
+    rw [Problem.solve, if_pos hl] at ho; cases ho
   unfold Problem.solve
+  rw [if_neg hl]
   simp only
   generalize p.search _ _ _ _ = best at h ⊢
   constructor
@@ -1660,6 +1675,7 @@ theorem solve_neat (hv : p.Valid) (hp : p.parts = 1) {out : Array UInt32} (h : p
     ∀ d < p.devices, out[d]! ≠ 0 → p.isLoose d = true := by
   have hb := search_solves hv rfl
   unfold Problem.solve at h
+  rw [if_neg (by rw [not_lacks hv ho]; exact Bool.false_ne_true)] at h
   simp only at h
   generalize p.search _ _ _ _ = best at h hb
   obtain ⟨g, places, hg, hn⟩ := together_of_does hv ho
