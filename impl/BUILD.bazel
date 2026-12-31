@@ -391,6 +391,12 @@ lean_test(
 )
 
 lean_test(
+    name = "pool_test",
+    size = "small",
+    main = ":PoolTest",
+)
+
+lean_test(
     name = "schedule_test",
     size = "small",
     main = ":ScheduleTest",
@@ -430,6 +436,7 @@ lean_module(
         ":Placement",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap.Basic",
+        "@rules_lean//lean/stdlib:Std.Data.HashSet.Basic",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -474,4 +481,14 @@ lean_module(
         ":Platform",
         "//impl/Schedule:History",
     ],
+)
+
+lean_module(
+    name = "PoolTest",
+    src = "PoolTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.PoolTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Pool"],
 )

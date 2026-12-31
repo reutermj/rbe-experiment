@@ -79,7 +79,8 @@ private def receiveFrame (s : Socket) : IO (UInt8 × ByteArray) := do
 
 /-- What a worker says on each of its connections. -/
 structure Hello where
-  /-- What it calls itself, unlike any other: its connections have the same. -/
+  /-- What it calls itself, unlike any other: its connections have the same. Once one of them has ended, the others
+  end too, and it comes back with another token. -/
   token : ByteArray
   /-- `Platform.keyOf` its properties. -/
   key : String
@@ -154,7 +155,7 @@ private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) 
     | throw <| .userError "a worker of another version"
   let line ← p.join hello.token hello.key hello.has
   repeat
-    let work ← try line.take waker.wake (s.wait waker) catch e => do line.lose; throw e
+    let work ← line.take waker.wake (s.wait waker)
     let began ← IO.mkRef false
     try line.finish work (← serveJob s cache work began)
     catch e => do line.fail work (← began.get); throw e
@@ -228,15 +229,36 @@ private def remote (l : Line) (near : Cache) (group : Group) : Execution.Blobs :
       discard <| near.put (blobKey d) data
       return true }
 
-/-- Runs actions for the server at an address, one at a time, for as long as the connection lasts. -/
-private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (hello : Hello)
+/-- The connections of a worker, all with one token. They end together, but for those that have an action, which end
+after it: so when all have ended, nothing runs, and all devices are free for the server to give out anew. -/
+private structure Session where
+  hello : Hello
+  /-- None any more once it is over. -/
+  lines : Std.Mutex (Option (List Line))
+
+private def Session.isOver (s : Session) : BaseIO Bool := s.lines.atomically do return (← get).isNone
+
+/-- Ends it. Whether it had not ended yet. -/
+private def Session.finish (s : Session) : IO Bool := do
+  let some lines ← s.lines.atomically (modifyGet fun lines => (lines, none)) | return false
+  for l in lines do
+    l.state.atomically do
+      -- One that has gone may be closed already, and its number be another socket's.
+      if (← get) == .idle then try l.socket.abort catch _ => pure ()
+  return true
+
+/-- Runs actions for the server at an address, one at a time, until the session is over. -/
+private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (session : Session)
     (near : Cache) (beat : Nat) : IO Unit := do
   let s ← Socket.connect address port
   let l : Line := { socket := s, state := ← Std.Mutex.new .idle }
   try
-    l.send Frame.hello (encodeHello hello)
+    session.lines.atomically (modify (·.map (l :: ·)))
+    if ← session.isOver then return
+    l.send Frame.hello (encodeHello session.hello)
     discard <| IO.asTask (prio := .dedicated) (l.keepAlive beat)
     repeat
+      if ← session.isOver then return
       let (kind, data) ← receiveFrame s
       if kind != Frame.run then throw <| .userError s!"a frame of kind {kind}"
       let some (action, devices) := (do
@@ -257,12 +279,15 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
 def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has : String) (near : Cache)
     (beat : Nat := beat) : IO Unit := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
-  let hello : Hello := { token := ← IO.getRandomBytes 16, key, has }
-  let threads ← (Platform.deviceNames items).toList.mapM fun _ => IO.asTask (prio := .dedicated) do
-    repeat
-      try workOnce address port worker hello near beat
-      catch e => IO.eprintln s!"no connection to the server: {e}"
-      IO.sleep 1000
-  for t in threads do discard <| IO.wait t
+  repeat
+    let session : Session :=
+      { hello := { token := ← IO.getRandomBytes 16, key, has }, lines := ← Std.Mutex.new (some []) }
+    let threads ← (Platform.deviceNames items).toList.mapM fun _ => IO.asTask (prio := .dedicated) do
+      let ended ← (workOnce address port worker session near beat).toBaseIO
+      -- The others fail as this one did, or because of it.
+      if ← session.finish then
+        if let .error e := ended then IO.eprintln s!"no connection to the server: {e}"
+    for t in threads do discard <| IO.wait t
+    IO.sleep 1000
 
 end Workers

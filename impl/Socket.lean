@@ -23,6 +23,7 @@ private opaque recvRaw (fd : UInt32) (buffer : ByteArray) (start max : USize) : 
 @[extern "rbe_socket_send"] private opaque sendRaw (fd : UInt32) (data : @& ByteArray) : IO Unit
 @[extern "rbe_socket_patience"] private opaque patienceRaw (fd seconds : UInt32) : IO Unit
 @[extern "rbe_socket_end"] private opaque endRaw (fd : UInt32) : IO Unit
+@[extern "rbe_socket_abort"] private opaque abortRaw (fd : UInt32) : IO Unit
 @[extern "rbe_socket_close"] private opaque closeRaw (fd : UInt32) : IO Unit
 
 @[extern "rbe_waker_new"] private opaque wakerNewRaw : IO UInt64
@@ -54,6 +55,9 @@ def setPatience (s : Socket) (seconds : UInt32) : IO Unit := patienceRaw s.fd se
 
 /-- Tells the client that nothing more will be sent. -/
 def finish (s : Socket) : IO Unit := endRaw s.fd
+
+/-- Ends the connection, also for a thread that is in `recv` or `send`. The socket still has to be closed. -/
+def abort (s : Socket) : IO Unit := abortRaw s.fd
 
 def close (s : Socket) : IO Unit := closeRaw s.fd
 

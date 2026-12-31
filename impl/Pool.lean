@@ -55,6 +55,9 @@ private structure Member where
 private structure State where
   queue : Schedule.Queue := {}
   names : Platform.Names := {}
+  /-- What the last workers that were lost called themselves. None of their lines may come any more: another one may
+  still run something, on devices that would be given out again. -/
+  gone : List ByteArray := []
   /-- Those that wait, by number. -/
   waiting : Std.HashMap Nat Job := ∅
   members : Std.HashMap Nat Member := ∅
@@ -71,8 +74,18 @@ structure _root_.Pool where
 /-- The most actions that may wait on one platform, but for those that had a worker already. -/
 def maxWaiting : Nat := 100000
 
-/-- The most platforms. -/
+/-- The most different requests that may wait on one platform: each takes time whenever something starts. -/
+def maxDifferent : Nat := 200
+
+/-- The most platforms, and the longest key of one. -/
 def maxPlatforms : Nat := 1000
+def maxKey : Nat := 100000
+
+/-- The longest encoded action: without its command, it has little but platform properties. -/
+def maxAction : Nat := 16384
+
+/-- How many workers that were lost are remembered. -/
+private def maxGone : Nat := 1000
 
 /-- The platform without properties is always there: its actions may come before its workers. -/
 def new : IO Pool := do
@@ -114,23 +127,39 @@ private def refused (status : rpc_code) (message : String) : Execution.Performed
 
 private def abandoned : Execution.Performed := refused RPC_INTERNAL "nobody waits for this any more"
 
-/-- Has a job wait, or says why it cannot. One that had a worker already may `always` wait. -/
-private def arrive (job : Job) (always : Bool := false) : Locked (Option Execution.Performed) := do
+/-- Uses names, and forgets those that nobody uses any more if there are too many. The names are not changed by it. -/
+private def named (act : StateT Platform.Names (Except String) α) : Locked (Except String (α × Platform.Names)) := do
   let s ← get
-  let (request, names) ← match job.wanted.asked.request.run s.names with
+  if let .ok r := act.run s.names then return .ok r
+  let names := s.names.only <| s.queue.workers.flatMap (fun w => w.shape.kinds.toList ++ w.shape.types.toList) ++
+    s.queue.lines.flatMap fun l => l.request.within :: l.request.parts.toList.flatMap fun p =>
+      p.type :: p.demands.toList.map (·.kind)
+  set { s with names }
+  return act.run names
+
+/-- Has a job wait, or says why it cannot: also if nobody waits for it any more. One that had a worker already may
+`always` wait. It is then the youngest: it does not get its place in the queue back. -/
+private def arrive (job : Job) (always : Bool := false) : Locked (Option Execution.Performed) := do
+  -- Whoever leaves after this withdraws the job, once we no longer have the lock.
+  if ← job.caller.hasLeft then return some abandoned
+  let (request, names) ← match ← named job.wanted.asked.request with
     | .ok r => pure r
     | .error e => return some (refused RPC_RESOURCE_EXHAUSTED e)
+  let s ← get
   if !always then
     if s.waiting.size ≥ maxWaiting then return some (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for a worker")
-    if !s.queue.lines.any (·.request == request) && !s.queue.accepts request then
-      return some (refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do")
+    if !s.queue.lines.any (·.request == request) then
+      if !s.queue.accepts request then
+        return some (refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do")
+      if s.queue.lines.length ≥ maxDifferent then
+        return some (refused RPC_RESOURCE_EXHAUSTED "too many different requests for devices wait for a worker")
   let number := s.queue.nextAction
   job.number.set (some number)
   set { s with names, queue := s.queue.arrive request, waiting := s.waiting.insert number job }
   return none
 
-/-- Has an action that no worker has yet not run at all. One that a worker has goes on: its result is cached, for the
-next who asks. -/
+/-- Has an action that waits not run at all. One that was given to a worker does, even if the worker has not begun: its
+result is cached, for the next who asks. -/
 private def withdraw (job : Job) : Locked Unit := do
   let some number ← job.number.get | return
   job.number.set none
@@ -138,15 +167,16 @@ private def withdraw (job : Job) : Locked Unit := do
   job.result.resolve abandoned
   start
 
-/-- Has a worker run an encoded action, and waits for that, however long it takes for one to have room. -/
+/-- Has a worker run an encoded action, and waits for that, however long it takes for one to have room, or to come at
+all: only a platform with properties that no worker ever had is refused. -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
+  if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
   let wanted ← match Platform.wanted decoded.platform with
     | .ok w => pure w
     | .error e => return refused RPC_INVALID_ARGUMENT e
   let some site ← p.sites.atomically do return (← get)[wanted.key]?
     | return refused RPC_UNAVAILABLE "no worker with these platform properties has come yet"
-  if ← caller.hasLeft then return abandoned
   let job : Job := { action, wanted, caller, number := ← IO.mkRef none, result := ← IO.Promise.new }
   if let some no ← site.locked do
       let no ← arrive job
@@ -162,9 +192,11 @@ structure Line where
   private site : Site
   private worker : Nat
 
-/-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other. -/
+/-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and
+unlike itself before it was lost. -/
 def join (p : Pool) (token : ByteArray) (key : String) (has : String) : IO Line := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
+  if key.utf8ByteSize > maxKey then throw <| .userError "too long platform properties"
   let site ← p.sites.atomically do
     if let some site := (← get)[key]? then return site
     if (← get).size ≥ maxPlatforms then throw <| .userError "too many platforms"
@@ -172,11 +204,12 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) : IO Line 
     modify (·.insert key site)
     return site
   let joined ← site.locked do
-    let s ← get
-    if let some (worker, _) := s.members.toList.find? (·.2.token == token) then return Except.ok worker
-    match (Platform.shapeOf items).run s.names with
+    if let some (worker, _) := (← get).members.toList.find? (·.2.token == token) then return Except.ok worker
+    if (← get).gone.contains token then return .error "it was taken for gone, and has to come back as another one"
+    match ← named (Platform.shapeOf items) with
     | .error e => return .error e
     | .ok (shape, names) =>
+      let s ← get
       if !shape_valid shape || shape.n_devices == 0 then return .error "a worker without devices"
       let worker := s.queue.nextWorker
       set { s with names, queue := s.queue.join shape
@@ -185,29 +218,40 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) : IO Line 
       return .ok worker
   return { site, worker := ← IO.ofExcept (joined.mapError IO.userError) }
 
+/-- The worker is gone, with all its lines. What it had runs again elsewhere, but for what other lines still have:
+those say so themselves, or finish. -/
+private def lose (worker : Nat) : Locked Unit := do
+  let s ← get
+  let some member := s.members[worker]? | return
+  set { s with
+    queue := s.queue.lose worker, members := s.members.erase worker, gone := (member.token :: s.gone).take maxGone }
+  for work in member.inbox.toArray do
+    if let some no ← arrive work.job (always := true) then work.job.result.resolve no
+  for line in member.idle do line.wake
+  start
+
 /-- Waits for an action. `wait` returns once `wake` was called, or else with `true` if the other end of the line is
-gone. Fails if it is, or the worker is taken for gone. -/
+gone. If it is, then so is the worker. Fails if the worker is gone, for whatever reason. -/
 partial def Line.take (l : Line) (wake : BaseIO Unit) (wait : IO Bool) : IO Work := do
   let slot ← IO.mkRef none
-  -- Nothing is given to a line once it is not there any more.
-  let look (last : Bool) : Locked (Except String (Option Work)) := do
+  let look : Locked (Except String (Option Work)) := do
     if let some work ← slot.get then return .ok (some work)
     let some member := (← get).members[l.worker]? | return .error "the worker is gone"
     let change (member : Member) : Locked Unit := modify fun s => { s with members := s.members.insert l.worker member }
     if let some (work, inbox) := member.inbox.dequeue? then
       change { member with inbox }
       return .ok (some work)
-    if last then return .error "it went away, or spoke out of turn"
     change { member with idle := { slot, wake } :: member.idle }
     return .ok none
-  if let some work ← IO.ofExcept ((← l.site.locked (look false)).mapError IO.userError) then return work
+  if let some work ← IO.ofExcept ((← l.site.locked look).mapError IO.userError) then return work
   repeat
-    -- An error is taken for the other end's, too: the line must not stay in the list.
+    -- An error is taken for the other end's, too.
     let gone ← try wait catch _ => pure true
     let found ← l.site.locked do
       if let some work ← slot.get then return Except.ok (some work)
       if !(← get).members.contains l.worker then return .error "the worker is gone"
-      if gone then return .error "it went away, or spoke out of turn"
+      -- With the same lock, so that nothing is given to a line that is not there any more.
+      if gone then lose l.worker; return .error "it went away, or spoke out of turn"
       return .ok none
     if let some work ← IO.ofExcept (found.mapError IO.userError) then return work
   throw <| .userError "unreachable"
@@ -219,28 +263,14 @@ def Line.finish (l : Line) (work : Work) (performed : Execution.Performed) : Bas
     start
   work.job.result.resolve performed
 
-/-- The worker is gone, with all its lines. What it had runs again elsewhere, but for what other lines still have:
-those say so themselves, or finish. -/
-def Line.lose (l : Line) : BaseIO Unit := l.site.locked do
-  let s ← get
-  let some member := s.members[l.worker]? | return
-  set { s with queue := s.queue.lose l.worker, members := s.members.erase l.worker }
-  for work in member.inbox.toArray do
-    if ← work.job.caller.hasLeft then work.job.result.resolve abandoned
-    else if let some no ← arrive work.job (always := true) then work.job.result.resolve no
-  for line in member.idle do line.wake
-  start
-
 /-- The worker went away while it had an action, which `began` unless the worker was gone already. -/
-def Line.fail (l : Line) (work : Work) (began : Bool) : BaseIO Unit := do
-  l.lose
+def Line.fail (l : Line) (work : Work) (began : Bool) : BaseIO Unit := l.site.locked do
+  lose l.worker
   let lost := work.job.lost + if began then 1 else 0
   if lost ≥ MAX_LOST_WORKERS.toNat then
     work.job.result.resolve (refused RPC_INTERNAL s!"{lost} workers went away while they ran this")
-  else if ← work.job.caller.hasLeft then work.job.result.resolve abandoned
-  else l.site.locked do
-    if let some no ← arrive { work.job with lost } (always := true) then work.job.result.resolve no
-    else start
+  else if let some no ← arrive { work.job with lost } (always := true) then work.job.result.resolve no
+  else start
 
 /-- A worker on this machine, in this process's care: it has the devices that `has` says, and runs what comes on
 threads of its own, for ever. -/

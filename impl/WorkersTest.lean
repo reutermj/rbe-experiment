@@ -126,6 +126,31 @@ def test : IO Unit := do
   discard <| IO.asTask (prio := .dedicated) (Workers.work here port worker "" "2 cpu" (← Cache.new 1073741824) (beat := 200))
   check ((← answer "a real worker" lucky).status == RPC_OK) "the action failed"
 
+  -- The connections of a worker end together, and it comes back as another one only once nothing runs on it.
+  let other ← Socket.listen here 0
+  discard <| IO.asTask (prio := .dedicated) do Workers.work here (← other.port) worker "" "2 cpu" (← Cache.new 1048576)
+  let hello (s : Socket) : IO ByteArray := do
+    let mut data := ByteArray.empty
+    while data.size < 9 || data.size < 9 + data[8]!.toNat do
+      let had := data.size
+      data ← s.recv data 0 4096
+      check (data.size > had) "a worker without a word"
+    return data
+  let one ← other.accept
+  let two ← other.accept
+  let token ← hello one
+  check (token == (← hello two)) "two tokens"
+  one.send (frame 2 (putBytes .empty 1 "malformed, which it still has to answer".toUTF8))
+  let next ← IO.asTask (prio := .dedicated) do
+    let s ← other.accept
+    return (s, ← hello s)
+  -- It asks for a blob or says it is done, after it said that it is there: none of that is answered.
+  check (!(← one.recv .empty 0 9).isEmpty) "no answer to an action"
+  two.close
+  one.close
+  waitFor "the worker to come back" (IO.hasFinished next)
+  check ((← IO.ofExcept next.get).2 != token) "a worker came back as the same"
+
   -- An action that takes longer than a worker may be silent.
   check ((← answer "a long action" (← execute "sleep 3")).status == RPC_OK) "a busy worker was taken for gone"
 

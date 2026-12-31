@@ -112,6 +112,8 @@ lean_object *rbe_socket_send(uint32_t fd, lean_object *data) {
 
 lean_object *rbe_socket_end(uint32_t fd) { return shutdown((int)fd, SHUT_WR) < 0 ? failed() : done(); }
 
+lean_object *rbe_socket_abort(uint32_t fd) { return shutdown((int)fd, SHUT_RDWR) < 0 ? failed() : done(); }
+
 lean_object *rbe_socket_close(uint32_t fd) { return close((int)fd) < 0 ? failed() : done(); }
 
 // The end to read from in the upper half, and the one to write to in the lower. Neither waits.

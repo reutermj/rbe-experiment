@@ -160,6 +160,7 @@ decreasing_by
 
 /-- The queue of one platform. -/
 structure Queue where
+  /-- Mostly sorted by who is first, so that sorting them takes no time. -/
   lines : List Line := []
   workers : List Worker := []
   /-- The number for the next action, and for the next worker. -/
@@ -170,7 +171,7 @@ deriving Inhabited
 /-- Starts what can start, the oldest first. What starts last comes first in the list. -/
 def Queue.start (q : Queue) : Queue × List Start :=
   let r := round [] q.workers [] (q.lines.foldr insert [])
-  ({ q with lines := r.lines, workers := r.workers }, r.starts)
+  ({ q with lines := r.lines.reverse, workers := r.workers }, r.starts)
 
 /-- Whether an action could run some time. If there are no workers, one that could run it may yet come. -/
 def Queue.accepts (q : Queue) (request : device_request) : Bool :=
@@ -184,7 +185,7 @@ def Queue.arrive (q : Queue) (request : device_request) : Queue :=
     { q with lines := q.lines.map fun l => if l.request == request then { l with back := action :: l.back } else l }
   else
     let able := (q.workers.filter fun w => couldRun w.shape request).map (·.id)
-    { q with lines := { request, first := action, able } :: q.lines }
+    { q with lines := q.lines ++ [{ request, first := action, able }] }
 
 /-- An action no longer waits, nor runs. -/
 def Queue.leave (q : Queue) (action : Nat) : Queue :=

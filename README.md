@@ -113,10 +113,10 @@ keeps what it fetched, up to its own `--memory`.
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
 
 Instead of `--jobs`, a machine may say which devices it has, in groups that are close to each other. This one has
-eight cores, and a board with two pairs of GPUs:
+a board with eight cores and two pairs of GPUs:
 
 ```sh
-bazel-bin/impl/rbe worker ... --devices="8 cpu, board(2 pair(2 gpu))" --platform=pool=gpus
+bazel-bin/impl/rbe worker ... --devices="board(8 cpu, 2 pair(2 gpu))" --platform=pool=gpus
 ```
 
 Actions ask for them in Bazel's `exec_properties`, and get one `cpu` if they do not. Other properties have to be those
@@ -130,7 +130,7 @@ exec_properties = {
 }
 ```
 
-The command finds the names of its devices in `RBE_DEVICES`, such as `gpu0 gpu1;gpu2 cpu0 cpu1`. This only
+The command finds the names of its devices in `RBE_DEVICES`, such as `gpu2 gpu3;cpu0 cpu1 gpu0`. This only
 reserves them: nothing keeps a command from others. The oldest action that fits runs first. So small ones may overtake
 one that waits for much, but only 16 times. Then the workers that could run it are kept free for it.
 [impl/Platform.lean](impl/Platform.lean) has the syntax.

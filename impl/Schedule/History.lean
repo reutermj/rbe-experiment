@@ -25,7 +25,12 @@ structure History where
   starts : List Start := []
   /-- Those of them that have not left, and whose worker has not gone. -/
   running : List Start := []
+  /-- Actions that left, of those that had come. -/
   left : List Nat := []
+  /-- All workers that ever joined, with what they have. -/
+  joined : List (Nat × worker_shape) := []
+  /-- Workers that were lost, of those that had joined. -/
+  lost : List Nat := []
 
 def History.next (h : History) : Event → History
   | .arrive request =>
@@ -34,10 +39,14 @@ def History.next (h : History) : Event → History
     { h with
       queue := h.queue.leave action
       running := h.running.filter (·.action != action)
-      left := action :: h.left }
-  | .join shape => { h with queue := h.queue.join shape }
+      left := if action < h.queue.nextAction then action :: h.left else h.left }
+  | .join shape =>
+    { h with queue := h.queue.join shape, joined := h.joined ++ [(h.queue.nextWorker, shape)] }
   | .lose worker =>
-    { h with queue := h.queue.lose worker, running := h.running.filter (·.worker.id != worker) }
+    { h with
+      queue := h.queue.lose worker
+      running := h.running.filter (·.worker.id != worker)
+      lost := if worker < h.queue.nextWorker then worker :: h.lost else h.lost }
   | .start =>
     let (queue, starts) := h.queue.start
     { h with queue, starts := starts ++ h.starts, running := starts ++ h.running }

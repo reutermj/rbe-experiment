@@ -2,6 +2,7 @@ module
 
 public import impl.Placement
 public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-! What workers say they have, and what actions ask for: `devices` and `within` in Bazel's `exec_properties`. All
 other properties are names and values that mean nothing to us, and an action runs on workers that have the same.
@@ -28,6 +29,15 @@ def maxSize : Nat := 1024
 /-- The most names of kinds and types on one platform. -/
 def maxNames : Nat := 1000
 
+/-- The most characters that say what an action asks for, what a worker has, and what one name is. -/
+def maxAsked : Nat := 1000
+def maxItems : Nat := 10000
+def maxName : Nat := 100
+
+/-- The most properties, and the most bytes in all their names and values. -/
+def maxProperties : Nat := 100
+def maxPropertyBytes : Nat := 10000
+
 /-! ## Reading -/
 
 /-- A word, or a sign alone. -/
@@ -35,16 +45,21 @@ abbrev Token := String
 
 private def isWord (t : Token) : Bool := t.all fun c => c.isAlphanum || c == '_' || c == '-' || c == '.'
 
-/-- The words and signs in some text. -/
-private def tokens (s : String) : Except String (List Token) := do
+/-- The start of some text, for a message. -/
+private def short (s : String) : String := if s.length ≤ 100 then s else s!"{s.take 100}..."
+
+/-- The words and signs in some text, which may not be too long: it is read by functions that call themselves. -/
+private def tokens (s : String) (most : Nat) : Except String (List Token) := do
+  if s.utf8ByteSize > most then throw s!"more than {most} characters: {short s}"
   let mut out := []
   let mut word := ""
   for c in (s.push ' ').toList do
     if isWord c.toString then word := word.push c else
+    if word.length > maxName then throw s!"a name of more than {maxName} characters: {short word}"
     if !word.isEmpty then out := word :: out
     word := ""
     if "(),+".contains c then out := c.toString :: out
-    else if !c.isWhitespace then throw s!"'{c}' has no meaning in {s}"
+    else if !c.isWhitespace then throw s!"'{c}' has no meaning in {short s}"
   return out.reverse
 
 private abbrev Reader := StateT (List Token) (Except String)
@@ -70,9 +85,9 @@ private def counted : Reader (Nat × String) := do
   | none => return (1, w)
   | some n => if n > 1000000 then throw s!"{w} is too many" else return (n, ← word)
 
-private def read (r : Reader α) (s : String) : Except String α := do
-  let (a, rest) ← r.run (← tokens s)
-  if let some t := rest.head? then throw s!"{t} has no meaning there in {s}"
+private def read (r : Reader α) (most : Nat) (s : String) : Except String α := do
+  let (a, rest) ← r.run (← tokens s most)
+  if let some t := rest.head? then throw s!"{t} has no meaning there in {short s}"
   return a
 
 /-! ## What a worker has -/
@@ -96,21 +111,28 @@ private partial def Item.size : Item → Nat
   | .groups n _ items => n * (1 + (items.map size).sum)
 
 def readItems (s : String) : Except String (List Item) := do
-  let all ← read items s
+  let all ← read items maxItems s
   if (all.map Item.size).sum > maxSize then throw s!"that is more than {maxSize} groups and devices"
   return all
 
-/-- Numbers for the names of kinds and types, from 1 on: 0 is the type of a whole worker. -/
+/-- Numbers for the names of kinds and types, from 1 on: 0 is the type of a whole worker. No number is used for
+another name, even if the first one is forgotten. -/
 structure Names where
   numbers : Std.HashMap String UInt32 := ∅
+  next : Nat := 1
 deriving Inhabited
 
 def Names.number (s : String) : StateT Names (Except String) UInt32 := do
   if let some n := (← get).numbers[s]? then return n
-  let n := (← get).numbers.size + 1
-  if n > maxNames then throw s!"there are more than {maxNames} names of kinds and types"
-  modify fun names => { numbers := names.numbers.insert s n.toUInt32 }
+  let n := (← get).next
+  if (← get).numbers.size ≥ maxNames || n ≥ UInt32.size then throw s!"there are more than {maxNames} names of kinds and types"
+  modify fun names => { numbers := names.numbers.insert s n.toUInt32, next := n + 1 }
   return n.toUInt32
+
+/-- Forgets all names but those with these numbers. -/
+def Names.only (names : Names) (used : List UInt32) : Names :=
+  let used := Std.HashSet.ofList used
+  { names with numbers := names.numbers.filter fun _ n => used.contains n }
 
 private partial def Item.add (parent : UInt32) (shape : worker_shape) : Item → StateT Names (Except String) worker_shape
   | .devices n kind => do
@@ -194,13 +216,16 @@ def keyOf (properties : Array (String × String)) : String :=
   (properties.map line |>.qsort (· < ·)).foldl (· ++ ·) ""
 
 def wanted (properties : Array (String × String)) : Except String Wanted := do
+  if properties.size > maxProperties then throw s!"more than {maxProperties} platform properties"
+  if (properties.map fun p => p.1.utf8ByteSize + p.2.utf8ByteSize).sum > maxPropertyBytes then
+    throw s!"more than {maxPropertyBytes} bytes of platform properties"
   let one (name : String) : Except String (Option String) :=
     match (properties.filter (·.1 == name)).toList with
     | [] => .ok none
     | [p] => .ok p.2
     | _ => .error s!"the property {name} is there twice"
-  let parts ← (← one "devices").mapM (read parts)
-  let within ← (← one "within").mapM (read word)
+  let parts ← (← one "devices").mapM (read parts maxAsked)
+  let within ← (← one "within").mapM (read word maxAsked)
   let asked := { parts := parts.getD Asked.default.parts, within }
   -- With numbers of its own for names, only for what is asked for to be looked at.
   let request ← asked.request.run' {}

@@ -259,11 +259,13 @@ theorem examples_of_kinds :
 
 /-! ## Which action runs next
 
-The queue of one platform. `after events` is what came of any events, one after the other: actions that arrive or
-leave, workers that join or are lost, and `start`, which has all actions start that can. The server calls the same
-functions with a lock held, and `start` after each of the others. Actions have numbers, in the order they came.
+The queue of one platform. `after events` is what came of any events, one after the other: actions
+that arrive or leave, workers that join or are lost, and `start`, which has all actions start that
+can. The server calls the same functions with a lock held, and `start` after each of the others.
+Actions have numbers, in the order they came.
 
-Not proved: `impl.Pool`, which gives the actions to threads, and tells the queue when one is done. -/
+Not proved: `impl.Pool`, which gives the actions to threads, and tells the queue when one is done.
+-/
 
 open Schedule
 
@@ -272,6 +274,21 @@ theorem starts_get_what_they_asked_for (events : List Event) : ∀ s ∈ (after 
     (s.action, s.request) ∈ (after events).arrived ∧
     placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
   starts_do events
+
+/-- What starts next waited until then, and so has not left. Its worker is there. -/
+theorem only_what_waits_starts (events : List Event) : ∀ s ∈ (after events).queue.start.2,
+    (∃ request, (after events).waits s.action request) ∧ s.action ∉ (after events).left ∧
+    (s.worker.id, s.worker.shape) ∈ (after events).joined ∧ s.worker.id ∉ (after events).lost := by
+  intro s hs
+  obtain ⟨⟨request, h⟩, h1⟩ := starts_are_there events s hs
+  exact ⟨⟨request, h⟩, left_do_not_wait events h, h1⟩
+
+/-- The workers are those that joined, with the devices they had then, but for those that were
+lost. -/
+theorem workers_are_those_that_joined (events : List Event) :
+    (after events).queue.workers.map (fun w => (w.id, w.shape)) =
+      (after events).joined.filter fun p => !(after events).lost.contains p.1 :=
+  (after_tied events).here
 
 /-- No action starts twice, and no two have one number. -/
 theorem nothing_starts_twice (events : List Event) :
@@ -292,8 +309,9 @@ theorem no_action_is_forgotten (events : List Event) : ∀ p ∈ (after events).
       p.1 ∈ (after events).left :=
   nothing_forgotten events
 
-/-- An action waits, though there are devices that do for it on a worker, only if the worker is kept for an older one.
-That one waits too, could run there if the worker had nothing else to do, and was overtaken as often as is allowed. -/
+/-- An action waits, though there are devices that do for it on a worker, only if the worker is
+kept for an older one. That one waits too, could run there if the worker had nothing else to do,
+and was overtaken as often as is allowed. -/
 theorem nothing_waits_without_a_reason (events : List Event) (action : Nat) (request : device_request)
     (h : (after (events ++ [.start])).waits action request)
     (w : Worker) (hw : w ∈ (after (events ++ [.start])).queue.workers)
@@ -306,12 +324,34 @@ theorem nothing_waits_without_a_reason (events : List Event) (action : Nat) (req
   obtain ⟨_, hp⟩ := Option.isSome_iff_exists.mp ((Placement.place_spec hs hr).2 ⟨gets, ok⟩)
   exact waits_for_a_reason events h hw hp
 
-/-- While an action waits, at most `MAX_OVERTAKEN` younger ones start on workers that could run it. -/
+/-- The oldest goes first. If an action still waits once a younger one started, then what was free
+on that worker did not do for it, or the worker is kept for one that is older still, as above. -/
+theorem the_oldest_goes_first (events : List Event) (s : Start)
+    (hs : s ∈ (after events).queue.start.2) (action : Nat) (request : device_request)
+    (older : action < s.action) (h : (after (events ++ [.start])).waits action request)
+    (hr : request_valid request = true) (hw : shape_valid s.worker.shape = true) :
+    (∀ gets : Array UInt32, placement_ok s.worker.shape s.worker.free request gets = false) ∨
+    ∃ oldest asks, oldest < action ∧ (after (events ++ [.start])).waits oldest asks ∧
+      couldRun s.worker.shape asks = true ∧
+      (after (events ++ [.start])).starts.countP
+        (fun s => oldest < s.action && couldRun s.worker.shape asks) = MAX_OVERTAKEN :=
+  (oldest_first events hs older h).imp_left (Placement.place_none hw hr)
+
+/-- While an action waits, at most `MAX_OVERTAKEN` younger ones start on workers that could run it.
+-/
 theorem nothing_is_overtaken_for_ever (events : List Event) (action : Nat) (request : device_request)
     (h : (after events).waits action request) :
     (after events).starts.countP
       (fun s => action < s.action && couldRun s.worker.shape request) ≤ MAX_OVERTAKEN :=
   overtaken_few events h
+
+/-- An action is let in if its request is valid, and some worker could run it, or no worker is
+there yet. -/
+theorem accepts_what_could_run (events : List Event) (request : device_request) :
+    (after events).queue.accepts request = true ↔ request_valid request = true ∧
+      ((after events).queue.workers = [] ∨
+        ∃ w ∈ (after events).queue.workers, couldRun w.shape request = true) :=
+  accepts_iff _ _
 
 /-- What `couldRun` says of a worker: there are devices that do, if they are all free. -/
 theorem couldRun_says_if_it_could (shape : worker_shape) (request : device_request)
