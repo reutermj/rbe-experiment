@@ -52,7 +52,7 @@ public section
   obtain ⟨h1, h2⟩ := blob_append_spec a b
   by_cases h : i < a.size + b.size
   · have h2 := h2 i h
-    by_cases ha : i < a.size <;> simp [prop_blob_append_joins, h1, h, ha] at h2 ⊢ <;> simp [h2]
+    by_cases ha : i < a.size <;> simp [prop_blob_append_joins, h1, ha] at h2 ⊢ <;> simp [h2]
   · simp [prop_blob_append_joins, h1, UInt64.not_lt.mp h]
 
 #property prop_write_data_joins_the_pieces by
@@ -146,15 +146,15 @@ public section
   rw [digest_equal_eq]
   by_cases he : a = b
   · have h := h a a 0
-    cases hg : g a a <;> simp [prop_digest_equal_compares_hash_and_size, hg] at h
+    cases hg : g a a <;> simp [hg] at h
     simp [← he, hg]
   · have hr : g a a = true := by
       have h := h a a 0
-      cases hg : g a a <;> simp [prop_digest_equal_compares_hash_and_size, hg] at h ⊢
+      cases hg : g a a <;> simp [hg] at h ⊢
     cases hg : g a b
     · simp [he]
     · have h i := h a b i
-      simp only [prop_digest_equal_compares_hash_and_size, hr, hg] at h
+      simp only [hr, hg] at h
       refine absurd (digest_ext ?_ fun i hi => ?_) he
       · have h := h 0; simp at h; exact h.1
       · have h := h i; simp [UInt32.not_le.mpr hi] at h; exact h.2
@@ -165,13 +165,13 @@ public section
   have hr : g (digest_of b) b = true := by
     have h := h (digest_of b) b 0
     cases hg : g (digest_of b) b <;>
-      simp [prop_digest_matches_checks_hash_and_size, hg] at h ⊢
+      simp [hg] at h ⊢
   by_cases he : d = digest_of b
   · simp [he, hr]
   · cases hg : g d b
     · simp [he]
     · have h i := h d b i
-      simp only [prop_digest_matches_checks_hash_and_size, hr, hg] at h
+      simp only [hr, hg] at h
       refine absurd (digest_ext ?_ fun i hi => ?_) he
       · have h := h 0; simp at h; exact h.2
       · have h := h i; simp [UInt32.not_le.mpr hi] at h; exact h.1
@@ -205,7 +205,7 @@ public section
   intro g h ds n d
   have h0 : g ds 0 d = false := by
     have h := h ds 4294967295 d
-    cases h0 : g ds 0 d <;> simp [prop_digests_contain_looks_at_each, h0] at h ⊢
+    cases h0 : g ds 0 d <;> simp [h0] at h ⊢
   refine same_searches (f := (digests_contain ds · d)) (g := (g ds · d))
     (digests_contain_zero ds d) h0 (digests_contain_succ ds d) (fun n hn => ?_) n
   have h := h ds n d
@@ -215,11 +215,11 @@ public section
   intro g h es n d
   have h0 : g es 0 d = false := by
     have h := h es 4294967295 d
-    cases h0 : g es 0 d <;> simp [prop_cas_events_evict_looks_at_each, h0] at h ⊢
+    cases h0 : g es 0 d <;> simp [h0] at h ⊢
   refine same_searches (f := (cas_events_evict es · d)) (g := (g es · d))
     (cas_events_evict_zero es d) h0 (cas_events_evict_succ es d) (fun n hn => ?_) n
   have h := h es n d
-  simp only [prop_cas_events_evict_looks_at_each, h0, digest_equal_eq] at h
+  simp only [h0, digest_equal_eq] at h
   by_cases hk : es[n.toNat]!.kind = CAS_EVICT
   · simpa [hn, hk] using h
   · simpa [hn, hk, beq_eq_false_iff_ne.mpr hk] using h
@@ -301,7 +301,7 @@ public section
   intro g h rs n
   have h0 : (g rs 0).size = 0 := Decidable.byContradiction fun c => by
     have h := h rs 0
-    simp [prop_write_data_joins_the_pieces, c] at h
+    simp [c] at h
   have hw0 : (write_data rs 0).size = 0 := by rw [write_data_eq]; rfl
   suffices hk : ∀ k : Nat, k < 2 ^ 32 →
       blob_equal (g rs (UInt32.ofNat k)) (write_data rs (UInt32.ofNat k)) = true by

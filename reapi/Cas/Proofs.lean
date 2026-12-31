@@ -81,9 +81,9 @@ public section
   intro cas request
   have hu : (RPC_UNIMPLEMENTED != RPC_OK) = true := by decide
   have hn : (RPC_NOT_FOUND != RPC_OK) = true := by decide
+  have ho : (RPC_OK == RPC_NOT_FOUND) = false := by decide
   by_cases hl : request.read_limit = 0 <;> cases hs : stored cas request.resource <;>
-    simp [prop_Read_of_a_missing_blob_fails, read_whole_eq, Read_eq, hs, hl, hu, hn] <;>
-    simp [RPC_OK, RPC_NOT_FOUND]
+    simp_all [prop_Read_of_a_missing_blob_fails, read_whole_eq, Read_eq]
 
 #property prop_Read_starts_at_the_offset by
   intro cas d offset i

@@ -1123,4 +1123,4 @@ theorem blob_equal_append {a b : blob} (c : blob) (h : blob_equal a b = true) :
   rw [f2 i hi, g2 i (hs ▸ hi)]
   by_cases ha : i < a.size
   · simp [ha, hs ▸ ha, hd i ha]
-  · simp [show ¬ i < b.size from hs ▸ ha, ha, hs]
+  · simp [show ¬ i < b.size from hs ▸ ha, hs]

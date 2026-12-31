@@ -128,8 +128,8 @@ far as the server decodes it. -/
 
 /-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs
 that it refers to were looked up, which uses them. `found` is what the server has for the action,
-encoded, and `r.2` what it looked up. `blob?` is what the storage has, which does not change meanwhile
-here: in the server, a blob can go after it was looked up. -/
+encoded, and `r.2` what it looked up. `blob?` is what the storage has, which does not change
+meanwhile here: in the server, a blob can go after it was looked up. -/
 theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
     (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)

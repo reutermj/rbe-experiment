@@ -65,8 +65,8 @@ theorem read_whole_ok_iff (cas : blob_map) (d : Digest) (x : blob) :
       obtain ⟨h4, h5, h6⟩ := h3
       simp only [CArray.getU] at h4 h5 h6
       by_cases hj : j < (tree_of (read_whole cas (CArray.get r.output_directories i.toNat) default).2).n_files
-      · have h7 := h6 j hj
-        have hi' := UInt32.not_le.mpr hi
+      · have := h6 j hj
+        have := UInt32.not_le.mpr hi
         simp_all [read_whole_ok_iff, read_whole_ok]
       · simp_all [read_whole_ok_iff]
     · simp [h, UInt32.not_lt.mp hi]

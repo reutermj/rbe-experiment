@@ -69,7 +69,7 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
   by_cases hn : n = 0xffffffffffffffff
   · simp [prop_put_succeeds_if_it_can_fit, hn]
   have h := after limit events n
-  simp only [prop_put_succeeds_if_it_can_fit, hn]
+  simp only [prop_put_succeeds_if_it_can_fit]
   generalize (index_run (index_new limit) events n).2 = ix at h ⊢
   by_cases hs : size ≤ ix.limit
   · obtain ⟨g, p⟩ := h.put_spec (room hn) key size hs
@@ -101,7 +101,7 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
   by_cases hn : n = 0xffffffffffffffff
   · simp [prop_nothing_is_evicted_while_it_fits, hn]
   have h := after limit events n
-  simp only [prop_nothing_is_evicted_while_it_fits, hn, index_key_equal_eq]
+  simp only [prop_nothing_is_evicted_while_it_fits, index_key_equal_eq]
   generalize (index_run (index_new limit) events n).2 = ix at h ⊢
   by_cases hko : key = other
   · simp [hko]
@@ -145,7 +145,7 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
   by_cases hn : n = 0xffffffffffffffff
   · simp [prop_storing_only_evicts_others, hn]
   have h := after limit events n
-  simp only [prop_storing_only_evicts_others, hn, index_key_equal_eq]
+  simp only [prop_storing_only_evicts_others, index_key_equal_eq]
   generalize (index_run (index_new limit) events n).2 = ix at h ⊢
   by_cases hko : key = other
   · simp [hko]
@@ -167,7 +167,7 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
       simp [ho, h1]
     · simp [ho, hko]
   · simp only [index_put_refused _ _ _ hs, hko]
-    cases h1 : index_has ix other <;> simp [hn, h1]
+    cases h1 : index_has ix other <;> simp [hn]
 
 theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat} {ix : storage_index}
     (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) {key other : index_key} {size : UInt64}
@@ -224,7 +224,7 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
   all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 =>
     rename_i s _ _ i hi _ _ _ hc hinv
-    obtain ⟨hv, h2, h3⟩ := hinv
+    obtain ⟨hv, _, _⟩ := hinv
     have hi' : s.2 < n := by simpa +zetaDelta using hi
     have hc' : (event_at events s.2.toNat).kind = INDEX_START_GROUP := by simpa +zetaDelta [event_at] using hc
     obtain ⟨hs, hle⟩ := succ_u64 hi'
@@ -236,7 +236,7 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
       rw [hs, started_after, ite_eq_left hc']
   case vc2 =>
     rename_i s _ _ i hi _ _ _ hc hinv
-    obtain ⟨hv, h2, h3⟩ := hinv
+    obtain ⟨hv, _, h3⟩ := hinv
     have hi' : s.2 < n := by simpa +zetaDelta using hi
     have hc' : (event_at events s.2.toNat).kind ≠ INDEX_START_GROUP := by simpa +zetaDelta [event_at] using hc
     obtain ⟨hs, hle⟩ := succ_u64 hi'
@@ -255,7 +255,7 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
   case vc6 => exact ⟨by simp [UInt64.le_iff_toNat_le], rfl⟩
   case vc7 | vc8 =>
     rename_i r _ hst s _ _ _ _ _ _ i hi _ _ _ _ _ hk _ _ _ hc hinv
-    obtain ⟨hv, h0, h1, h2, h3⟩ := hinv
+    obtain ⟨hv, h0, h1, _, h3⟩ := hinv
     have hi' : s.2.2.2 < s.2.1.n := by simpa +zetaDelta using hi
     have hk' : s.2.1.entries[s.2.2.2.toNat]!.key ≠ key := by simpa +zetaDelta [index_key_equal_eq] using hk
     have hc' := hc
@@ -274,7 +274,7 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
       | rw [List.filter_cons_of_neg (by simpa [hk'] using hc'), List.filter_nil, List.append_nil, ← h3]
   case vc10 =>
     rename_i s _ _ _ _ _ _ i hi _ _ _ _ _ hk _ _ hinv
-    obtain ⟨hv, h0, h1, h2, h3⟩ := hinv
+    obtain ⟨hv, h0, h1, _, h3⟩ := hinv
     have hi' : s.2.2.2 < s.2.1.n := by simpa +zetaDelta using hi
     have hk' : s.2.1.entries[s.2.2.2.toNat]!.key = key := by simpa +zetaDelta [index_key_equal_eq] using hk
     obtain ⟨hs, hle⟩ := succ_u64 hi'
@@ -320,7 +320,7 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
   next hk =>
     split at he
     next hu =>
-      obtain ⟨u1, u2, u3, u4, u5⟩ := index_use_spec ix event.key h.wf h.keys
+      obtain ⟨u1, u2, u3, _, _⟩ := index_use_spec ix event.key h.wf h.keys
       have hd : ((index_use ix event.key).2.ents.map (·.key)).Nodup := by
         rw [u2, List.map_map]
         simpa only [Function.comp_def, used_key] using h.keys
@@ -330,7 +330,7 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
         simp [used_key]
       rw [he, index_bytes_eq _ u3, index_bytes_eq _ h.wf, index_size_eq _ _ u3 hd, index_size_eq _ _ h.wf h.keys,
         h1, u2, look_used, sizes_used, u1]
-      simp [hk, hu]
+      simp [hu]
     next hu =>
       split at he
       next hg =>

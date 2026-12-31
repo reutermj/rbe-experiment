@@ -19,7 +19,7 @@ public section
 #pins blob_key from prop_blob_key_names_a_blob by
   intro g h d
   have h := h d
-  cases hk : (g d).is_result <;> simp [prop_blob_key_names_a_blob, digest_equal_eq, hk] at h
+  cases hk : (g d).is_result <;> simp [digest_equal_eq, hk] at h
   exact index_key.ext _ _ hk h
 
 #property prop_result_key_names_a_result by
@@ -29,7 +29,7 @@ public section
 #pins result_key from prop_result_key_names_a_result by
   intro g h d
   have h := h d
-  cases hk : (g d).is_result <;> simp [prop_result_key_names_a_result, digest_equal_eq, hk] at h
+  cases hk : (g d).is_result <;> simp [digest_equal_eq, hk] at h
   exact index_key.ext _ _ hk h
 
 #property prop_is_empty_blob_is_true_of_one_key by

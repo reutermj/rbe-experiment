@@ -1060,13 +1060,13 @@ theorem runs_throughout (place : Digest → Fin n) (limit : UInt64) (ops : List 
     · simp; omega
     · by_cases hk' : k ≤ ops.length
       · obtain ⟨a, b, c⟩ := h3 k hk'
-        simp only [hk', if_true]
+        simp only [hk', ite_true]
         refine ⟨by simp; omega, ?_, ?_⟩
         · rw [Array.toList_append, List.take_append_of_le_length (by simpa using a), b,
             List.take_append_of_le_length hk']
         · rw [index_after_append _ _ _ _ a, List.take_append_of_le_length hk']; exact c
       · have hk : k = (ops ++ [op]).length := by simp at hk ⊢; omega
-        simp only [hk', if_false]
+        simp only [hk', ite_false]
         refine ⟨Nat.le_refl _, ?_, ?_⟩
         · have h4 : events.toList.filter (fun e => e.kind != INDEX_START_GROUP) = ops.map Op.event := by
             rw [← h4, List.take_of_length_le (by simp)]

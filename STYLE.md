@@ -203,4 +203,4 @@ Proofs:
 
 - `server/Eviction/Proofs.lean` proves one property with loops directly, in 103 lines.
 - `impl/Storage/Model/Proofs.lean` has two theorems of 120 lines and more.
-- Unused arguments and variables still give warnings, and nothing turns warnings into errors.
+- Nothing turns warnings into errors.

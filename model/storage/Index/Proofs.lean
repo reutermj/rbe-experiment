@@ -428,7 +428,7 @@ theorem storage_index.at_ents (ix : storage_index) (hw : ix.Wf) {i : UInt64} (hi
   have h1 := UInt64.lt_iff_toNat_lt.mp hi
   have h2 : ix.n.toNat ≤ ix.entries.size := hw
   rw [getElem!_pos _ _ (by omega)]
-  simp [ents, List.getElem?_take, h1]
+  simp [ents, h1]
 
 /-- An entry that a use moved to the newest group. -/
 def used (key : index_key) (newest : UInt64) (e : index_entry) : index_entry :=
@@ -451,7 +451,7 @@ theorem use_at (ix : storage_index) (key : index_key) (hw : ix.Wf) (hd : (ix.ent
   · subst hij; simp [hk]
   · rw [ite_eq_right hij, ite_eq_right]
     intro h
-    have := (List.getElem_inj (i := i.toNat) (j := j) (h₀ := by simp [hl]; omega) (h₁ := by simp [hl]; omega) hd).mp
+    have := (List.Nodup.getElem_inj (i := i.toNat) (j := j) (hi := by simp [hl]; omega) (hj := by simp [hl]; omega) hd).mp
       (by simp [storage_index.ents, hk, h])
     exact hij this
 
@@ -891,7 +891,7 @@ theorem sizes_toNat (es : List index_entry) : (sizes es).toNat = total es % 2 ^ 
   have : ∀ (es : List index_entry) (a : UInt64), (es.foldl (· + ·.size) a).toNat = (a.toNat + total es) % 2 ^ 64 := by
     intro es
     induction es with
-    | nil => intro a; simpa using (Nat.mod_eq_of_lt (UInt64.toNat_lt a)).symm
+    | nil => intro a; simp
     | cons e es ih =>
       intro a
       rw [List.foldl_cons, ih, UInt64.toNat_add, total_cons]

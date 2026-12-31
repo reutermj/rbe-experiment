@@ -237,7 +237,7 @@ variable {n : Nat} (place : Digest → Fin n) (limit : Nat)
 /-- Nothing is held once a call is over. -/
 def Free {α : Type} (_ : α) (held : Nat) : Prop := held = 0
 
-theorem newest_safe : Safe limit Free (newestP place) 0 := fun l _ h => ⟨0, rfl, h, rfl⟩
+theorem newest_safe : Safe limit Free (newestP place) 0 := fun _ _ h => ⟨0, rfl, h, rfl⟩
 
 theorem fill_bytes (size : Nat) (l : Ledger) : (Ledger.fill limit size l).2.bytes = l.bytes := by
   simp only [Ledger.fill]; split <;> rfl

@@ -95,4 +95,4 @@ theorem limit_ne : ¬ MAX_CAS_BLOB_SIZE_BYTES = ⟨0⟩ := by decide
   intro cas request response i
   simp only [prop_failed_Read_returns_nothing, Read_eq]
   by_cases hl : request.read_limit = 0 <;> cases hs : stored cas request.resource <;>
-    simp [hl] <;> split <;> simp
+    simp [hl]; split <;> simp

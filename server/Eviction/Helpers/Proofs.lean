@@ -56,7 +56,7 @@ theorem by_entries {P : storage_index → Prop} (h0 : ∀ ix, ix.n = 0 → P ix)
     simp_all
   · have h1 := h ix key
     have h2 := prop_index_has_looks_at_every_entry.holds ix key
-    simp only [prop_index_has_looks_at_every_entry, hn, ih] at h1 h2
+    simp only [prop_index_has_looks_at_every_entry, ih] at h1 h2
     cases h3 : index_has (ix.modify_n (· - 1)) key <;> simp [h3, hn] at h1 h2 <;> rw [h1, h2]
 
 #property prop_index_size_looks_at_every_entry by
@@ -66,7 +66,7 @@ theorem by_entries {P : storage_index → Prop} (h0 : ∀ ix, ix.n = 0 → P ix)
   · have h1 : index_size ix key = if index_has (ix.modify_n (· - 1)) key then index_size (ix.modify_n (· - 1)) key
         else if ix.entries[(ix.n - 1).toNat]!.key = key then ix.entries[(ix.n - 1).toNat]!.size else 0 := by
       rw [index_size_to, index_size_to, index_has_to, less_one h]; rfl
-    simp only [prop_index_size_looks_at_every_entry, h, h1, index_key_equal_eq]
+    simp only [prop_index_size_looks_at_every_entry, h1, index_key_equal_eq]
     split <;> simp_all
 
 #pins index_size from prop_index_size_looks_at_every_entry by
@@ -79,7 +79,7 @@ theorem by_entries {P : storage_index → Prop} (h0 : ∀ ix, ix.n = 0 → P ix)
     simp_all
   · have h1 := h ix key
     have h2 := prop_index_size_looks_at_every_entry.holds ix key
-    simp only [prop_index_size_looks_at_every_entry, hn, ih] at h1 h2
+    simp only [prop_index_size_looks_at_every_entry, ih] at h1 h2
     cases h3 : index_has (ix.modify_n (· - 1)) key <;> simp_all
 
 #property prop_index_bytes_adds_every_entry by
@@ -99,7 +99,7 @@ theorem by_entries {P : storage_index → Prop} (h0 : ∀ ix, ix.n = 0 → P ix)
     simp_all
   · have h1 := h ix
     have h2 := prop_index_bytes_adds_every_entry.holds ix
-    simp only [prop_index_bytes_adds_every_entry, hn, ih] at h1 h2
+    simp only [prop_index_bytes_adds_every_entry, ih] at h1 h2
     simp_all
 
 theorem index_fits_last (ix : storage_index) (limit : uint64_t) (h : ix.n ≠ 0) : index_fits ix limit =
@@ -121,7 +121,7 @@ theorem index_fits_last (ix : storage_index) (limit : uint64_t) (h : ix.n ≠ 0)
   intro ix limit
   by_cases h : ix.n = 0
   · simp [prop_index_fits_adds_every_entry, h, index_fits_to, totalTo]
-  · simp only [prop_index_fits_adds_every_entry, h, index_fits_last ix limit h]
+  · simp only [prop_index_fits_adds_every_entry, index_fits_last ix limit h]
     by_cases h1 : ix.entries[(ix.n - 1).toNat]!.size ≤ limit <;> simp [h, h1]
 
 #pins index_fits from prop_index_fits_adds_every_entry by
@@ -129,11 +129,11 @@ theorem index_fits_last (ix : storage_index) (limit : uint64_t) (h : ix.n ≠ 0)
   refine by_entries (P := fun ix => ∀ limit, g ix limit = index_fits ix limit) (fun ix hn limit => ?_)
     (fun ix hn ih limit => ?_) ix
   · have h1 := h ix limit
-    simp only [prop_index_fits_adds_every_entry, hn] at h1
+    simp only [hn] at h1
     simpa [index_fits_to, hn, totalTo] using h1
   · have h1 := h ix limit
     rw [index_fits_last ix limit hn]
-    simp only [prop_index_fits_adds_every_entry, hn, ih] at h1
+    simp only [ih] at h1
     by_cases h2 : ix.entries[(ix.n - 1).toNat]!.size ≤ limit <;> simpa [hn, h2] using h1
 
 #property prop_index_apply_makes_the_call by
@@ -144,9 +144,9 @@ theorem index_fits_last (ix : storage_index) (limit : uint64_t) (h : ix.n ≠ 0)
   by_cases h1 : event.kind = INDEX_PUT
   · simp [h1]
   by_cases h2 : event.kind = INDEX_USE
-  · simp [h1, h2]
+  · simp [h2]
   by_cases h3 : event.kind = INDEX_START_GROUP
-  · simp [h1, h2, h3]
+  · simp [h3]
   · simp [h1, h2, h3]
 
 #property prop_index_histories_apply_every_event by
