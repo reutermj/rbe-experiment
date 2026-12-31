@@ -169,3 +169,9 @@ this machine alone, for workers too, and refuses any other address.
 
 [server/Execution.lean](server/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and
 10 run a workspace on it, too, by itself and with two workers, one of which is killed.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The SHA-256 spec in [model/service/Sha256](model/service/Sha256) comes from elsewhere, and has
+its own [licence](model/service/Sha256/LICENSE), and the programs in `tools` are
+[Bazelisk](https://github.com/bazelbuild/bazelisk), which has the Apache License 2.0.
