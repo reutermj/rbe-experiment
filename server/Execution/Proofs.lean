@@ -45,7 +45,7 @@ public section
 
 #property prop_Execute_runs_only_what_is_there by
   intro ac cas q o
-  have h := (started ac cas q).runs
+  have h := (execute_started ac cas q).runs
   simp only [prop_Execute_runs_only_what_is_there, Execute_eq]
   cases hs : (execute_start ac cas q false).2 with
   | false => simp
@@ -58,7 +58,7 @@ public section
 
 #property prop_Execute_runs_only_with_all_inputs by
   intro ac cas q o
-  have h := (started ac cas q).runs
+  have h := (execute_started ac cas q).runs
   simp only [prop_Execute_runs_only_with_all_inputs, Execute_eq, finish_eq]
   simp only [requested] at h ⊢
   have hm : (default : ExecuteResponse).has_missing = false := rfl
@@ -121,7 +121,7 @@ public section
 
 #property prop_Execute_rejects_a_negative_timeout by
   intro ac cas q o
-  have h := (started ac cas q).timeout
+  have h := (execute_started ac cas q).timeout
   simp only [prop_Execute_rejects_a_negative_timeout, Execute_eq]
   simp only [requested] at h ⊢
   have hz : (⟨0⟩ : Int64) = 0 := rfl
@@ -134,7 +134,7 @@ public section
 
 #property prop_Execute_uses_only_what_the_cache_gives by
   intro ac cas q o
-  have h := (started ac cas q).result
+  have h := (execute_started ac cas q).result
   simp only [prop_Execute_uses_only_what_the_cache_gives, Execute_eq, finish_eq]
   have hd : (default : ExecuteResponse).cached_result = false := rfl
   cases hs : (execute_start ac cas q false).2 with

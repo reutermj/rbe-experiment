@@ -1,13 +1,14 @@
 module
 
 public import Std.Sync.Mutex
+public import impl.ActionCache
 public import impl.Grpc
 public import impl.Messages
 public import impl.Storage
 
-/-! The cache's calls, on one store in memory. `FindMissingBlobs`, `Read` and `Write` answer with the
-functions of `impl.Store`, which are proved to be the model's, also for a store in parts. The action
-cache is not proved to be `model.service.ActionCache` yet. -/
+/-! The cache's calls, on one store in memory. `FindMissingBlobs`, `Read` and `Write` answer with
+the functions of `impl.Store`, and the action cache with those of `impl.ActionCache`, which are
+proved to be the model's. -/
 
 public section
 
@@ -165,36 +166,25 @@ private def Cache.write (c : Cache) : IO Handler := do
         return .now (← answer upload.done)
       return .later (← IO.mapTask (answer <| upload.doneWith ·) upload.hash) }
 
-/-- Whether every blob an action result refers to, these and those in the trees, can be read. REAPI
-has a server check that when it returns a result, as Bazel does not. -/
-private def Cache.complete (c : Cache) (group : Group) (blobs trees : Array Digest) : IO Bool := do
-  if !(← blobs.allM (c.has group)) then return false
-  for tree in trees do
-    let some tree ← c.blob? group tree | return false
-    let some files := Messages.treeFiles tree | return false
-    if !(← files.allM (c.has group)) then return false
-  return true
-
 /-- The result of an action, still encoded, if there is one and all that it refers to can be read. -/
 def Cache.result? (c : Cache) (group : Group) (action : Digest) : IO (Option ByteArray) := do
-  let some result ← c.get? group (resultKey action) | return none
-  let some (blobs, trees) := Messages.actionResultBlobs result | return none
-  return if ← c.complete group blobs trees then some result else none
+  let (code, result) ← ActionCache.get (c.blob? group) (ActionCache.find (← c.get? group (resultKey action)))
+  return if code == RPC_OK then some result else none
 
 private def Cache.getActionResult (c : Cache) (data : ByteArray) : IO Answer := do
   let some digest := Messages.decodeGetActionResult data | return .now malformed
-  let notFound : Reply := { status := { code := RPC_NOT_FOUND } }
   let group ← c.group
-  let some result ← c.get? group (resultKey digest) | return .now notFound
-  let some (blobs, trees) := Messages.actionResultBlobs result | return .now notFound
-  answering (result.size ≥ largeSize || !trees.isEmpty) fun _ => do
-    return if ← c.complete group blobs trees then .one result else notFound
+  let found := ActionCache.find (← c.get? group (resultKey digest))
+  let large := found.any fun (result, blobs) => result.size ≥ largeSize || !blobs.trees.isEmpty
+  answering large fun _ => do
+    let (code, result) ← ActionCache.get (c.blob? group) found
+    return if code == RPC_OK then .one result else { status := { code } }
 
 private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer := answering false fun _ => do
   let some (digest, result) := Messages.decodeUpdateActionResult data | return malformed
-  if (Messages.actionResultBlobs result).isNone then return malformed
-  if !(← c.put (resultKey digest) result) then return full
-  return .one result
+  let code ← ActionCache.update (c.put (resultKey digest)) result
+  return if code == RPC_OK then .one result
+    else if code == RPC_RESOURCE_EXHAUSTED then full else malformed
 
 /-- The calls of the cache. `execution` is whether there are more, for `GetCapabilities` to say. -/
 def Cache.service (c : Cache) (execution : Bool := false) : Service

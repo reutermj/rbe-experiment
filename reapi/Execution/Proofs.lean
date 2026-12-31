@@ -15,7 +15,7 @@ public section
 
 #property prop_Execute_skips_the_cache_if_told_to by
   intro ac cas q o
-  have h := (started ac cas q).cached
+  have h := (execute_started ac cas q).cached
   simp only [prop_Execute_skips_the_cache_if_told_to, Execute_eq, finish_eq]
   simp only [requested] at h ⊢
   have hd : (default : ExecuteResponse).cached_result = false := rfl
@@ -24,7 +24,7 @@ public section
 
 #property prop_Execute_says_whether_it_ran by
   intro ac cas q o
-  have h := (started ac cas q).ok
+  have h := (execute_started ac cas q).ok
   simp only [prop_Execute_says_whether_it_ran, Execute_eq, finish_eq]
   cases hs : (execute_start ac cas q false).2 with
   | false =>
@@ -33,7 +33,7 @@ public section
 
 #property prop_Execute_answers_with_what_was_cached by
   intro ac cas q o i
-  have h := (started ac cas q).result
+  have h := (execute_started ac cas q).result
   simp only [prop_Execute_answers_with_what_was_cached, Execute_eq, finish_eq]
   have hd : (default : ExecuteResponse).cached_result = false := rfl
   cases hs : (execute_start ac cas q false).2 with
@@ -69,7 +69,7 @@ public section
 
 #property prop_Execute_rejects_too_long_a_timeout by
   intro ac cas q o
-  have h := (started ac cas q).timeout
+  have h := (execute_started ac cas q).timeout
   simp only [prop_Execute_rejects_too_long_a_timeout, Execute_eq]
   simp only [requested] at h ⊢
   cases hs : (execute_start ac cas q false).2 <;>

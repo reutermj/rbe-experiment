@@ -48,6 +48,15 @@ bool prop_index_bytes_adds_every_entry(storage_index ix) {
   return bytes == index_bytes(ix) + last;
 }
 
+-- All fit if the last one does, and the rest in what that leaves.
+bool prop_index_fits_adds_every_entry(storage_index ix, uint64_t limit) {
+  if (ix.n == 0) return index_fits(ix, limit);
+  uint64_t last = ix.entries[ix.n - 1].size;
+  bool fits = index_fits(ix, limit);
+  ix.n -= 1;
+  return fits == (last <= limit && index_fits(ix, limit - last));
+}
+
 -- Each event is the call it is named after: no `later` events tell them apart either, such as by
 -- what is evicted. `key` is any. This makes one call itself, and all others through `index_apply`,
 -- whose C has to be read for the rest: that it does nothing but make them.

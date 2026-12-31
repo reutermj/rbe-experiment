@@ -12,37 +12,23 @@ public import model.storage.History
 - ActionCache: "The lifetime of entries in the action cache is implementation-specific, but the
   server SHOULD assume that more recently used entries are more likely to be used again."
 
-So what was not used for longest goes first. What is open: how much is evicted at once, beyond what
-has to be, and so how long exactly something stays after its last use. That is tuning, for
-measurements to decide.
+So what was not used for longest goes first. What is open: how often groups start, and with it how
+much is evicted at once, beyond what has to be, and how long exactly something stays after its last
+use. That is tuning, for measurements to decide.
 
-No property says that this is about the same server as `server.Cas` and `server.ActionCache`, whose
-stores have no limit and evict only when told to. `impl/Claims.lean` ties the server's storage to
-the model here, and single calls of the CAS to `model.service`; that both are one is not proved.
-
-Not modelled yet: which calls count as uses. A property would need a model with both the calls and
-what is evicted. These two say more, and our server does both, though no property says so:
-
-- FindMissingBlobs: "Servers SHOULD increase the lifetimes of the referenced blobs if necessary and
-  applicable."
-- GetActionResult: "The lifetimes of the referenced blobs SHOULD be increased if necessary and
-  applicable." -/
+This is about the names and sizes that `model.storage.Index` has. `server.Uses` says what it means
+for the calls: that clients see what the index has, which calls count as uses, and that nothing but
+an upload evicts. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- What is stored never takes more memory than the limit, whatever clients do, and `index_bytes`
--- says how much that is.
+-- What is stored never takes more memory than the limit, whatever clients do.
 bool prop_memory_stays_within_the_limit(uint64_t limit, const index_event events[], uint64_t n) {
   storage_index ix = index_new(limit);
   index_run<&ix>(events, n);
-  uint64_t bytes = 0;
-  for (uint64_t i = 0; i < ix.n; i += 1) {
-    if (ix.entries[i].size > limit - bytes) return false;
-    bytes += ix.entries[i].size;
-  }
-  return index_bytes(ix) == bytes;
+  return index_fits(ix, limit);
 }
 
 -- No key has two entries, so nothing that was replaced still takes memory. `i` and `j` are any two.
@@ -76,7 +62,8 @@ bool prop_eviction_is_oldest_first(uint64_t limit, const index_event events[], u
 }
 
 -- Something is evicted, and what was used since is not. The limit is 10 and three entries take 4
--- each: 1, 2, then 1 is used, and 3 stored, each in a group of its own. That evicts 2.
+-- each: 1, 2, then 1 is used, and 3 stored, each in a group of its own. That evicts 2, and not 1,
+-- which is not in the newest group either.
 bool witness_the_least_recently_used_is_evicted(void) {
   index_event events[7] = {};
   events[0].kind = INDEX_PUT;
@@ -101,18 +88,17 @@ bool witness_the_least_recently_used_is_evicted(void) {
       && index_last_use(10, events, 7, events[2].key) == 3;
 }
 
--- What was used last is not evicted: as long as everything used since the last group started, such
--- as `other`, fits together with something new, that evicts none of it. What the new one replaces
--- does not count.
+-- What was used last is not evicted, and no more groups go than have to. `start` is any event that
+-- started a group, counted from 1, or 0 for the first group. As long as everything used after it,
+-- such as `other`, fits together with something new, that evicts none of it. What the new one
+-- replaces does not count.
 bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint64_t n,
-    index_key key, uint64_t size, index_key other) {
+    uint64_t start, index_key key, uint64_t size, index_key other) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
+  if (start > n) return true;
+  if (start > 0 && events[start - 1].kind != INDEX_START_GROUP) return true;
   storage_index ix = index_new(limit);
   index_run<&ix>(events, n);
-  uint64_t start = 0; -- the event that started the last group, counted from 1
-  for (uint64_t i = 0; i < n; i += 1) {
-    if (events[i].kind == INDEX_START_GROUP) start = i + 1;
-  }
   uint64_t bytes = 0;
   for (uint64_t i = 0; i < ix.n; i += 1) {
     if (!index_key_equal(ix.entries[i].key, key)

@@ -12,6 +12,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
         ":Storage",
+        ":ActionCache",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -283,11 +284,25 @@ lean_module(
     module = "impl.Claims",
     public_deps = [
         "//asm/Sha256:Proofs",
-        "//impl/Storage/Model:Proofs",
         "//impl/Store:Proofs",
         "@rules_lean//lean/stdlib:Init",
         "//impl/Placement/Model:Proofs",
         "//impl/Schedule:Proofs",
+        "//impl/ActionCache:Proofs",
+        "//impl/Storage/Groups:Proofs",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ActionCache",
+    public_deps = [
+        ":Messages",
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
 )

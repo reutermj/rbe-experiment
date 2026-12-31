@@ -81,3 +81,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Uses",
+    src = "Uses.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "server.Uses",
+    public_deps = [
+        "//model/storage/Server:History",
+        "//reapi:ActionCache",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

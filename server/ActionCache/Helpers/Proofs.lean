@@ -54,7 +54,7 @@ public section
   intro g h cas ds n
   have h0 : g cas ds 0 = true := by
     have h := h cas ds 4294967295
-    cases h0 : g cas ds 0 <;> simp [prop_cas_has_all_checks_each, h0] at h ⊢
+    cases h0 : g cas ds 0 <;> simp [h0] at h ⊢
   refine same_checks (cas_has_all_zero cas ds) h0 (cas_has_all_succ cas ds) (fun n hn => ?_) n
   have h := h cas ds n
   simpa [prop_cas_has_all_checks_each, h0, hn, read_whole_ok] using h
@@ -70,7 +70,7 @@ public section
   intro g h cas ds n
   have h0 : g cas ds 0 = true := by
     have h := h cas ds 4294967295
-    cases h0 : g cas ds 0 <;> simp [prop_cas_has_all_trees_checks_each, h0] at h ⊢
+    cases h0 : g cas ds 0 <;> simp [h0] at h ⊢
   refine same_checks (cas_has_all_trees_zero cas ds) h0 (cas_has_all_trees_succ cas ds)
     (fun n hn => ?_) n
   have h := h cas ds n

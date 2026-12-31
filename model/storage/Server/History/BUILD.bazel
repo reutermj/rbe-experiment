@@ -1,0 +1,16 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Proofs",
+    src = "Proofs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.storage.Server.History.Proofs",
+    public_deps = [
+        "//model/storage/Server:History",
+        "//model/storage/Server:Proofs",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
+)

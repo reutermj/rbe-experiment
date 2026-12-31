@@ -176,7 +176,7 @@ Nobody has to read a proof, but somebody has to repair it.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
 - For each C function with a loop, one lemma says what it computes, in terms of lists and numbers. Only
   that lemma has invariants and `case vc…`; properties are proved from such lemmas. *(open)*
-- A second loop of the same shape gets a lemma for both, such as `same_searches`. *(open)*
+- A second loop of the same shape gets a lemma for both, such as `search_loop`.
 - A lemma that others build on has a comment saying what it states. Name it after that: `index_has_iff`.
 - Over about 60 lines, look for a lemma inside it. *(open)*
 - No warnings, and no option set without a comment that says why. *(open)*
@@ -195,16 +195,12 @@ Nobody has to read a proof, but somebody has to repair it.
 
 Too weak:
 
-- Nothing says which calls count as uses, so which blobs stay: `server/Eviction.lean` has the four SHOULDs
-  that this is about. It takes a model with both the calls and what is evicted.
 - Calls that overlap are not modelled. `server/Cas.lean` says that good uploads succeed. The server's may
   fail when others keep taking the room it made.
 - `bazel_common_version` is not pinned: what it leaves in `version` when it fails is open.
 
 Proofs:
 
-- `server/Eviction/Proofs.lean` proves two properties with loops directly, in 55 and 103 lines.
+- `server/Eviction/Proofs.lean` proves one property with a loop directly, in 70 lines.
 - `impl/Storage/Model/Proofs.lean` has two theorems of 120 lines and more.
-- The loops of `cas_has_all`, `cas_has_all_trees`, `digests_contain` and `cas_events_evict` each have a proof
-  of their own.
-- Unused arguments and variables still give warnings, and nothing turns warnings into errors.
+- Nothing turns warnings into errors.

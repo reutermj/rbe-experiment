@@ -301,14 +301,22 @@ def treeFiles (tree : ByteArray) : Option (Array Digest) := do
       out := out.push (← decodeDigest (← submessage (← fields file) 2))
   return out
 
-/-- The blobs an `ActionResult` refers to directly: those of output files (2), stdout (6) and
-stderr (8); and apart from them, the trees of output directories (3). -/
-def actionResultBlobs (result : ByteArray) : Option (Array Digest × Array Digest) := do
+/-- What an `ActionResult` refers to: the digests of output files and of the trees of output
+directories, and those of stdout and stderr if it has them. -/
+structure ResultBlobs where
+  files : Array Digest
+  stdout : Option Digest
+  stderr : Option Digest
+  trees : Array Digest
+
+/-- Fields 2, 6, 8 and 3 of an `ActionResult`. -/
+def actionResultBlobs (result : ByteArray) : Option ResultBlobs := do
   let fs ← fields result
   let files ← (repeated fs 2).mapM fun f => do decodeDigest (← submessage (← fields f) 2)
-  let logs ← ((submessage fs 6).toArray ++ (submessage fs 8).toArray).mapM decodeDigest
+  let stdout ← (submessage fs 6).mapM decodeDigest
+  let stderr ← (submessage fs 8).mapM decodeDigest
   let trees ← (repeated fs 3).mapM fun d => do decodeDigest (← submessage (← fields d) 3)
-  return (files ++ logs, trees)
+  return { files, stdout, stderr, trees }
 
 def decodeGetActionResult (data : ByteArray) : Option Digest := do
   let fs ← fields data

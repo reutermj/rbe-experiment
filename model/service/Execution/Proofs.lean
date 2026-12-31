@@ -469,7 +469,7 @@ theorem execute_start_eq (ac : action_map) (cas : blob_map) (q : ExecuteRequest)
   · exact absurd h (Int64.not_lt.mpr a)
   · exact absurd h (Int64.not_lt.mpr b)
 
-theorem started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) :
+theorem execute_started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) :
     Started ac cas q (execute_start ac cas q false) := by
   have hm := inputs_check_missing cas (requested cas q).input_root_digest default 0
   have h1 : (default : ExecuteResponse).cached_result = false := rfl

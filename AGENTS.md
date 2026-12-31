@@ -20,14 +20,15 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
   releases the source was read. The `onboard-bazel-version` skill adds one.
 - `server/`: what we require of the server ourselves, as properties: what REAPI only says it SHOULD do, our
-  picks where it leaves them to us, what we do not support, and what is evicted.
+  picks where it leaves them to us, what we do not support, what is evicted, and which calls count as uses.
 - `grpc/`: the numbers of gRPC's status codes.
 - `Helpers.lean` files, below these: what the helpers mean that the properties are written with.
 - `protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
 - `model/wire/`: decoding and encoding messages.
 - `model/service/`: the executable model of what clients see, one logical server.
 - `model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot
-  see it, and `model/service/` lets a server evict anything.
+  see it, and `model/service/` lets a server evict anything. `Server.lean` has both: the calls, on a store
+  with a limit.
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server: the CAS in
   shards, which the server does not have yet, and `Execute` on workers, which it has.
 - `model/service/Sha256/Spec.lean`: SHA-256, copied from
@@ -44,15 +45,19 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
     proof. Keep them small, and check every instruction added against the manual.
 - `impl/`: the server, plain Lean. `Claims.lean` states what is proved of it, for people to review, and
-  `Storage/Threads.lean` what those statements are written in.
+  `Storage/Threads.lean` and `ActionCache/Model.lean` what those statements are written in.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
     `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
     number of threads and any interleaving (`Storage/Proofs.lean`), and for calls one after another it
-    holds what `model/storage/`'s index does, so `server/`'s properties hold (`Storage/Model/Proofs.lean`).
+    holds what `model/storage/`'s index does, so what `server/Eviction.lean` says holds
+    (`Storage/Model/Proofs.lean`), and a full server stays nearly full (`Storage/Groups/Proofs.lean`).
     Not proved: which entries go when calls overlap, and that an upload never fails then because others
     keep taking the room it made. A test with eight threads sees none fail.
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
+    `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
+    (`ActionCache/Proofs.lean`), if a `Tree` refers to what we decode, which the model leaves open.
+    Not proved: that `server/Uses.lean` holds here. `Claims.lean` says how the uses differ.
   - `Placement.lean`, which devices of a worker an action gets: they do for it, by `server/Placement.lean`,
     and it finds some if there are any (`Placement/Proofs.lean` is about the search, and
     `Placement/Model/Proofs.lean` ties it to the spec).
@@ -60,10 +65,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `Schedule/History.lean`. `Pool.lean` gives the actions to threads, with a lock for each platform's queue,
     and is only tested. It has to call `Queue.start` after each change to a queue. `Platform.lean` reads what
     workers have and actions ask for.
-  - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
-    (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
-    cache (`Cache.lean`). The model has the action cache, but the server is not yet proved
-    to be it, and `tree_of` leaves open what a `Tree` refers to.
+  - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
+    whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
+    together.
   - Tested only, too: running actions (`Execution.lean`, `ExecutionMessages.lean`). `Executor.execute` takes
     the steps of the model's `Execute` in the same order, `Worker.perform` some of them: change both
     together. `Workers.lean` has other processes run them, over a protocol of our own that it describes.

@@ -43,52 +43,12 @@ theorem lt_next {n : uint32_t} (hn : n ≠ 4294967295) :
 theorem cas_has_all_iff {S : Type} [CArray S Digest] (cas : blob_map) (ds : S) (n : uint32_t) :
     cas_has_all cas ds n = true ↔
       ∀ i : uint32_t, i < n → cas_has cas (CArray.getU ds (UInt32.toUSize i)) = true := by
-  generalize h : cas_has_all cas ds n = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (n.toNat - s.2.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = cas ∧ ∀ i : uint32_t, i < s.2.2 →
-        cas_has cas (CArray.getU ds (UInt32.toUSize i)) = true⌝
-    | .inr s => ⌜(s.1 = some false ∧ ∃ i : uint32_t, i < n ∧
-          cas_has cas (CArray.getU ds (UInt32.toUSize i)) = false) ∨
-        (s.1 = none ∧ ∀ i : uint32_t, i < n →
-          cas_has cas (CArray.getU ds (UInt32.toUSize i)) = true)⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 =>
-    rename_i s _ _ _ i hi _ _ _ he hinv
-    refine .inl ⟨trivial, i, by simpa using hi, ?_⟩
-    simpa +zetaDelta [hinv.2.2.1] using he
-  case vc2 =>
-    rename_i s _ _ _ i hi _ _ _ he hinv
-    simp +zetaDelta only [decide_eq_true_eq] at hi
-    obtain ⟨hsum, -⟩ := succ_u32 hi
-    have hi' := UInt32.lt_iff_toNat_lt.mp hi
-    refine ⟨_, rfl, ?_, trivial, hinv.2.2.1, fun j hj => ?_⟩
-    · have := hinv.1
-      simp +zetaDelta [hsum] at this ⊢
-      omega
-    · rcases lt_succ_u32 hi hj with h | h
-      · exact hinv.2.2.2 j h
-      · subst h
-        simpa +zetaDelta [hinv.2.2.1] using he
-  case vc5 =>
-    rename_i hi hinv
-    simp +zetaDelta only [decide_eq_true_eq, UInt32.not_lt] at hi
-    exact .inr ⟨trivial, fun j hj => hinv.2.2.2 j (UInt32.lt_of_lt_of_le hj hi)⟩
-  case vc6 => exact ⟨trivial, trivial, fun j hj => absurd hj (by simp)⟩
-  case vc7 =>
-    rename_i x hx hinv
-    rcases hinv with ⟨h1, i, hi, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at hx
-    · simp only [← Option.some.inj hx, Bool.false_eq_true, false_iff]
-      exact fun h => by simp [h i hi] at h2
-    · simp at hx
-  case vc8 =>
-    rename_i hx hinv
-    rcases hinv with ⟨h1, -⟩ | ⟨-, h2⟩
-    · simp [h1] at hx
-    · simpa using h2
+  unfold cas_has_all
+  refine (Bool.eq_iff_iff.mp (search_loop cas n (fun cas i => !cas_has cas (CArray.getU ds (UInt32.toUSize i))) false
+    (fun s => ?_) fun s => ?_)).trans ?_
+  · by_cases hi : s.2.2 < n <;> simp [searching, hi]
+  · cases s.1 <;> rfl
+  · simp
 
 /-- No elements pass, and one more does if it and those before do. -/
 theorem cas_has_all_succ {S : Type} [CArray S Digest] (cas : blob_map) (ds : S) (n : uint32_t)
@@ -108,52 +68,12 @@ theorem cas_has_all_zero {S : Type} [CArray S Digest] (cas : blob_map) (ds : S) 
 theorem cas_has_all_trees_iff {S : Type} [CArray S Digest] (cas : blob_map) (ds : S) (n : uint32_t) :
     cas_has_all_trees cas ds n = true ↔
       ∀ i : uint32_t, i < n → cas_has_tree cas (CArray.getU ds (UInt32.toUSize i)) = true := by
-  generalize h : cas_has_all_trees cas ds n = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (n.toNat - s.2.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = cas ∧ ∀ i : uint32_t, i < s.2.2 →
-        cas_has_tree cas (CArray.getU ds (UInt32.toUSize i)) = true⌝
-    | .inr s => ⌜(s.1 = some false ∧ ∃ i : uint32_t, i < n ∧
-          cas_has_tree cas (CArray.getU ds (UInt32.toUSize i)) = false) ∨
-        (s.1 = none ∧ ∀ i : uint32_t, i < n →
-          cas_has_tree cas (CArray.getU ds (UInt32.toUSize i)) = true)⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 =>
-    rename_i s _ _ _ i hi _ _ _ he hinv
-    refine .inl ⟨trivial, i, by simpa using hi, ?_⟩
-    simpa +zetaDelta [hinv.2.2.1] using he
-  case vc2 =>
-    rename_i s _ _ _ i hi _ _ _ he hinv
-    simp +zetaDelta only [decide_eq_true_eq] at hi
-    obtain ⟨hsum, -⟩ := succ_u32 hi
-    have hi' := UInt32.lt_iff_toNat_lt.mp hi
-    refine ⟨_, rfl, ?_, trivial, hinv.2.2.1, fun j hj => ?_⟩
-    · have := hinv.1
-      simp +zetaDelta [hsum] at this ⊢
-      omega
-    · rcases lt_succ_u32 hi hj with h | h
-      · exact hinv.2.2.2 j h
-      · subst h
-        simpa +zetaDelta [hinv.2.2.1] using he
-  case vc5 =>
-    rename_i hi hinv
-    simp +zetaDelta only [decide_eq_true_eq, UInt32.not_lt] at hi
-    exact .inr ⟨trivial, fun j hj => hinv.2.2.2 j (UInt32.lt_of_lt_of_le hj hi)⟩
-  case vc6 => exact ⟨trivial, trivial, fun j hj => absurd hj (by simp)⟩
-  case vc7 =>
-    rename_i x hx hinv
-    rcases hinv with ⟨h1, i, hi, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at hx
-    · simp only [← Option.some.inj hx, Bool.false_eq_true, false_iff]
-      exact fun h => by simp [h i hi] at h2
-    · simp at hx
-  case vc8 =>
-    rename_i hx hinv
-    rcases hinv with ⟨h1, -⟩ | ⟨-, h2⟩
-    · simp [h1] at hx
-    · simpa using h2
+  unfold cas_has_all_trees
+  refine (Bool.eq_iff_iff.mp (search_loop cas n (fun cas i => !cas_has_tree cas (CArray.getU ds (UInt32.toUSize i))) false
+    (fun s => ?_) fun s => ?_)).trans ?_
+  · by_cases hi : s.2.2 < n <;> simp [searching, hi]
+  · cases s.1 <;> rfl
+  · simp
 
 /-- No elements pass, and one more does if it and those before do. -/
 theorem cas_has_all_trees_succ {S : Type} [CArray S Digest] (cas : blob_map) (ds : S) (n : uint32_t)

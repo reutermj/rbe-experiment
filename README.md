@@ -33,7 +33,8 @@ Start with [model/service/Cas.lean](model/service/Cas.lean), then
 [model/service/ActionCache.lean](model/service/ActionCache.lean) and
 [reapi/ActionCache.lean](reapi/ActionCache.lean). What every correct server does is in `reapi/`, and what
 only ours promises in `server/`: [server/Cas.lean](server/Cas.lean),
-[server/ActionCache.lean](server/ActionCache.lean) and [server/Eviction.lean](server/Eviction.lean).
+[server/ActionCache.lean](server/ActionCache.lean), [server/Eviction.lean](server/Eviction.lean) and
+[server/Uses.lean](server/Uses.lean).
 Execution is in [model/service/Execution.lean](model/service/Execution.lean),
 [reapi/Execution.lean](reapi/Execution.lean) and [server/Execution.lean](server/Execution.lean).
 
@@ -83,11 +84,12 @@ bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 It is a remote cache. It keeps everything in memory, loses it when it stops, and
 has no authentication. `--memory=GIB`, 4 by default, limits what it stores: once that is full, it evicts
 what was not used for longest. The process takes up to about a third more, and uploads in progress come on
-top. [server/Eviction.lean](server/Eviction.lean) specifies what is evicted.
+top. [server/Eviction.lean](server/Eviction.lean) specifies what is evicted, and
+[server/Uses.lean](server/Uses.lean) what counts as a use.
 
-Its store, its eviction and its SHA-256 are proved to do what the models do, and what it stores to
-stay within the limit however its threads interleave. The network and message layers and the action cache
-are only tested so far.
+Its store, its action cache, its eviction and its SHA-256 are proved to do what the models do, and
+what it stores to stay within the limit however its threads interleave. The network and message
+layers, and what puts the parts together, are only tested so far.
 `./bazel test //e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.
 
 ### Remote execution

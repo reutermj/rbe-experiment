@@ -1,9 +1,10 @@
 module
 
 public import asm.Sha256.Proofs
+public import impl.ActionCache.Proofs
 public import impl.Placement.Model.Proofs
 public import impl.Schedule.Proofs
-public import impl.Storage.Model.Proofs
+public import impl.Storage.Groups.Proofs
 public import impl.Store.Proofs
 
 /-! What is proved of the server's code, and so what there is to review of it: the statements here,
@@ -24,12 +25,24 @@ What is not proved:
   and replies take some. And that an entry takes `Storage.overhead` bytes beside its data, which was
   measured.
 - That `asm/sha256.c` does what `asm.Sha256.Call` says.
-- For the action cache, everything but its storage.
+- That what `server.Uses` says holds of the calls here. They do not use quite what those of
+  `model.storage.Server` do:
+  - A group may start in the middle of a call here, as `FindMissingBlobs` and `GetActionResult` look
+    up one blob after another, and then part of what the call uses goes before the rest. In the
+    model, groups start between calls. `server.Uses` allows both. With that the order matters:
+    `GetActionResult` looks up files, stdout, stderr, and then each tree with its files, and the
+    model uses stdout, stderr, files, all trees, and then their files.
+  - `GetActionResult` is proved to look up all that a result refers to, and a lookup is a use. But
+    it looks up a result that turns out to miss a blob too, and what comes before that one. The
+    model uses nothing then. `server.Uses` allows both.
+  - A `Write` that fails looks up the blob that it names, and the model uses nothing then.
+    `server.Uses` allows both.
+- That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer
+  to, for one. HTTP/2, gRPC and the messages have tests alone.
 - Running actions, all of it: `impl.Execution` is tested, and follows the model's `Execute` by
   hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no
   sandbox.
 - That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
-- HTTP/2, gRPC and the messages have tests alone.
 - That finding devices for an action leaves whole groups whole where it could, and that it is
   fast. That has a test. -/
 
@@ -124,10 +137,62 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
   simp only [Store.Upload.add_eq] at h
   exact h
 
+/-! ## Answers of the action cache
+
+Its results are stored encoded, as they came. `ActionCache.toModel` is what one is in the model, as
+far as the server decodes it. -/
+
+/-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs
+that it refers to were looked up, which uses them. `found` is what the server has for the action,
+encoded, and `r.2` what it looked up. `blob?` is what the storage has, which does not change
+meanwhile here: in the server, a blob can go after it was looked up. `hcas` also assumes that a tree
+refers to what we decode, as `tree_of` leaves that open. -/
+theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
+    (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
+    (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)
+    (hac : ac.find q.action_digest = found.bind ActionCache.toModel)
+    (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
+      r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
+    let r := (ActionCache.get (ActionCache.recorded blob?) (ActionCache.find found)).run []
+    ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
+      if r.1.1 = RPC_OK then
+        ActionCache.toModel r.1.2 = some result ∧
+          ∀ d, result_refers_to cas result d = true → d ∈ r.2
+      else result = out :=
+  ActionCache.get_is_the_models hcas ac q out found hac hn
+
+/-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and
+stores nothing then. Else it stores what it was sent, once and as it is, and answers as the model
+does, or `RESOURCE_EXHAUSTED` if `put` finds no room. The list is what it gave to `put`.
+
+On success the server sends `data` back, which is the result that the model returns. The model then
+has it for `d`, as `hac` of `GetActionResult_is_the_models` asks, and for all others what it had. -/
+theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : ByteArray)
+    (out : ActionResult) (put : ByteArray → Bool) :
+    (ActionCache.update (ActionCache.recordedPut put) data).run [] =
+      (match ActionCache.toModel data with
+      | none => (RPC_INVALID_ARGUMENT, [])
+      | some result =>
+        if put data then
+          ((UpdateActionResult ac { action_digest := d, action_result := result } out).1, [data])
+        else (RPC_RESOURCE_EXHAUSTED, [data])) ∧
+    ∀ result, ActionCache.toModel data = some result →
+      let r := UpdateActionResult ac { action_digest := d, action_result := result } out
+      r.2.2 = result ∧ r.2.1.find d = (some data).bind ActionCache.toModel ∧
+        ∀ other, other ≠ d → r.2.1.find other = ac.find other := by
+  constructor
+  · rw [ActionCache.update_eq]
+    cases ActionCache.toModel data <;> cases put data <;> simp [UpdateActionResult_eq]
+  · intro result h
+    simp +contextual [UpdateActionResult_eq, action_map_put, h]
+
 /-! ## Memory and eviction
 
 `limit` is the server's `--memory`, in bytes. `place` says which part of the storage a digest is in,
 and may be anything. The words these are written in are in `impl.Storage.Threads`. -/
+
+/-- What an entry takes besides its data is the same number in the model. -/
+theorem overhead_is_the_models : Storage.overhead = ENTRY_OVERHEAD.toNat := rfl
 
 /-- Whatever calls any number of threads make, and in whichever order they take their steps: what is
 stored never takes more memory than the limit. -/
@@ -154,6 +219,22 @@ theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UIn
   obtain ⟨h3, h4, h5⟩ := h2 k hk
   rw [Storage.run_upTo _ _ (by omega)]
   exact ⟨by omega, h4, h5.items⟩
+
+/-- How much stays, after any calls, one after another. If storing something evicts anything, then
+one of the entries that it evicts, `d`, is such that more is stored afterwards than the limit
+without a sixteenth of it and without `d`. So a full server stays full but for that. An entry may be
+as large as the limit, so its size has to be in the bound: what fills a group may be of any size,
+and a group goes as a whole. -/
+theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt64)
+    (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64)
+    (key : index_key) (data : ByteArray) (hfit : Storage.memoryOf data ≤ limit.toNat) :
+    let w := ops.foldl (Storage.Op.run place limit.toNat) {}
+    let r := (Storage.putP place limit.toNat key data).run w
+    (∃ other, other ≠ key ∧ w.data place other ≠ none ∧ r.2.data place other = none) →
+    ∃ other d, other ≠ key ∧ w.data place other = some d ∧ r.2.data place other = none ∧
+      limit.toNat < r.2.bytes + limit.toNat / 16 + Storage.memoryOf d := by
+  obtain ⟨hh, hl, -⟩ := Storage.ready place limit ops hs hlen
+  exact Storage.put_leaves hfit hh hl (Storage.even_after place limit ops hs hlen)
 
 /-- After any calls, one after another: looking up a key gives the data that is stored for it, if
 any, and changes no data. -/

@@ -213,7 +213,7 @@ private theorem encode_fits (out : ByteArray) (pos value : UInt64) (h : varint_f
   · simp [prop_varint_size_is_the_least, c2] at h3 ⊢
     simp [h3]
   · simp [prop_varint_size_is_the_least, h1, h2, c1, c2, h3 c1, h4 c2]
-  · simp [prop_varint_size_is_the_least, c2] at c1
+  · simp [c2] at c1
   · simp [prop_varint_size_is_the_least, h1, h2, c1, c2, h4 c2]
 
 #property prop_fields_start_with_a_tag by
@@ -223,7 +223,7 @@ private theorem encode_fits (out : ByteArray) (pos value : UInt64) (h : varint_f
   · by_cases h0 : t >>> 3 = 0
     · simp [prop_fields_start_with_a_tag, field_decode, h, h0]
     by_cases h1 : FIELD_NUMBER_MAX < t >>> 3
-    · simp [prop_fields_start_with_a_tag, field_decode, h, h0, h1]
+    · simp [prop_fields_start_with_a_tag, field_decode, h, h1]
     have r1 : (1 : UInt64) ≤ t >>> 3 := UInt64.le_iff_toNat_le.mpr (Nat.pos_of_ne_zero fun h =>
       h0 (UInt64.toNat_inj.mp h))
     have r2 : t >>> 3 ≤ (536870911 : UInt64) := UInt64.not_lt.mp h1
@@ -247,7 +247,7 @@ private theorem encode_fits (out : ByteArray) (pos value : UInt64) (h : varint_f
     by_cases h0 : t >>> 3 = 0
     · simp [prop_fields_have_the_payload_of_their_type, field_decode, h, h0]
     by_cases h1 : FIELD_NUMBER_MAX < t >>> 3
-    · simp [prop_fields_have_the_payload_of_their_type, field_decode, h, h0, h1]
+    · simp [prop_fields_have_the_payload_of_their_type, field_decode, h, h1]
     have hz : FIELD_SIZE_MAX = 2147483647 := rfl
     rcases varint_decode_ok data n p 0 with h' | ⟨q, v, h', hv'⟩
     · rcases tag_type t with hw | hw | hw | hw | hw | hw | hw | hw <;>
@@ -314,7 +314,7 @@ private theorem encode_fits (out : ByteArray) (pos value : UInt64) (h : varint_f
     | some r =>
       obtain ⟨w, f⟩ := r
       exfalso
-      obtain ⟨a1, a2, a3, a4, a5, a6⟩ := varint_at_spec _ _ _ _ hv
+      obtain ⟨a1, a2, a3, a4, _, a6⟩ := varint_at_spec _ _ _ _ hv
       have hn := UInt64.toNat_lt n
       obtain ⟨b1, b2⟩ := a6 (f - 1 - e.toNat) (by omega)
       have hi : (UInt64.ofNat (f - 1 - e.toNat)).toNat = f - 1 - e.toNat :=
@@ -609,7 +609,7 @@ private theorem same_bytes {byte byte' : Nat → UInt8} {n p v e : Nat}
   · simp only [says, Bool.false_eq_true, ite_false] at sg sf
     rw [sg.1, sg.2, sf.1, sf.2]
   · exfalso
-    obtain ⟨p, t, k1, k2, k3, k4, k5, k6, k7, k8, k9⟩ := sf
+    obtain ⟨p, t, k1, _, k3, k4, k5, _, k7, k8, k9⟩ := sf
     have n4 := UInt64.not_lt.mpr k4
     have n5 := UInt64.not_lt.mpr k5
     rcases k9 with ⟨w, a, b, c⟩ | ⟨w, a, b, c⟩ | ⟨w, a, b⟩ | ⟨w, a, b, c⟩ <;> rw [k3] at w
@@ -620,7 +620,7 @@ private theorem same_bytes {byte byte' : Nat → UInt8} {n p v e : Nat}
     · simp [k1, n4, n5, w, b, hg] at h3
     · simp [k1, n4, n5, w, a, UInt64.not_lt.mpr k7, UInt64.not_lt.mpr b, hg] at h3
   · exfalso
-    obtain ⟨p, t, k1, k2, k3, k4, k5, k6, k7, k8, k9⟩ := sg
+    obtain ⟨p, t, k1, _, k3, k4, k5, _, k7, k8, k9⟩ := sg
     have n4 := UInt64.not_lt.mpr k4
     have n5 := UInt64.not_lt.mpr k5
     rcases k9 with ⟨w, a, b, c⟩ | ⟨w, a, b, c⟩ | ⟨w, a, b⟩ | ⟨w, a, b, c⟩ <;> rw [k3] at w
@@ -630,7 +630,7 @@ private theorem same_bytes {byte byte' : Nat → UInt8} {n p v e : Nat}
       simp [k1, n4, n5, w, UInt64.not_lt.mpr k7, hf] at f3
     · simp [k1, n4, n5, w, b, hf] at f3
     · simp [k1, n4, n5, w, a, UInt64.not_lt.mpr k7, UInt64.not_lt.mpr b, hf] at f3
-  · obtain ⟨p, t, k1, k2, k3, k4, k5, k6, k7, k8, k9⟩ := sf
+  · obtain ⟨p, t, k1, k2, k3, _, _, _, _, k8, k9⟩ := sf
     obtain ⟨p', t', l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := sg
     rw [k1] at l1
     simp only [Prod.mk.injEq, true_and] at l1

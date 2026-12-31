@@ -531,6 +531,17 @@ theorem fill_eq (limit size : Nat) (l : Ledger) :
       ((Ledger.fill limit size l).2.newest = l.newest ∨ (Ledger.fill limit size l).2.newest = l.newest + 1) := by
   simp only [Ledger.fill]; split <;> simp
 
+/-- That `size` more bytes went to the newest group, after which the next one may have started. -/
+inductive Filled (limit size : Nat) (l l' : Ledger) : Prop
+  | same (little : l.filled + size < limit / 16) (newest : l'.newest = l.newest) (filled : l'.filled = l.filled + size)
+  | next (newest : l'.newest = l.newest + 1) (filled : l'.filled = 0)
+
+theorem fill_filled (limit size : Nat) (l : Ledger) : Filled limit size l (Ledger.fill limit size l).2 := by
+  simp only [Ledger.fill]
+  split
+  · next h => exact .same h rfl rfl
+  · exact .next rfl rfl
+
 /-- What `put` leaves, of something that can fit. -/
 structure Stored (place : Digest → Fin n) (limit : Nat) (key : index_key) (data : ByteArray) (w : World n)
     (r : Bool × World n) : Prop where
@@ -541,6 +552,7 @@ structure Stored (place : Digest → Fin n) (limit : Nat) (key : index_key) (dat
   within : bytesOf r.2.items ≤ limit
   oldest : ∀ x ∈ r.2.items, r.2.ledger.oldest ≤ x.2.group
   order : r.2.ledger.oldest ≤ w.ledger.newest
+  filled : Filled limit (memoryOf data) w.ledger r.2.ledger
   items : ∃ g, r.2.items.Perm ((key, ⟨data, w.ledger.newest⟩) :: from' g (w.items.filter fun x => !(key == x.1))) ∧
     Fewest (w.items.filter fun x => !(key == x.1)) (limit - memoryOf data) g
 
@@ -640,7 +652,7 @@ theorem put_run (limit : Nat) (key : index_key) (data : ByteArray) (hsize : memo
   have hb : bytesOf (World.items { w2 with parts := set w2.parts i (Store.put key { data, group := w.ledger.newest } (w2.parts i)).2 }) =
       memoryOf data + bytesOf w2.items := by rw [bytesOf_perm hp3]; rfl
   have hfits : bytesOf w2.items + memoryOf data ≤ limit := made.fits
-  refine ⟨rfl, hh3, ?_, ?_, ?_, ?_, ?_, g, ?_, ?_⟩
+  refine ⟨rfl, hh3, ?_, ?_, ?_, ?_, ?_, ?_, g, ?_, ?_⟩
   · rw [← hnew]; exact f3
   · show (Ledger.fill _ _ _).2.bytes = _
     rw [fill_bytes]
@@ -658,6 +670,11 @@ theorem put_run (limit : Nat) (key : index_key) (data : ByteArray) (hsize : memo
     · exact made.oldest x hx
   · show (Ledger.fill _ _ _).2.oldest ≤ _
     rw [f2, ← hnew]; exact made.order
+  · have h1 := fill_filled limit (memoryOf data) { w2.ledger with bytes := w2.ledger.bytes - 0 }
+    have h2 : w2.ledger.filled = w.ledger.filled := made.filled
+    cases h1 with
+    | same h3 h4 h5 => exact .same (h2 ▸ h3) (h4.trans hnew) (h5.trans (congrArg (· + _) h2))
+    | next h4 h5 => exact .next (h4.trans (congrArg (· + 1) hnew)) h5
   · exact hp3.trans (hi2.cons _)
   · intro g' ⟨x, hx, h⟩
     have := hf g' ⟨x, hi1.mem_iff.mpr hx, h⟩
@@ -665,7 +682,7 @@ theorem put_run (limit : Nat) (key : index_key) (data : ByteArray) (hsize : memo
     rwa [bytesOf_perm h1] at this
 
 /-- What a call that reads leaves, and gives. -/
-structure Used (place : Digest → Fin n) (key : index_key) (w : World n)
+structure Used (place : Digest → Fin n) (limit : Nat) (key : index_key) (w : World n)
     (r : (Option ByteArray × UInt64) × World n) : Prop where
   data : r.1.1 = (w.find place key).map (·.data)
   group : r.1.2 = r.2.ledger.newest
@@ -675,9 +692,31 @@ structure Used (place : Digest → Fin n) (key : index_key) (w : World n)
   oldest : r.2.ledger.oldest = w.ledger.oldest
   items : r.2.items.Perm (w.items.map fun x =>
     if x.1 = key then (x.1, { x.2 with group := w.ledger.newest }) else x)
+  /-- Nothing changed, or an entry moved to the newest group. -/
+  moved : r.2 = w ∨ ∃ e, (key, e) ∈ w.items ∧ Filled limit (memoryOf e.data) w.ledger r.2.ledger ∧
+    r.2.items.Perm ((key, { e with group := w.ledger.newest }) :: w.items.filter fun x => !(key == x.1))
+
+/-- An entry comes first in one list, and somewhere in the other. -/
+theorem items_with {w : World n} (hh : Home place w) {key : index_key} {e : Entry} (h : (key, e) ∈ w.items) :
+    w.items.Perm ((key, e) :: w.items.filter fun x => !(key == x.1)) := by
+  have he : (w.parts (place key.digest)).entries[key]? = some e := (find_iff hh key e).mpr h
+  obtain ⟨hp, -⟩ := items_part hh key (w.parts (place key.digest)) [(key, e)] (by simp) (by
+    have h1 := Store.insert_perm (w.parts (place key.digest)) key e
+    refine List.Perm.trans ?_ h1
+    rw [List.perm_ext_iff_of_nodup (Store.nodup _)
+      (Store.nodup { (w.parts (place key.digest)) with entries := (w.parts (place key.digest)).entries.insert key e })]
+    intro x
+    rw [Store.mem_iff, Store.mem_iff
+      { (w.parts (place key.digest)) with entries := (w.parts (place key.digest)).entries.insert key e }]
+    rw [Std.HashMap.getElem?_insert]
+    by_cases hk : key = x.1
+    · simp [← hk, he]
+    · simp [hk])
+  rw [show set w.parts (place key.digest) (w.parts (place key.digest)) = w.parts from set_self _ _] at hp
+  exact hp
 
 theorem use_run (limit : Nat) (key : index_key) (w : World n) (hh : Home place w) (hl : Says w.ledger w.items) :
-    Used place key w ((useP place limit w.ledger.newest key).run w) := by
+    Used place limit key w ((useP place limit w.ledger.newest key).run w) := by
   let _ := Prog.steps place
   let i := place key.digest
   have hrun : (useP place limit w.ledger.newest key).run w =
@@ -710,7 +749,7 @@ theorem use_run (limit : Nat) (key : index_key) (w : World n) (hh : Home place w
     have hq : Store.use w.ledger.newest key (w.parts i) = ((none, 0), w.parts i) := by simp [Store.use, he]
     simp only [hq, ite_true]
     rw [show set w.parts i (w.parts i) = w.parts from set_self _ _]
-    refine ⟨by rw [hfind, he]; rfl, rfl, hh, .inl rfl, rfl, rfl, ?_⟩
+    refine ⟨by rw [hfind, he]; rfl, rfl, hh, .inl rfl, rfl, rfl, ?_, .inl rfl⟩
     rw [same (by simp [hfind, he])]
   | some e =>
     have hin : (key, e) ∈ w.items := (find_iff hh key e).mp he
@@ -718,7 +757,7 @@ theorem use_run (limit : Nat) (key : index_key) (w : World n) (hh : Home place w
     · have hq : Store.use w.ledger.newest key (w.parts i) = ((some e.data, 0), w.parts i) := by simp [Store.use, he, hg]
       simp only [hq, ite_true]
       rw [show set w.parts i (w.parts i) = w.parts from set_self _ _]
-      refine ⟨by rw [hfind, he]; rfl, rfl, hh, .inl rfl, rfl, rfl, ?_⟩
+      refine ⟨by rw [hfind, he]; rfl, rfl, hh, .inl rfl, rfl, rfl, ?_, .inl rfl⟩
       rw [same fun x hx => ?_]
       rw [hfind, he] at hx
       rw [← Option.some.inj hx]
@@ -731,28 +770,9 @@ theorem use_run (limit : Nat) (key : index_key) (w : World n) (hh : Home place w
       obtain ⟨f1, f2, f3⟩ := fill_eq limit (memoryOf e.data) w.ledger
       obtain ⟨hp, hh'⟩ := items_part hh key _ [(key, { e with group := w.ledger.newest })] (by simp)
         (Store.insert_perm (w.parts i) key { e with group := w.ledger.newest })
-      refine ⟨by rw [hfind, he]; rfl, f1, hh', f3, fill_bytes _ _ _, f2, hp.trans ?_⟩
-      -- The entry comes first in one list, and somewhere in the other.
-      have hnd : ∀ x ∈ w.items, x.1 = key → x = (key, e) := by
-        intro x hx hk
-        have := (find_iff hh key x.2).mpr (by rw [← hk]; exact hx)
-        rw [hfind, he] at this
-        exact Prod.ext hk (Option.some.inj this).symm
-      have hpe : w.items.Perm ((key, e) :: w.items.filter fun x => !(key == x.1)) := by
-        obtain ⟨hp2, -⟩ := items_part hh key (w.parts i) [(key, e)] (by simp) (by
-          have h1 := Store.insert_perm (w.parts i) key e
-          refine List.Perm.trans ?_ h1
-          rw [List.perm_ext_iff_of_nodup (Store.nodup _)
-            (Store.nodup { (w.parts i) with entries := (w.parts i).entries.insert key e })]
-          intro x
-          rw [Store.mem_iff, Store.mem_iff { (w.parts i) with entries := (w.parts i).entries.insert key e }]
-          rw [Std.HashMap.getElem?_insert]
-          by_cases hk : key = x.1
-          · simp [← hk, he]
-          · simp [hk])
-        rw [show set w.parts (place key.digest) (w.parts i) = w.parts from set_self _ _] at hp2
-        exact hp2
-      refine List.Perm.trans ?_ (hpe.map _).symm
+      refine ⟨by rw [hfind, he]; rfl, f1, hh', f3, fill_bytes _ _ _, f2, hp.trans ?_,
+        .inr ⟨e, hin, fill_filled _ _ _, hp⟩⟩
+      refine List.Perm.trans ?_ ((items_with hh hin).map _).symm
       rw [List.map_cons, ite_eq_left rfl, List.singleton_append]
       refine .of_eq (congrArg _ ?_)
       refine ((List.map_congr_left (g := id) fun x hx => ?_).trans (List.map_id _)).symm
@@ -807,12 +827,12 @@ theorem Same.next {limit : Nat} {w : World n} {ix : storage_index}
     simpa only [this] using h
   · exact ⟨_, .inr rfl, h.start hn hlt⟩
 
-theorem use_same {limit k start : Nat} {last : index_key → Nat} {w : World n} {ix : storage_index}
-    (h : Same place limit w ix) (hd : Held ix.limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key) :
+theorem use_same {limit k : Nat} {last : index_key → Nat} {starts : Nat → Prop} {w : World n} {ix : storage_index}
+    (h : Same place limit w ix) (hd : Held ix.limit k last starts ix) (hk : k + 1 < 2 ^ 64) (key : index_key) :
     let r := (useP place limit w.ledger.newest key).run w
     r.1.1.isSome = (index_use ix key).1 ∧ ∃ ix', Next (index_use ix key).2 ix' ∧ Same place limit r.2 ix' := by
   intro r
-  have u : Used place key w r := use_run limit key w h.home h.ledger
+  have u : Used place limit key w r := use_run limit key w h.home h.ledger
   obtain ⟨h1, h2, h3, h4, h5⟩ := index_use_spec ix key hd.wf hd.keys
   refine ⟨?_, ?_⟩
   · rw [u.data, Option.isSome_map, h.find hd.wf, h1]
@@ -866,8 +886,8 @@ theorem use_same {limit k start : Nat} {last : index_key → Nat} {w : World n} 
 theorem Same.small_from {xs : List Item} (h : Small xs) (p : Item → Bool) : Small (xs.filter p) :=
   fun x hx => h x (List.mem_filter.mp hx).1
 
-theorem put_same {limit k start : Nat} {last : index_key → Nat} {w : World n} {ix : storage_index}
-    (h : Same place limit w ix) (hd : Held ix.limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
+theorem put_same {limit k : Nat} {last : index_key → Nat} {starts : Nat → Prop} {w : World n} {ix : storage_index}
+    (h : Same place limit w ix) (hd : Held ix.limit k last starts ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
     (data : ByteArray) (hsmall : memoryOf data < 2 ^ 64) :
     let r := (putP place limit key data).run w
     let p := index_put ix key (memoryOf data).toUInt64
@@ -996,8 +1016,8 @@ theorem one_more {place : Digest → Fin n} {limit : UInt64} {events : Array ind
       Same place limit.toNat (op.run place limit.toNat w)
         (index_after (index_new limit) (events ++ more) (events ++ more).size) := by
   have hd := inv_after limit events events.size (by omega)
-  obtain ⟨last, start, hd⟩ : ∃ last start, Held (index_after (index_new limit) events events.size).limit
-      events.size last start (index_after (index_new limit) events events.size) := by
+  obtain ⟨last, starts, hd⟩ : ∃ last starts, Held (index_after (index_new limit) events events.size).limit
+      events.size last starts (index_after (index_new limit) events events.size) := by
     rw [hd.limit]; exact ⟨_, _, hd⟩
   have step (ix1 : storage_index) (he : (index_apply (index_after (index_new limit) events events.size) op.event).2 = ix1)
       (hk : op.event.kind ≠ INDEX_START_GROUP)
@@ -1067,13 +1087,13 @@ theorem runs_throughout (place : Digest → Fin n) (limit : UInt64) (ops : List 
     · simp; omega
     · by_cases hk' : k ≤ ops.length
       · obtain ⟨a, b, c⟩ := h3 k hk'
-        simp only [hk', if_true]
+        simp only [hk', ite_true]
         refine ⟨by simp; omega, ?_, ?_⟩
         · rw [Array.toList_append, List.take_append_of_le_length (by simpa using a), b,
             List.take_append_of_le_length hk']
         · rw [index_after_append _ _ _ _ a, List.take_append_of_le_length hk']; exact c
       · have hk : k = (ops ++ [op]).length := by simp at hk ⊢; omega
-        simp only [hk', if_false]
+        simp only [hk', ite_false]
         refine ⟨Nat.le_refl _, ?_, ?_⟩
         · have h4 : events.toList.filter (fun e => e.kind != INDEX_START_GROUP) = ops.map Op.event := by
             rw [← h4, List.take_of_length_le (by simp)]
@@ -1110,7 +1130,7 @@ theorem use_data (limit : Nat) (key other : index_key) (w : World n) (hh : Home 
     let r := (useP place limit w.ledger.newest key).run w
     r.1.1 = w.data place key ∧ r.2.data place other = w.data place other := by
   intro r
-  have u : Used place key w r := use_run limit key w hh hl
+  have u : Used place limit key w r := use_run limit key w hh hl
   refine ⟨u.data, Option.ext fun d => ?_⟩
   rw [data_iff u.home, data_iff hh]
   constructor
