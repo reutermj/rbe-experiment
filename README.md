@@ -23,6 +23,7 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 | [spec/model/cluster/](spec/model/cluster) | The CAS over several shards, and execution on several workers |
 | [spec/model/wire/](spec/model/wire) | Protobuf's decoder and encoder |
 | [spec/claims/](spec/claims) | What is proved of the server's own code, and what is not, with the definitions that this is said in |
+| [spec/NOT_PROVED.md](spec/NOT_PROVED.md) | Every statement about the server that is not proved, and whether it is to be proved, tested or assumed |
 | [spec/assumptions/](spec/assumptions) | What the proofs take for granted: what the processor's instructions do |
 | [impl/](impl) | The server |
 | [impl/proofs/](impl/proofs) | All proofs, of what is in `spec/` and of the server, in the same places below it |

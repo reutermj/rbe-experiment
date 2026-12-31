@@ -19,6 +19,9 @@ public import impl.proofs.Store
 and not their proofs, which are elsewhere. For each, ask whether it says what we want of the code
 that runs, and whether what it assumes, before the `:`, is true whenever the server calls that code.
 
+`spec/NOT_PROVED.md` has all that is not proved, here and in the sections below, each with a name
+and with what is to become of it.
+
 What is not proved:
 
 - How the parts are put together. `impl.Cache` calls these functions, decodes requests, encodes
