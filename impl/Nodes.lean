@@ -14,7 +14,8 @@ This only says which machines an action is to have, and when. Each of them is th
 (`impl.Schedule`), and is the action's once nothing else runs there. To find machines we take them for the devices of one large worker, with
 places for groups, and so `impl.Placement` finds them: it prefers places that are in use already, and leaves those whole that are.
 
-The oldest action goes first, and none overtakes it. One that fits nowhere, even with all machines there are, holds up nobody. -/
+The oldest action goes first, and none overtakes it. One for which there are not the machines, whoever has them, is refused when it
+comes, and gives up if it waits when they go. -/
 
 public section
 
@@ -28,22 +29,6 @@ def maxDepth : Nat := 8
 
 /-- The most actions that wait for machines. -/
 def maxWaiting : Nat := 1000
-
-/-- How long an action waits for machines that are not there, in milliseconds. Tests wait less. -/
-def usualWait : Nat := 60000
-
-/-- The time between two looks at an action that waits, in milliseconds: a quarter of the time that it waits, but no more than a
-second and no less than ten milliseconds, as a look goes through all machines. So it gives up late by that at most, and by one nap. -/
-def lookEvery (wait : Nat) : Nat := max 10 (min 1000 (wait / 4))
-
-/-- For how long an action that waits sleeps before it asks again whether it has its machines, which costs nothing to ask: so it begins
-at most that much late. -/
-def nap : Nat := 20
-
-/-- Whether it is time to look, if `looked` is when that was last done. -/
-def lookDue (looked : Option Nat) (now wait : Nat) : Bool := match looked with
-  | none => true
-  | some t => now ≥ t + lookEvery wait
 
 structure Node where
   /-- What it calls itself, unlike any other. -/
@@ -60,8 +45,6 @@ structure Gang where
   count : Nat
   /-- The type of a place that has all of its machines. -/
   within : Option String
-  /-- When there last were the machines for it, whoever had them, or when it came: in milliseconds. -/
-  since : Nat := 0
 deriving DecidableEq
 
 structure State where
@@ -135,7 +118,7 @@ def grantAll (nodes : List Node) : List Gang → List Node × List Gang × List 
       (nodes, waiting, (g.id, names) :: granted)
     | none =>
       if (find nodes (fun _ => true) g).isSome then (nodes, g :: rest, []) else
-      -- It fits nowhere at all, and so waits for machines to come without being in the way.
+      -- It fits nowhere at all, which is not proved never to be so of one that waits: it is in nobody's way then.
       let (nodes, waiting, granted) := grantAll nodes rest
       (nodes, g :: waiting, granted)
 
@@ -152,26 +135,22 @@ def State.join (s : State) (name : String) (location : List String) (gang : Opti
   else if location.length > maxDepth then .error s!"a machine in more than {maxDepth} places"
   else .ok { s with nodes := s.nodes ++ [{ name, location, gang }] }
 
-/-- A machine goes. The action that had it, if any, keeps its others until it is done. -/
-def State.lose (s : State) (name : String) : Option Nat × State :=
-  ((s.nodes.find? (·.name == name)).bind (·.gang), { s with nodes := s.nodes.filter (·.name != name) })
+/-- A machine goes. The action that had it, if any, keeps its others until it is done. Actions that wait and for which there are no
+longer the machines, even if no other had any, give up: their numbers are the second that is given, and they wait no more. -/
+def State.lose (s : State) (name : String) : Option Nat × List Nat × State :=
+  let t := { s with nodes := s.nodes.filter (·.name != name) }
+  ((s.nodes.find? (·.name == name)).bind (·.gang), ((s.waiting.filter (!t.could ·)).map (·.id)),
+    { t with waiting := s.waiting.filter (t.could ·) })
 
 /-- A number that no action has. -/
 def State.fresh (s : State) : Nat × State := (s.next, { s with next := s.next + 1 })
 
-/-- An action asks for machines, and waits. `now` is the time, in milliseconds. -/
-def State.arrive (s : State) (count : Nat) (within : Option String) (now : Nat) : Nat × State :=
-  (s.next, { s with next := s.next + 1, waiting := s.waiting ++ [{ id := s.next, count, within, since := now }] })
-
-/-- Whether an action that waits is to give up: there are not the machines for it, even if no other had any, and have not been
-for `wait` milliseconds. It no longer waits then. If there are, that is remembered. Nothing else changes. -/
-def State.look (s : State) (id now wait : Nat) : Bool × State :=
-  match s.waiting.find? (·.id == id) with
-  | none => (false, s)
-  | some g =>
-    if s.could g then (false, { s with waiting := s.waiting.map fun x => if x.id == id then { x with since := now } else x })
-    else if now ≥ g.since + wait then (true, { s with waiting := s.waiting.filter (·.id != id) })
-    else (false, s)
+/-- An action asks for machines. If there are those that it asks for, whoever has them now, it waits and has a number. If not, it is
+refused, and nothing changes: nothing tells machines that are yet to come from ones that never will. -/
+def State.arrive (s : State) (count : Nat) (within : Option String) : Option Nat × State :=
+  if s.could { id := s.next, count, within } then
+    (some s.next, { s with next := s.next + 1, waiting := s.waiting ++ [{ id := s.next, count, within }] })
+  else (none, s)
 
 /-- An action is done, or no longer wanted: it neither waits nor has machines. -/
 def State.release (s : State) (id : Nat) : State :=

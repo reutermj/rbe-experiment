@@ -35,11 +35,13 @@ def join (p : Pool) (token : String) (has : String) : IO Pool.Line := p.join tok
 /-- What a line gets, which has ten seconds to come. -/
 def take (what : String) (l : Pool.Line) : IO Pool.Work := do
   let tries ← IO.mkRef 0
-  l.take (pure ()) do
-    IO.sleep 10
-    tries.modify (· + 1)
-    check ((← tries.get) < 1000) s!"no action: {what}"
-    return false
+  -- After ten seconds the line is taken for gone, which ends the wait: say which story it was.
+  try
+    l.take (pure ()) do
+      IO.sleep 10
+      tries.modify (· + 1)
+      return (← tries.get) ≥ 1000
+  catch e => throw (.userError s!"no action: {what} ({e})")
 
 /-- Nothing comes for a line, whose connection is then gone. -/
 def takesNothing (what : String) (l : Pool.Line) (wait : IO Unit := pure ()) : IO Unit := do
@@ -50,12 +52,14 @@ def takesNothing (what : String) (l : Pool.Line) (wait : IO Unit := pure ()) : I
 def done : Execution.Performed := { executed := { status := RPC_OK } }
 
 def goneWorkers : IO Unit := do
-  -- An action that comes just after the only line of a worker is gone waits for the next worker.
+  -- An action that comes just after the only line of a worker is gone is refused: no worker is there. One that comes once the
+  -- next worker is there runs.
   let p ← Pool.new
   let a ← join p "a" "1 cpu"
   takesNothing "a line that is gone" a
-  let t ← run p []
+  check ((← status "just after the only worker had gone" (← run p [])).1 == RPC_UNAVAILABLE) "another status without a worker"
   let b ← join p "b" "1 cpu"
+  let t ← run p []
   discard <| take "the next worker" b; b.finish done
   check ((← status "after a worker had gone" t).1 == RPC_OK) "it failed"
 
@@ -114,33 +118,47 @@ def limits : IO Unit := do
   -- Nobody can have very many different requests wait.
   let callers ← (List.range Pool.Steps.maxDifferent).mapM fun i => do
     let caller ← Execution.Caller.new
-    -- Without a worker, on another platform than the others.
     return (caller, i)
+  -- On a platform of their own, behind an action that has all devices of its worker. Each asks for other numbers of four kinds.
   let q ← Pool.new
-  let waiting ← callers.mapM fun (caller, i) => run q [("devices", s!"{i + 1} cpu")] (some caller)
+  let busy ← join q "busy" "5 a, 5 b, 5 c, 5 d, 1 other"
+  let all ← run q [("devices", "5 a + 5 b + 5 c + 5 d")]
+  discard <| take "all devices" busy
+  let asks (i : Nat) : String :=
+    let n := i + 1
+    " + ".intercalate <| [("a", n % 6), ("b", n / 6 % 6), ("c", n / 36 % 6), ("d", n / 216 % 6)].filterMap fun (kind, count) =>
+      if count == 0 then none else some s!"{count} {kind}"
+  let waiting ← callers.mapM fun (caller, i) => run q [("devices", asks i)] (some caller)
   -- Some of these may come too late themselves, as others have their place meanwhile.
   let mut refusedOne := false
   for _ in [0:1000] do
     let caller ← Execution.Caller.new
-    let t ← run q [("devices", "1 other")] (some caller)
+    let t ← run q [("devices", "1 a + 1 other")] (some caller)
     IO.sleep 10
     caller.leave
     if (← status "one request too many" t).1 == RPC_RESOURCE_EXHAUSTED then refusedOne := true; break
     if ← waiting.anyM fun t => IO.hasFinished t then refusedOne := true; break
   check refusedOne "there is no limit on different requests"
+  discard <| pure all
   for (caller, _) in callers do caller.leave
   for t in waiting do
     let (status, message) ← status "a caller who left" t
     check (status == RPC_INTERNAL || status == RPC_RESOURCE_EXHAUSTED) s!"status {status.toInt}: {message}"
 
-  -- What waits before any worker comes does not take all names from those that come.
+  -- What is refused, as no worker has such devices, takes no names from those that come.
   let r ← Pool.new
+  let c ← join r "c" "2 gpu"
   let many ← (List.range 20).mapM fun i => do
     let caller ← Execution.Caller.new
     let kinds (part : Nat) := " + ".intercalate <| (List.range 16).map fun j => s!"1 k{i}-{part}-{j}"
     return (caller, ← run r [("devices", ", ".intercalate ((List.range 6).map kinds))] (some caller))
-  while !(← many.anyM fun (_, t) => IO.hasFinished t) do IO.sleep 10
-  let c ← join r "c" "2 gpu"
+  for (_, t) in many do
+    check ((← status "devices that no worker has" t).1 == RPC_INVALID_ARGUMENT) "another status for devices that no worker has"
+  -- A worker with kinds of its own can still come, and its actions run.
+  let d ← join r "d" "2 fpga"
+  let late ← run r [("devices", "2 fpga")]
+  discard <| take "a kind that came after the refusals" d; d.finish done
+  check ((← status "a kind that came after the refusals" late).1 == RPC_OK) "it failed"
   let t ← run r [("devices", "2 gpu")]
   discard <| take "beside many names" c; c.finish done
   check ((← status "beside many names" t).1 == RPC_OK) "it failed"
@@ -167,7 +185,7 @@ def begun (what : String) (t : Task (Except IO.Error Bool)) : IO Bool := do
   throw (.userError s!"it neither begins nor is called off: {what}")
 
 def severalMachines : IO Unit := do
-  let p ← Pool.new (nodeWait := 200)
+  let p ← Pool.new
   let a ← machine p "a" "spine1/ultra1"
   let b ← machine p "b" "spine1/ultra1"
   let c ← machine p "c" "spine1/ultra2"
@@ -288,28 +306,52 @@ def severalMachines : IO Unit := do
   c.finish done
   check ((← status "two that are left" last).1 == RPC_OK) "it failed"
 
-/-- An action waits for machines that are not there yet, for a while. -/
-def waitsForMachines : IO Unit := do
-  let p ← Pool.new (nodeWait := 5000)
+/-- An action is refused at once if there are not the machines or workers for it, and one that waits for machines that others have
+gives up when one of them goes. -/
+def refusedWithoutMachines : IO Unit := do
+  let p ← Pool.new
   let x ← machine p "x" ""
-  let t ← run p [("nodes", "2")]
-  IO.sleep 300
-  check (!(← IO.hasFinished t)) "it did not wait for the second machine"
+  let before ← IO.monoMsNow
+  check ((← status "two machines where there is one" (← run p [("nodes", "2")])).1 == RPC_UNAVAILABLE) "another status"
+  check ((← IO.monoMsNow) - before < 2000) "it waited for a machine that is not there"
+  -- With both there, one action has them and the next waits for it. Then a machine goes: the one that waits gives up.
   let y ← machine p "y" ""
+  let first ← run p [("nodes", "2")]
   let onX ← take "the first machine" x
-  let onY ← take "the machine that came" y
+  let onY ← take "the second machine" y
   let beginsX ← begins onX
   let beginsY ← begins onY
-  check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it did not begin once the machine had come"
-  x.finish { executed := { status := RPC_OK }, succeeded := true }
-  y.finish { executed := { status := RPC_OK }, succeeded := true }
-  check ((← status "two machines, one late" t).1 == RPC_OK) "it failed"
-  -- And no longer than that.
-  let q ← Pool.new (nodeWait := 100)
-  discard <| machine q "x" ""
+  check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it did not begin with both machines there"
+  let second ← run p [("nodes", "2")]
+  IO.sleep 300
+  check (!(← IO.hasFinished second)) "it did not wait for machines that another has"
+  y.fail true
+  check ((← status "a machine went while it waited" second).1 == RPC_UNAVAILABLE) "it did not give up when a machine went"
+  x.finish { executed := { status := RPC_ABORTED } }
+  discard <| status "the one that had the machines" first
+  -- When one that waits gives up as a machine goes that nobody had, the next behind it gets the machines that are free. Two
+  -- ultraservers of two machines and one of one: the first action has one of the pairs, one for all five waits, and one for a
+  -- pair waits behind that. Then the single machine goes.
+  let r ← Pool.new
+  let pairs ← [("a", "ultra1"), ("b", "ultra1"), ("c", "ultra2"), ("d", "ultra2")].mapM fun (name, at_) => machine r name at_
+  let single ← machine r "e" "ultra3"
+  let first ← run r [("nodes", "2"), ("nodes-within", "ultra")]
+  IO.sleep 200
+  let all ← run r [("nodes", "5")]
+  IO.sleep 100
+  let next ← run r [("nodes", "2"), ("nodes-within", "ultra")]
+  IO.sleep 200
+  check (!(← IO.hasFinished all) && !(← IO.hasFinished next)) "they did not wait behind the first"
+  single.fail false
+  check ((← status "five machines where four are left" all).1 == RPC_UNAVAILABLE) "it did not give up"
+  -- Each machine of the two pairs has something to run now: the first action or the last.
+  for m in pairs do discard <| take "a machine of a pair, once the one for all gave up" m
+  discard <| pure (first, next)
+  -- A platform without any worker refuses at once, too.
+  let q ← Pool.new
   let before ← IO.monoMsNow
-  check ((← status "a machine that never comes" (← run q [("nodes", "2")])).1 == RPC_UNAVAILABLE) "another status"
-  check ((← IO.monoMsNow) - before < 5000) "it waited too long"
+  check ((← status "no worker at all" (← run q [("devices", "1 cpu")])).1 == RPC_UNAVAILABLE) "another status without workers"
+  check ((← IO.monoMsNow) - before < 2000) "it waited for a worker that is not there"
 
 /-- An action under which machines go away is not run again and again. -/
 def notAgainAndAgain : IO Unit := do
@@ -391,7 +433,7 @@ public def main : IO UInt32 := do
     limits
     names
     severalMachines
-    waitsForMachines
+    refusedWithoutMachines
     notAgainAndAgain
     notStruckBeforeItBegins
     readme

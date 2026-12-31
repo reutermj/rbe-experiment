@@ -294,9 +294,9 @@ def Queue.start (q : Queue) : Queue × List Start :=
   let r := round q.freed [] q.workers [] (q.lines.foldr insert [])
   ({ q with lines := r.lines.reverse, workers := r.workers, freed := [] }, r.starts)
 
-/-- Whether an action could run some time. If there are no workers, one that could run it may yet come. -/
+/-- Whether an action could run some time, on a worker that is there. -/
 def Queue.accepts (q : Queue) (request : device_request) : Bool :=
-  request_valid request && (q.workers.isEmpty || q.workers.any fun w => couldRun w.shape request)
+  request_valid request && q.workers.any fun w => couldRun w.shape request
 
 /-- Has an action wait, with the number `nextAction`. -/
 def Queue.arrive (q : Queue) (request : device_request) : Queue :=

@@ -754,11 +754,10 @@ theorem open_devices_are_free_and_not_held (w : Worker) (holds : List Hold)
       w.free[d]! = true ∧ ¬∃ h ∈ holds, h.worker = w.id ∧ h.gets[d]! ≠ 0 :=
   open_says hw holds hd
 
-/-- An action is let in if its request is valid, and some worker could run it, or no worker is there yet. -/
+/-- An action is let in if its request is valid, and some worker that is there could run it. -/
 theorem accepts_what_could_run (events : List Event) (request : device_request) :
     (after events).queue.accepts request = true ↔ request_valid request = true ∧
-      ((after events).queue.workers = [] ∨
-        ∃ w ∈ (after events).queue.workers, couldRun w.shape request = true) :=
+      ∃ w ∈ (after events).queue.workers, couldRun w.shape request = true :=
   accepts_iff _ _
 
 /-- What `couldRun` says of a worker: there are devices that do, if they are all free. -/
@@ -882,9 +881,9 @@ theorem machines_go_to_the_oldest (s : State) (g : Gang) (waits : g ∈ s.grant.
 which they came. -/
 theorem none_that_waits_is_forgotten (s : State) :
     (∀ g ∈ s.waiting, g ∈ s.grant.2.waiting ∨ ∃ p ∈ s.grant.1, p.1 = g.id) ∧
-    ∀ count within now, (s.arrive count within now).2.waiting =
-      s.waiting ++ [{ id := (s.arrive count within now).1, count, within, since := now }] :=
-  ⟨grant_keeps s, fun count within now => (arrive_last s count within now).1⟩
+    ∀ count within id, (s.arrive count within).1 = some id →
+      (s.arrive count within).2.waiting = s.waiting ++ [({ id, count, within } : Gang)] :=
+  ⟨grant_keeps s, fun count within id h => arrive_last s count within id h⟩
 
 /-- An action that is done has no machine any more, and the others have theirs. -/
 theorem done_gives_machines_back (s : State) (id : Nat) :
@@ -1191,12 +1190,19 @@ theorem answers_go_to_who_asked (steps : List (Step J W)) (line : Nat) (l : Pool
         (work.job, job.to, performed) :: (Pool.Steps.after steps).answers :=
   finish_answers steps hl hw performed
 
+/-- An action that comes while its platform has no worker is refused, whatever it asks for, unless its names are too many, which
+is another refusal. `spec.claims.Waiting` says with which status. -/
+theorem refused_without_workers (s : Pool.Steps.State J W) (wanted : Platform.Wanted) (request : device_request)
+    (names : Platform.Names) (named : s.named wanted.asked.request maxAskedNames = .ok (request, names))
+    (none : s.queue.workers = []) : s.admit wanted = .error noWorkers :=
+  admit_without_workers named none
+
 /-- Each answer that a step gives has a reason:
 - whoever asked had left, or
 - `MAX_LOST_WORKERS` workers went away while they ran the action, or
 - a line that had it said what came of it, and that is the answer, or
-- it had just arrived, and was refused: its names were too many, it makes no sense or no worker that is there could ever run it, or too many
-  different requests wait already. -/
+- it had just arrived, and was refused: its names were too many, no worker is there at all, it makes no sense or no worker that is there
+  could ever run it, or too many different requests wait already. -/
 theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
     let s := (Pool.Steps.after steps).state
     let next := Pool.Steps.after (steps ++ [step])
@@ -1210,7 +1216,8 @@ theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
         ((∃ e, s.named wanted.asked.request maxAskedNames = .error e ∧
             a.2.2 = refused RPC_RESOURCE_EXHAUSTED e) ∨
           ∃ request names, s.named wanted.asked.request maxAskedNames = .ok (request, names) ∧
-            ((a.2.2 = fitsNowhere ∧ s.queue.accepts request = false) ∨
+            ((a.2.2 = noWorkers ∧ s.queue.workers = []) ∨
+              (a.2.2 = fitsNowhere ∧ s.queue.accepts request = false) ∨
               (a.2.2 = tooManyDifferent ∧ maxDifferent ≤ s.queue.lines.length))) := by
   intro s next a ha
   refine (why_answered steps step a ha).imp_right <| .imp_right <| .imp_right fun h => ?_

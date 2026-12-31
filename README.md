@@ -133,7 +133,9 @@ bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/two --job
 ```
 
 Workers can come and go. An action whose worker goes away is run by another, and fails once three have
-gone while they had it. While there is no worker, actions wait. All blobs are on the server or its shards, and a worker
+gone while they had it. An action that comes while its platform has no
+worker is `UNAVAILABLE` at once; one that waited already when the last worker went waits for the next. All blobs are on the server or
+its shards, and a worker
 keeps what it fetched, up to its own `--memory`.
 
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
@@ -185,13 +187,13 @@ exec_properties = {
   `machine1` and so on. All other outputs are those of the first machine.
 - Once it fails on one machine, it is stopped on the others. If a machine goes away, the action fails as `UNAVAILABLE`,
   so that Bazel asks again.
-- Such actions get machines in the order they came, and none overtakes another, but for one that fits nowhere at all,
-  which waits for machines to come. An action then waits until nothing else runs on its machines, like any that asks
+- Such actions get machines in the order they came, and none overtakes another. An action then waits until nothing else runs on its
+  machines, like any that asks
   for all devices of a worker: behind what waited there before, and then overtaken only so often. Machines that are
   ready early wait for the others, with nothing to do.
 - It cannot ask for `devices` too. Up to 64 machines for one action, 400 on a platform, each in at most 8 places.
-- If there are not the machines that an action asks for, it waits a minute for them to come, or to come back, and is `UNAVAILABLE`
-  if they have not by then.
+- If there are not the machines that an action asks for, it is `UNAVAILABLE` at once, whoever has the machines that are there.
+  One that waits for machines which others have is `UNAVAILABLE` too once a machine goes that it cannot do without.
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
 

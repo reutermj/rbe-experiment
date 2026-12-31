@@ -1953,7 +1953,7 @@ theorem starts_are_there (events : List Event) : ∀ s ∈ (after events).queue.
   exact ⟨⟨_, l, hl, ha, rfl⟩, h1, by simpa using h2⟩
 
 theorem accepts_iff (q : Queue) (request : device_request) : q.accepts request = true ↔ request_valid request = true ∧
-    (q.workers = [] ∨ ∃ w ∈ q.workers, couldRun w.shape request = true) := by
+    ∃ w ∈ q.workers, couldRun w.shape request = true := by
   simp [Queue.accepts]
 
 theorem ok_narrow {shape : worker_shape} {free less : Array Bool} {request : device_request} {gets : Array UInt32}

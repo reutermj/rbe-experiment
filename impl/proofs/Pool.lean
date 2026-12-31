@@ -3627,11 +3627,17 @@ theorem look_error (steps : List (Step J W)) {line : Nat} {wake : W} {gone : Boo
     · cases h
     · split at h <;> cases h
 
+theorem admit_without_workers {s : State J W} {wanted : Platform.Wanted} {request : device_request} {names : Platform.Names}
+    (hn : s.named wanted.asked.request maxAskedNames = .ok (request, names)) (hw : s.queue.workers = []) :
+    s.admit wanted = .error noWorkers := by
+  simp [State.admit, hn, hw]
+
 theorem admit_error {s : State J W} {wanted : Platform.Wanted} {refusal : Execution.Performed}
     (h : s.admit wanted = .error refusal) :
     (∃ e, s.named wanted.asked.request maxAskedNames = .error e ∧ refusal = refused RPC_RESOURCE_EXHAUSTED e) ∨
     ∃ request names, s.named wanted.asked.request maxAskedNames = .ok (request, names) ∧
-      ((refusal = fitsNowhere ∧ s.queue.accepts request = false) ∨
+      ((refusal = noWorkers ∧ s.queue.workers = []) ∨
+        (refusal = fitsNowhere ∧ s.queue.accepts request = false) ∨
         (refusal = tooManyDifferent ∧ maxDifferent ≤ s.queue.lines.length)) := by
   unfold State.admit at h
   split at h
@@ -3639,11 +3645,13 @@ theorem admit_error {s : State J W} {wanted : Platform.Wanted} {refusal : Execut
   · rename_i request names he
     refine .inr ⟨request, names, he, ?_⟩
     split at h
+    · rename_i hw; exact .inl ⟨(Except.error.inj h).symm, by simpa using hw⟩
+    split at h
     · cases h
     split at h
-    · rename_i ha; exact .inl ⟨(Except.error.inj h).symm, by simpa using ha⟩
+    · rename_i ha; exact .inr (.inl ⟨(Except.error.inj h).symm, by simpa using ha⟩)
     split at h
-    · rename_i hl; exact .inr ⟨(Except.error.inj h).symm, hl⟩
+    · rename_i hl; exact .inr (.inr ⟨(Except.error.inj h).symm, hl⟩)
     · cases h
 
 theorem why_answered (steps : List (Step J W)) (step : Step J W) :

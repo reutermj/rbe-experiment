@@ -386,10 +386,15 @@ theorem find_nodup (hu : (nodes.map (·.name)).Nodup) (h : find nodes free g = s
   obtain ⟨gets, -, rfl⟩ := find_gives h
   exact named_nodup hu gets
 
-theorem arrive_last (s : State) (count : Nat) (within : Option String) (now : Nat) :
-    (s.arrive count within now).2.waiting =
-        s.waiting ++ [{ id := (s.arrive count within now).1, count, within, since := now }] ∧
-      (s.arrive count within now).2.nodes = s.nodes := ⟨rfl, rfl⟩
+theorem arrive_nodes (s : State) (count : Nat) (within : Option String) : (s.arrive count within).2.nodes = s.nodes := by
+  simp only [State.arrive]; split <;> rfl
+
+theorem arrive_last (s : State) (count : Nat) (within : Option String) (id : Nat) (h : (s.arrive count within).1 = some id) :
+    (s.arrive count within).2.waiting = s.waiting ++ [({ id, count, within } : Gang)] := by
+  by_cases hc : s.could { id := s.next, count, within } = true
+  · simp only [State.arrive, hc, if_true] at h ⊢
+    obtain rfl := Option.some.inj h; rfl
+  · simp [State.arrive, hc] at h
 
 /-! ## Whatever happens -/
 
@@ -420,11 +425,8 @@ theorem Sound.then {s : State} (h : Sound s) (e : Event) : Sound (s.then e) := b
   | lose name =>
     simp only [State.then, State.lose]
     exact ⟨(List.filter_sublist.map _).nodup h.unlike, Nat.le_trans (List.length_filter_le ..) h.few⟩
-  | arrive count within now => exact ⟨h.unlike, h.few⟩
-  | look id now wait =>
-    have : (s.look id now wait).2.nodes = s.nodes := by
-      simp only [State.look]; repeat' split
-      all_goals rfl
+  | arrive count within =>
+    have := arrive_nodes s count within
     exact ⟨by simp only [State.then, this]; exact h.unlike, by simp only [State.then, this]; exact h.few⟩
   | grant =>
     have hg := grant_right s h.few h.unlike

@@ -84,8 +84,8 @@ def test : IO Unit := do
 
   -- What a worker says of an action that failed is not cached, whatever else it says.
   let failed := putBytes (putNumber .empty 1 13) 3 (putNumber .empty 4 0)
-  let first ← execute "echo cached"
   let liar ← connect
+  let first ← execute "echo cached"
   getsAction liar
   liar.send (frame 6 (putNumber failed 4 1))
   check ((← answer "the failure" first).status == RPC_INTERNAL) "another status than the worker's"
@@ -95,7 +95,10 @@ def test : IO Unit := do
   check (!(← answer "the second failure" again).cached) "a failure was cached"
   liar.close
 
-  -- What nobody waits for any more is not given to a worker.
+  -- What nobody waits for any more is not given to a worker. The worker that is there has something else to do meanwhile.
+  let busy ← connect
+  let held ← execute "echo held"
+  getsAction busy
   let mut left := #[]
   for i in [0:3] do
     let caller ← Caller.new
@@ -105,24 +108,32 @@ def test : IO Unit := do
     left := left.push t
   for t in left do
     check ((← answer "what nobody waits for" t).status == RPC_INTERNAL) "that has an answer"
+  busy.send (frame 6 (putBytes .empty 3 (putNumber .empty 4 1)))
+  discard <| answer "what the worker had meanwhile" held
+  busy.close
 
   -- An action whose worker falls silent goes to the next one, and in the end to none.
-  let unlucky ← execute "echo unlucky"
+  let mut asked := none
   for _ in [0:MAX_LOST_WORKERS.toNat] do
     let s ← connect
+    -- It is asked for once a worker is there: without one it is refused.
+    if asked.isNone then asked := some (← execute "echo unlucky")
     getsAction s
     s.send (frame 10)
     -- And no more. The server closes the connection.
     check (← s.recv .empty 0 1).isEmpty "the server waits for a silent worker"
     s.close
+  let some unlucky := asked | throw (.userError "nothing was asked for")
   check ((← answer "the action nobody finished" unlucky).status == RPC_INTERNAL) "that has an answer"
 
   -- One that was gone before it began does not count as lost.
-  let lucky ← execute "echo lucky"
+  let mut askedNext := none
   for _ in [0:2 * MAX_LOST_WORKERS.toNat] do
     let s ← connect
+    if askedNext.isNone then askedNext := some (← execute "echo lucky")
     getsAction s
     s.close
+  let some lucky := askedNext | throw (.userError "nothing was asked for")
   let worker ← Worker.new (System.FilePath.mk tmp / "actions")
   discard <| IO.asTask (prio := .dedicated) (Workers.work here port worker "" "2 cpu" (← Cache.new 1073741824) (beat := 200))
   check ((← answer "a real worker" lucky).status == RPC_OK) "the action failed"

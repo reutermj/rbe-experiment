@@ -80,8 +80,8 @@ private structure Machine where
 private structure Gangs where
   state : Nodes.State := {}
   machines : Std.HashMap String Machine := ∅
-  /-- Told which machines it has, or none if it is not wanted any more. -/
-  waiting : Std.HashMap Nat (IO.Promise (Option (List String))) := ∅
+  /-- Told which machines it has, or what to answer if it is not to have any. -/
+  waiting : Std.HashMap Nat (IO.Promise (Except Execution.Performed (List String))) := ∅
   /-- How to stop one that has machines, if it has not begun, and to have it end with an error if it has. -/
   abort : Std.HashMap Nat (BaseIO Unit) := ∅
 
@@ -98,8 +98,6 @@ structure _root_.Pool where
   private sites : Std.Mutex (Std.HashMap String Site)
   /-- One result of those of all machines of an action, in their order. -/
   private combine : Array Execution.Performed → IO Execution.Performed
-  /-- For how long an action waits for machines that are not there, in milliseconds. -/
-  private nodeWait : Nat
   /-- The actions under which machines went away. -/
   private strikes : Std.Mutex Strikes
 
@@ -113,10 +111,10 @@ def maxToken : Nat := 64
 /-- The longest encoded action: without its command, it has little but platform properties. -/
 def maxAction : Nat := 16384
 
-/-- The platform without properties is always there: its actions may come before its workers. -/
-def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!)
-    (nodeWait : Nat := Nodes.usualWait) : IO Pool := do
-  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine, nodeWait
+/-- The platform without properties is always there: an action for it is told that no worker is there, and not that nobody has
+such a platform. -/
+def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!) : IO Pool := do
+  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine
            strikes := ← Std.Mutex.new {} }
 
 /-- What an action is known by: its hash. -/
@@ -157,7 +155,7 @@ private def Gangs.grant (g : Gangs) : BaseIO Gangs := do
   let (granted, state) := g.state.grant
   let mut g := { g with state }
   for (id, names) in granted do
-    if let some promise := g.waiting[id]? then promise.resolve (some names)
+    if let some promise := g.waiting[id]? then promise.resolve (.ok names)
     g := { g with waiting := g.waiting.erase id }
   return g
 
@@ -165,7 +163,7 @@ private def Gangs.grant (g : Gangs) : BaseIO Gangs := do
 private def Site.drop (s : Site) (id : Nat) (hear : Bool := true) : BaseIO Unit := do
   let abort ← s.gangs.atomically do
     let g ← get
-    if let some promise := g.waiting[id]? then promise.resolve none
+    if let some promise := g.waiting[id]? then promise.resolve (.error abandoned)
     set (← Gangs.grant { g with state := g.state.release id, waiting := g.waiting.erase id, abort := g.abort.erase id })
     return g.abort[id]?
   if hear then if let some abort := abort then abort
@@ -175,8 +173,12 @@ private def Site.lost (s : Site) (name : String) (token : ByteArray) : BaseIO Un
   let gang ← s.gangs.atomically do
     let g ← get
     if (g.machines[name]?.map (·.token)) != some token then return none
-    let (gang, state) := g.state.lose name
-    set { g with state, machines := g.machines.erase name }
+    -- Those that wait and cannot have their machines any more are told so: `Nodes.State.lose` says which.
+    let (gang, gaveUp, state) := g.state.lose name
+    for id in gaveUp do
+      if let some promise := g.waiting[id]? then promise.resolve (.error noMachines)
+    -- With those gone, others that waited behind them may have machines now.
+    set (← Gangs.grant { g with state, machines := g.machines.erase name, waiting := gaveUp.foldl (·.erase ·) g.waiting })
     return gang
   if let some id := gang then s.drop id
 
@@ -186,7 +188,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   let granted ← IO.Promise.new
   let arrived : Except Execution.Performed Nat ← s.gangs.atomically do
     let g ← get
-    let (id, state) := g.state.arrive count wanted.nodesWithin (← IO.monoMsNow)
+    -- If there are not the machines for it, it is refused at once: `Nodes.State.arrive`.
+    let (some id, state) := g.state.arrive count wanted.nodesWithin | return .error noMachines
     if state.waiting.length > Nodes.maxWaiting then
       return .error (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines")
     set (← Gangs.grant { g with state, waiting := g.waiting.insert id granted })
@@ -200,26 +203,11 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     match ← hears.get with
     | some act => act .left
     | none => s.drop id
-  -- If there are not the machines for it, they may come, or come back: it waits for that, but not for ever. If there are, and
-  -- others have them, it waits for those. `Nodes.State.look` says which it is, and here it is asked when `Nodes.lookDue` says.
-  -- Whether it has its machines costs nothing to ask, and is asked more often, so that it begins soon after.
-  let mut looked : Option Nat := none
-  repeat
-    if ← granted.isResolved then break
-    if Nodes.lookDue looked (← IO.monoMsNow) p.nodeWait then
-      -- The clock is read with the lock, so that the times are in the order of the steps.
-      let (now, givesUp) ← s.gangs.atomically do
-        let g ← get
-        let now ← IO.monoMsNow
-        let (givesUp, state) := g.state.look id now p.nodeWait
-        set { g with state }
-        return (now, givesUp)
-      looked := some now
-      if givesUp then
-        s.drop id
-        return noMachines
-    IO.sleep Nodes.nap.toUInt32
-  let some (some names) ← IO.wait granted.result? | return abandoned
+  -- It waits for those that have its machines. If one of its machines goes meanwhile, it is told to give up.
+  let names ← match ← IO.wait granted.result? with
+    | some (.ok names) => pure names
+    | some (.error answer) => return answer
+    | none => return abandoned
   -- A machine that has gone since is still one of those that it was given, and so it does not begin without it.
   let machines ← s.gangs.atomically do
     let g ← get
@@ -291,9 +279,10 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
       results := results.push performed
     p.combine results
 
-/-- Has a worker run an encoded action, and waits for that, however long it takes for one to have room. Refused are a platform with
-properties that no worker ever had, an action under which machines went away too often of late (`impl.Strikes`), and one for several
-machines that are not there after the time to wait for them (`Nodes.State.look`). -/
+/-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do. Refused
+are a platform with properties that no worker ever had, or that has no worker now (`Pool.Steps.admit`), an action under which machines
+went away too often of late (`impl.Strikes`), and one for several machines that are not there (`Nodes.State.arrive`), or of which one
+goes while it waits (`Nodes.State.lose`). -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
   if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"

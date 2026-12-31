@@ -108,6 +108,9 @@ def noMachines : Execution.Performed :=
 def machineLost : Execution.Performed :=
   refused RPC_UNAVAILABLE "a machine of this action went away, or it did not get all of its machines"
 
+/-- What an action is told if its platform has no worker now: one may come, and nothing tells that from one that never will. -/
+def noWorkers : Execution.Performed := refused RPC_UNAVAILABLE "no worker is there for these platform properties"
+
 def fitsNowhere : Execution.Performed :=
   refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do"
 
@@ -176,7 +179,8 @@ def State.admit (s : State J W) (wanted : Platform.Wanted) :
   match s.named wanted.asked.request maxAskedNames with
   | .error e => .error (refused RPC_RESOURCE_EXHAUSTED e)
   | .ok (request, names) =>
-    if s.queue.lines.any (·.request == request) then .ok (request, names)
+    if s.queue.workers.isEmpty then .error noWorkers
+    else if s.queue.lines.any (·.request == request) then .ok (request, names)
     else if !s.queue.accepts request then .error fitsNowhere
     else if s.queue.lines.length ≥ maxDifferent then .error tooManyDifferent
     else .ok (request, names)
