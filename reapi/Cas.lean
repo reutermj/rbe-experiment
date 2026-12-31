@@ -11,7 +11,8 @@ public section
 
 -- FindMissingBlobsResponse: "A list of the blobs requested *not* present in the storage."
 -- A blob is present when `Read` finds it. The order, and how often a blob is listed, are open.
-bool prop_FindMissingBlobs_lists_the_missing(blob_map cas, FindMissingBlobsRequest request, Digest d) {
+bool prop_FindMissingBlobs_lists_the_missing(blob_map cas, FindMissingBlobsRequest request,
+    Digest d) {
   FindMissingBlobsResponse response = FindMissingBlobs<&cas>(request);
   bool requested = digests_contain(request.blob_digests, request.n_blob_digests, d);
   bool listed = digests_contain(response.missing_blob_digests, response.n_missing_blob_digests, d);
@@ -38,8 +39,8 @@ bool prop_Write_rejects_wrong_data(blob_map cas, const WriteRequest requests[], 
   return Write<&cas>(requests, n, &response) == RPC_INVALID_ARGUMENT;
 }
 
--- WriteRequest: "This **must** be set on the first `WriteRequest` of each `Write()` action. If it is
--- set on subsequent calls, it **must** match the value of the first request."
+-- WriteRequest: "This **must** be set on the first `WriteRequest` of each `Write()` action. If it
+-- is set on subsequent calls, it **must** match the value of the first request."
 -- And of `write_offset`: "this value **must** be set and **must** be equal to the sum of the first
 -- `write_offset` and the sizes of all `data` bundles sent previously on this stream."
 -- And of `finish_write`: "Sending any `WriteRequest`s subsequent to one in which `finish_write` is
@@ -57,13 +58,16 @@ bool prop_whole_uploads_follow_the_rules(const WriteRequest requests[], uint32_t
   return requests[i].finish_write == (i == n - 1);
 }
 
--- ByteStream.Write: "The service will not view the resource as `complete` until the client has sent a
--- `WriteRequest` with `finish_write` set to `true`."
--- So an upload that breaks the rules above, or stops early, fails, unless the blob is there already.
-bool prop_Write_rejects_uploads_that_are_not_whole(blob_map cas, const WriteRequest requests[], uint32_t n) {
+-- ByteStream.Write: "The service will not view the resource as `complete` until the client has sent
+-- a `WriteRequest` with `finish_write` set to `true`."
+-- So an upload that breaks the rules above, or stops early, fails, unless the blob is there
+-- already.
+bool prop_Write_rejects_uploads_that_are_not_whole(blob_map cas, const WriteRequest requests[],
+    uint32_t n) {
   if (write_is_whole(requests, n)) return true;
   blob b = {};
-  if (write_names_blob(requests, n) && read_whole<&cas>(requests[0].resource, &b) == RPC_OK) return true;
+  if (write_names_blob(requests, n)
+      && read_whole<&cas>(requests[0].resource, &b) == RPC_OK) return true;
 
   WriteResponse response = {};
   return Write<&cas>(requests, n, &response) == RPC_INVALID_ARGUMENT;
@@ -72,7 +76,8 @@ bool prop_Write_rejects_uploads_that_are_not_whole(blob_map cas, const WriteRequ
 -- RegisterChunkMapping: "In order to ensure data consistency of the CAS, the server MUST only add
 -- blobs to the CAS after verifying their digests."
 -- So a failed upload has no effect on any blob `x`.
-bool prop_failed_Write_changes_nothing(blob_map cas, const WriteRequest requests[], uint32_t n, Digest x) {
+bool prop_failed_Write_changes_nothing(blob_map cas, const WriteRequest requests[], uint32_t n,
+    Digest x) {
   blob before = {};
   rpc_code status_before = read_whole<&cas>(x, &before);
 
@@ -85,9 +90,10 @@ bool prop_failed_Write_changes_nothing(blob_map cas, const WriteRequest requests
 
 -- CacheCapabilities, `max_cas_blob_size_bytes`: "Servers SHOULD reject blob uploads over the
 -- `max_cas_blob_size_bytes` limit with response code `INVALID_ARGUMENT`"
--- We take that as a MUST, for the limit that `GetCapabilities` gives, where 0 is none. Unless the blob
--- is there already: see `prop_Write_of_a_present_blob_succeeds`.
-bool prop_Write_rejects_blobs_over_the_limit(blob_map cas, const WriteRequest requests[], uint32_t n) {
+-- We take that as a MUST, for the limit that `GetCapabilities` gives, where 0 is none. Unless the
+-- blob is there already: see `prop_Write_of_a_present_blob_succeeds`.
+bool prop_Write_rejects_blobs_over_the_limit(blob_map cas, const WriteRequest requests[],
+    uint32_t n) {
   if (!write_names_blob(requests, n)) return true;
   Digest d = requests[0].resource;
   int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
@@ -100,9 +106,9 @@ bool prop_Write_rejects_blobs_over_the_limit(blob_map cas, const WriteRequest re
 }
 
 -- WriteResponse: "The number of bytes that have been processed for the given resource."
--- A whole upload with the right digest, within the limit of `GetCapabilities`, succeeds, in however many
--- pieces, and can be read back. REAPI also lets a server refuse one when it is out of space; this model
--- never is.
+-- A whole upload with the right digest, within the limit of `GetCapabilities`, succeeds, in however
+-- many pieces, and can be read back. REAPI also lets a server refuse one when it is out of space;
+-- this model never is.
 bool prop_Write_can_be_read(blob_map cas, const WriteRequest requests[], uint32_t n) {
   if (!write_is_whole(requests, n)) return true;
   Digest d = requests[0].resource;
@@ -119,11 +125,12 @@ bool prop_Write_can_be_read(blob_map cas, const WriteRequest requests[], uint32_
   return read_whole<&cas>(d, &b) == RPC_OK && blob_equal(b, data);
 }
 
--- ContentAddressableStorage: "When attempting an upload, if another client has already completed the
--- upload [...], the request will terminate immediately without error, and with a response whose
+-- ContentAddressableStorage: "When attempting an upload, if another client has already completed
+-- the upload [...], the request will terminate immediately without error, and with a response whose
 -- `committed_size` is [...] the full size of the uploaded file if this is an uncompressed upload
 -- (regardless of how much data was transmitted by the client)."
-bool prop_Write_of_a_present_blob_succeeds(blob_map cas, const WriteRequest requests[], uint32_t n) {
+bool prop_Write_of_a_present_blob_succeeds(blob_map cas, const WriteRequest requests[],
+    uint32_t n) {
   if (!write_names_blob(requests, n)) return true;
   Digest d = requests[0].resource;
   blob b = {};
@@ -146,8 +153,8 @@ bool prop_Read_data_matches_the_digest(const cas_event events[], uint32_t n, Dig
   return digest_matches(d, b);
 }
 
--- A blob that can be read stays the same, whatever is uploaded, until it is evicted. REAPI leaves to
--- the server when that is.
+-- A blob that can be read stays the same, whatever is uploaded, until it is evicted. REAPI leaves
+-- to the server when that is.
 bool prop_blobs_are_kept(blob_map cas, Digest d, const cas_event later[], uint32_t n) {
   blob before = {};
   if (read_whole<&cas>(d, &before) != RPC_OK) return true;
@@ -216,7 +223,8 @@ bool witness_one_byte_makes_a_difference(void) {
   return !digest_equal(d, e) && !blob_equal(a, b);
 }
 
--- The pieces "a", "b" and "c" make one whole upload of "abc". As Bazel does, only the first is named.
+-- The pieces "a", "b" and "c" make one whole upload of "abc". As Bazel does, only the first is
+-- named.
 bool witness_uploads_in_pieces(void) {
   WriteRequest requests[3] = {};
   requests[0].has_resource = true;
@@ -280,8 +288,9 @@ bool prop_digests_contain_each_digest(const Digest digests[], uint32_t n, uint32
 }
 
 -- A history does all its events: `n + 1` of them do what `n` do and then the last one, to any `d`.
-bool prop_histories_apply_every_event(blob_map cas, const cas_event events[], uint32_t n, Digest d) {
-  if (n == 4294967295) return true; -- no room for one more
+bool prop_histories_apply_every_event(blob_map cas, const cas_event events[], uint32_t n,
+    Digest d) {
+  if (n == 0xffffffff) return true; -- no room for one more
   blob_map all = cas;
   cas_run<&all>(events, n + 1);
 
@@ -298,8 +307,8 @@ bool prop_histories_apply_every_event(blob_map cas, const cas_event events[], ui
   return read_whole<&all>(d, &got) == read_whole<&cas>(d, &want) && blob_equal(got, want);
 }
 
--- `write_is_whole` accepts every upload that follows the rules, and no other. One message is whole if
--- it is named, starts at 0 and finishes.
+-- `write_is_whole` accepts every upload that follows the rules, and no other. One message is whole
+-- if it is named, starts at 0 and finishes.
 bool prop_one_message_can_be_whole(cas_event upload) {
   WriteRequest first = upload.requests[0];
   bool whole = first.has_resource && first.write_offset == 0 && first.finish_write;
@@ -314,7 +323,7 @@ bool prop_no_messages_are_not_whole(cas_event upload) {
 -- And `n + 1` messages are if message `n` comes right after the ones before and finishes, and those
 -- would be whole had their last one, which did not finish, done so.
 bool prop_one_more_message_can_be_whole(cas_event upload, uint32_t n) {
-  if (n == 0 || n == 4294967295 || n >= upload.n_requests) return true;
+  if (n == 0 || n == 0xffffffff || n >= upload.n_requests) return true;
   bool whole = write_is_whole(upload.requests, n + 1);
 
   bool fits = upload.requests[n].finish_write && !upload.requests[n - 1].finish_write;
@@ -338,7 +347,7 @@ bool prop_blob_append_joins(blob a, blob b, uint64_t i) {
 bool prop_write_data_joins_the_pieces(const WriteRequest requests[], uint32_t n) {
   blob none = write_data(requests, 0);
   if (none.size != 0) return false;
-  if (n == 4294967295) return true; -- no room for one more
+  if (n == 0xffffffff) return true; -- no room for one more
   blob sent = write_data(requests, n);
   return blob_equal(write_data(requests, n + 1), blob_append(sent, requests[n].data));
 }

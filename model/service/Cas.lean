@@ -43,7 +43,8 @@ typedef lean struct {
   uint32_t n_missing_blob_digests;
 } FindMissingBlobsResponse;
 
-export FindMissingBlobsResponse FindMissingBlobs<const blob_map *cas>(FindMissingBlobsRequest request) {
+export FindMissingBlobsResponse FindMissingBlobs<const blob_map *cas>(
+    FindMissingBlobsRequest request) {
   FindMissingBlobsResponse response = {};
   response.missing_blob_digests = malloc(sizeof(Digest) * request.n_blob_digests);
   for (uint32_t i = 0; i < request.n_blob_digests; i += 1) {

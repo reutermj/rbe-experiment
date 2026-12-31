@@ -16,7 +16,8 @@ action_map ac_new(void) {
   return action_map_empty();
 }
 
--- Not a call a client can make. As with `cas_evict`, the server may do this to any result at any time.
+-- Not a call a client can make. As with `cas_evict`, the server may do this to any result at any
+-- time.
 export void ac_evict<action_map *ac>(Digest action_digest) {
   *ac = action_map_remove(*ac, action_digest);
 }
@@ -54,8 +55,9 @@ bool cas_has_result<const blob_map *cas>(ActionResult result) {
       && cas_has_all_trees<cas>(result.output_directories, result.n_output_directories);
 }
 
--- Left out of both requests: the instance name and the digest function, where decoding refuses all but
--- ours. And requests to put outputs into the message: a server may ignore them, and this one does.
+-- Left out of both requests: the instance name and the digest function, where decoding refuses all
+-- but ours. And requests to put outputs into the message: a server may ignore them, and this one
+-- does.
 typedef struct {
   Digest action_digest;
 } GetActionResultRequest;
@@ -65,7 +67,8 @@ typedef lean struct {
   ActionResult action_result;
 } UpdateActionResultRequest;
 
-export rpc_code GetActionResult<const action_map *ac, const blob_map *cas>(GetActionResultRequest request, ActionResult *result) {
+export rpc_code GetActionResult<const action_map *ac,
+    const blob_map *cas>(GetActionResultRequest request, ActionResult *result) {
   if (!action_map_has(*ac, request.action_digest)) return RPC_NOT_FOUND;
   ActionResult found = action_map_get(*ac, request.action_digest);
   if (!cas_has_result<cas>(found)) return RPC_NOT_FOUND;
@@ -74,7 +77,8 @@ export rpc_code GetActionResult<const action_map *ac, const blob_map *cas>(GetAc
 }
 
 -- Takes any result, complete or not: `GetActionResult` checks.
-export rpc_code UpdateActionResult<action_map *ac>(UpdateActionResultRequest request, ActionResult *result) {
+export rpc_code UpdateActionResult<action_map *ac>(UpdateActionResultRequest request,
+    ActionResult *result) {
   *ac = action_map_put(*ac, request.action_digest, request.action_result);
   *result = action_map_get(*ac, request.action_digest);
   return RPC_OK;

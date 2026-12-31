@@ -25,13 +25,15 @@ rpc_code cluster_Read(const blob_map shards[], ReadRequest request, ReadResponse
 }
 
 -- The first message names the blob, so the shard is known when the upload begins.
-rpc_code cluster_Write(blob_map shards[], const WriteRequest requests[], uint32_t n, WriteResponse *response) {
+rpc_code cluster_Write(blob_map shards[], const WriteRequest requests[], uint32_t n,
+    WriteResponse *response) {
   if (!write_names_blob(requests, n)) return RPC_INVALID_ARGUMENT;
   return Write<&shards[shard_of(requests[0].resource)]>(requests, n, response);
 }
 
 -- Asks the shard of each blob. One request per shard would do, which is not modelled yet.
-FindMissingBlobsResponse cluster_FindMissingBlobs(const blob_map shards[], FindMissingBlobsRequest request) {
+FindMissingBlobsResponse cluster_FindMissingBlobs(const blob_map shards[],
+    FindMissingBlobsRequest request) {
   FindMissingBlobsResponse response = {};
   response.missing_blob_digests = malloc(sizeof(Digest) * request.n_blob_digests);
   for (uint32_t i = 0; i < request.n_blob_digests; i += 1) {

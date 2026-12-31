@@ -39,7 +39,8 @@ https://github.com/googleapis/googleapis, and name the commits you read in the r
 - Is the quote word for word, and from the place it names?
 - Does your description from step 2 match it? Look for a wrong direction ("if" for "only if"), a
   case left out, and a status code checked where the data matters too.
-- Is it too strong? A SHOULD or MAY, or an error the API allows, must not be ruled out silently.
+- Is it in the right place, by `STYLE.md`? Would every correct REAPI server satisfy what is in `reapi/`?
+- Is it too strong? Describe a good server that breaks it. A SHOULD or MAY, or an error the API allows, must not be ruled out silently.
 
 ## 4. Try to cheat
 

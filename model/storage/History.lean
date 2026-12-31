@@ -3,8 +3,8 @@ module
 public import CStyle
 public import model.storage.Index
 
-/-! Histories of the index, one event after another. Properties take an arbitrary history, so they hold in
-every state the server can reach, and however it chooses when to start a group. -/
+/-! Histories of the index, one event after another. Properties take an arbitrary history, so they
+hold in every state the server can reach, and however it chooses when to start a group. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -33,8 +33,8 @@ void index_run<storage_index *ix>(const index_event events[], uint64_t n) {
   }
 }
 
--- Which of the first `n` events used `key` last, counted from 1, in an index that starts out empty. 0 if
--- none did.
+-- Which of the first `n` events used `key` last, counted from 1, in an index that starts out empty.
+-- 0 if none did.
 uint64_t index_last_use(uint64_t limit, const index_event events[], uint64_t n, index_key key) {
   storage_index ix = index_new(limit);
   uint64_t last = 0;

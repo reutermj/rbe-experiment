@@ -75,69 +75,15 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - Take what all threads share as a borrowed argument (`@&`), and do not put it into objects made for each
   call: counting references to one object from eight threads halved the rate of `FindMissingBlobs`.
 - Measure with small blobs, many of them and several connections too, not only with one large blob.
-- A proof that takes gigabytes or minutes is a mistake in the proof, usually Lean's kernel computing
-  with something large. Split it into lemmas about variables rather than give it more memory.
 
-## Properties
+## Specs and proofs
 
-A property is a C function named `prop_…` that returns `true` when a requirement holds. The build
-proves that it does for every argument. The proof cannot change that statement, so **the C is what
-has to be right**: a property that says too little passes just as well as a good one.
+[STYLE.md](STYLE.md) says where a requirement goes, how much to require, and how properties, models and
+proofs are written. Read it before adding or changing any. Two rules from it that must not be missed:
 
-- Quote the API text a property comes from above it, word for word, naming the RPC or message. The
-  text is `build/bazel/remote/execution/v2/remote_execution.proto` in
-  [bazelbuild/remote-apis](https://github.com/bazelbuild/remote-apis). Then say in a sentence what
-  the property adds to the quote, if anything.
-- One requirement per property.
-- An early `return true` is a case the property says nothing about. Show that real cases get past
-  each one, with a `witness_…` function (a concrete case the build runs), or with a property
-  without that early return.
-- A helper that properties rely on, such as `digest_matches`, needs a property of its own that says
-  what it does. Otherwise a broken helper passes along with every property that calls it.
-- Together, the properties of a function have to leave only one, and `#pins` proves that they do. Every
-  function a property calls is pinned, or is an exception to `#check_pins` in `checks/Checks.lean`.
-  Do not add an exception to get a build through: a proof of `#pins` that gets stuck may have found a
-  gap. Where the API leaves a choice, use `upto`; what a caller has to see to goes in `when`.
-  - Say when input is accepted, and not only what follows when it is.
-  - Make every argument an input: a position other than 0, a variable or buffer that held something.
-  - Say what stays unchanged, on refusal and outside the bytes written.
-  - Write numbers the spec gives, such as limits, into the property. A constant of the model's is
-    wrong in both places at once.
-- When a bad implementation gets past the properties, close the gap and not the example: a witness
-  with 3 messages does not cover 4. Prefer a property for every input, by induction if need be.
-- Use an arbitrary history of events where a requirement holds only of states a store can reach.
-- Where the API leaves a choice to the server, make the choice an input. Do not require what the
-  API only allows.
-- Properties, models and the helpers they call are C. A Lean definition among them needs a reason,
-  a comment saying what it means, and the same review as a property.
-
-### Surprises
-
-Whatever goes wrong with a real client, or turns out different than we thought, ends up in the spec, and
-not in a fix and a test alone. Decide where it belongs:
-
-- REAPI says it, and no property did: a property in `reapi/`.
-- Only the client's code says it: a property in `clients/`, citing that code.
-- The model cannot express it yet, such as how long blobs are kept: write the requirement down in the
-  module it will belong to, as `Not modelled yet`, with its source.
-- No proof can see it, such as a copy that costs time and changes no answer: a test, whose comment says
-  why it is only a test. Show that the test fails without the fix.
-
-Changing a property, or a model or helper a property uses, needs a review with the
-`review-properties` skill before the change is done. That includes a change made to get a proof
-through: never weaken a property for that. If a property turns out to be false, stop and say so.
-
-## Proofs
-
-- Prove properties with `#property`, witnesses with `#witness`, and that properties say enough with
-  `#pins`, in a `Proofs.lean`.
-- No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
-- Add every new module under `reapi/`, `clients/`, `protobuf/`, `model/` and `asm/`, except tests, and those of `impl/`
-  that are proved, to `checks/Checks.lean`, both to the imports and
-  to `#check_api`. Nothing checks yet that none is missing.
-- Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand
-  where the hash does not matter.
-- Assembly and other fast code has to be proved equal to its spec. Tests do not replace the proof.
+- Changing a property, or a model or helper a property uses, needs a review with the
+  `review-properties` skill before the change is done.
+- Never weaken a property to get a proof through. If one turns out to be false, stop and say so.
 
 ## Building
 

@@ -235,14 +235,14 @@ theorem cluster_step_hold {shards : Array blob_map} {one : blob_map} (e : cas_ev
     generalize (cluster_run (CStyle.arrayInit (CStyle.CIndex.toNat NUM_SHARDS)
       (#[] : Array blob_map)) events n).2 = shards at h2
     by_cases hw : ((CArray.getU events (UInt32.toUSize n)).kind == CAS_WRITE) = true
-    · rw [if_pos hw] at h2
+    · rw [ite_eq_left hw] at h2
       simp only [hw]
       simp [hn, cluster_Read_eq _ _ h1, cluster_Read_eq _ _ h2, blob_equal_self]
-    · rw [if_neg hw] at h2
+    · rw [ite_eq_right hw] at h2
       by_cases he : ((CArray.getU events (UInt32.toUSize n)).kind == CAS_EVICT) = true
-      · rw [if_pos he] at h2
+      · rw [ite_eq_left he] at h2
         simp only [hw, he]
         simp [hn, cluster_Read_eq _ _ h1, cluster_Read_eq _ _ h2, blob_equal_self]
-      · rw [if_neg he] at h2
+      · rw [ite_eq_right he] at h2
         simp only [hw, he]
         simp [hn, cluster_Read_eq _ _ h1, cluster_Read_eq _ _ h2, blob_equal_self]

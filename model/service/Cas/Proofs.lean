@@ -218,7 +218,7 @@ theorem blob_drop_spec' (b : blob) (o : uint64_t) :
       rw [bytes_get_modify _ _ _ _ hj']
       rcases lt_succ_u64 hi hj with h | h
       · have := UInt64.lt_iff_toNat_lt.mp h
-        rw [if_neg (by simp; omega)]
+        rw [ite_eq_right (by simp; omega)]
         exact hget j h
       · subst h
         simp
@@ -580,7 +580,7 @@ theorem blob_append_spec' (a b : blob) : (blob_append a b).size = a.size + b.siz
       rw [bytes_get_modify _ _ _ _ hj']
       rcases lt_succ_u64 hi hj with h | h
       · have := UInt64.lt_iff_toNat_lt.mp h
-        rw [if_neg (by simp; omega)]
+        rw [ite_eq_right (by simp; omega)]
         exact hget j h
       · subst h
         simp
@@ -1015,7 +1015,7 @@ theorem cas_step_stored (cas : blob_map) (e : cas_event) (d : Digest) (b : blob)
   split
   · rcases Write_store cas e.requests e.n_requests default with hw | ⟨b', hn, hw⟩ <;> rw [hw]
     · exact hs
-    · rw [stored_put _ _ _ _ hn, if_neg (by rintro rfl; simp [hn] at hs), hs]
+    · rw [stored_put _ _ _ _ hn, ite_eq_right (by rintro rfl; simp [hn] at hs), hs]
   · split
     · rename_i hk
       have hne : d ≠ e.evicted := fun h' => h (by simpa using hk) h'.symm

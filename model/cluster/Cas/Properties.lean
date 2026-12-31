@@ -13,7 +13,8 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-bool prop_cluster_Read_looks_like_one_store(const cas_event events[], uint32_t n, ReadRequest request) {
+bool prop_cluster_Read_looks_like_one_store(const cas_event events[], uint32_t n,
+    ReadRequest request) {
   blob_map one = cas_new();
   blob_map shards[NUM_SHARDS] = {};
   cas_run<&one>(events, n);
@@ -34,7 +35,8 @@ bool prop_cluster_Write_looks_like_one_store(const cas_event events[], uint32_t 
 
   WriteResponse got = {};
   WriteResponse want = {};
-  if (cluster_Write(shards, requests, n_requests, &got) != Write<&one>(requests, n_requests, &want)) {
+  if (cluster_Write(shards, requests, n_requests, &got)
+      != Write<&one>(requests, n_requests, &want)) {
     return false;
   }
   return got.committed_size == want.committed_size;
@@ -57,7 +59,7 @@ bool prop_cluster_FindMissingBlobs_looks_like_one_store(const cas_event events[]
 -- Without this, a `cluster_run` that ignored events, or did them some other way, would leave the
 -- properties above saying little. `n + 1` events do what `n` do and then the last one, to any `d`.
 bool prop_cluster_histories_apply_every_event(const cas_event events[], uint32_t n, Digest d) {
-  if (n == 4294967295) return true; -- no room for one more
+  if (n == 0xffffffff) return true; -- no room for one more
   blob_map all[NUM_SHARDS] = {};
   cluster_run(all, events, n + 1);
 

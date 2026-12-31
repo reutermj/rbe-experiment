@@ -65,9 +65,9 @@ theorem varint_step (hi : i < 10)
   rw [hk', show (i = 9) = (k = 0) from propext h9.symm]
   refine ⟨fun h => by simp [ht, h], fun h h1 => by simp [ht, h, h1], fun h h1 h2 => ?_,
     fun h h1 h2 => ⟨by omega, ?_⟩⟩
-  · rw [ht, if_neg h, if_neg h1, if_pos h2]
+  · rw [ht, ite_eq_right h, ite_eq_right h1, ite_eq_left h2]
     simp [varint_more, Nat.mod_eq_of_lt h2, Nat.mul_comm]
-  · rw [ht, if_neg h, if_neg h1, if_neg h2, Option.map_map]
+  · rw [ht, ite_eq_right h, ite_eq_right h1, ite_eq_right h2, Option.map_map]
     congr 1
     funext r
     simp only [Function.comp, varint_more, Nat.pow_succ, Nat.mul_add, Prod.mk.injEq, and_true]
@@ -229,7 +229,7 @@ theorem varint_at_bytes {byte : Nat → UInt8} {n : Nat} : ∀ k v p, v < 2 * 12
   | zero =>
     intro v p hv hb hn
     have h128 : v < 128 := by omega
-    rw [varint_bytes, if_pos h128] at hb hn ⊢
+    rw [varint_bytes, ite_eq_left h128] at hb hn ⊢
     have h0 := (bytes_at_cons.mp hb).1
     simp at hn
     have h1 : (UInt8.ofNat v).toNat = v := by simp; omega
@@ -238,19 +238,19 @@ theorem varint_at_bytes {byte : Nat → UInt8} {n : Nat} : ∀ k v p, v < 2 * 12
   | succ k ih =>
     intro v p hv hb hn
     by_cases h128 : v < 128
-    · rw [varint_bytes, if_pos h128] at hb hn ⊢
+    · rw [varint_bytes, ite_eq_left h128] at hb hn ⊢
       have h0 := (bytes_at_cons.mp hb).1
       simp at hn
       have h1 : (UInt8.ofNat v).toNat = v := by simp; omega
       simp [varint_at, h0, h1, h128, show ¬n ≤ p by omega]
-    · rw [varint_bytes, if_neg h128] at hb hn ⊢
+    · rw [varint_bytes, ite_eq_right h128] at hb hn ⊢
       obtain ⟨h0, hb⟩ := bytes_at_cons.mp hb
       simp only [List.length_cons] at hn
       have h1 : (UInt8.ofNat (v % 128 + 128)).toNat = v % 128 + 128 := by simp; omega
       have hv' : v / 128 < 2 * 128 ^ k := by
         rw [Nat.pow_succ] at hv
         omega
-      rw [varint_at, h0, h1, if_neg (by omega), if_neg (by simp), if_neg (by omega),
+      rw [varint_at, h0, h1, ite_eq_right (by omega), ite_eq_right (by simp), ite_eq_right (by omega),
         ih _ _ hv' hb (by omega)]
       simp
       omega
@@ -261,7 +261,7 @@ theorem varint_bytes_length : ∀ k v, v < 2 * 128 ^ k →
   induction k with
   | zero =>
     intro v hv
-    rw [varint_bytes, if_pos (by omega)]
+    rw [varint_bytes, ite_eq_left (by omega)]
     simp
   | succ k ih =>
     intro v hv
@@ -281,7 +281,7 @@ theorem shift_7 (v : UInt64) : (v >>> 7).toNat = v.toNat / 128 := by
 
 theorem varint_bytes_more {v : UInt64} (h : 128 ≤ v.toNat) :
     varint_bytes v.toNat = .ofNat (v.toNat % 128 + 128) :: varint_bytes (v >>> 7).toNat := by
-  rw [varint_bytes, if_neg (by omega), shift_7]
+  rw [varint_bytes, ite_eq_right (by omega), shift_7]
 
 theorem varint_size_eq (value : UInt64) :
     (varint_size value).toNat = (varint_bytes value.toNat).length := by
@@ -315,7 +315,7 @@ theorem varint_size_eq (value : UInt64) :
     simp +zetaDelta only [ge_iff_le, decide_eq_true_eq, UInt64.le_iff_toNat_le] at hv
     have hv : ¬128 ≤ s.1.toNat := hv
     have := hinv.2
-    rw [varint_bytes, if_pos (by omega)] at this
+    rw [varint_bytes, ite_eq_left (by omega)] at this
     simpa using this
   case vc4 => simp [Nat.add_comm]
 
@@ -335,12 +335,12 @@ theorem written_snoc {out out' : ByteArray} {p : Nat} {l : List UInt8} (b : UInt
   · simp only [List.length_append, List.length_singleton] at hk
     rw [bytes_get_modify _ _ _ _ (by omega)]
     by_cases h : k < l.length
-    · rw [if_neg (by omega), hb k h, List.getElem_append_left h]
+    · rw [ite_eq_right (by omega), hb k h, List.getElem_append_left h]
     · have : k = l.length := by omega
       subst this
       simp
   · simp only [List.length_append, List.length_singleton] at hout
-    rw [bytes_get_modify _ _ _ _ (by omega), if_neg (by omega), ho j hj (by omega)]
+    rw [bytes_get_modify _ _ _ _ (by omega), ite_eq_right (by omega), ho j hj (by omega)]
 
 theorem varint_byte (v : UInt64) : ∃ x : Fin 128, x.val = v.toNat % 128 ∧
     v &&& 127 = UInt64.ofNat x.val := by
@@ -400,7 +400,7 @@ theorem varint_encode_spec (out : ByteArray) (pos value : UInt64)
     simp +zetaDelta only [ge_iff_le, decide_eq_true_eq, UInt64.le_iff_toNat_le] at hv
     have hv : ¬128 ≤ s.2.2.toNat := hv
     obtain ⟨-, l, hl, hp, hw⟩ := hinv
-    rw [varint_bytes.eq_def s.2.2.toNat, if_pos (by omega)] at hl
+    rw [varint_bytes.eq_def s.2.2.toNat, ite_eq_left (by omega)] at hl
     exact ⟨Nat.lt_of_not_le hv, l, hl, hp, hw⟩
   case vc4 => exact ⟨[], rfl, rfl, written_nil _ _⟩
   case vc5 =>
@@ -422,13 +422,13 @@ theorem varint_bytes_short (v : Nat) : (varint_bytes v).length = 1 ∨
   induction v using Nat.strongRecOn with
   | _ v ih =>
     by_cases h : v < 128
-    · rw [varint_bytes, if_pos h]
+    · rw [varint_bytes, ite_eq_left h]
       exact .inl rfl
     · refine .inr ?_
       have hpos : 0 < (varint_bytes (v / 128)).length := by
         rw [varint_bytes]
         split <;> simp
-      rw [varint_bytes, if_neg h, List.length_cons, Nat.add_sub_cancel]
+      rw [varint_bytes, ite_eq_right h, List.length_cons, Nat.add_sub_cancel]
       rcases ih (v / 128) (by omega) with h1 | h1
       · rw [h1]
         omega
@@ -522,7 +522,7 @@ theorem varint_at_accepts {byte : Nat → UInt8} {n : Nat} : ∀ k p i, i < k �
   | zero => intro p i hi; omega
   | succ k ih =>
     intro p i hi hn hb h1
-    rw [varint_at, if_neg (by omega)]
+    rw [varint_at, ite_eq_right (by omega)]
     split
     · rename_i h
       have : i = 0 := by omega

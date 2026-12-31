@@ -51,8 +51,10 @@ bazel_client bazel_client_of(uint32_t major) {
 -- ClientApiVersion.java, `highestSupportedVersion`: the highest version both sides speak. False if
 -- there is none.
 bool bazel_common_version(bazel_client client, ServerCapabilities server, SemVer *version) {
-  SemVer low = semver_at_least(client.low, server.low_api_version) ? client.low : server.low_api_version;
-  SemVer high = semver_at_least(client.high, server.high_api_version) ? server.high_api_version : client.high;
+  SemVer low = semver_at_least(client.low, server.low_api_version)
+      ? client.low : server.low_api_version;
+  SemVer high = semver_at_least(client.high, server.high_api_version)
+      ? server.high_api_version : client.high;
   if (!semver_at_least(high, low)) return false;
   *version = high;
   return true;
@@ -67,8 +69,8 @@ bool prop_bazel_shares_a_version(uint32_t major) {
   return bazel_common_version(bazel_client_of(major), GetCapabilities(), &version);
 }
 
--- ApiVersion.java, `twoPointOne`: "The version of the Remote Execution API that starts supporting the
--- Command.output_paths and ActionResult.output_symlinks fields."
+-- ApiVersion.java, `twoPointOne`: "The version of the Remote Execution API that starts supporting
+-- the Command.output_paths and ActionResult.output_symlinks fields."
 -- With an older version, Bazel names an action's outputs in fields that REAPI has deprecated. The
 -- action then has another digest, so that nothing cached under the usual one is found.
 bool prop_bazel_uses_output_paths(uint32_t major) {
@@ -79,8 +81,8 @@ bool prop_bazel_uses_output_paths(uint32_t major) {
   return semver_at_least(version, client.output_paths);
 }
 
--- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "Cannot use hash function %s with
--- remote cache."
+-- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "Cannot use hash function %s
+-- with remote cache."
 -- The hash function is SHA256 unless `--digest_function` says otherwise.
 bool prop_bazel_finds_its_digest_function(void) {
   CacheCapabilities cache = GetCapabilities().cache_capabilities;
@@ -90,23 +92,23 @@ bool prop_bazel_finds_its_digest_function(void) {
   return false;
 }
 
--- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "--remote_upload_local_results is
--- set, but the remote cache does not support uploading action results"
+-- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "--remote_upload_local_results
+-- is set, but the remote cache does not support uploading action results"
 -- It is set unless the user turns it off, so every build would warn, and leave the cache empty.
 bool prop_bazel_may_upload_results(void) {
   return GetCapabilities().cache_capabilities.update_enabled;
 }
 
--- UploadManifest.java, `checkAbsoluteSymlinkAllowed`: "Spawn output %s is an absolute symbolic link to
--- %s, which is not allowed by the remote cache"
+-- UploadManifest.java, `checkAbsoluteSymlinkAllowed`: "Spawn output %s is an absolute symbolic link
+-- to %s, which is not allowed by the remote cache"
 -- Unless the strategy is `ALLOWED`, that fails the upload of a result with such a link that leads
 -- nowhere. Bazel uploads what the others lead to in their place.
 bool prop_bazel_may_upload_absolute_symlinks(void) {
   return GetCapabilities().cache_capabilities.symlink_absolute_path_strategy == 2;
 }
 
--- Bazel does not read `max_cas_blob_size_bytes`: it tries to upload larger blobs, and warns when that
--- fails. The size is our choice: blobs of up to 1 GiB have to work.
+-- Bazel does not read `max_cas_blob_size_bytes`: it tries to upload larger blobs, and warns when
+-- that fails. The size is our choice: blobs of up to 1 GiB have to work.
 bool prop_bazel_may_upload_large_blobs(void) {
   int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
   return limit == 0 || limit >= 1073741824;
@@ -119,15 +121,19 @@ bool bazel_both_speak(bazel_client client, ServerCapabilities server, SemVer v) 
 }
 
 -- That takes each end of both ranges.
-bool prop_bazel_both_speak_checks_every_end(bazel_client client, ServerCapabilities server, SemVer v) {
+bool prop_bazel_both_speak_checks_every_end(bazel_client client, ServerCapabilities server,
+    SemVer v) {
   bool bazel = semver_at_least(v, client.low) && semver_at_least(client.high, v);
-  bool ours = semver_at_least(v, server.low_api_version) && semver_at_least(server.high_api_version, v);
+  bool ours = semver_at_least(v, server.low_api_version)
+      && semver_at_least(server.high_api_version, v);
   return bazel_both_speak(client, server, v) == (bazel && ours);
 }
 
--- `bazel_common_version` finds a version that both speak, and none that both speak, any `v`, is higher.
+-- `bazel_common_version` finds a version that both speak, and none that both speak, any `v`, is
+-- higher.
 -- It fails only if there is none.
-bool prop_bazel_common_version_is_the_highest(bazel_client client, ServerCapabilities server, SemVer v) {
+bool prop_bazel_common_version_is_the_highest(bazel_client client, ServerCapabilities server,
+    SemVer v) {
   bool spoken = bazel_both_speak(client, server, v);
   SemVer version = {};
   if (!bazel_common_version(client, server, &version)) return !spoken;
@@ -135,8 +141,8 @@ bool prop_bazel_common_version_is_the_highest(bazel_client client, ServerCapabil
   return !spoken || semver_at_least(version, v);
 }
 
--- Bazel 9 and a server for 2.5 to 3.0 agree on 2.11, and with one for 2.5 to 2.7 on 2.7. It has nothing
--- in common with one from 2.12 on, or up to 1.9.
+-- Bazel 9 and a server for 2.5 to 3.0 agree on 2.11, and with one for 2.5 to 2.7 on 2.7. It has
+-- nothing in common with one from 2.12 on, or up to 1.9.
 bool witness_bazel_agrees_on_a_version_or_not(void) {
   ServerCapabilities server = {};
   server.low_api_version.major = 2;

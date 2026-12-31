@@ -106,7 +106,7 @@ in `e2e/BUILD.bazel`. Releases come with a checksum:
     https://releases.bazel.build/10.0.0/rolling/10.0.0-pre.20261006.3/bazel-10.0.0-pre.20261006.3-linux-x86_64.sha256
 
 Run `./bazel test //e2e:all`, with every version, and then `./bazel test //...`. Everything that goes
-wrong, or that surprises, becomes a property, as `AGENTS.md` says under "Surprises".
+wrong, or that surprises, becomes a property, as `STYLE.md` says under "Where a requirement goes".
 
 This repository's own Bazel, in `.bazelversion`, is a separate choice. Leave it, unless asked. `MODULE.bazel`
 says which test follows it.

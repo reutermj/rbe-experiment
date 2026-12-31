@@ -3,8 +3,8 @@ module
 public import CStyle
 public import model.service.Digest
 
-/-! REAPI's `ActionResult`, and the two parts of the action cache's model that are not C: a map, as in
-`model.service.BlobMap`, and `tree_of`. -/
+/-! REAPI's `ActionResult`, and the two parts of the action cache's model that are not C: a map, as
+in `model.service.BlobMap`, and `tree_of`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -13,8 +13,8 @@ public section
 -- The digests in it that name blobs, and everything else in it as `rest`, encoded: paths, the exit
 -- code, symlinks, and output put into the message itself. The server only returns that.
 --
--- `rest` may name one more blob, the `root_directory_digest` of an output directory, which the server does
--- not check. Bazel neither sets nor reads it.
+-- `rest` may name one more blob, the `root_directory_digest` of an output directory, which the
+-- server does not check. Bazel neither sets nor reads it.
 typedef lean struct {
   Digest output_files[];       -- the `digest` of each
   uint32_t n_output_files;
@@ -35,8 +35,8 @@ typedef lean struct {
   uint32_t n_files;
 } tree_files;
 
-/-- What the blob says as an encoded `Tree`. Decoding trees is not modelled yet, so this is a function
-nothing is known of: what is proved holds whichever function it is. -/
+/-- What the blob says as an encoded `Tree`. Decoding trees is not modelled yet, so this is a
+function nothing is known of: what is proved holds whichever function it is. -/
 opaque tree_of (b : blob) : tree_files
 
 /-- A map from the digests of actions to their results. -/

@@ -81,7 +81,8 @@ blob write_data(const WriteRequest requests[], uint32_t n) {
 }
 
 -- `requests` are the `n` messages the client streamed.
-export rpc_code Write<blob_map *cas>(const WriteRequest requests[], uint32_t n, WriteResponse *response) {
+export rpc_code Write<blob_map *cas>(const WriteRequest requests[], uint32_t n,
+    WriteResponse *response) {
   if (!write_names_blob(requests, n)) return RPC_INVALID_ARGUMENT;
   Digest d = requests[0].resource;
   if (cas_has<cas>(d)) {
