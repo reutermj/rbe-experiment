@@ -3,7 +3,7 @@ module
 public import Init
 
 /-! SHA-256's compression of blocks, on 32-bit words. `impl.Sha256.Proofs` proves that it is what
-cslib-frontier's spec does. -/
+the model's `sha256` does. -/
 
 @[expose] public section
 

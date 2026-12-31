@@ -549,7 +549,7 @@ def Least (es : List index_entry) (room : UInt64) (g : Nat) : Prop :=
     ¬ sizes (es.filter fun e => decide (g' ≤ e.group.toNat)) ≤ room
 
 theorem Room.start (ix : storage_index) (hw : ix.Wf) : Room ix ix 0 :=
-  ⟨by simp, hw, rfl, rfl⟩
+  ⟨by simpa using (List.filter_eq_self.2 fun _ _ => rfl).symm, hw, rfl, rfl⟩
 
 theorem Room.step {ix now g} (h : Room ix now g) (hg : ∀ e ∈ ix.ents, e.group ≤ ix.newest)
     (hne : now.ents ≠ []) {room : UInt64} (hl : Least ix.ents room g) (hc : ¬ sizes now.ents ≤ room) :

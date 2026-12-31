@@ -135,7 +135,7 @@ theorem next_total {limit : UInt64} {k last start} {ix : storage_index} (h : Hel
         simp [storage_index.ents, getElem!_pos ix.entries k hs]
       have hne : ix.entries[i.toNat]!.key ≠ ix.entries[j.toNat]!.key := by
         rw [← at' _ (by omega), ← at' _ h2]
-        exact fun he => absurd ((List.Nodup.getElem_inj_iff h.keys).mp he) (by omega)
+        exact fun he => absurd (h.keys.getElem_inj.mp he) (by omega)
       simp [hne, index_key_equal_eq]
     · simp [UInt64.not_lt.mp hj]
   · simp [UInt64.not_lt.mp hi]
@@ -403,7 +403,9 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
       have h1 : index_has (index_use ix event.key).2 other = index_has ix other := by
         refine has_congr h.wf u3 other ?_
         rw [u2]
-        simp [used_key]
+        refine ⟨fun ⟨_, hm, hk⟩ => ?_, fun ⟨a, ha, hk⟩ => ⟨_, List.mem_map_of_mem ha, (used_key ..).trans hk⟩⟩
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hm
+        exact ⟨a, ha, (used_key ..).symm.trans hk⟩
       rw [he, index_bytes_eq _ u3, index_bytes_eq _ h.wf, index_size_eq _ _ u3 hd, index_size_eq _ _ h.wf h.keys,
         h1, u2, look_used, sizes_used, u1]
       simp [hk, hu]

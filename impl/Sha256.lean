@@ -4,7 +4,7 @@ public import model.service.Sha256
 public import asm.Sha256.Call
 
 /-! SHA-256 on 32-bit words, taking the message in pieces. `impl.Sha256.Proofs` proves that it is
-`sha256`, cslib-frontier's spec. -/
+the model's `sha256`. -/
 
 @[expose] public section
 

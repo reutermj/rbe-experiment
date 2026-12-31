@@ -831,7 +831,7 @@ theorem use_same {limit k start : Nat} {last : index_key → Nat} {w : World n} 
     split
     · exact ⟨rfl, .inl rfl⟩
     · exact ⟨rfl, .inr rfl⟩
-  refine Same.next ⟨u.home, ⟨?_, ?_, ?_, ?_⟩, ?_, (Nat.le_of_eq hb).trans h.within, by rw [h5]; exact h.limit, rfl, ?_⟩ ?_ ?_
+  refine Same.next ⟨u.home, ⟨?_, ?_, ?_, ?_⟩, ?_, Nat.le_trans (Nat.le_of_eq hb) h.within, by rw [h5]; exact h.limit, rfl, ?_⟩ ?_ ?_
   · exact (u.bytes.trans h.ledger.bytes).trans hb.symm
   · intro x hx
     obtain ⟨y, hy, -, hg⟩ := hmem x hx
@@ -1023,6 +1023,13 @@ theorem one_more {place : Digest → Fin n} {limit : UInt64} {events : Array ind
   | put key data =>
     exact step _ (by rw [index_apply_eq]; rfl) (show INDEX_PUT ≠ _ by decide) (put_same h hd hk key data hs).2
 
+theorem snoc_induction {α : Type} {motive : List α → Prop} (nil : motive [])
+    (append_singleton : ∀ (as : List α) (a : α), motive as → motive (as ++ [a])) (as : List α) : motive as := by
+  rw [← List.reverse_reverse as]
+  induction as.reverse with
+  | nil => exact nil
+  | cons a as ih => rw [List.reverse_cons]; exact append_singleton _ a ih
+
 /-- Whatever calls come one after another, the storage has just what the model's index has, after each of
 them: there is one history, with groups started in between, and after `k` calls the index is `upTo k`
 events into it. -/
@@ -1033,7 +1040,7 @@ theorem runs_throughout (place : Digest → Fin n) (limit : UInt64) (ops : List 
         (events.toList.take (upTo k)).filter (fun e => e.kind != INDEX_START_GROUP) = (ops.take k).map Op.event ∧
         Same place limit.toNat ((ops.take k).foldl (Op.run place limit.toNat) {})
           (index_after (index_new limit) events (upTo k)) := by
-  induction ops using List.reverseRec with
+  induction ops using snoc_induction with
   | nil =>
     refine ⟨#[], fun _ => 0, rfl, Nat.le_refl _, fun k _ => ⟨Nat.le_refl _, by simp, ?_⟩⟩
     have h0 : ({} : World n).items = [] := by
@@ -1056,7 +1063,7 @@ theorem runs_throughout (place : Digest → Fin n) (limit : UInt64) (ops : List 
     rw [List.take_length, h1] at h4 h5
     obtain ⟨more, m1, m2, m3⟩ := one_more op (hs op (by simp)) (by omega) h5
     refine ⟨events ++ more, fun k => if k ≤ ops.length then upTo k else (events ++ more).size, ?_, ?_, fun k hk => ?_⟩
-    · simp
+    · simp; exact fun h => absurd h (by omega)
     · simp; omega
     · by_cases hk' : k ≤ ops.length
       · obtain ⟨a, b, c⟩ := h3 k hk'

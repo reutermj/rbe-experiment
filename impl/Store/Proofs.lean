@@ -176,7 +176,7 @@ theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : 
   -- What the loop has listed after `k` digests.
   let missing (k : Nat) : List Digest := (ds.toList.take k).filter (!has ·)
   have hlen (k : Nat) : (missing k).length ≤ k :=
-    Nat.le_trans (List.length_filter_le _ _) (by simp)
+    Nat.le_trans (List.length_filter_le _ _) (List.length_take_le _ _)
   have hall : (ds.filter (!has ·)).toList = missing ds.size := by
     simp only [missing, Array.toList_filter]
     rw [List.take_of_length_le (by simp)]

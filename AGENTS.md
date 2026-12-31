@@ -30,8 +30,10 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   see it, and `model/service/` lets a server evict anything.
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server: the CAS in
   shards, which the server does not have yet, and `Execute` on workers, which it has.
-- SHA-256 is [cslib-frontier](https://github.com/cslib-community/cslib-frontier)'s spec of it.
-  `model/service/Sha256.lean` only converts to and from the C types.
+- `model/service/Sha256/Spec.lean`: SHA-256, copied from
+  [cslib-frontier](https://github.com/cslib-community/cslib-frontier) so that nothing else has to load
+  Mathlib, which cslib-frontier uses. `Sha256/Standard.lean` proves the copy equal to the original, and
+  only `checks/` imports it. `model/service/Sha256.lean` converts to and from the C types.
 - `Proofs.lean` files, anywhere: proofs. No other file holds one, except that `impl/Claims.lean` refers to
   them.
 - `checks/Checks.lean`: runs `#check_api`.
@@ -107,8 +109,10 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
   `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
 - After changing a package's version, run `lake update` and `./bazel run @lake_lock//:lock`. Lean,
   rules_lean, cstyle-lean and cslib-frontier have to agree on the Lean version.
-- For the editor, download the built Mathlib modules cslib-frontier needs, about 950 of them, which
-  otherwise compile for a while, then build the rest:
+- Import nothing of Mathlib or cslib-frontier outside `model/service/Sha256/Standard.lean`: it is about
+  950 modules, which every file above would load and the server would link.
+- For the editor, download the built Mathlib modules that file needs, which otherwise compile for a
+  while, then build the rest:
 
   ```sh
   lake exe cache get Mathlib.Algebra.BigOperators.Fin Mathlib.Tactic.Ring \

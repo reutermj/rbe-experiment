@@ -2,7 +2,7 @@ module
 
 public import CStyle
 public import model.service.Cas.History
-public import model.service.Sha256.Proofs
+public import model.service.Sha256
 public import model.Proofs
 import Std.Tactic.Do
 
@@ -149,8 +149,8 @@ theorem blob_equal_spec (a b : blob) : blob_equal a b = true →
   case vc7 => exact ⟨trivial, fun j hj => absurd hj (by simp)⟩
   case vc8 =>
     rename_i hx hinv
-    rcases hinv with h1 | ⟨h1, -⟩ <;> rw [h1] at hx <;> simp at hx
-    simp [← hx]
+    rcases hinv with h1 | ⟨h1, -⟩ <;> rw [h1] at hx <;> cases hx
+    simp
   case vc9 =>
     rename_i hs _ hx hinv
     rcases hinv with h1 | ⟨-, h2⟩
@@ -808,7 +808,7 @@ theorem write_is_whole_more (rs : Array WriteRequest) (n : uint32_t) (h0 : n ≠
     by_cases hl : i = n - 1
     · subst hl
       simp [hn1]
-      tauto
+      exact ⟨fun ⟨a, b, c⟩ => ⟨c, a, b, rfl⟩, fun ⟨c, a, b, _⟩ => ⟨a, b, c⟩⟩
     · have : ¬n.toNat - 1 = i.toNat := fun h => hl (UInt32.toNat_inj.mp (by rw [hn1, h]))
       have hb : (i == n - 1) = false := by simpa using hl
       simp [this, hl, hb]
@@ -817,7 +817,7 @@ theorem write_is_whole_more (rs : Array WriteRequest) (n : uint32_t) (h0 : n ≠
         (rs[n.toNat]!.has_resource = true → rs[n.toNat]!.resource = rs[0]!.resource)) := by
     simp only [message_ok, getU_u32, hback, CArray.get_array]
     simp
-    tauto
+    grind
   have hlast : n - 1 < n := UInt32.lt_iff_toNat_lt.mpr (by omega)
   constructor
   · rintro ⟨h1, h2⟩

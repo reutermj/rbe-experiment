@@ -11,7 +11,7 @@ public section
 
 namespace Sha256
 
-open Cslib.Crypto Cslib.Crypto.SHA2.Internal
+open Sha2
 
 theorem and_mask (n : Nat) : n &&& 0xffffffff = n % 2 ^ 32 :=
   Nat.and_two_pow_sub_one_eq_mod n 32
@@ -323,8 +323,8 @@ theorem toByte_eq (n : Nat) : toByte n = n.toUInt8.toFin := by
   simp [toByte, Nat.and_two_pow_sub_one_eq_mod n 8]
 
 theorem pad_eq (l : List UInt8) :
-    Cslib.Crypto.SHA2.sha256Pad (fins l) = fins (l ++ (padding l.length).data.toList) := by
-  simp only [Cslib.Crypto.SHA2.sha256Pad, padding, fins, natBytesBE, natBytesBEAux, toByte_eq,
+    Sha2.sha256Pad (fins l) = fins (l ++ (padding l.length).data.toList) := by
+  simp only [Sha2.sha256Pad, padding, fins, natBytesBE, natBytesBEAux, toByte_eq,
     List.length_map, ← Nat.shiftRight_add, Nat.reduceAdd]
   simp
 
@@ -342,7 +342,7 @@ theorem wordBytes_eq (w : UInt32) : word32ToBytes w.toNat = fins (wordBytes w) :
 
 theorem Stream.Of.finish {s : Stream} {l : List UInt8} (h : s.Of l) :
     s.finish = sha256_hash.modify_bytes default fun _ =>
-      ((Cslib.Crypto.SHA2.sha256Bytes (fins l)).map UInt8.ofFin).toArray := by
+      ((Sha2.sha256Bytes (fins l)).map UInt8.ofFin).toArray := by
   have hall : (s.rest ++ padding s.size).data.toList =
       l.drop (64 * (l.length / 64)) ++ (padding l.length).data.toList := by
     simp [ByteArray.data_append, h.rest, h.size]
@@ -351,7 +351,7 @@ theorem Stream.Of.finish {s : Stream} {l : List UInt8} (h : s.Of l) :
     rw [← hall, size_eq]
   have hinit : sha256InitNat = nats initial.list := by decide
   have hlen (l : List UInt8) : (fins l).length = l.length := by simp [fins]
-  simp only [Stream.finish, blocksAll_eq, hsize, hall, h.state, Cslib.Crypto.SHA2.sha256Bytes]
+  simp only [Stream.finish, blocksAll_eq, hsize, hall, h.state, Sha2.sha256Bytes]
   rw [listBlocks_rest, pad_eq, hinit, hlen, listBlocks_spec _ _ _ (by omega)]
   congr 2
   funext _
