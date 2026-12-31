@@ -157,7 +157,7 @@ mean is in `Helpers.lean`, as above.
 
 ## C
 
-- Lines have at most 100 columns, in Lean that people review too. Proofs may take about 120. A signature
+- Lines have at most 140 columns, everywhere. A signature
   wraps after a comma, with four spaces; an expression wraps before `&&`, `||`, `?` and `:`, with four
   more than its statement.
 - Functions of ours are `snake_case`, with the subject first: `index_has`, `cas_evict`. REAPI's keep
