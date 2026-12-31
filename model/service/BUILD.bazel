@@ -150,3 +150,15 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Placement",
+    src = "Placement.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "model.service.Placement",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

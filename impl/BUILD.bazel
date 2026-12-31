@@ -286,6 +286,7 @@ lean_module(
         "//impl/Storage/Model:Proofs",
         "//impl/Store:Proofs",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/Placement/Model:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -381,4 +382,35 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Workers"],
+)
+
+lean_test(
+    name = "placement_test",
+    size = "small",
+    main = ":PlacementTest",
+)
+
+lean_module(
+    name = "Placement",
+    src = "Placement.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Placement",
+    public_deps = [
+        "//model/service:Placement",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "PlacementTest",
+    src = "PlacementTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.PlacementTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Placement",
+        "//server:Placement",
+    ],
 )

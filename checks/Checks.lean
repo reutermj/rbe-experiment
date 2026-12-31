@@ -87,6 +87,12 @@ import all impl.Storage
 import all impl.Storage.Proofs
 import all impl.Storage.Threads
 import all impl.Storage.Model.Proofs
+import all model.service.Placement
+import all server.Placement
+import all server.Placement.Proofs
+import all impl.Placement
+import all impl.Placement.Proofs
+import all impl.Placement.Model.Proofs
 import all impl.Claims
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
@@ -122,7 +128,8 @@ open CStyle.Ext.Api
   asm.Sha256, asm.Sha256.Call, asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks,
   impl.Sha256, impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs,
   impl.Store, impl.Store.Proofs, impl.Storage, impl.Storage.Proofs, impl.Storage.Threads,
-  impl.Storage.Model.Proofs, impl.Claims
+  impl.Storage.Model.Proofs, model.service.Placement, server.Placement, server.Placement.Proofs, impl.Placement,
+  impl.Placement.Proofs, impl.Placement.Model.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.
@@ -160,6 +167,10 @@ open CStyle.Ext.Api
   Execute, WaitExecution, cluster_Execute,
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
   bazel_common_version
+
+-- Limits, and what properties speak of for valid workers alone. `placement_ok`, and what it is made
+-- of, is not in any property: `impl.Claims` is about it, and its C has to be read.
+#check_pins server.Placement except MAX_REQUEST_PARTS, MAX_PART_DEMANDS, shape_valid, in_group
 
 -- Constants; then what is only pinned as far as one can see it in an index (`index_has`,
 -- `index_size` and `index_bytes`), and what the properties about eviction leave open: which of the

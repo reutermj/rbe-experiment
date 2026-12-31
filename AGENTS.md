@@ -53,6 +53,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     Not proved: which entries go when calls overlap, and that an upload never fails then because others
     keep taking the room it made. A test with eight threads sees none fail.
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
+  - `Placement.lean`, which devices of a worker an action gets: they do for it, by `server/Placement.lean`,
+    and it finds some if there are any (`Placement/Proofs.lean` is about the search, and
+    `Placement/Model/Proofs.lean` ties it to the spec). Nothing uses it yet.
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
     cache (`Cache.lean`). The model has the action cache, but the server is not yet proved
