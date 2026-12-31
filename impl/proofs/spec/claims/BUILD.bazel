@@ -47,6 +47,7 @@ lean_module(
     public_deps = [
         "//spec/claims:Waiting",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs:Nodes",
     ],
     visibility = ["//:__subpackages__"],
 )

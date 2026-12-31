@@ -66,13 +66,12 @@ def topology : Story Unit := do
   -- A machine that goes says whose it was.
   let [mine] := (← get).nodes.filterMap fun n => if n.gang == some last then some n.name else none
     | throw (.userError "the last one has not one machine")
-  let (lost, gaveUp, after) := (← get).lose mine
+  let (lost, after) := (← get).lose mine 0
   check (lost == some last) "the machine was the last one's"
-  check gaveUp.isEmpty "an action gave up though nothing waits"
   check (after.nodes.length == 15) "the machine that went is still there"
 
-/-- With one machine there, an action for two is refused. With two, it waits, and gives up when one of them goes. One for a single
-machine does not. -/
+/-- With one machine there, an action for two is refused. With two, it waits, also once one of them has gone, for a second
+here: then it gives up. One for a single machine does not. -/
 def waiting : IO Unit := do
   let s ← IO.ofExcept ((({} : State).join "a" []).mapError IO.userError)
   check (s.arrive 2 none).1.isNone "two machines where there is one"
@@ -84,10 +83,20 @@ def waiting : IO Unit := do
   let (some one, s) := s.arrive 1 none | throw (.userError "one machine that another has")
   let s := s.grant.2
   check (s.waiting.map (·.id) == [two, one]) "they do not wait for the one that has the machines"
-  let (whose, gaveUp, s) := s.lose "b"
+  let (whose, s) := s.lose "b" 1000
   check (whose == some held) "the machine was the first one's"
+  check (s.waiting.map (·.id) == [two, one]) "one gave up at once when a machine went"
+  check (s.arrive 2 none).1.isSome "one for a machine that went a moment ago is refused"
+  check (s.expire 1999 1000).1.isEmpty "one gave up before the time was over"
+  let (gaveUp, s) := s.expire 2000 1000
   check (gaveUp == [two]) "the one for two machines did not give up, or the other did"
   check (s.waiting.map (·.id) == [one]) "who gave up still waits, or the other does not"
+  check (s.arrive 2 none).1.isNone "one for a machine that went long ago is let in"
+  -- A machine that comes back is there, and not also gone.
+  let s := (s.lose "a" 3000).2
+  let s ← IO.ofExcept ((s.join "a" []).mapError IO.userError)
+  check (s.gone.isEmpty && s.nodes.length == 1) "a machine that came back counts twice"
+  check (s.arrive 2 none).1.isNone "two machines where one came back"
 
 public def main : IO UInt32 := do
   topology.run' {}

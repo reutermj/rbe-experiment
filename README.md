@@ -187,13 +187,15 @@ exec_properties = {
   `machine1` and so on. All other outputs are those of the first machine.
 - Once it fails on one machine, it is stopped on the others. If a machine goes away, the action fails as `UNAVAILABLE`,
   so that Bazel asks again.
-- Such actions get machines in the order they came, and none overtakes another. An action then waits until nothing else runs on its
-  machines, like any that asks
-  for all devices of a worker: behind what waited there before, and then overtaken only so often. Machines that are
-  ready early wait for the others, with nothing to do.
+- Such actions get machines in the order they came, and none overtakes another, but one that waits for a machine which went: that is in
+  nobody's way meanwhile. An action then waits until nothing else runs on its machines, like any that asks for all devices of a worker:
+  behind what waited there before, and then overtaken only so often. Machines that are ready early wait for the others, with nothing to
+  do.
 - It cannot ask for `devices` too. Up to 64 machines for one action, 400 on a platform, each in at most 8 places.
-- If there are not the machines that an action asks for, it is `UNAVAILABLE` at once, whoever has the machines that are there.
-  One that waits for machines which others have is `UNAVAILABLE` too once a machine goes that it cannot do without.
+- If there are not the machines that an action asks for, nor were of late, it is `UNAVAILABLE` at once. A machine that goes is
+  remembered for a quarter of an hour, as it may be back: meanwhile actions wait for it, and after that those are `UNAVAILABLE` that
+  cannot do without it. That is how Buildbarn treats a platform whose workers went. An action that waits so counts among the 1000 that
+  may wait for machines on a platform.
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
 

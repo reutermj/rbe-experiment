@@ -84,14 +84,19 @@ private structure Gangs where
   waiting : Std.HashMap Nat (IO.Promise (Except Execution.Performed (List String))) := ∅
   /-- How to stop one that has machines, if it has not begun, and to have it end with an error if it has. -/
   abort : Std.HashMap Nat (BaseIO Unit) := ∅
+  /-- Whether a thread is there that has machines forgotten when their time is over: one for the platform, however many went. -/
+  forgetting : Bool := false
 
 /-- The actions and workers of one platform. -/
 structure Site where
   private mk ::
   private state : Driver (State Job (BaseIO Unit))
   private gangs : Std.Mutex Gangs
+  /-- For how long a machine that went is remembered, in milliseconds. -/
+  private grace : Nat
 
-private def Site.new : BaseIO Site := return { state := ← Driver.new {}, gangs := ← Std.Mutex.new {} }
+private def Site.new (grace : Nat) : BaseIO Site :=
+  return { state := ← Driver.new {}, gangs := ← Std.Mutex.new {}, grace }
 
 structure _root_.Pool where
   private mk ::
@@ -100,6 +105,8 @@ structure _root_.Pool where
   private combine : Array Execution.Performed → IO Execution.Performed
   /-- The actions under which machines went away. -/
   private strikes : Std.Mutex Strikes
+  /-- For how long a machine that went is remembered, in milliseconds: tests have less than `Nodes.grace`. -/
+  private grace : Nat
 
 /-- The most platforms, and the longest key of one. -/
 def maxPlatforms : Nat := 1000
@@ -113,8 +120,9 @@ def maxAction : Nat := 16384
 
 /-- The platform without properties is always there: an action for it is told that no worker is there, and not that nobody has
 such a platform. -/
-def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!) : IO Pool := do
-  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine
+def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!)
+    (grace : Nat := Nodes.grace) : IO Pool := do
+  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new grace), combine, grace
            strikes := ← Std.Mutex.new {} }
 
 /-- What an action is known by: its hash. -/
@@ -168,17 +176,44 @@ private def Site.drop (s : Site) (id : Nat) (hear : Bool := true) : BaseIO Unit 
     return g.abort[id]?
   if hear then if let some abort := abort then abort
 
-/-- A machine is gone, if it is still the one of that token. The action that has it cannot go on. -/
-private def Site.lost (s : Site) (name : String) (token : ByteArray) : BaseIO Unit := do
+/-- The time is over for a machine that went: it is forgotten, and those that wait and cannot do without it are told so.
+`Nodes.State.expire` says which, with the time that it is. Others that waited behind them may have machines then. -/
+private def Gangs.forget (g : Gangs) (grace : Nat) : BaseIO Gangs := do
+  let (gaveUp, state) := g.state.expire (← IO.monoMsNow) grace
+  for id in gaveUp do
+    if let some promise := g.waiting[id]? then promise.resolve (.error noMachines)
+  Gangs.grant { g with state, waiting := gaveUp.foldl (·.erase ·) g.waiting }
+
+private def Site.forget (s : Site) : BaseIO Unit :=
+  s.gangs.atomically do set (← (← get).forget s.grace)
+
+/-- Has machines forgotten when their time is over, for as long as any is remembered: it looks every now and then, and
+`Nodes.State.expire` says for which it is time. One thread for the platform. -/
+private partial def Site.keepForgetting (s : Site) : BaseIO Unit := do
+  IO.sleep (Nodes.forgetEvery s.grace).toUInt32
+  s.forget
+  let more ← s.gangs.atomically do
+    let g ← get
+    if g.state.gone.isEmpty then
+      set { g with forgetting := false }
+      return false
+    return true
+  if more then s.keepForgetting
+
+/-- A machine is gone, if it is still the one of that token. The action that has it cannot go on. Those that wait for it may go on
+waiting for as long as it is remembered (`Nodes.State.lose`), unless its worker never came (`remember`). Others that waited behind
+one for which there are not the machines now may have theirs. -/
+private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember : Bool := true) : BaseIO Unit := do
   let gang ← s.gangs.atomically do
     let g ← get
     if (g.machines[name]?.map (·.token)) != some token then return none
-    -- Those that wait and cannot have their machines any more are told so: `Nodes.State.lose` says which.
-    let (gang, gaveUp, state) := g.state.lose name
-    for id in gaveUp do
-      if let some promise := g.waiting[id]? then promise.resolve (.error noMachines)
-    -- With those gone, others that waited behind them may have machines now.
-    set (← Gangs.grant { g with state, machines := g.machines.erase name, waiting := gaveUp.foldl (·.erase ·) g.waiting })
+    let (gang, state) := g.state.lose name (← IO.monoMsNow)
+    -- One that is forgotten at once may have been waited for meanwhile: who cannot do without it is told so now.
+    let g ← if remember then Gangs.grant { g with state, machines := g.machines.erase name }
+      else Gangs.forget { g with state := state.forgotten name, machines := g.machines.erase name } s.grace
+    if !g.forgetting && !g.state.gone.isEmpty then
+      discard <| BaseIO.asTask (prio := .dedicated) s.keepForgetting
+    set { g with forgetting := g.forgetting || !g.state.gone.isEmpty }
     return gang
   if let some id := gang then s.drop id
 
@@ -188,7 +223,7 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   let granted ← IO.Promise.new
   let arrived : Except Execution.Performed Nat ← s.gangs.atomically do
     let g ← get
-    -- If there are not the machines for it, it is refused at once: `Nodes.State.arrive`.
+    -- If there are not the machines for it, nor were until of late, it is refused at once: `Nodes.State.arrive`.
     let (some id, state) := g.state.arrive count wanted.nodesWithin | return .error noMachines
     if state.waiting.length > Nodes.maxWaiting then
       return .error (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines")
@@ -203,7 +238,7 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     match ← hears.get with
     | some act => act .left
     | none => s.drop id
-  -- It waits for those that have its machines. If one of its machines goes meanwhile, it is told to give up.
+  -- It waits for those that have its machines. If one of its machines goes and is not back in time, it is told to give up.
   let names ← match ← IO.wait granted.result? with
     | some (.ok names) => pure names
     | some (.error answer) => return answer
@@ -282,7 +317,7 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
 /-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do. Refused
 are a platform with properties that no worker ever had, or that has no worker now (`Pool.Steps.admit`), an action under which machines
 went away too often of late (`impl.Strikes`), and one for several machines that are not there (`Nodes.State.arrive`), or of which one
-goes while it waits (`Nodes.State.lose`). -/
+went while it waited and is not back in time (`Nodes.State.expire`). -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
   if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
@@ -330,7 +365,7 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) (node : Op
   let site ← p.sites.atomically do
     if let some site := (← get)[key]? then return site
     if (← get).size ≥ maxPlatforms then throw <| .userError "too many platforms"
-    let site ← Site.new
+    let site ← Site.new p.grace
     modify (·.insert key site)
     return site
   -- The machine is there before the worker is, and nobody's to have until then: so a machine that is refused leaves no worker behind, and
@@ -353,7 +388,7 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) (node : Op
       IO.ofExcept (joined.mapError IO.userError)
   match ← site.step (·.join token items) with
   | .error e =>
-    if let (some node, some _) := (node, held) then site.lost node.name token
+    if let (some node, some _) := (node, held) then site.lost node.name token (remember := false)
     throw <| .userError e
   | .ok number =>
     if let some hold := held then

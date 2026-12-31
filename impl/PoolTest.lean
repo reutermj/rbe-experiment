@@ -306,15 +306,16 @@ def severalMachines : IO Unit := do
   c.finish done
   check ((← status "two that are left" last).1 == RPC_OK) "it failed"
 
-/-- An action is refused at once if there are not the machines or workers for it, and one that waits for machines that others have
-gives up when one of them goes. -/
+/-- An action is refused at once if there are not the machines for it, nor were of late. One that waits for a machine that went gives up
+when the time for that is over, and has it if it comes back before. -/
 def refusedWithoutMachines : IO Unit := do
-  let p ← Pool.new
+  let p ← Pool.new (grace := 400)
   let x ← machine p "x" ""
   let before ← IO.monoMsNow
   check ((← status "two machines where there is one" (← run p [("nodes", "2")])).1 == RPC_UNAVAILABLE) "another status"
-  check ((← IO.monoMsNow) - before < 2000) "it waited for a machine that is not there"
-  -- With both there, one action has them and the next waits for it. Then a machine goes: the one that waits gives up.
+  check ((← IO.monoMsNow) - before < 2000) "it waited for a machine that never was"
+  -- With both there, one action has them and the next waits for it. Then a machine goes: the one that waits does so for the
+  -- time that the machine is remembered, and gives up then.
   let y ← machine p "y" ""
   let first ← run p [("nodes", "2")]
   let onX ← take "the first machine" x
@@ -323,16 +324,33 @@ def refusedWithoutMachines : IO Unit := do
   let beginsY ← begins onY
   check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it did not begin with both machines there"
   let second ← run p [("nodes", "2")]
-  IO.sleep 300
+  IO.sleep 200
   check (!(← IO.hasFinished second)) "it did not wait for machines that another has"
+  let went ← IO.monoMsNow
   y.fail true
-  check ((← status "a machine went while it waited" second).1 == RPC_UNAVAILABLE) "it did not give up when a machine went"
+  check ((← status "a machine went while it waited" second).1 == RPC_UNAVAILABLE) "it did not give up when the time was over"
+  check ((← IO.monoMsNow) - went ≥ 400) "it gave up before the time was over"
   x.finish { executed := { status := RPC_ABORTED } }
   discard <| status "the one that had the machines" first
-  -- When one that waits gives up as a machine goes that nobody had, the next behind it gets the machines that are free. Two
-  -- ultraservers of two machines and one of one: the first action has one of the pairs, one for all five waits, and one for a
-  -- pair waits behind that. Then the single machine goes.
-  let r ← Pool.new
+  -- A machine that comes back in time is waited for, and then had.
+  let q ← Pool.new (grace := 5000)
+  let a ← machine q "a" ""
+  let b ← machine q "b" ""
+  b.fail false
+  let waits ← run q [("nodes", "2")]
+  IO.sleep 200
+  check (!(← IO.hasFinished waits)) "it did not wait for a machine that went a moment ago"
+  let back ← machine q "b" "" "b-again"
+  let onA ← take "the machine that stayed" a
+  let onB ← take "the machine that came back" back
+  let beginsA ← begins onA
+  let beginsB ← begins onB
+  check ((← begun "a" beginsA) && (← begun "b" beginsB)) "it did not begin once the machine was back"
+  -- When a machine goes that one which waits cannot do without, the next behind it gets the machines that are free, and does
+  -- not wait for the time to be over. Two ultraservers of two machines and one of one: the first action has one of the pairs,
+  -- one for all five waits, and one for a pair waits behind that. Then the single machine goes.
+  -- The time is long, so that it is not the look every ten seconds that gives the machines.
+  let r ← Pool.new (grace := 200000)
   let pairs ← [("a", "ultra1"), ("b", "ultra1"), ("c", "ultra2"), ("d", "ultra2")].mapM fun (name, at_) => machine r name at_
   let single ← machine r "e" "ultra3"
   let first ← run r [("nodes", "2"), ("nodes-within", "ultra")]
@@ -342,10 +360,12 @@ def refusedWithoutMachines : IO Unit := do
   let next ← run r [("nodes", "2"), ("nodes-within", "ultra")]
   IO.sleep 200
   check (!(← IO.hasFinished all) && !(← IO.hasFinished next)) "they did not wait behind the first"
+  let went ← IO.monoMsNow
   single.fail false
-  check ((← status "five machines where four are left" all).1 == RPC_UNAVAILABLE) "it did not give up"
-  -- Each machine of the two pairs has something to run now: the first action or the last.
-  for m in pairs do discard <| take "a machine of a pair, once the one for all gave up" m
+  -- Each machine of the two pairs has something to run now: the first action or the last. The one for all five waits still.
+  for m in pairs do discard <| take "a machine of a pair, once the single one went" m
+  check ((← IO.monoMsNow) - went < 5000) "the next one had its machines only later"
+  check (!(← IO.hasFinished all)) "the one for all gave up before the time was over"
   discard <| pure (first, next)
   -- A platform without any worker refuses at once, too.
   let q ← Pool.new

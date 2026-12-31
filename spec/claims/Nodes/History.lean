@@ -11,7 +11,9 @@ namespace Nodes
 inductive Event where
   /-- A machine comes, which is somebody's already if it says so. -/
   | join (name : String) (location : List String) (gang : Option Nat)
-  | lose (name : String)
+  | lose (name : String) (now : Nat)
+  /-- Machines that went long enough ago are forgotten, and those that wait for them give up. -/
+  | expire (now grace : Nat)
   /-- An action asks for machines. -/
   | arrive (count : Nat) (within : Option String)
   /-- Machines are given to those that can have them. -/
@@ -26,7 +28,8 @@ def State.then (s : State) : Event → State
   | .join name location gang => match s.join name location gang with
     | .ok s => s
     | .error _ => s
-  | .lose name => (s.lose name).2.2
+  | .lose name now => (s.lose name now).2
+  | .expire now grace => (s.expire now grace).2
   | .arrive count within => (s.arrive count within).2
   | .grant => s.grant.2
   | .release id => s.release id

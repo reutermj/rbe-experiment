@@ -14,8 +14,9 @@ This only says which machines an action is to have, and when. Each of them is th
 (`impl.Schedule`), and is the action's once nothing else runs there. To find machines we take them for the devices of one large worker, with
 places for groups, and so `impl.Placement` finds them: it prefers places that are in use already, and leaves those whole that are.
 
-The oldest action goes first, and none overtakes it. One for which there are not the machines, whoever has them, is refused when it
-comes, and gives up if it waits when they go. -/
+The oldest action goes first, and none overtakes it, unless it waits for a machine that went. One for which there are not the machines,
+whoever has them, is refused when it comes. A machine that went counts as there for a while (`grace`), as it may be back: after that,
+those give up that wait and cannot do without it. -/
 
 public section
 
@@ -29,6 +30,14 @@ def maxDepth : Nat := 8
 
 /-- The most actions that wait for machines. -/
 def maxWaiting : Nat := 1000
+
+/-- For how long a machine that went still counts for whether an action may wait for it, in milliseconds: a quarter of an hour, as
+Buildbarn keeps a platform whose workers went (`PlatformQueueWithNoWorkersTimeout`, "Recommended value: 900s"). -/
+def grace : Nat := 900000
+
+/-- How often it is looked whether the time is over for a machine that went, in milliseconds, while any is remembered: a tenth of
+that time, but every ten seconds at least, so that an action gives up so much late at most. -/
+def forgetEvery (grace : Nat) : Nat := max 10 (min 10000 (grace / 10))
 
 structure Node where
   /-- What it calls itself, unlike any other. -/
@@ -52,6 +61,8 @@ structure State where
   /-- The oldest first. -/
   waiting : List Gang := []
   next : Nat := 0
+  /-- Machines that went, as they were but nobody's, each with the time that it went: the last first, and none that is there. -/
+  gone : List (Node × Nat) := []
 deriving Inhabited
 
 /-- The type of a place. -/
@@ -101,6 +112,9 @@ def find (nodes : List Node) (free : Node → Bool) (g : Gang) : Option (List St
 /-- Whether an action could have machines, if no other had any. -/
 def State.could (s : State) (g : Gang) : Bool := (find s.nodes (fun _ => true) g).isSome
 
+/-- The same, if the machines that went of late were there too. -/
+def State.couldSoon (s : State) (g : Gang) : Bool := (find (s.nodes ++ s.gone.map (·.1)) (fun _ => true) g).isSome
+
 /-- A machine once an action has those of some names, if nobody had it. -/
 def Node.reserved (id : Nat) (names : List String) (n : Node) : Node :=
   if n.gang.isNone && names.contains n.name then { n with gang := some id } else n
@@ -127,28 +141,41 @@ def State.grant (s : State) : List (Nat × List String) × State :=
   let (nodes, waiting, granted) := grantAll s.nodes s.waiting
   (granted, { s with nodes, waiting })
 
-/-- A machine comes. It may be somebody's from the start: `release` then makes it free for all. -/
+/-- A machine comes. It may be somebody's from the start: `release` then makes it free for all. If it had gone before, that is
+forgotten. -/
 def State.join (s : State) (name : String) (location : List String) (gang : Option Nat := none) :
     Except String State :=
   if s.nodes.any (·.name == name) then .error s!"there is a machine called {name} already"
   else if s.nodes.length ≥ maxNodes then .error s!"more than {maxNodes} machines"
   else if location.length > maxDepth then .error s!"a machine in more than {maxDepth} places"
-  else .ok { s with nodes := s.nodes ++ [{ name, location, gang }] }
+  else .ok { s with nodes := s.nodes ++ [{ name, location, gang }], gone := s.gone.filter (·.1.name != name) }
 
-/-- A machine goes. The action that had it, if any, keeps its others until it is done. Actions that wait and for which there are no
-longer the machines, even if no other had any, give up: their numbers are the second that is given, and they wait no more. -/
-def State.lose (s : State) (name : String) : Option Nat × List Nat × State :=
-  let t := { s with nodes := s.nodes.filter (·.name != name) }
-  ((s.nodes.find? (·.name == name)).bind (·.gang), ((s.waiting.filter (!t.could ·)).map (·.id)),
-    { t with waiting := s.waiting.filter (t.could ·) })
+/-- A machine goes, at a time. The action that had it, if any, keeps its others until it is done. Nobody gives up yet: the machine is
+remembered as gone, and counts for a while for whether an action may wait for it. -/
+def State.lose (s : State) (name : String) (now : Nat) : Option Nat × State :=
+  match s.nodes.find? (·.name == name) with
+  | none => (none, s)
+  | some node => (node.gang, { s with
+      nodes := s.nodes.filter (·.name != name)
+      gone := (({ node with gang := none }, now) :: s.gone.filter (·.1.name != name)).take maxNodes })
+
+/-- A machine that went is forgotten before its time: one whose worker never came, so that nobody is to wait for it. -/
+def State.forgotten (s : State) (name : String) : State := { s with gone := s.gone.filter (·.1.name != name) }
+
+/-- Machines that went `grace` milliseconds ago or longer are forgotten. Actions that wait and for which there are then not the
+machines, even with those that went of late and if no other had any, give up: their numbers are given, and they wait no more. -/
+def State.expire (s : State) (now grace : Nat) : List Nat × State :=
+  let t := { s with gone := s.gone.filter fun g => now < g.2 + grace }
+  ((s.waiting.filter (!t.couldSoon ·)).map (·.id), { t with waiting := s.waiting.filter (t.couldSoon ·) })
 
 /-- A number that no action has. -/
 def State.fresh (s : State) : Nat × State := (s.next, { s with next := s.next + 1 })
 
 /-- An action asks for machines. If there are those that it asks for, whoever has them now, it waits and has a number. If not, it is
-refused, and nothing changes: nothing tells machines that are yet to come from ones that never will. -/
+refused, and nothing changes: nothing tells machines that are yet to come from ones that never will. Machines that went of late
+count as there, as they may be back soon. -/
 def State.arrive (s : State) (count : Nat) (within : Option String) : Option Nat × State :=
-  if s.could { id := s.next, count, within } then
+  if s.couldSoon { id := s.next, count, within } then
     (some s.next, { s with next := s.next + 1, waiting := s.waiting ++ [{ id := s.next, count, within }] })
   else (none, s)
 

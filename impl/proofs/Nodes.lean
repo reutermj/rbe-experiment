@@ -391,7 +391,7 @@ theorem arrive_nodes (s : State) (count : Nat) (within : Option String) : (s.arr
 
 theorem arrive_last (s : State) (count : Nat) (within : Option String) (id : Nat) (h : (s.arrive count within).1 = some id) :
     (s.arrive count within).2.waiting = s.waiting ++ [({ id, count, within } : Gang)] := by
-  by_cases hc : s.could { id := s.next, count, within } = true
+  by_cases hc : s.couldSoon { id := s.next, count, within } = true
   · simp only [State.arrive, hc, if_true] at h ⊢
     obtain rfl := Option.some.inj h; rfl
   · simp [State.arrive, hc] at h
@@ -422,9 +422,12 @@ theorem Sound.then {s : State} (h : Sound s) (e : Event) : Sound (s.then e) := b
           · obtain rfl := Except.ok.inj hj
             simp only [List.length_append, List.length_cons, List.length_nil]
             omega
-  | lose name =>
+  | lose name now =>
     simp only [State.then, State.lose]
-    exact ⟨(List.filter_sublist.map _).nodup h.unlike, Nat.le_trans (List.length_filter_le ..) h.few⟩
+    split
+    · exact h
+    · exact ⟨(List.filter_sublist.map _).nodup h.unlike, Nat.le_trans (List.length_filter_le ..) h.few⟩
+  | expire now grace => exact ⟨h.unlike, h.few⟩
   | arrive count within =>
     have := arrive_nodes s count within
     exact ⟨by simp only [State.then, this]; exact h.unlike, by simp only [State.then, this]; exact h.few⟩

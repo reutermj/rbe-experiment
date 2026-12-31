@@ -155,7 +155,7 @@ def round (seed rounds : Nat) : IO (Array String) := do
   IO.setRandSeed seed
   let w : World := {
     -- What the machines said, as one: `impl.Combine` is not what is tried here.
-    pool := ← Pool.new fun all => return {
+    pool := ← Pool.new (grace := 50) fun all => return {
       executed := { status := ((all.map (·.executed.status)).find? (· != RPC_OK)).getD RPC_OK }
       succeeded := all.all (·.succeeded) }
     asked := ← Std.Mutex.new ∅, load := ← Std.Mutex.new ∅, members := ← Std.Mutex.new ∅, failedAt := ← Std.Mutex.new ∅

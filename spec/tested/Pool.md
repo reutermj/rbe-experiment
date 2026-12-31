@@ -25,13 +25,14 @@ It checks, of whatever happens:
 
 | Name | Statement |
 |---|---|
-| `nodes-wait` | An action for which there are not the machines is `UNAVAILABLE` at once, and so is one for a platform without any worker. One that waits for machines which others have is `UNAVAILABLE` once a machine goes that it cannot do without, and the next behind it then gets the machines that are free. |
+| `nodes-wait` | An action for which there are not the machines, nor were of late, is `UNAVAILABLE` at once, and so is one for a platform without any worker. One that waits for a machine that went has it if it comes back in time, and is `UNAVAILABLE` once the time for that is over; the next behind it gets the machines that are free as soon as the machine goes. |
 | `not-again` | Once three machines went away while they ran an action, it is not run any more, by any worker, and whoever asks is told so at once. Another action is. Machines that went before the action had begun there do not count. |
 
 Shown to fail when the code is wrong: with an action that asks for one core of each of its machines and not for all, `pool-alone` fails
-at once, and with nobody told to stop, `group-stopped` does. `nodes-wait` fails if an action is let in without its machines, and if
-nobody gives up when a machine goes, and if machines are not given again after one gave up. `not-again` fails if nothing is counted, if
-what is known is not asked before a run, and if a machine that went before the action began there is counted too.
+at once, and with nobody told to stop, `group-stopped` does. `nodes-wait` fails if an action is let in without its machines, if nobody
+gives up when the time is over, if machines are not given to the next when a machine goes, and if a machine that went is forgotten at
+once. `not-again` fails if nothing is counted, if what is known is not asked before a run, and if a machine that went before the action
+began there is counted too.
 
 Not checked here: that a line that is woken looks again, other than by the answers coming; what the commands themselves do,
 which has no test of its own yet; and workers on other hosts, which `//tests/e2e` has with Bazel.
