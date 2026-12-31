@@ -18,7 +18,10 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `clients/bazel/`: what Bazel requires beyond REAPI, as properties that cite its source. They hold for
   every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
   releases the source was read. The `onboard-bazel-version` skill adds one.
-- `server/`: what we require of the server ourselves, as properties: what it evicts, and when.
+- `server/`: what we require of the server ourselves, as properties: what REAPI only says it SHOULD do, our
+  picks where it leaves them to us, what we do not support, and what is evicted.
+- `grpc/`: the numbers of gRPC's status codes.
+- `Helpers.lean` files, below these: what the helpers mean that the properties are written with.
 - `protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
 - `model/wire/`: decoding and encoding messages.
 - `model/service/`: the executable model of what clients see, one logical server.

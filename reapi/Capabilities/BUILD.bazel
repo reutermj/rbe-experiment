@@ -12,3 +12,16 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Helpers",
+    src = "Helpers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "reapi.Capabilities.Helpers",
+    public_deps = [
+        "//model/service:Capabilities",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -13,3 +13,16 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = ["//model/service/Cas:Proofs"],
 )
+
+lean_module(
+    name = "Helpers",
+    src = "Helpers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "reapi.Cas.Helpers",
+    public_deps = [
+        "//model/service/Cas:History",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

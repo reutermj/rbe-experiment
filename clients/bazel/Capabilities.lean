@@ -69,6 +69,11 @@ bool prop_bazel_shares_a_version(uint32_t major) {
   return bazel_common_version(bazel_client_of(major), GetCapabilities(), &version);
 }
 
+-- We support Bazel 9 and 10, and the properties here say something about both.
+bool witness_bazel_9_and_10_are_supported(void) {
+  return bazel_supported(9) && bazel_supported(10);
+}
+
 -- ApiVersion.java, `twoPointOne`: "The version of the Remote Execution API that starts supporting
 -- the Command.output_paths and ActionResult.output_symlinks fields."
 -- With an older version, Bazel names an action's outputs in fields that REAPI has deprecated. The
@@ -87,7 +92,7 @@ bool prop_bazel_uses_output_paths(uint32_t major) {
 bool prop_bazel_finds_its_digest_function(void) {
   CacheCapabilities cache = GetCapabilities().cache_capabilities;
   for (uint32_t i = 0; i < cache.n_digest_functions; i += 1) {
-    if (cache.digest_functions[i] == 1) return true;
+    if (cache.digest_functions[i] == DIGEST_FUNCTION_SHA256) return true;
   }
   return false;
 }
@@ -104,14 +109,8 @@ bool prop_bazel_may_upload_results(void) {
 -- Unless the strategy is `ALLOWED`, that fails the upload of a result with such a link that leads
 -- nowhere. Bazel uploads what the others lead to in their place.
 bool prop_bazel_may_upload_absolute_symlinks(void) {
-  return GetCapabilities().cache_capabilities.symlink_absolute_path_strategy == 2;
-}
-
--- Bazel does not read `max_cas_blob_size_bytes`: it tries to upload larger blobs, and warns when
--- that fails. The size is our choice: blobs of up to 1 GiB have to work.
-bool prop_bazel_may_upload_large_blobs(void) {
-  int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
-  return limit == 0 || limit >= 1073741824;
+  uint32_t strategy = GetCapabilities().cache_capabilities.symlink_absolute_path_strategy;
+  return strategy == SYMLINK_ABSOLUTE_PATH_ALLOWED;
 }
 
 -- Whether both sides speak version `v`.
@@ -162,9 +161,4 @@ bool witness_bazel_agrees_on_a_version_or_not(void) {
   server.high_api_version.major = 1;
   server.high_api_version.minor = 9;
   return !bazel_common_version(bazel_client_of(9), server, &version);
-}
-
--- We support Bazel 9 and 10, and the properties above say something about both.
-bool witness_bazel_9_and_10_are_supported(void) {
-  return bazel_supported(9) && bazel_supported(10);
 }

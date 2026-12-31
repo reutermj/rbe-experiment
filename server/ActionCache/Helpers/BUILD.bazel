@@ -1,0 +1,19 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Proofs",
+    src = "Proofs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "server.ActionCache.Helpers.Proofs",
+    public_deps = [
+        "//reapi/ActionCache:Proofs",
+        "//server/ActionCache:Helpers",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//model/service/ActionCache:Proofs",
+        "//model/service/Cas:Proofs",
+    ],
+)

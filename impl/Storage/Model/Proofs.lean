@@ -986,33 +986,62 @@ theorem index_after_push (ix : storage_index) (a : Array index_event) (e : index
     exact index_after_append ix a #[e] a.size (Nat.le_refl _)
   rw [Array.size_push, index_after, h1, h2]
 
-/-- Whatever calls come one after another, the storage has just what the model's index has after the same
-events, with groups started in between. So all that `server.Eviction` says of every history holds. -/
-theorem runs_the_model (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (hs : ∀ op ∈ ops, op.small)
+/-- After one more call, the storage has what the index has after one more event, and perhaps one that
+starts a group. -/
+theorem one_more {place : Digest → Fin n} {limit : UInt64} {events : Array index_event} {w : World n} (op : Op)
+    (hs : op.small) (hk : events.size + 1 < 2 ^ 64)
+    (h : Same place limit.toNat w (index_after (index_new limit) events events.size)) :
+    ∃ more : Array index_event,
+      more.toList.filter (fun e => e.kind != INDEX_START_GROUP) = [op.event] ∧ more.size ≤ 2 ∧
+      Same place limit.toNat (op.run place limit.toNat w)
+        (index_after (index_new limit) (events ++ more) (events ++ more).size) := by
+  have hd := inv_after limit events events.size (by omega)
+  obtain ⟨last, start, hd⟩ : ∃ last start, Held (index_after (index_new limit) events events.size).limit
+      events.size last start (index_after (index_new limit) events events.size) := by
+    rw [hd.limit]; exact ⟨_, _, hd⟩
+  have step (ix1 : storage_index) (he : (index_apply (index_after (index_new limit) events events.size) op.event).2 = ix1)
+      (hk : op.event.kind ≠ INDEX_START_GROUP)
+      (hx : ∃ ix', Next ix1 ix' ∧ Same place limit.toNat (op.run place limit.toNat w) ix') :
+      ∃ more : Array index_event,
+        more.toList.filter (fun e => e.kind != INDEX_START_GROUP) = [op.event] ∧ more.size ≤ 2 ∧
+        Same place limit.toNat (op.run place limit.toNat w)
+          (index_after (index_new limit) (events ++ more) (events ++ more).size) := by
+    have hp := (index_after_push (index_new limit) events op.event).trans he
+    obtain ⟨ix', hn | hn, hx⟩ := hx
+    · refine ⟨#[op.event], by simp [hk], by simp, ?_⟩
+      rw [← Array.push_eq_append, hp, ← hn]; exact hx
+    · let start : index_event := { kind := INDEX_START_GROUP, key := default, size := 0 }
+      refine ⟨#[op.event, start], by simp [hk, start], by simp, ?_⟩
+      have ha : events ++ #[op.event, start] = (events.push op.event).push start := by
+        apply Array.toList_inj.mp; simp
+      rw [ha, index_after_push, hp, index_apply_eq]
+      rw [hn] at hx
+      exact hx
+  cases op with
+  | use key =>
+    exact step _ (by rw [index_apply_eq]; rfl) (show INDEX_USE ≠ _ by decide) (use_same h hd hk key).2
+  | put key data =>
+    exact step _ (by rw [index_apply_eq]; rfl) (show INDEX_PUT ≠ _ by decide) (put_same h hd hk key data hs).2
+
+/-- Whatever calls come one after another, the storage has just what the model's index has, after each of
+them: there is one history, with groups started in between, and after `k` calls the index is `upTo k`
+events into it. -/
+theorem runs_throughout (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (hs : ∀ op ∈ ops, op.small)
     (hlen : 2 * ops.length + 2 < 2 ^ 64) :
-    ∃ events : Array index_event,
-      events.toList.filter (fun e => e.kind != INDEX_START_GROUP) = ops.map Op.event ∧
-      events.size ≤ 2 * ops.length ∧
-      Same place limit.toNat (ops.foldl (Op.run place limit.toNat) {})
-        (index_run (index_new limit) events events.size.toUInt64).2 := by
-  suffices h : ∃ events : Array index_event,
-      events.toList.filter (fun e => e.kind != INDEX_START_GROUP) = ops.map Op.event ∧
-      events.size ≤ 2 * ops.length ∧
-      Same place limit.toNat (ops.foldl (Op.run place limit.toNat) {}) (index_after (index_new limit) events events.size) by
-    obtain ⟨events, h1, h2, h3⟩ := h
-    refine ⟨events, h1, h2, ?_⟩
-    have : events.size.toUInt64.toNat = events.size := by
-      show (UInt64.ofNat _).toNat = _
-      rw [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-    rw [index_run_eq, this]; exact h3
+    ∃ (events : Array index_event) (upTo : Nat → Nat),
+      upTo ops.length = events.size ∧ events.size ≤ 2 * ops.length ∧ ∀ k ≤ ops.length, upTo k ≤ events.size ∧
+        (events.toList.take (upTo k)).filter (fun e => e.kind != INDEX_START_GROUP) = (ops.take k).map Op.event ∧
+        Same place limit.toNat ((ops.take k).foldl (Op.run place limit.toNat) {})
+          (index_after (index_new limit) events (upTo k)) := by
   induction ops using List.reverseRec with
   | nil =>
-    refine ⟨#[], rfl, Nat.le_refl _, ?_⟩
+    refine ⟨#[], fun _ => 0, rfl, Nat.le_refl _, fun k _ => ⟨Nat.le_refl _, by simp, ?_⟩⟩
     have h0 : ({} : World n).items = [] := by
       simp only [World.items]
       induction List.finRange n with
       | nil => rfl
       | cons i is ih => rw [List.flatMap_cons, ih]; simp
+    rw [List.take_nil]
     refine ⟨fun i x hx => by simp at hx, ⟨?_, ?_, ?_, UInt64.le_refl _⟩, ?_, ?_, rfl, rfl, ?_⟩ <;> rw [List.foldl_nil, h0]
     · rfl
     · simp
@@ -1022,43 +1051,46 @@ theorem runs_the_model (place : Digest → Fin n) (limit : UInt64) (ops : List O
     · exact .of_eq rfl
   | append_singleton ops op ih =>
     rw [List.length_append, List.length_singleton] at hlen
-    obtain ⟨events, h1, h2, h3⟩ := ih (fun o ho => hs o (by simp [ho])) (by omega)
-    have hd := inv_after limit events events.size (by omega)
-    revert h3 hd
-    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
-    generalize ops.foldl (Op.run place limit.toNat) {} = w
-    intro h3 hd
-    obtain ⟨last, start, hd⟩ : ∃ last start, Held (index_after (index_new limit) events events.size).limit
-        events.size last start (index_after (index_new limit) events events.size) := by
-      rw [hd.limit]; exact ⟨_, _, hd⟩
-    have hk : events.size + 1 < 2 ^ 64 := by omega
-    -- One event for the call, and perhaps one that starts a group.
-    have step (ix1 : storage_index) (he : (index_apply (index_after (index_new limit) events events.size) op.event).2 = ix1)
-        (hk : op.event.kind ≠ INDEX_START_GROUP)
-        (hx : ∃ ix', Next ix1 ix' ∧ Same place limit.toNat (op.run place limit.toNat w) ix') :
-        ∃ events' : Array index_event,
-          events'.toList.filter (fun e => e.kind != INDEX_START_GROUP) = (ops ++ [op]).map Op.event ∧
-          events'.size ≤ 2 * (ops ++ [op]).length ∧
-          Same place limit.toNat (op.run place limit.toNat w) (index_after (index_new limit) events' events'.size) := by
-      have hp := (index_after_push (index_new limit) events op.event).trans he
-      have hl : (events.push op.event).toList.filter (fun e => e.kind != INDEX_START_GROUP) = (ops ++ [op]).map Op.event := by
-        rw [Array.toList_push, List.filter_append, h1, List.map_append]
-        simp [hk]
-      obtain ⟨ix', hn | hn, hx⟩ := hx
-      · exact ⟨_, hl, by simp; omega, by rw [hp, ← hn]; exact hx⟩
-      · let start : index_event := { kind := INDEX_START_GROUP, key := default, size := 0 }
-        refine ⟨(events.push op.event).push start, ?_, by simp; omega, ?_⟩
-        · rw [Array.toList_push, List.filter_append, hl]
-          simp [start]
-        · rw [index_after_push, hp, index_apply_eq]
-          rw [hn] at hx
-          exact hx
-    cases op with
-    | use key =>
-      exact step _ (by rw [index_apply_eq]; rfl) (show INDEX_USE ≠ _ by decide) (use_same h3 hd hk key).2
-    | put key data =>
-      exact step _ (by rw [index_apply_eq]; rfl) (show INDEX_PUT ≠ _ by decide)
-        (put_same h3 hd hk key data (hs (.put key data) (by simp))).2
+    obtain ⟨events, upTo, h1, h2, h3⟩ := ih (fun o ho => hs o (by simp [ho])) (by omega)
+    obtain ⟨-, h4, h5⟩ := h3 ops.length (Nat.le_refl _)
+    rw [List.take_length, h1] at h4 h5
+    obtain ⟨more, m1, m2, m3⟩ := one_more op (hs op (by simp)) (by omega) h5
+    refine ⟨events ++ more, fun k => if k ≤ ops.length then upTo k else (events ++ more).size, ?_, ?_, fun k hk => ?_⟩
+    · simp
+    · simp; omega
+    · by_cases hk' : k ≤ ops.length
+      · obtain ⟨a, b, c⟩ := h3 k hk'
+        simp only [hk', if_true]
+        refine ⟨by simp; omega, ?_, ?_⟩
+        · rw [Array.toList_append, List.take_append_of_le_length (by simpa using a), b,
+            List.take_append_of_le_length hk']
+        · rw [index_after_append _ _ _ _ a, List.take_append_of_le_length hk']; exact c
+      · have hk : k = (ops ++ [op]).length := by simp at hk ⊢; omega
+        simp only [hk', if_false]
+        refine ⟨Nat.le_refl _, ?_, ?_⟩
+        · have h4 : events.toList.filter (fun e => e.kind != INDEX_START_GROUP) = ops.map Op.event := by
+            rw [← h4, List.take_of_length_le (by simp)]
+          rw [hk, List.take_length, List.take_of_length_le (by simp), Array.toList_append, List.filter_append,
+            h4, m1, List.map_append]
+          rfl
+        · rw [hk, List.take_length, List.foldl_append]; exact m3
+
+/-- After `k` events, as `index_run` counts them. -/
+theorem run_upTo (ix : storage_index) (events : Array index_event) {k : Nat} (hk : k < 2 ^ 64) :
+    (index_run ix events k.toUInt64).2 = index_after ix events k := by
+  have : k.toUInt64.toNat = k := by
+    show (UInt64.ofNat _).toNat = _
+    rw [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt hk
+  rw [index_run_eq, this]
+
+/-- The same at the end alone. -/
+theorem runs_the_model (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (hs : ∀ op ∈ ops, op.small)
+    (hlen : 2 * ops.length + 2 < 2 ^ 64) :
+    ∃ ix : storage_index, Same place limit.toNat (ops.foldl (Op.run place limit.toNat) {}) ix := by
+  obtain ⟨events, upTo, -, -, h⟩ := runs_throughout place limit ops hs hlen
+  have h := (h ops.length (Nat.le_refl _)).2.2
+  rw [List.take_length] at h
+  exact ⟨_, h⟩
 
 /-! ## What is read -/
 

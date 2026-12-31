@@ -14,8 +14,10 @@ rest of the server is tested, and still to be proved.
 | [reapi/](reapi) | What the Remote Execution API requires: properties, each quoting the API's text |
 | [clients/bazel/](clients/bazel) | What Bazel 9 and 10 require beyond that: properties, each citing Bazel's source |
 | [model/service/](model/service) | The server as clients see it: the CAS, the action cache, capabilities, and SHA-256 |
-| [server/](server), [model/storage/](model/storage) | What we require of eviction ourselves, and what one server keeps |
+| [server/](server) | What we require ourselves: what REAPI leaves to a server, and what is evicted |
+| [model/storage/](model/storage) | What one server keeps in memory, and what it evicts |
 | [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
+| [grpc/](grpc) | The numbers of gRPC's status codes |
 | [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
 | [impl/](impl) | The server: the store and SHA-256, proved to match the model, then HTTP/2, gRPC and messages |
 | [asm/](asm) | SHA-256 with the processor's SHA instructions: the assembly, and the proof that it is right |
@@ -28,7 +30,9 @@ Start with [model/service/Cas.lean](model/service/Cas.lean), then
 [reapi/Cas.lean](reapi/Cas.lean), [model/cluster/Cas.lean](model/cluster/Cas.lean) and
 [model/cluster/Cas/Properties.lean](model/cluster/Cas/Properties.lean). The action cache is in
 [model/service/ActionCache.lean](model/service/ActionCache.lean) and
-[reapi/ActionCache.lean](reapi/ActionCache.lean).
+[reapi/ActionCache.lean](reapi/ActionCache.lean). What every correct server does is in `reapi/`, and what
+only ours promises in `server/`: [server/Cas.lean](server/Cas.lean),
+[server/ActionCache.lean](server/ActionCache.lean) and [server/Eviction.lean](server/Eviction.lean).
 
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and

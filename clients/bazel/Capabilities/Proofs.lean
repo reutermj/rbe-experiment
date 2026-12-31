@@ -30,7 +30,6 @@ theorem for_bazel {p : uint32_t → Bool} (h : ∀ major, bazel_supported major 
 #property prop_bazel_finds_its_digest_function by c_eval
 #property prop_bazel_may_upload_results by decide
 #property prop_bazel_may_upload_absolute_symlinks by decide
-#property prop_bazel_may_upload_large_blobs by decide
 
 /-- `semver_at_least`, in whole numbers. -/
 theorem semver_iff (a b : SemVer) : semver_at_least a b = true ↔
@@ -64,6 +63,17 @@ theorem common_is_highest (c : bazel_client) (s : ServerCapabilities) (x v : Sem
   split <;> split <;> split <;> rename_i h1 h2 h3 <;> simp only [semver_iff] at * <;>
     simp only [Bool.false_eq_true, false_implies, true_implies, true_and, false_and] <;> omega
 
+#property prop_bazel_common_version_is_the_highest by
+  intro client server v
+  have h := common_is_highest client server default v
+  simp only [prop_bazel_common_version_is_the_highest] at h ⊢
+  generalize bazel_common_version client server default = r at h
+  cases h1 : r.1 <;> cases h2 : bazel_both_speak client server v <;> simp_all
+
+#witness witness_bazel_agrees_on_a_version_or_not
+
+#witness witness_bazel_9_and_10_are_supported
+
 #property prop_bazel_both_speak_checks_every_end by
   intro c s v
   cases h1 : semver_at_least v c.low <;> cases h2 : semver_at_least c.high v <;>
@@ -76,14 +86,3 @@ theorem common_is_highest (c : bazel_client) (s : ServerCapabilities) (x v : Sem
   cases h1 : semver_at_least v c.low <;> cases h2 : semver_at_least c.high v <;>
     cases h3 : semver_at_least v s.low_api_version <;>
     simpa [prop_bazel_both_speak_checks_every_end, bazel_both_speak, h1, h2, h3] using h
-
-#property prop_bazel_common_version_is_the_highest by
-  intro client server v
-  have h := common_is_highest client server default v
-  simp only [prop_bazel_common_version_is_the_highest] at h ⊢
-  generalize bazel_common_version client server default = r at h
-  cases h1 : r.1 <;> cases h2 : bazel_both_speak client server v <;> simp_all
-
-#witness witness_bazel_agrees_on_a_version_or_not
-
-#witness witness_bazel_9_and_10_are_supported

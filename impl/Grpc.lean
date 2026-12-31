@@ -23,8 +23,8 @@ structure Status where
 deriving Inhabited
 
 def ok : Status := { code := RPC_OK }
-/-- gRPC's RESOURCE_EXHAUSTED, for requests above one of our limits. -/
-def resourceExhausted (message : String) : Status := { code := 8, message }
+/-- For requests above one of our limits. -/
+def resourceExhausted (message : String) : Status := { code := RPC_RESOURCE_EXHAUSTED, message }
 def invalidArgument (message : String) : Status := { code := RPC_INVALID_ARGUMENT, message }
 def unimplemented (message : String) : Status := { code := RPC_UNIMPLEMENTED, message }
 

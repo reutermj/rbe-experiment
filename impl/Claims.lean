@@ -8,11 +8,21 @@ public import impl.Store.Proofs
 and not their proofs, which are elsewhere. For each, ask whether it says what we want of the code
 that runs, and whether what it assumes, before the `:`, is true whenever the server calls that code.
 
-What is not proved is how the parts are put together:
+What is not proved:
 
-- `impl.Cache` calls these functions, decodes requests and encodes replies. That its `Locked` takes
-  each step of `Storage` under a lock, as `Storage.Steps` says, is one such thing.
-- For the action cache, only its storage is covered.
+- How the parts are put together. `impl.Cache` calls these functions, decodes requests, encodes
+  replies and cuts blobs into the pieces that `Read` sends. That its `Locked` takes each step of
+  `Storage` under a lock, as `Storage.Steps` says, is one such thing.
+- That what the storage has is some `cas` of the model's. The theorems about the CAS take one, and
+  compare one call at a time. When calls overlap there may be none: `FindMissingBlobs` looks digests
+  up one by one while others store and evict.
+- Anything about calls that overlap but the limit on memory: which entries go, whether storing
+  succeeds, and what lookups give.
+- Memory for anything but what is stored: uploads in progress take up to the size of a blob each,
+  and replies take some. And that an entry takes `Storage.overhead` bytes beside its data, which was
+  measured.
+- That `asm/sha256.c` does what `asm.Sha256.Call` says.
+- For the action cache, everything but its storage.
 - HTTP/2, gRPC and the messages have tests alone. -/
 
 public section
@@ -67,21 +77,44 @@ theorem Read_is_the_models (cas : blob_map) (q : ReadRequest) (out : ReadRespons
       if (Store.readFrom b q).1 = RPC_OK then { data := toBlob (Store.readFrom b q).2 } else out) :=
   Store.readFrom_eq cas q out b hb hsize
 
-/-- `Write`: the same status, the same size committed, and the same blob stored, if any. `rs` are
-all messages of the upload, which the server takes in one by one. Each has its true size, as the
-decoder gives it. The model counts bytes in 64 bits and messages in 32, so there may be no more than
-that. -/
-theorem Write_is_the_models (cas : blob_map) (rs : Array WriteRequest) (out : WriteResponse)
-    (hok : ∀ r ∈ rs, r.data = toBlob r.data.data) (hn : rs.size < 2 ^ 32)
-    (hs : (rs.toList.map fun r => r.data.data.size).sum < 2 ^ 63) :
-    let u := (rs.foldl (fun u r => u.add r (.ofByteArray r.data.data)) ({} : Store.Upload)).done
+/-- A message as the model has it: the server decodes it apart from its data, which stays where it
+is. -/
+def message (r : WriteRequest × Bytes) : WriteRequest := { r.1 with data := toBlob r.2.toByteArray }
+
+/-- `Write`: the same status, the same size committed, and the same blob to store, if any. `rs` are
+all messages of the upload, which the server takes in one by one. The model counts bytes in 64 bits
+and messages in 32, so there may be no more than that. The model then has room for the blob; the
+server may not, and answers `RESOURCE_EXHAUSTED`. -/
+theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes))
+    (out : WriteResponse) (hn : rs.size < 2 ^ 32)
+    (hs : (rs.toList.map fun r => r.2.toByteArray.size).sum < 2 ^ 63) :
+    let u := (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done
     let r := Store.verdict (cas_has cas u.resource) u
-    Write cas rs rs.size.toUInt32 out =
+    Write cas (rs.map message) rs.size.toUInt32 out =
       (r.1, match r.2 with
         | none => cas
         | some data => blob_map_put cas u.resource (toBlob data),
-      if r.1 = RPC_OK then out.modify_committed_size fun _ => u.resource.size_bytes else out) :=
-  Store.verdict_eq cas rs out hok hn (Store.bytesAfter_size rs ▸ hs)
+      if r.1 = RPC_OK then out.modify_committed_size fun _ => u.resource.size_bytes else out) := by
+  have h := Store.verdict_eq cas (rs.map message) out
+    (fun r hr => by obtain ⟨x, -, rfl⟩ := Array.mem_map.mp hr; rfl) (by simpa using hn)
+    (Store.bytesAfter_size (rs.map message) ▸ by
+      simpa [Function.comp_def, message, toBlob] using hs)
+  rw [Array.foldl_map, Array.size_map] at h
+  simp only [Store.Upload.add_eq]
+  exact h
+
+/-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read`
+relies on: blobs come into the storage in no other way. `is` says whether the blob is there already.
+-/
+theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × Bytes))
+    (data : ByteArray)
+    (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done).2 =
+      some data) :
+    data.size ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat := by
+  refine Store.verdict_size is (rs.map message) data ?_
+  rw [Array.foldl_map]
+  simp only [Store.Upload.add_eq] at h
+  exact h
 
 /-! ## Memory and eviction
 
@@ -95,18 +128,24 @@ theorem memory_stays_within_the_limit {n : Nat} {place : Digest → Fin n} {limi
     w.bytes ≤ limit :=
   Storage.memory_within_the_limit h
 
-/-- Calls that come one after another leave the storage with just the entries that the model's index
-has after the same events, with groups started in between. So all of `server.Eviction` holds for it.
--/
+/-- For calls that come one after another, there is one history of the model's index, with groups
+started in between, that the storage follows: after the first `k` calls, for every `k`, it has just
+the entries that the index has `upTo k` events into that history. So what `server.Eviction` says of
+which entries are there, and of what one more call does to them, holds for it. -/
 theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UInt64)
     (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64) :
-    ∃ events : Array index_event,
-      events.toList.filter (fun e => e.kind != INDEX_START_GROUP) = ops.map Storage.Op.event ∧
-      let w := ops.foldl (Storage.Op.run place limit.toNat) {}
-      let ix := (index_run (index_new limit) events events.size.toUInt64).2
+    ∃ (events : Array index_event) (upTo : Nat → Nat), ∀ k ≤ ops.length,
+      upTo k ≤ 2 * ops.length ∧
+      (events.toList.take (upTo k)).filter (fun e => e.kind != INDEX_START_GROUP) =
+        (ops.take k).map Storage.Op.event ∧
+      let w := (ops.take k).foldl (Storage.Op.run place limit.toNat) {}
+      let ix := (index_run (index_new limit) events (upTo k).toUInt64).2
       (w.items.map Storage.entryOf).Perm (ix.entries.toList.take ix.n.toNat) := by
-  obtain ⟨events, h1, -, h2⟩ := Storage.runs_the_model place limit ops hs hlen
-  exact ⟨events, h1, h2.items⟩
+  obtain ⟨events, upTo, -, h1, h2⟩ := Storage.runs_throughout place limit ops hs hlen
+  refine ⟨events, upTo, fun k hk => ?_⟩
+  obtain ⟨h3, h4, h5⟩ := h2 k hk
+  rw [Storage.run_upTo _ _ (by omega)]
+  exact ⟨by omega, h4, h5.items⟩
 
 /-- After any calls, one after another: looking up a key gives the data that is stored for it, if
 any, and changes no data. -/
@@ -116,7 +155,7 @@ theorem lookups_give_what_is_stored {n : Nat} (place : Digest → Fin n) (limit 
     let w := ops.foldl (Storage.Op.run place limit.toNat) {}
     let r := (Storage.useP place limit.toNat w.ledger.newest key).run w
     r.1.1 = w.data place key ∧ r.2.data place other = w.data place other := by
-  obtain ⟨_, -, -, h⟩ := Storage.runs_the_model place limit ops hs hlen
+  obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
   exact Storage.use_data _ key other _ h.home h.ledger
 
 /-- After any calls, one after another: storing something that can fit succeeds, and it is there
@@ -128,7 +167,7 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
     let r := (Storage.putP place limit.toNat key data).run w
     r.1 = true ∧ r.2.data place key = some data ∧
       (other ≠ key → r.2.data place other = w.data place other ∨ r.2.data place other = none) := by
-  obtain ⟨_, -, -, h⟩ := Storage.runs_the_model place limit ops hs hlen
+  obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
   exact ⟨(Storage.put_run _ key data hfit _ h.home h.ledger).ok,
     Storage.put_data _ key other data hfit _ h.home h.ledger⟩
 

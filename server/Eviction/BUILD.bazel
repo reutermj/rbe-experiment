@@ -14,3 +14,16 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
 )
+
+lean_module(
+    name = "Helpers",
+    src = "Helpers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "server.Eviction.Helpers",
+    public_deps = [
+        "//model/storage:History",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

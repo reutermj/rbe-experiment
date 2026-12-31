@@ -24,10 +24,10 @@ public section
 -- remote/GrpcCacheClient.java, `handleStatus`: on `NOT_FOUND`, "Return null to indicate that it was
 -- a cache miss."
 -- Any other error is a failure of the cache, which Bazel warns of. So there is no other answer than
--- `OK`, 0, and `NOT_FOUND`, 5.
+-- `OK` and `NOT_FOUND`.
 bool prop_bazel_gets_only_OK_or_NOT_FOUND(action_map ac, blob_map cas,
     GetActionResultRequest request) {
   ActionResult result = {};
   rpc_code status = GetActionResult<&ac, &cas>(request, &result);
-  return status == 0 || status == 5;
+  return status == RPC_OK || status == RPC_NOT_FOUND;
 }

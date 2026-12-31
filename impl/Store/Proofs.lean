@@ -16,6 +16,7 @@ theorem takes a store of the model's, and that the server looked up what that ha
 `impl.Storage.Proofs`. -/
 
 open Std.Do
+-- `mvcgen` is being renamed `vcgen`, which is still experimental.
 set_option linter.deprecated.syntax false
 
 @[expose] public section

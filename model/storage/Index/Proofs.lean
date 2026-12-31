@@ -9,6 +9,7 @@ import Std.Tactic.Do
 /-! What the functions of `model.storage` do, on lists and without loops. -/
 
 open Std.Do
+-- `mvcgen` is being renamed `vcgen`, which is still experimental.
 set_option linter.deprecated.syntax false
 
 @[expose] public section

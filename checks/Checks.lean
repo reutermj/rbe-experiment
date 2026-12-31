@@ -11,6 +11,8 @@ import all model.service.Sha256.Proofs
 import all model.service.Digest
 import all model.service.BlobMap
 import all model.service.Rpc
+import all grpc.Status
+import all grpc.Status.Proofs
 import all model.service.Cas
 import all model.service.ByteStream
 import all model.service.Cas.History
@@ -20,12 +22,16 @@ import all model.cluster.Cas.Proofs
 import all model.cluster.Cas.Properties
 import all reapi.Cas
 import all reapi.Cas.Proofs
+import all reapi.Cas.Helpers
+import all reapi.Cas.Helpers.Proofs
 import all model.service.Capabilities
 import all model.service.ActionResult
 import all model.service.ActionCache
 import all model.service.ActionCache.Proofs
 import all reapi.Capabilities
 import all reapi.Capabilities.Proofs
+import all reapi.Capabilities.Helpers
+import all reapi.Capabilities.Helpers.Proofs
 import all reapi.ActionCache
 import all reapi.ActionCache.Proofs
 import all clients.bazel.Capabilities
@@ -38,6 +44,16 @@ import all model.storage.History
 import all model.storage.History.Proofs
 import all server.Eviction
 import all server.Eviction.Proofs
+import all server.Eviction.Helpers
+import all server.Eviction.Helpers.Proofs
+import all server.Capabilities
+import all server.Capabilities.Proofs
+import all server.Cas
+import all server.Cas.Proofs
+import all server.ActionCache
+import all server.ActionCache.Proofs
+import all server.ActionCache.Helpers
+import all server.ActionCache.Helpers.Proofs
 import all asm.X86
 import all asm.Sha256
 import all asm.Sha256.Call
@@ -71,41 +87,58 @@ open CStyle.Ext.Api
 
 #check_api model.Proofs, model.wire.Protobuf, model.wire.Protobuf.Proofs, protobuf.Encoding,
   protobuf.Encoding.Proofs, model.service.Sha256, model.service.Sha256.Proofs, model.service.Digest,
-  model.service.BlobMap, model.service.Rpc, model.service.Cas, model.service.ByteStream,
-  model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
-  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs, model.service.Capabilities,
+  model.service.BlobMap, model.service.Rpc, grpc.Status, grpc.Status.Proofs, model.service.Cas,
+  model.service.ByteStream, model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas,
+  model.cluster.Cas.Proofs, model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs,
+  reapi.Cas.Helpers, reapi.Cas.Helpers.Proofs, model.service.Capabilities,
   model.service.ActionResult, model.service.ActionCache, model.service.ActionCache.Proofs,
-  reapi.Capabilities, reapi.Capabilities.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
+  reapi.Capabilities, reapi.Capabilities.Proofs, reapi.Capabilities.Helpers,
+  reapi.Capabilities.Helpers.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
   clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs, clients.bazel.ActionCache,
   clients.bazel.ActionCache.Proofs, model.storage.Index, model.storage.Index.Proofs,
   model.storage.History, model.storage.History.Proofs, server.Eviction, server.Eviction.Proofs,
-  asm.X86, asm.Sha256, asm.Sha256.Call,
-  asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks, impl.Sha256,
-  impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs, impl.Store,
-  impl.Store.Proofs, impl.Storage, impl.Storage.Threads, impl.Storage.Proofs,
+  server.Eviction.Helpers, server.Eviction.Helpers.Proofs, server.Capabilities,
+  server.Capabilities.Proofs, server.Cas, server.Cas.Proofs, server.ActionCache,
+  server.ActionCache.Proofs, server.ActionCache.Helpers, server.ActionCache.Helpers.Proofs, asm.X86,
+  asm.Sha256, asm.Sha256.Call, asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks,
+  impl.Sha256, impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs,
+  impl.Store, impl.Store.Proofs, impl.Storage, impl.Storage.Proofs, impl.Storage.Threads,
   impl.Storage.Model.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.
 #check_pins protobuf.Encoding except varint_fits, buffer_size
 
--- Constants, whose values are gRPC's or free, and the spec of SHA-256. Then the functions that are
--- still to be pinned: a wrong one may satisfy every property. Nothing at all is known of `tree_of`, an
--- `opaque` that this does not list.
-#check_pins reapi.Cas, model.cluster.Cas.Properties, reapi.Capabilities, reapi.ActionCache,
-  clients.bazel.Capabilities, clients.bazel.ActionCache except
-  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_OUT_OF_RANGE, CAS_WRITE, CAS_EVICT, NUM_SHARDS,
-  sha256,
-  digest_of, digest_equal, digest_matches, blob_equal, digests_contain, empty_blob,
-  write_names_blob, write_data, read_whole, cas_events_evict,
-  FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
-  GetActionResult, UpdateActionResult, ac_new, ac_evict,
-  GetCapabilities, bazel_supported, bazel_client_of, bazel_common_version,
-  cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run
+-- gRPC's numbers.
+#check_pins grpc.Status except
+  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED, RPC_OUT_OF_RANGE,
+  RPC_UNIMPLEMENTED
 
--- Constants, then what is only pinned as far as one can see it in an index (`index_has`, `index_size` and
--- `index_bytes`), and what the properties about eviction leave open: which of the oldest go. A wrong one may
--- satisfy every property. `digest_equal` is `reapi.Cas`'s to specify.
-#check_pins server.Eviction except
-  INDEX_PUT, INDEX_USE, INDEX_START_GROUP, digest_equal,
+-- The exceptions, in this order:
+-- - Constants, whose numbers `grpc.Status` and `reapi.Capabilities` say, or that are free, and the
+--   spec of SHA-256.
+-- - Helpers that only put a call or a value together, whose C has to be read.
+-- - The calls, whose answers REAPI leaves open in part, and what only histories show.
+-- - What is still to be pinned: a wrong one may satisfy every property.
+-- Nothing at all is known of `tree_of`, an `opaque` that this does not list.
+#check_pins reapi.Cas, reapi.Cas.Helpers, model.cluster.Cas.Properties, reapi.Capabilities,
+  reapi.ActionCache, clients.bazel.Capabilities, clients.bazel.ActionCache, server.Cas,
+  reapi.Capabilities.Helpers, server.Capabilities, server.ActionCache,
+  server.ActionCache.Helpers except
+  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED,
+  DIGEST_FUNCTION_SHA256, SYMLINK_ABSOLUTE_PATH_DISALLOWED, SYMLINK_ABSOLUTE_PATH_ALLOWED,
+  CAS_WRITE, CAS_EVICT, NUM_SHARDS, sha256,
+  digest_of, empty_blob, read_whole, write_names_blob, bazel_supported,
+  bazel_client_of,
+  FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
+  GetActionResult, UpdateActionResult, ac_new, ac_evict, GetCapabilities,
+  cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
+  bazel_common_version
+
+-- Constants; then what is only pinned as far as one can see it in an index (`index_has`,
+-- `index_size` and `index_bytes`), and what the properties about eviction leave open: which of the
+-- oldest go. A wrong one may satisfy every property. `digest_equal` is pinned by
+-- `reapi.Cas.Helpers`.
+#check_pins server.Eviction, server.Eviction.Helpers except
+  INDEX_PUT, INDEX_USE, INDEX_START_GROUP,
   index_new, index_run, index_last_use, index_apply, index_put, index_use, index_start_group

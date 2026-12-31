@@ -17,20 +17,23 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
 
 ## Where a requirement goes
 
-Ask who would object if a server broke it. The first answer that fits decides:
+Ask who would object if a server broke it. The first answer that fits decides, except that 4 wins over 2
+where both fit:
 
-1. **REAPI's or ByteStream's text does.** `reapi/`, below the quote. The test: *every* correct REAPI
-   server satisfies it, and not only ours.
+1. **REAPI's or ByteStream's text does**, as a MUST or a plain statement. `reapi/`, below the quote. The
+   test: *every* correct REAPI server satisfies it, and not only ours.
 2. **Bazel does**, by its source, though REAPI allows it. `clients/bazel/`, citing the file and
    function. The test: a supported Bazel fails, warns, or does needless work against a server that breaks
    it.
-3. **Protobuf's guide does.** `protobuf/`.
-4. **Only we do.** `server/`: limits, what is evicted, what we refuse because Bazel never asks for it,
-   and our pick where REAPI says MAY.
+3. **Another standard does.** A directory named after it: `protobuf/` for its encoding guide, `grpc/` for
+   its status codes.
+4. **Only we do.** `server/`: what REAPI says a server SHOULD do, our pick where it says MAY, limits, what
+   is evicted, that our calls succeed where REAPI lets them fail, and what we do not support. Where
+   Bazel is why we follow a SHOULD, or why a call should succeed, the comment says so.
 5. **Two of our models would disagree.** Beside the more detailed one, such as
    `model/cluster/Cas/Properties.lean`: clients cannot tell it from the simpler one.
-6. **Nobody, but a property calls it.** That is a helper. What it means goes last in the file that uses
-   it, under `What the helpers mean`.
+6. **Nobody, but a property calls it.** That is a helper. What it means goes in `Helpers.lean`, in the
+   directory named after the file that uses it, such as `reapi/Cas/Helpers.lean`.
 7. **Nobody could tell from any answer**, such as time or copies. A test or a measurement, whose comment
    says why it is no property.
 8. **Nobody at all.** Leave it out.
@@ -45,8 +48,10 @@ into the spec. A fix and a test alone are not enough.
 
 Every property gets two questions. Answer each with an example and not with a feeling:
 
-- **Too much?** Describe a server we would gladly run that breaks the property. If there is one, the
-  property is too strong, or is in the wrong place: a rule of ours in `reapi/`.
+- **Too much?** Describe a good server that breaks the property. If there is one, the property is too
+  strong, or is in the wrong place. What a good server is depends on the directory: in `reapi/`, any that
+  the text allows; in `clients/bazel/`, one that every version we support works with, without a failure
+  or a warning; in `server/`, one we would gladly run.
 - **Too little?** Describe a server we would not run that satisfies every property. If there is one,
   something is missing. The `review-properties` skill is a search for one.
 
@@ -55,8 +60,8 @@ A property can be both. The words of the source mostly decide:
 | The source says | We require |
 |---|---|
 | MUST | It, in full |
-| SHOULD | It, and say "We take that as a MUST"; or leave it out, quote it, and say why |
-| MAY | Nothing in `reapi/`. If somebody relies on our pick, that is a rule of `server/` |
+| SHOULD | It, in `server/`, and say "We take that as a MUST". Or a weaker form, or nothing: then quote it there and say why |
+| MAY | Nothing in `reapi/`. If somebody relies on our pick, that is a rule of `server/`; if not, nothing |
 | An error, without a code | That the call fails, not with which code |
 | A list, without an order | What is in it, not the order or how often |
 | "Some time", "large", "if necessary" | What anyone could hold a server to: an order, such as oldest first, and no number |
@@ -64,6 +69,11 @@ A property can be both. The words of the source mostly decide:
 
 Then:
 
+- **`reapi/` says what an answer means, not that there is one.** Any call may fail, for lack of space for
+  one. So: "if the call succeeds, then…". It requires success, or one error in particular, only where the
+  text promises that, such as for empty blobs. That our calls succeed is a rule of `server/`.
+- **What we do not support** is a rule too, in a section of that name in `server/`: quote what REAPI allows,
+  say what we answer instead, and how we know that no client notices.
 - **A number needs a reason.** Quote it, cite the code, or say that it is our choice. How much is
   evicted at once is tuning, so no property has it.
 - **Models are exact, properties are not.** A model gives one answer where REAPI allows many. That is no
@@ -86,7 +96,10 @@ has to be right**: a property that says too little passes just as well as a good
 - Quote word for word, naming the RPC or message. The text is
   `build/bazel/remote/execution/v2/remote_execution.proto` in
   [bazelbuild/remote-apis](https://github.com/bazelbuild/remote-apis), and
-  `google/bytestream/bytestream.proto` in [googleapis](https://github.com/googleapis/googleapis).
+  `google/bytestream/bytestream.proto` in [googleapis](https://github.com/googleapis/googleapis). The quotes
+  were last compared with the commits
+  [034bc98](https://github.com/bazelbuild/remote-apis/tree/034bc9824afeab094f450f8696e9fb133881f918) and
+  [376e6be](https://github.com/googleapis/googleapis/tree/376e6be375320fe2b5c3539e2de10752406fff4b).
 - The name is the requirement, as a sentence: `prop_<call or subject>_<what holds>`. It says what happens,
   such as `prop_Write_rejects_wrong_data`, and not what the property is about.
 - An early `return true` is a case the property says nothing about. Show that real cases get past
@@ -98,10 +111,17 @@ has to be right**: a property that says too little passes just as well as a good
 - Make every argument an input: a position other than 0, a variable or buffer that held something.
 - Say when input is accepted, and not only what follows when it is. Say what stays unchanged, on refusal
   and outside the bytes written.
-- Write numbers the source gives into the property. A constant of the model's is wrong in both places at
-  once.
+- A number that the source gives is written into one property, such as `grpc/`'s
+  `prop_status_codes_have_their_numbers`; all others use its name. If none has it, a wrong constant in the
+  model is wrong in every property too, and nothing shows it.
 - Where the API leaves a choice to the server, make the choice an input.
-- A helper that properties rely on needs a property of its own, best one that pins it.
+- A helper that properties rely on needs a property of its own, best one that pins it. For one with a loop,
+  say what it does with nothing, and with one more. One without a loop that decides something, such as `index_key_equal`, is
+  pinned too, though its property repeats the body: a change that drops a part, or is wrong for some input
+  alone, then has to be made twice. A witness is not enough for that. Only what puts a call or a value
+  together, such as `read_whole`, is read instead, and listed in `checks/Checks.lean`.
+- Weakening a property for `reapi/` leaves the strict form to be said in `server/`. Look for each server that
+  the old one caught.
 - Every function a property calls is pinned, or is an exception to `#check_pins` in
   `checks/Checks.lean`. Do not add an exception to get a build through: a proof of `#pins` that gets stuck
   may have found a gap. What a caller has to see to goes in `when`.
@@ -111,14 +131,14 @@ has to be right**: a property that says too little passes just as well as a good
 Changing a property, or a model or helper a property uses, needs a review with the
 `review-properties` skill before the change is done. That includes a change made to get a proof
 through: never weaken a property for that. If a property turns out to be false, stop and say so.
-Comments and layout need no such review.
+So does changing a quote, or a comment that admits what a property leaves out. Other comments and layout
+need no such review.
 
 ### Files of properties
 
-In order: what the file is about, if its name does not say; a `/-! ## … -/` section for each call, in the
-order a client makes them; `## What the helpers mean`; the witnesses, each next to the property it is
-for. Once helpers take more than a third of a file, they get a file of their own.
-*(open)*
+In order: what the file is about, and what of the text it leaves out; then a `/-! ## … -/` section for each
+call, in the order a client makes them. A witness comes right after the property it is for. What helpers
+mean is in `Helpers.lean`, as above.
 
 ## Models
 
@@ -130,16 +150,20 @@ for. Once helpers take more than a third of a file, they get a file of their own
   evicting.
 - Lean only where C cannot say it, such as a map without a layout. Such a definition needs a comment that
   says what it means and why it is not C, and the same review as a property.
-- Vocabulary that only properties need, such as `read_whole`, belongs with the properties. *(open)*
+- Vocabulary for properties, such as `read_whole` and histories of events, is in a file of its own beside
+  the model, such as `model/service/Cas/History.lean`, as proofs about the model use it too. What only
+  properties use, such as `results_agree_at`, is above the first of them.
 
 ## C
 
-- Lines have at most 100 columns. A signature wraps after a comma, with four spaces; an expression wraps
-  before `&&`, `||`, `?` and `:`, with four more than its statement.
+- Lines have at most 100 columns, in Lean that people review too. Proofs may take about 120. A signature
+  wraps after a comma, with four spaces; an expression wraps before `&&`, `||`, `?` and `:`, with four
+  more than its statement.
 - Functions of ours are `snake_case`, with the subject first: `index_has`, `cas_evict`. REAPI's keep
   their case. Constants are `UPPER_CASE`.
 - The largest value of a type is written in hexadecimal, `0xffffffff`; other numbers as their source does.
-- Counts are `uint64_t`, except where REAPI or a message has something else. *(open)*
+- Counts are `uint32_t` for lists in messages and histories of calls, and `uint64_t` for bytes and what the
+  server stores.
 - A comment says what the code cannot: why, what is assumed, what is left out. It uses plain words and
   whole sentences.
 
@@ -152,6 +176,7 @@ Nobody has to read a proof, but somebody has to repair it.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
 - For each C function with a loop, one lemma says what it computes, in terms of lists and numbers. Only
   that lemma has invariants and `case vc…`; properties are proved from such lemmas. *(open)*
+- A second loop of the same shape gets a lemma for both, such as `same_searches`. *(open)*
 - A lemma that others build on has a comment saying what it states. Name it after that: `index_has_iff`.
 - Over about 60 lines, look for a lemma inside it. *(open)*
 - No warnings, and no option set without a comment that says why. *(open)*
@@ -168,37 +193,18 @@ Nobody has to read a proof, but somebody has to repair it.
 
 ## Where we do not follow this yet
 
-Too strong for where it is:
-
-- `reapi/` has rules of ours, which other correct servers break. `prop_Read_refuses_a_limit` for positive
-  limits; `prop_GetCapabilities_lists_only_SHA256` and `…_promises_no_other_version`;
-  `prop_UpdateActionResult_returns_the_result`, where REAPI says MAY. They belong in `server/`.
-- `prop_bazel_may_upload_large_blobs` in `clients/bazel/` says itself that 1 GiB is our choice.
-- `prop_Write_rejects_uploads_that_are_not_whole` requires `INVALID_ARGUMENT`, where ByteStream says only
-  that there is an error.
-- `prop_Write_can_be_read` and `prop_UpdateActionResult_can_be_read` require success, where REAPI allows
-  running out of space, and our server may when calls overlap. Only comments say so.
-
 Too weak:
 
-- No property gives the numbers of `INVALID_ARGUMENT` and `OUT_OF_RANGE`. With wrong ones in
-  `model/service/Rpc.lean`, every proof still passes. A test notices the first, and nothing the second.
-- Nothing says which calls count as uses, so which blobs stay. REAPI has it twice as a SHOULD, for
-  `FindMissingBlobs` and `GetActionResult`. The server does it, and only the second is admitted as left
-  out.
-- `digest_equal`, `blob_equal`, `digests_contain` and `empty_blob` are not pinned, though the properties
-  of nearly every call depend on them. That sizes are part of a digest is quoted in the model, and no
-  property says it.
-- Calls that overlap are not modelled.
-
-In the wrong place, or missing:
-
-- Nearly half of `reapi/Cas.lean` is about helpers. `read_whole` and `digests_contain`, which only
-  properties use, are in `model/service/Cas/History.lean`.
-- `cas_run` counts in 32 bits, and `index_run` in 64.
+- Nothing says which calls count as uses, so which blobs stay: `server/Eviction.lean` has the four SHOULDs
+  that this is about. It takes a model with both the calls and what is evicted.
+- Calls that overlap are not modelled. `server/Cas.lean` says that good uploads succeed. The server's may
+  fail when others keep taking the room it made.
+- `bazel_common_version` is not pinned: what it leaves in `version` when it fails is open.
 
 Proofs:
 
 - `server/Eviction/Proofs.lean` proves two properties with loops directly, in 55 and 103 lines.
 - `impl/Storage/Model/Proofs.lean` has two theorems of 120 lines and more.
+- The loops of `cas_has_all`, `cas_has_all_trees`, `digests_contain` and `cas_events_evict` each have a proof
+  of their own.
 - Unused arguments and variables still give warnings, and nothing turns warnings into errors.

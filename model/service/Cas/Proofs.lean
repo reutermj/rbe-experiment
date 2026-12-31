@@ -15,6 +15,16 @@ set_option linter.deprecated.syntax false
 
 @[expose] public section
 
+/-- Digests with the same hash, byte by byte, and size are the same. -/
+theorem digest_ext {a b : Digest} (hs : a.size_bytes = b.size_bytes)
+    (hd : ∀ i : UInt32, i < 32 → a.hash.bytes[i.toNat]! = b.hash.bytes[i.toNat]!) : a = b := by
+  refine Digest.ext _ _ (sha256_hash.ext _ _ (Array.ext (by simp) fun k hk _ => ?_)) hs
+  simp at hk
+  have := hd k.toUInt32 (by simp [UInt32.lt_iff_toNat_lt]; omega)
+  have hkk : k.toUInt32.toNat = k := by simp; omega
+  rw [hkk] at this
+  simpa [getElem!_pos, hk] using this
+
 theorem digest_equal_iff (a b : Digest) : digest_equal a b = true ↔ a = b := by
   generalize h : digest_equal a b = r
   apply Id.of_wp_run_eq h
@@ -61,13 +71,7 @@ theorem digest_equal_iff (a b : Digest) : digest_equal a b = true ↔ a = b := b
     rename_i hx hinv
     rcases hinv with ⟨h1, -⟩ | ⟨-, h2⟩
     · simp [h1] at hx
-    · refine ⟨fun h => ?_, fun h => by simp [h]⟩
-      refine Digest.ext _ _ (sha256_hash.ext _ _ (Array.ext (by simp) fun k hk _ => ?_)) (by simpa using h)
-      simp at hk
-      have := h2 k.toUInt32 (by simp [UInt32.lt_iff_toNat_lt]; omega)
-      have hkk : k.toUInt32.toNat = k := by simp; omega
-      rw [hkk] at this
-      simpa [getElem!_pos, hk] using this
+    · exact ⟨fun h => digest_ext (by simpa using h) h2, fun h => by simp [h]⟩
 
 theorem digest_equal_eq (a b : Digest) : digest_equal a b = decide (a = b) := by
   rw [Bool.eq_iff_iff, digest_equal_iff, decide_eq_true_iff]
@@ -910,10 +914,10 @@ theorem cas_run_succ {S : Type} [CArray S cas_event] (cas : blob_map) (events : 
     omega
   rw [cas_run_eq, cas_run_eq, h, cas_after, UInt32.ofNat_toNat]
 
-theorem cas_events_evict_eq_false {S : Type} [CArray S cas_event] (events : S) (n : uint32_t)
-    (d : Digest) : cas_events_evict events n d = false →
-      ∀ i : uint32_t, i < n → (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT →
-        (CArray.getU events (UInt32.toUSize i)).evicted ≠ d := by
+theorem cas_events_evict_iff {S : Type} [CArray S cas_event] (events : S) (n : uint32_t)
+    (d : Digest) : cas_events_evict events n d = true ↔ ∃ i : uint32_t, i < n ∧
+      (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT ∧
+        (CArray.getU events (UInt32.toUSize i)).evicted = d := by
   generalize h : cas_events_evict events n d = r
   apply Id.of_wp_run_eq h
   mvcgen
@@ -923,11 +927,18 @@ theorem cas_events_evict_eq_false {S : Type} [CArray S cas_event] (events : S) (
     | .inl s => ⌜s.1 = none ∧ s.2.1 = events ∧ ∀ i : uint32_t, i < s.2.2 →
         (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT →
         (CArray.getU events (UInt32.toUSize i)).evicted ≠ d⌝
-    | .inr s => ⌜s.1 = some true ∨ (s.1 = none ∧ ∀ i : uint32_t, i < n →
+    | .inr s => ⌜(s.1 = some true ∧ ∃ i : uint32_t, i < n ∧
+        (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT ∧
+        (CArray.getU events (UInt32.toUSize i)).evicted = d) ∨ (s.1 = none ∧ ∀ i : uint32_t, i < n →
         (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT →
         (CArray.getU events (UInt32.toUSize i)).evicted ≠ d)⌝
   all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 => exact .inl trivial
+  case vc1 =>
+    rename_i s _ _ _ i hi _ _ _ _ hk he hinv
+    simp +zetaDelta only [decide_eq_true_eq] at hi
+    refine .inl ⟨trivial, i, hi, ?_⟩
+    rw [← hinv.2.2.1]
+    exact ⟨by simpa +zetaDelta using hk, by simpa +zetaDelta [digest_equal_eq] using he⟩
   case vc2 | vc4 =>
     rename_i s _ _ _ i hi _ _ _ _ hc hne hinv
     simp +zetaDelta only [decide_eq_true_eq] at hi
@@ -952,13 +963,20 @@ theorem cas_events_evict_eq_false {S : Type} [CArray S cas_event] (events : S) (
   case vc8 => exact ⟨trivial, trivial, fun j hj => absurd hj (by simp)⟩
   case vc9 =>
     rename_i x hx hinv
-    rcases hinv with h1 | ⟨h1, -⟩ <;> rw [h1] at hx <;> simp at hx
-    simp [← hx]
+    rcases hinv with ⟨h1, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at hx
+    · simp only [← Option.some.inj hx, true_iff]; exact h2
+    · simp at hx
   case vc10 =>
     rename_i hx hinv
-    rcases hinv with h1 | ⟨-, h2⟩
+    rcases hinv with ⟨h1, -⟩ | ⟨-, h2⟩
     · simp [h1] at hx
-    · exact h2
+    · simpa using h2
+
+theorem cas_events_evict_eq_false {S : Type} [CArray S cas_event] (events : S) (n : uint32_t)
+    (d : Digest) (h : cas_events_evict events n d = false) (i : uint32_t) (hi : i < n)
+    (hk : (CArray.getU events (UInt32.toUSize i)).kind = CAS_EVICT) :
+    (CArray.getU events (UInt32.toUSize i)).evicted ≠ d := fun he =>
+  Bool.eq_false_iff.mp h ((cas_events_evict_iff events n d).mpr ⟨i, hi, hk, he⟩)
 
 /-! What holds of the store after any history. -/
 
@@ -1027,3 +1045,127 @@ theorem cas_run_stored {S : Type} [CArray S cas_event] (cas : blob_map) (events 
     (hs : stored cas d = some b) : stored (cas_run cas events n).2 d = some b :=
   cas_run_induct (fun s => stored s d = some b) _ _ _ hs fun s i hi h' =>
     cas_step_stored s _ d b (cas_events_evict_eq_false events n d h i hi) h'
+
+/-! What a check of each element of a list is pinned by. -/
+
+/-- A function that says of no elements and of one more what `f` does, says what `f` does. -/
+theorem same_checks {f g : uint32_t → Bool} {p : uint32_t → Bool} (f0 : f 0 = true) (g0 : g 0 = true)
+    (fs : ∀ n, n ≠ 4294967295 → f (n + 1) = (f n && p n))
+    (gs : ∀ n, n ≠ 4294967295 → g (n + 1) = (g n && p n)) (n : uint32_t) : g n = f n := by
+  suffices h : ∀ k : Nat, k < 2 ^ 32 → g (UInt32.ofNat k) = f (UInt32.ofNat k) by
+    simpa using h n.toNat (UInt32.toNat_lt n)
+  intro k
+  induction k with
+  | zero => intro _; exact g0.trans f0.symm
+  | succ k ih =>
+    intro hk
+    have hn : UInt32.ofNat k ≠ 4294967295 := fun h => by
+      have := congrArg UInt32.toNat h
+      rw [UInt32.toNat_ofNat_of_lt' (by have : UInt32.size = 4294967296 := rfl; omega)] at this
+      simp at this
+      omega
+    have h1 : UInt32.ofNat (k + 1) = UInt32.ofNat k + 1 := by simp [UInt32.ofNat_add]
+    rw [h1, fs _ hn, gs _ hn, ih (by omega)]
+
+theorem digests_contain_zero {S : Type} [CArray S Digest] (ds : S) (d : Digest) :
+    digests_contain ds 0 d = false := by
+  rw [Bool.eq_false_iff, Ne, digests_contain_iff]
+  rintro ⟨i, hi, -⟩
+  simp at hi
+
+/-- Something is among one more if it is among the rest, or it is the last. -/
+theorem exists_lt_next {p : uint32_t → Prop} {n : uint32_t} (hn : n ≠ 4294967295) :
+    (∃ i, i < n + 1 ∧ p i) ↔ (∃ i, i < n ∧ p i) ∨ p n := by
+  have h1 := UInt32.toNat_lt n
+  have h2 : n.toNat ≠ 4294967295 := fun h => hn (UInt32.toNat_inj.mp h)
+  have hs : (n + 1).toNat = n.toNat + 1 := by rw [UInt32.toNat_add]; simp; omega
+  constructor
+  · rintro ⟨i, hi, h⟩
+    by_cases he : i = n
+    · exact .inr (he ▸ h)
+    · refine .inl ⟨i, UInt32.lt_iff_toNat_lt.mpr ?_, h⟩
+      have := UInt32.lt_iff_toNat_lt.mp hi
+      have : i.toNat ≠ n.toNat := fun e => he (UInt32.toNat_inj.mp e)
+      omega
+  · rintro (⟨i, hi, h⟩ | h)
+    · have := UInt32.lt_iff_toNat_lt.mp hi
+      exact ⟨i, UInt32.lt_iff_toNat_lt.mpr (by omega), h⟩
+    · exact ⟨n, UInt32.lt_iff_toNat_lt.mpr (by omega), h⟩
+
+theorem digests_contain_succ {S : Type} [CArray S Digest] (ds : S) (d : Digest) (n : uint32_t)
+    (hn : n ≠ 4294967295) : digests_contain ds (n + 1) d =
+      (digests_contain ds n d || decide (CArray.getU ds (UInt32.toUSize n) = d)) := by
+  rw [Bool.eq_iff_iff, digests_contain_iff, exists_lt_next hn]
+  simp [digests_contain_iff]
+
+theorem cas_events_evict_zero {S : Type} [CArray S cas_event] (events : S) (d : Digest) :
+    cas_events_evict events 0 d = false := by
+  rw [Bool.eq_false_iff, Ne, cas_events_evict_iff]
+  rintro ⟨i, hi, -⟩
+  simp at hi
+
+theorem cas_events_evict_succ {S : Type} [CArray S cas_event] (events : S) (d : Digest)
+    (n : uint32_t) (hn : n ≠ 4294967295) : cas_events_evict events (n + 1) d =
+      (cas_events_evict events n d ||
+        (decide ((CArray.getU events (UInt32.toUSize n)).kind = CAS_EVICT) &&
+          decide ((CArray.getU events (UInt32.toUSize n)).evicted = d))) := by
+  rw [Bool.eq_iff_iff, cas_events_evict_iff, exists_lt_next hn]
+  simp [cas_events_evict_iff]
+
+/-- Blobs with some bytes are equal if the last is, and the blobs without it are. -/
+theorem blob_equal_last (a b : blob) (hs : a.size = b.size) (h0 : a.size ≠ 0) :
+    blob_equal a b = (blob_equal (a.modify_size (· - 1)) (b.modify_size (· - 1)) &&
+      CArray.get a.data (a.size - 1).toNat == CArray.get b.data (b.size - 1).toNat) := by
+  have h1 : (a.size - 1).toNat = a.size.toNat - 1 := by
+    have : a.size.toNat ≠ 0 := fun e => h0 (UInt64.toNat_inj.mp e)
+    exact UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))
+  have h2 : a.size.toNat ≠ 0 := fun e => h0 (UInt64.toNat_inj.mp e)
+  rw [Bool.eq_iff_iff, Bool.and_eq_true, beq_iff_eq]
+  constructor
+  · intro h
+    obtain ⟨-, hd⟩ := blob_equal_spec a b h
+    refine ⟨blob_equal_of _ _ (by simp [hs]) fun i hi => hd i ?_, ?_⟩
+    · have hi : i < a.size - 1 := hi
+      rw [UInt64.lt_iff_toNat_lt] at hi ⊢
+      omega
+    · rw [← hs]
+      exact hd _ (UInt64.lt_iff_toNat_lt.mpr (by omega))
+  · rintro ⟨h, hl⟩
+    obtain ⟨-, hd⟩ := blob_equal_spec _ _ h
+    refine blob_equal_of a b hs fun i hi => ?_
+    by_cases he : i = a.size - 1
+    · rw [he]; rw [← hs] at hl; exact hl
+    · refine hd i (show i < a.size - 1 from ?_)
+      rw [UInt64.lt_iff_toNat_lt] at hi ⊢
+      have : i.toNat ≠ (a.size - 1).toNat := fun e => he (UInt64.toNat_inj.mp e)
+      omega
+
+/-- The same of a search, which finds nothing among no elements. -/
+theorem same_searches {f g : uint32_t → Bool} {p : uint32_t → Bool} (f0 : f 0 = false)
+    (g0 : g 0 = false) (fs : ∀ n, n ≠ 4294967295 → f (n + 1) = (f n || p n))
+    (gs : ∀ n, n ≠ 4294967295 → g (n + 1) = (g n || p n)) (n : uint32_t) : g n = f n := by
+  have := same_checks (f := fun n => !f n) (g := fun n => !g n) (p := fun n => !p n)
+    (by simp [f0]) (by simp [g0]) (fun n hn => by simp [fs n hn]) (fun n hn => by simp [gs n hn]) n
+  simpa using this
+
+theorem blob_equal_symm {a b : blob} (h : blob_equal a b = true) : blob_equal b a = true := by
+  obtain ⟨hs, hd⟩ := blob_equal_spec a b h
+  exact blob_equal_of b a hs.symm fun i hi => (hd i (hs ▸ hi)).symm
+
+theorem blob_equal_trans {a b c : blob} (h1 : blob_equal a b = true) (h2 : blob_equal b c = true) :
+    blob_equal a c = true := by
+  obtain ⟨hs1, hd1⟩ := blob_equal_spec a b h1
+  obtain ⟨hs2, hd2⟩ := blob_equal_spec b c h2
+  exact blob_equal_of a c (hs1.trans hs2) fun i hi => (hd1 i hi).trans (hd2 i (hs1 ▸ hi))
+
+theorem blob_equal_append {a b : blob} (c : blob) (h : blob_equal a b = true) :
+    blob_equal (blob_append a c) (blob_append b c) = true := by
+  obtain ⟨hs, hd⟩ := blob_equal_spec a b h
+  obtain ⟨f1, f2⟩ := blob_append_spec a c
+  obtain ⟨g1, g2⟩ := blob_append_spec b c
+  refine blob_equal_of _ _ (by rw [f1, g1, hs]) fun i hi => ?_
+  rw [f1] at hi
+  rw [f2 i hi, g2 i (hs ▸ hi)]
+  by_cases ha : i < a.size
+  · simp [ha, hs ▸ ha, hd i ha]
+  · simp [ha, hs ▸ ha, hs]

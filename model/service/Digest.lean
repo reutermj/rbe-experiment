@@ -19,9 +19,7 @@ Digest digest_of(blob b) {
   return d;
 }
 
--- REAPI: "The size is considered to be an integral part of the digest and cannot be separated. That
--- is, even if the `hash` field is correctly specified but `size_bytes` is not, the server MUST
--- reject the request."
+-- Whether two digests are the same: both the hash and the size.
 bool digest_equal(Digest a, Digest b) {
   for (uint32_t i = 0; i < 32; i += 1) {
     if (a.hash.bytes[i] != b.hash.bytes[i]) return false;

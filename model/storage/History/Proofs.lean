@@ -7,6 +7,7 @@ import Std.Tactic.Do
 /-! Histories of the index, one event at a time, and what holds after each. -/
 
 open Std.Do
+-- `mvcgen` is being renamed `vcgen`, which is still experimental.
 set_option linter.deprecated.syntax false
 
 @[expose] public section
