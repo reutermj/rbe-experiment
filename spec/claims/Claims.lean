@@ -785,8 +785,8 @@ Not proved:
 - That `impl.Pool` asks for the action on each of its machines with all of that machine's devices, so that nothing else runs there, as the
   last sections say of any devices. That has tests, also with Bazel. When it begins and stops, and what it ends with, is in the next two
   sections.
-- That `Nodes.shapeOf` has the places as the machines say them, and is a valid shape, and that `Nodes.requestOf` asks for as many machines
-  as the action does, in a place of that type.
+- That `Nodes.shapeOf` has the places as the machines say them, and is a valid shape, and that `Nodes.requestOf` asks for a place of
+  the type that the action names.
 - That an action which has its machines begins some time. On each machine it waits like any that asks for all devices, behind those that
   waited there before, and the claims of the last section are about that. But while it waits for one machine it has the others, with nothing
   running there. If eight older actions hold devices of such machines, and the last machine always has something to do, then nothing moves
@@ -797,15 +797,15 @@ section Nodes
 
 open Nodes
 
-/-- The machines that an action gets do for what it asks, of those that are `free`. `named` are the names of those that `gets` has, and they
-are different ones. -/
+/-- The machines that an action gets do for what it asks, of those that are `free`, and are as many as it asks for. `named` are the names
+of those that `gets` has, and they are different ones. -/
 theorem machines_do (nodes : List Node) (free : Node → Bool) (g : Gang) (names : List String)
-    (unlike : (nodes.map (·.name)).Nodup) (h : find nodes free g = some names) :
-    names.Nodup ∧
+    (few : nodes.length ≤ maxNodes) (unlike : (nodes.map (·.name)).Nodup) (h : find nodes free g = some names) :
+    names.Nodup ∧ names.length = g.count ∧
     ∃ gets, placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
         (requestOf (nodes.map (·.location)) g.count g.within) gets = true ∧
       names = named nodes gets :=
-  ⟨find_nodup unlike h, find_gives h⟩
+  ⟨find_nodup unlike h, find_count (Nat.lt_of_le_of_lt few few_enough) h, find_gives h⟩
 
 /-- It gets none only if none do. -/
 theorem machines_are_found (nodes : List Node) (free : Node → Bool) (g : Gang)

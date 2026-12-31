@@ -77,7 +77,7 @@ and this file is empty in the end.
 
 | Name | What is not proved | To do |
 |---|---|---|
-| `nodes-shape` | `Nodes.shapeOf` has the places as the machines say them and is a valid shape, and `requestOf` asks for as many machines as the action does, in a place of that type. | prove |
+| `nodes-shape` | `Nodes.shapeOf` has the places as the machines say them and is a valid shape, and `requestOf` asks for a place of the type that the action names. | prove |
 | `nodes-history` | An action has its machines until it is done, over many events: its number is no other's, a machine that is somebody's stays so until it is released, and one that went and came back is not given again before then. | prove, with the release that `impl.Pool` does when a machine goes as part of the step |
 | `nodes-whole-machine` | `impl.Pool` asks for the action on each machine with all of that machine's devices, so that nothing else runs there. | prove that `Asked.all` asks for all, with `names-to-numbers` |
 | `nodes-stall` | An action that has its machines begins some time. It may not: while it waits for one machine it has the others, and eight older actions may hold devices there. | defect: its machines are to be held whatever others hold |
