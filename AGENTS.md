@@ -46,7 +46,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
     `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
     number of threads and any interleaving (`Storage/Proofs.lean`), and for calls one after another it
-    holds what `model/storage/`'s index does, so `server/`'s properties hold (`Storage/Model/Proofs.lean`).
+    holds what `model/storage/`'s index does, so what `server/Eviction.lean` says holds
+    (`Storage/Model/Proofs.lean`), and a full server stays nearly full (`Storage/Groups/Proofs.lean`).
     Not proved: which entries go when calls overlap, and that an upload never fails then because others
     keep taking the room it made. A test with eight threads sees none fail.
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).

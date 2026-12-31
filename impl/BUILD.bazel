@@ -277,10 +277,10 @@ lean_module(
     module = "impl.Claims",
     public_deps = [
         "//asm/Sha256:Proofs",
-        "//impl/Storage/Model:Proofs",
         "//impl/Store:Proofs",
         "@rules_lean//lean/stdlib:Init",
         "//impl/ActionCache:Proofs",
+        "//impl/Storage/Groups:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
