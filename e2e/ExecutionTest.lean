@@ -33,5 +33,5 @@ public def main (args : List String) : IO UInt32 :=
     check (passed.exitCode == 0) s!"the test failed:\n{passed.log}"
     let hung ← bazel "second" "test" #["//:hangs_test", "--test_timeout=3", "--test_output=errors"]
     check (hung.exitCode == 3 && (hung.log ++ hung.out).contains "TIMEOUT") s!"no timeout: {hung.exitCode}\n{hung.log}"
-    check (← (s.tmp / "actions").readDir).isEmpty "directories of actions are left"
+    check ((← actionsIn (s.tmp / "actions")) == 0) "directories of actions are left"
     IO.println s!"{actions} actions run and cached, {second.outputs.size} outputs the same"

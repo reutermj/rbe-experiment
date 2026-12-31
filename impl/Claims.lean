@@ -4,6 +4,7 @@ public import asm.Sha256.Proofs
 public import impl.ActionCache.Proofs
 public import impl.Placement.Model.Proofs
 public import impl.Schedule.Proofs
+public import impl.Shared.Proofs
 public import impl.Storage.Groups.Proofs
 public import impl.Store.Proofs
 
@@ -259,6 +260,16 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
   obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
   exact ⟨(Storage.put_run _ key data hfit _ h.home h.ledger h.within).ok,
     Storage.put_data _ key other data hfit _ h.home h.ledger h.within⟩
+
+/-- Input files that are kept for the next actions never take more than `maxBytes`, nor are there more
+than `maxFiles`, whatever was added, used and forgotten. Not proved: that `impl.Shared` removes the
+files that `State` no longer has. One that an action still has a link to takes its space until that
+action is done. -/
+theorem kept_inputs_stay_within_the_limits (ops : List Shared.Op) :
+    let s := ops.foldl Shared.Op.run {}
+    s.young.total + s.old.total ≤ Shared.maxBytes ∧
+      s.young.files.size + s.old.files.size ≤ Shared.maxFiles :=
+  Shared.within_the_limits ops
 
 /-! ## Devices for an action
 

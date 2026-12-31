@@ -74,6 +74,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     Change `version` in it with the protocol. It runs whatever it is
     sent, without a sandbox, so `Main.lean` allows it on a loopback address alone. Keep that until there
     is a sandbox and authentication.
+  - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
+    one can harm others that run at the same time, until there is a sandbox. Proved: that what is kept stays
+    within its limits (`Shared/Proofs.lean`). The rest is tested only.
   - Trusted: `files.c`, which does what the comments in `Files.lean` say.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as

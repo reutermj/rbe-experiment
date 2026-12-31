@@ -21,7 +21,7 @@ echo deep > \"$dir/a/b/deep\"
 ln -s a/b/deep \"$dir/link\"
 echo \"tool ran for $file\"
 "),
-  ("BUILD.bazel", "load(\":defs.bzl\", \"devices\", \"exits\", \"outputs\", \"slow\", \"waits_test\")
+  ("BUILD.bazel", "load(\":defs.bzl\", \"devices\", \"exits\", \"outputs\", \"slow\", \"pair_test\", \"waits_test\")
 [outputs(name = \"o%d\" % i) for i in range(40)]
 outputs(name = \"dependent\", deps = [\":o1\", \":o2\"])
 [slow(name = \"slow%d\" % i, tags = [\"manual\"]) for i in range(12)]
@@ -30,6 +30,11 @@ outputs(name = \"dependent\", deps = [\":o1\", \":o2\"])
     exec_properties = {\"pool\": \"gpus\", \"devices\": \"2 gpu in pair\"},
     tags = [\"manual\"],
 ) for i in range(6)]
+pair_test(
+    name = \"pair_test\",
+    exec_properties = {\"test.pool\": \"gpus\", \"test.devices\": \"2 gpu in pair, 1 cpu\"},
+    tags = [\"manual\"],
+)
 exits(name = \"fails\", tags = [\"manual\"])
 waits_test(name = \"passes_test\", seconds = 0, tags = [\"manual\"])
 waits_test(name = \"hangs_test\", seconds = 1000, tags = [\"manual\"])
@@ -79,6 +84,16 @@ def _devices_impl(ctx):
 
 devices = rule(implementation = _devices_impl)
 
+def _pair_test_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + \".sh\")
+    ctx.actions.write(out, \"\"\"#!/bin/sh
+echo \"$RBE_DEVICES\"
+case \"$RBE_DEVICES\" in \"gpu0 gpu1;cpu\"?|\"gpu2 gpu3;cpu\"?) ;; *) exit 1;; esac
+\"\"\", is_executable = True)
+    return [DefaultInfo(executable = out)]
+
+pair_test = rule(implementation = _pair_test_impl, test = True)
+
 def _waits_test_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + \".sh\")
     ctx.actions.write(out, \"#!/bin/sh\\necho begun in $PWD\\nsleep %d\\n\" % ctx.attr.seconds, is_executable = True)
@@ -89,3 +104,7 @@ waits_test = rule(implementation = _waits_test_impl, test = True, attrs = {\"sec
 
 /-- Each of the 41 targets has two. -/
 def actions : Nat := 82
+
+/-- How many actions have a directory below this one now. The others there are for inputs that are kept. -/
+def actionsIn (directory : System.FilePath) : IO Nat :=
+  return (← directory.readDir).filter (fun e => !e.fileName.startsWith "shared") |>.size

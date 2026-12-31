@@ -88,10 +88,26 @@ def test : IO Unit := do
   let names := ((← log environment).splitOn "\n").filterMap fun l => if l.isEmpty then none else (l.splitOn "=").head?
   check (names.all (["PATH", "TMPDIR", "PWD"].contains ·)) s!"more variables than expected: {names}"
 
-  -- Inputs that are the same take their space once, if they may be used in the same way.
-  let same ← run { arguments := sh "stat -c '%h %a' a b program; cmp a program"
-                   root := { empty with files := #[("a", data, false), ("b", data, false), ("program", data, true)] } }
-  check ((← log same) == "2 444\n2 444\n1 555\n" && exit same == 0) s!"unexpected files: {← log same}"
+  -- Inputs that are the same take their space once, if they may be used in the same way: also in other actions.
+  let same (script : String) (contents := data) : IO Executed := run {
+    arguments := sh script, doNotCache := true
+    root := { empty with files := #[("a", contents, false), ("b", contents, false), ("program", contents, true)] } }
+  let links := "stat -c '%h %a' a b program; cmp a program"
+  let held ← store "the same".toUTF8
+  for _ in [0:2] do
+    let e ← same links held
+    check ((← log e) == "3 444\n3 444\n2 555\n" && exit e == 0) s!"unexpected files: {← log e}"
+  -- One that an action changed is not given to the next.
+  let changed ← same "sleep 0.1; chmod u+w a && echo changed! > a; cat b" held
+  check ((← log changed) == "changed!\n") s!"that is another file: {← log changed}"
+  let after ← same s!"cat a b program; {links}" held
+  check ((← log after) == "the samethe samethe same3 444\n3 444\n2 555\n") s!"changed for others: {← log after}"
+  -- A second one in the same directory does without.
+  let second ← Worker.new directory
+  let alone ← second.perform (.ofCache cache group)
+    (← (cache.blob? group (← request { arguments := sh "stat -c %h a", outputs := []
+                                       root := { empty with files := #[("a", held, false)] } }).action_digest)).get!
+  check (alone.succeeded && (← log alone.executed) == "1\n") s!"not alone: {← log alone.executed}"
 
   -- Outputs: files, directories, links, and what is not there.
   let outputs ← run { arguments := sh "echo x > a/b/file; chmod +x a/b/file; mkdir -p d/same d/other; echo y > d/same/f; echo y > d/other/f; ln -s nowhere d/l; ln -s f link; echo no > unnamed; echo e >&2"
@@ -201,7 +217,8 @@ def test : IO Unit := do
 
   -- A directory that cannot be written to is removed all the same.
   check (exit (← run { arguments := sh "mkdir -p a/b; touch a/b/c; chmod 0 a/b" }) == 0) "that failed"
-  check (← directory.readDir).isEmpty s!"left behind: {(← directory.readDir).map (·.fileName)}"
+  let left := ((← directory.readDir).map (·.fileName)).filter fun n => n != "shared" && n != "shared.lock"
+  check left.isEmpty s!"left behind: {left}"
   IO.println "all as expected"
 
 public def main : IO UInt32 := do

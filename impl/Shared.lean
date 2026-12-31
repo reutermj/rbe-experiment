@@ -1,0 +1,144 @@
+module
+
+public import Std.Data.TreeMap
+public import Std.Sync.Mutex
+public import impl.Store
+
+/-! Input files that a machine has already, for its next actions: those get a link to them and not a copy. There are
+two generations, and what is used goes to the young one. Once that is half of what may be kept, the old one goes, and
+the young one is old.
+
+**An action can change what others get.** Files are read-only, but their owner can change that, and all actions run as
+the owner. A file that is not as it was written, by its size and time, is not given out again; that notices accidents
+between actions, and nothing that happens while others have the file already. -/
+
+@[expose] public section
+
+namespace Shared
+
+/-- The most bytes and files to keep. -/
+def maxBytes : Nat := 8589934592
+def maxFiles : Nat := 200000
+
+/-- A file that is kept. -/
+structure Kept where
+  digest : Digest
+  executable : Bool
+  size : Nat
+  /-- When it was written. -/
+  modified : IO.FS.SystemTime
+  /-- Its name. No two ever have the same. -/
+  number : Nat
+
+structure Generation where
+  /-- By `keyOf`. -/
+  files : Std.TreeMap UInt64 Kept := ∅
+  /-- What all files take. -/
+  bytes : Nat := 0
+
+structure State where
+  young : Generation := {}
+  old : Generation := {}
+
+/-- Files with the same key are not kept together. That is so rare that it does not matter. -/
+def keyOf (digest : Digest) (executable : Bool) : UInt64 :=
+  hash digest ^^^ if executable then 1 else 0
+
+def Generation.insert (g : Generation) (key : UInt64) (k : Kept) : Generation :=
+  { files := g.files.insert key k, bytes := g.bytes + k.size }
+
+def Generation.erase (g : Generation) (key : UInt64) : Generation :=
+  match g.files[key]? with
+  | none => g
+  | some k => { files := g.files.erase key, bytes := g.bytes - k.size }
+
+/-- Whether there is room for `size` more bytes. -/
+def Generation.hasRoom (g : Generation) (size : Nat) : Bool :=
+  g.bytes + size ≤ maxBytes / 2 && g.files.size < maxFiles / 2
+
+/-- Adds a file with a new key to the young generation. Gives what is not kept any more. -/
+def State.insert (s : State) (key : UInt64) (k : Kept) : List Kept × State :=
+  if s.young.hasRoom k.size then ([], { s with young := s.young.insert key k })
+  else if ({} : Generation).hasRoom k.size then
+    (s.old.files.values, { young := ({} : Generation).insert key k, old := s.young })
+  else ([k], s)
+
+/-- Keeps a file, unless there is one with its key. Gives what is not kept, or not any more. -/
+def State.add (s : State) (k : Kept) : List Kept × State :=
+  let key := keyOf k.digest k.executable
+  if s.young.files.contains key || s.old.files.contains key then ([k], s) else s.insert key k
+
+/-- Looks for a file, which is young then. Gives what is not kept any more, too. -/
+def State.use (s : State) (digest : Digest) (executable : Bool) : (Option Kept × List Kept) × State :=
+  let key := keyOf digest executable
+  let same (k : Kept) : Bool := k.digest == digest && k.executable == executable
+  match s.young.files[key]? with
+  | some k => ((if same k then some k else none, []), s)
+  | none => match s.old.files[key]? with
+    | none => ((none, []), s)
+    | some k =>
+      let (gone, s) := { s with old := s.old.erase key }.insert key k
+      ((if same k then some k else none, gone), s)
+
+/-- Forgets a file, if it is still the one with its key. -/
+def State.forget (s : State) (k : Kept) : State :=
+  let key := keyOf k.digest k.executable
+  let without (g : Generation) := if (g.files[key]?.map (·.number)) == some k.number then g.erase key else g
+  { young := without s.young, old := without s.old }
+
+end Shared
+
+end
+
+public section
+
+/-- The files that are kept, in a directory of their own. -/
+structure Shared where
+  private mk ::
+  private directory : System.FilePath
+  private state : Std.Mutex Shared.State
+  private count : IO.Ref Nat
+  /-- As long as this is open, no other process uses the directory. -/
+  private lock : IO.FS.Handle
+
+namespace Shared
+
+/-- Keeps files in `directory / "shared"`, or `none` if another process does. What one kept that has ended is removed.
+`remove` removes a directory. -/
+def new (directory : System.FilePath) (remove : System.FilePath → IO Unit) : IO (Option Shared) := do
+  let lock ← IO.FS.Handle.mk (directory / "shared.lock") .append
+  if !(← lock.tryLock) then return none
+  let directory := directory / "shared"
+  if ← directory.pathExists then remove directory
+  IO.FS.createDir directory
+  return some { directory, state := ← Std.Mutex.new {}, count := ← IO.mkRef 0, lock }
+
+private def fileOf (s : Shared) (k : Kept) : System.FilePath := s.directory / toString k.number
+
+/-- Changes the state, and removes the files that are not kept any more. Who has a link to one still has it. -/
+private def change (s : Shared) (act : State → (α × List Kept) × State) : IO α := do
+  let (a, gone) ← s.state.atomically (modifyGet act)
+  for k in gone do discard <| (IO.FS.removeFile (s.fileOf k)).toBaseIO
+  return a
+
+/-- Makes a link at `path`, where nothing may be, to a file with these contents. Whether there was one: if not, there
+is nothing at `path`. -/
+def link (s : Shared) (digest : Digest) (executable : Bool) (path : System.FilePath) : IO Bool := do
+  let some k ← s.change (·.use digest executable) | return false
+  -- It may be gone by now, or have as many names as a file can.
+  if !(← (IO.FS.hardLink (s.fileOf k) path).toBaseIO) matches .ok _ then return false
+  let data ← path.symlinkMetadata
+  if data.byteSize.toNat == k.size && data.modified == k.modified then return true
+  IO.FS.removeFile path
+  s.change fun state => (((), [k]), state.forget k)
+  return false
+
+/-- Keeps the file at `path`, which was only just written and which nobody may write to any more. -/
+def keep (s : Shared) (digest : Digest) (executable : Bool) (path : System.FilePath) : IO Unit := do
+  let number ← s.count.modifyGet fun n => (n, n + 1)
+  let data ← path.symlinkMetadata
+  let k : Kept := { digest, executable, size := data.byteSize.toNat, modified := data.modified, number }
+  IO.FS.hardLink path (s.fileOf k)
+  s.change fun state => let (gone, state) := state.add k; (((), gone), state)
+
+end Shared

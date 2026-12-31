@@ -6,6 +6,7 @@ public import impl.Cache
 public import impl.ExecutionMessages
 public import impl.Files
 public import impl.Platform
+public import impl.Shared
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is
 `model.service.Execution`. Tested, not proved.
@@ -47,6 +48,8 @@ structure Worker where
   /-- What its directories begin with, unlike those that another process left behind. -/
   private name : String
   private count : IO.Ref Nat
+  /-- Inputs for the next actions, unless another process in the same directory keeps some. -/
+  private shared : Option Shared
 
 /-- Whoever asked for an action. If they have left, it need not begin any more. Has to `leave` in the end, with an
 answer or without: what is to run then may hold on to all of the action. -/
@@ -65,7 +68,8 @@ def Caller.onLeaving (c : Caller) (act : BaseIO Unit) : BaseIO Unit :=
 def Worker.new (directory : System.FilePath) : IO Worker := do
   IO.FS.createDirAll directory
   let name := (← IO.getRandomBytes 8).foldl (init := "rbe") fun s b => s!"{s}-{b}"
-  return { directory := ← IO.FS.realPath directory, name
+  let directory ← IO.FS.realPath directory
+  return { directory, name, shared := ← Shared.new directory Files.removeTree
            starting := ← Std.SharedMutex.new (), count := ← IO.mkRef 0 }
 
 /-! ## Inputs -/
@@ -134,22 +138,21 @@ def inputs (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array I
 /-- Makes an input below `root`. That fails if there is something already, a link for one: so nothing
 is made outside of `root`, whatever a client says.
 
-A file that is there `already` under another name is linked to that, and not copied: compilers come as one large
-program with twenty names. Only files of one action share anything, so none can change the inputs of another. -/
-private def Worker.make (w : Worker) (root : System.FilePath)
-    (already : IO.Ref (Std.HashMap (Digest × Bool) System.FilePath)) : Input → IO Unit
+A file that this machine has already is linked to that, and not copied: most actions have the same compiler and
+headers. See `impl.Shared` for what that means. -/
+private def Worker.make (w : Worker) (root : System.FilePath) : Input → IO Unit
   | .directory path => IO.FS.createDir (root / path)
   | .symlink path target => Files.symlink target (root / path)
   | .file path digest data executable => do
     let path := root / path
-    if let some same := (← already.get)[(digest, executable)]? then
-      -- A file can have only so many names. If this fails for another reason, then so does writing.
-      if ← (IO.FS.hardLink same path).toBaseIO <&> (·.isOk) then return
+    if let some shared := w.shared then if ← shared.link digest executable path then return
     let may : IO.AccessRight := { read := true, execution := executable }
     if executable then w.starting.atomicallyRead do writeNew path data
     else writeNew path data
     IO.setAccessRights path { user := may, group := may, other := may }
-    already.modify (·.insert (digest, executable) path)
+    if let some shared := w.shared then
+      -- The action has its file, whether others can have it or not.
+      discard <| (shared.keep digest executable path).toBaseIO
 
 /-! ## The process -/
 
@@ -312,9 +315,8 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   let tmp := directory / "tmp"
   IO.FS.createDir root
   IO.FS.createDir tmp
-  let already ← IO.mkRef ∅
   for input in inputs do
-    if let .error e ← (w.make root already input).toBaseIO then
+    if let .error e ← (w.make root input).toBaseIO then
       throw (RPC_INVALID_ARGUMENT, s!"cannot set up the inputs: {e}")
   let cwd := if command.workingDirectory.isEmpty then root else root / command.workingDirectory
   if !(← cwd.isDir) then throw (RPC_INVALID_ARGUMENT, "the working directory is not among the inputs")

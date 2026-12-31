@@ -290,6 +290,7 @@ lean_module(
         "//impl/Schedule:Proofs",
         "//impl/ActionCache:Proofs",
         "//impl/Storage/Groups:Proofs",
+        "//impl/Shared:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -334,6 +335,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Data.HashSet",
         "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
         ":Platform",
+        ":Shared",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -506,4 +508,18 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Pool"],
+)
+
+lean_module(
+    name = "Shared",
+    src = "Shared.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Shared",
+    public_deps = [
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.TreeMap",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+    ],
+    visibility = ["//:__subpackages__"],
 )

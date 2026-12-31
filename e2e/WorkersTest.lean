@@ -50,14 +50,19 @@ public def main (args : List String) : IO UInt32 :=
         check (lines[0]!.startsWith (s.tmp / "three").toString) s!"pair{i} ran on another worker: {lines}"
         check (lines[1]! == "gpu0 gpu1" || lines[1]! == "gpu2 gpu3") s!"pair{i} got no pair: {lines}"
 
+      -- A test says so with `test.` before each property, and then what builds it runs anywhere.
+      let tested ← s.run "second" #["test", s!"--remote_executor={s.address}", "--spawn_strategy=remote",
+        "--noremote_local_fallback", "--test_output=errors", "//:pair_test"]
+      check (tested.exitCode == 0) s!"the test got no pair:\n{tested.log}\n{tested.out}"
+
       let slow := (Array.range 12).map (s!"//:slow{·}")
       let building ← IO.asTask (prio := .dedicated) (bazel "third" (slow.push "--jobs=12"))
-      waitFor "the second worker to have two actions" do return (← (s.tmp / "two").readDir).size == 2
+      waitFor "the second worker to have two actions" do return (← actionsIn (s.tmp / "two")) == 2
       two.kill
       let third ← IO.ofExcept (← IO.wait building)
       let slowBy (worker : String) := madeBy worker third (·.contains "slow")
       check (slowBy "one" + slowBy "two" == 12 && slowBy "one" > 0) s!"one made {slowBy "one"} of 12, and two {slowBy "two"}"
-      check (← (s.tmp / "one").readDir).isEmpty "directories of actions are left"
+      check ((← actionsIn (s.tmp / "one")) == 0) "directories of actions are left"
       IO.println s!"{byOne} and {byTwo} on the two workers; after one was killed, {slowBy "one"} and {slowBy "two"}"
     finally
       try one.kill catch _ => pure ()
