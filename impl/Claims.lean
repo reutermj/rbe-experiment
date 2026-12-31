@@ -24,12 +24,13 @@ What is not proved:
   measured.
 - That `asm/sha256.c` does what `asm.Sha256.Call` says.
 - For the action cache, everything but its storage.
-- Running actions, all of it: `impl.Execution` is tested, and follows the model's `Execute` by hand. Nor is
-  it proved that a command is kept to its own directory, as it is not: there is no sandbox.
+- Running actions, all of it: `impl.Execution` is tested, and follows the model's `Execute` by
+  hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no
+  sandbox.
 - That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
 - HTTP/2, gRPC and the messages have tests alone.
-- That finding devices for an action leaves whole groups whole where it could, and that it is fast. That has a
-  test. -/
+- That finding devices for an action leaves whole groups whole where it could, and that it is
+  fast. That has a test. -/
 
 public section
 
@@ -179,7 +180,8 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 
 /-! ## Devices for an action
 
-`server.Placement` says which devices do for a request, on a worker of some shape of which some are free. -/
+`server.Placement` says which devices do for a request, on a worker of some shape of which some
+are free. -/
 
 /-- What the server gives an action does, and says so for each device. -/
 theorem place_gives_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
@@ -187,9 +189,9 @@ theorem place_gives_what_does (shape : worker_shape) (free : Array Bool) (reques
     placement_ok shape free request given = true ∧ given.size = shape.n_devices.toNat :=
   ⟨Placement.place_gives shape free request given h, Placement.place_size h⟩
 
-/-- For a valid request it gives none only if there are none that do: such an action never waits while it would
-fit. With all devices `free`, that is an action that can never run on this worker. If a request is not valid, `none`
-says nothing: it may ask for more parts than we look for. -/
+/-- For a valid request it gives none only if there are none that do: such an action never waits
+while it would fit. With all devices `free`, that is an action that can never run on this worker.
+If a request is not valid, `none` says nothing: it may ask for more parts than we look for. -/
 theorem place_finds_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
     (hs : shape_valid shape = true) (hr : request_valid request = true)
     (h : Placement.place shape free request = none) (given : Array UInt32) :

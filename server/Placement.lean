@@ -38,8 +38,9 @@ bool prop_in_group_goes_from_parent_to_parent(worker_shape shape, uint32_t devic
   return is_in == in_group(shape, device, group);
 }
 
--- Requests may have eight parts, and not so many that finding devices takes seconds.
-bool prop_requests_may_have_eight_parts(void) {
+-- Requests may have eight parts, each with sixteen demands. The upper bounds are for time: finding
+-- devices can take three times as long with each part more, and longer with each kind.
+bool prop_requests_are_neither_too_small_nor_slow(void) {
   return MAX_REQUEST_PARTS >= 8 && MAX_REQUEST_PARTS <= 10 && MAX_PART_DEMANDS >= 16
       && MAX_PART_DEMANDS <= 64;
 }

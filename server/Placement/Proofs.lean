@@ -13,7 +13,7 @@ open CStyle.Ext.Api
 
 public section
 
-#property prop_requests_may_have_eight_parts by decide
+#property prop_requests_are_neither_too_small_nor_slow by decide
 
 theorem part_asks_none (part : request_part) (kind : UInt32) (h : part.n_demands = 0) : part_asks part kind = 0 := by
   refine UInt64.toNat_inj.mp ?_

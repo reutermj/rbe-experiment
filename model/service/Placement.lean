@@ -51,7 +51,7 @@ const uint32_t MAX_REQUEST_PARTS = 8;
 -- The most demands in a part, and so four times as many kinds as we expect a worker to have.
 const uint32_t MAX_PART_DEMANDS = 16;
 
--- A part that asks for nothing at all would have no place. It may ask for 0 of some kind.
+-- A part that asks for nothing at all is a mistake. It may ask for 0 of some kind.
 bool part_valid(const request_part part) {
   if (part.n_demands > MAX_PART_DEMANDS) return false;
   for (uint32_t i = 0; i < part.n_demands; i += 1) {

@@ -128,8 +128,8 @@ open CStyle.Ext.Api
   asm.Sha256, asm.Sha256.Call, asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks,
   impl.Sha256, impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs,
   impl.Store, impl.Store.Proofs, impl.Storage, impl.Storage.Proofs, impl.Storage.Threads,
-  impl.Storage.Model.Proofs, model.service.Placement, server.Placement, server.Placement.Proofs, impl.Placement,
-  impl.Placement.Proofs, impl.Placement.Model.Proofs, impl.Claims
+  impl.Storage.Model.Proofs, model.service.Placement, server.Placement, server.Placement.Proofs,
+  impl.Placement, impl.Placement.Proofs, impl.Placement.Model.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.
@@ -158,7 +158,8 @@ open CStyle.Ext.Api
   RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE,
   RPC_UNIMPLEMENTED, DIGEST_FUNCTION_UNKNOWN, DIGEST_FUNCTION_SHA256,
   SYMLINK_ABSOLUTE_PATH_DISALLOWED, SYMLINK_ABSOLUTE_PATH_ALLOWED,
-  CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, INPUTS_INVALID, MAX_INPUT_DIRECTORIES,
+  CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, INPUTS_INVALID,
+  MAX_INPUT_DIRECTORIES,
   MAX_TIMEOUT_SECONDS, MAX_LOST_WORKERS, RPC_INTERNAL, sha256,
   digest_of, empty_blob, read_whole, write_names_blob, bazel_supported,
   bazel_client_of, cas_has,

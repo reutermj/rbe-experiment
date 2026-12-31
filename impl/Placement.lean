@@ -53,8 +53,8 @@ def setOf (which : Nat → Bool) : Nat → Parts
 
 /-- How to have a set of parts in a group. -/
 structure Choice where
-  /-- 0 if they do not fit, or 1 more than how many groups this breaks that were free as a whole, or nearly: a
-  part in a group that has to take from whole ones in it counts as breaking one of these, even if more. -/
+  /-- 0 if they do not fit, or 1 more than how many groups this breaks that were free as a whole, or nearly: if the
+  parts placed at a group itself have to take from whole ones in it, that counts as breaking one of these, even if more. -/
   cost : Nat := 0
   /-- Parts, and the group that each has its devices in. -/
   places : List (Nat × Nat) := []
@@ -81,10 +81,12 @@ structure Sets where
   /-- How many devices of each group are taken. -/
   taken : Array Nat
 
-/-- For each group, how many of `has` are not in a group in it of which nothing is `taken`. -/
+/-- For each group, how many of `has` are not in a group in it of which nothing is `taken`: inner groups come first,
+and what is in whole ones of theirs does not count for the outer ones, either. -/
 def Problem.outside (p : Problem) (taken has : Array Nat) : Array Nat :=
-  (List.range p.groups).foldl (init := has) fun out g =>
-    if g != 0 && taken[g]! == 0 then out.modify (p.parent g) (· - has[g]!) else out
+  (List.range p.groups).foldr (init := has) fun g out =>
+    if g == 0 then out else
+    out.modify (p.parent g) (· - if taken[g]! == 0 then has[g]! else has[g]! - out[g]!)
 
 def Problem.sets (p : Problem) (arounds : Array (List Nat)) : Sets :=
   let limits := p.kinds.map fun k =>
@@ -196,7 +198,7 @@ def Problem.new (shape : worker_shape) (free : Array Bool) (request : device_req
   asks i k := (part_asks request.parts[i]! k).toNat
 
 /-- Devices that do for a request, or `none` if there are none: `given` in `server.Placement`. Also `none` for
-a request that is not valid: ask `request_valid` first, which it does not say. -/
+a request that is not valid, which it does not tell apart: ask `request_valid` first. -/
 def place (shape : worker_shape) (free : Array Bool) (request : device_request) : Option (Array UInt32) :=
   if !request_valid request || !shape_valid shape then none else (Problem.new shape free request).solve
 

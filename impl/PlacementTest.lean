@@ -44,7 +44,7 @@ def fewestBroken (s : worker_shape) (free : Array Bool) (r : device_request) : O
 def brokenGroups (s : worker_shape) : IO Unit := do
   for set in [0:256] do
     let free := (Array.range 8).map set.testBit
-    for (type, count) in [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 1)] do
+    for (type, count) in [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 1), (3, 1), (3, 2), (3, 3)] do
       let r := request 0 [part type [(7, count)]]
       let least := fewestBroken s free r
       let got := (place s free r).map (broken s free)
@@ -87,6 +87,9 @@ public def main : IO UInt32 := do
     | throw (.userError "no single in a quad")
   check (fourth[4]! == 0 && fourth[5]! == 0) "a single in a quad broke a whole pair"
   brokenGroups quads
+  -- Two boards, each with a quad in it that has two pairs.
+  brokenGroups <| shape ([(0, 0), (3, 0), (3, 0), (1, 1), (1, 2)] ++ [(2, 3), (2, 3), (2, 4), (2, 4)])
+    ((List.range 8).map fun d => (7, (5 + d / 2).toUInt32))
 
   IO.setRandSeed 1
   let mut fitting := 0
