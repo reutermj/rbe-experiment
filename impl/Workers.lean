@@ -230,7 +230,8 @@ private def remote (l : Line) (near : Cache) (group : Group) : Execution.Blobs :
       return true }
 
 /-- The connections of a worker, all with one token. They end together, but for those that have an action, which end
-after it: so when all have ended, nothing runs, and all devices are free for the server to give out anew. -/
+after it: so when all have ended, nothing runs, and all devices are free for the server to give out anew. Until then,
+and that may take as long as its longest action, the worker gets nothing new. -/
 private structure Session where
   hello : Hello
   /-- None any more once it is over. -/

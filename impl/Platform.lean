@@ -194,7 +194,8 @@ def Asked.request (a : Asked) : StateT Names (Except String) device_request := d
     | none => return WHOLE_WORKER
     | some t => Names.number t
   let parts ← a.parts.mapM fun p => do
-    let demands ← p.demands.mapM fun (n, kind) => do
+    -- Nothing of a kind is as good as not to ask for it, and takes no name.
+    let demands ← (p.demands.filter (·.1 != 0)).mapM fun (n, kind) => do
       let number ← Names.number kind
       return ((Inhabited.default : device_demand).modify_kind fun _ => number).modify_count fun _ => n.toUInt32
     return ({ type := ← type p.type, n_demands := demands.length.toUInt32, demands := demands.toArray } : request_part)

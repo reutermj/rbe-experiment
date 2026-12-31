@@ -716,20 +716,49 @@ theorem Order.start {now : List Start} {stuck todo lines : List Line} (h : Order
     · omega
     · have := ht m' hm1; omega
 
+theorem WorkersOk.free {workers : List Worker} {running : List Start} (h : WorkersOk workers running) {w : Worker}
+    (hw : w ∈ workers) {d : Nat} (hd : d < w.shape.n_devices.toNat) :
+    w.free[d]! = true ↔ ¬∃ r ∈ running, r.worker.id = w.id ∧ r.gets[d]! ≠ 0 := by
+  rw [free_iff w (by rw [h.size w hw]; exact hd)]
+  constructor
+  · rintro hn ⟨r, hr, e, h0⟩
+    obtain ⟨v, hv, e1, -, h1⟩ := h.holds r hr
+    obtain rfl := unique_id h.ids hv hw (e1.trans e)
+    rw [h1 d hd h0] at hn; cases hn
+  · intro hn
+    cases hh : w.holders[d]! with
+    | none => rfl
+    | some a =>
+      obtain ⟨r, hr, -, h1⟩ := h.held w hw d hd a hh
+      exact absurd ⟨r, hr, h1⟩ hn
+
+/-- The worker of each start, as it was then, is free but for what ran before the round and what started earlier in
+it. -/
+def Known (now running : List Start) : Prop :=
+  ∀ later s earlier, now = later ++ s :: earlier → ∀ d < s.worker.shape.n_devices.toNat,
+    (s.worker.free[d]! = true ↔ ¬∃ r ∈ earlier ++ running, r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0)
+
+theorem Known.start {now running : List Start} (h : Known now running) {workers : List Worker}
+    (hw : WorkersOk workers (now ++ running)) {s : Start} (hs : s.worker ∈ workers) : Known (s :: now) running := by
+  intro later t earlier e d hd
+  cases later with
+  | nil => obtain ⟨rfl, rfl⟩ := List.cons.inj e; exact hw.free hs hd
+  | cons _ later => exact h later t earlier (List.cons.inj e).2 d hd
+
 theorem round_good (stuck : List Line) (workers : List Worker) (now : List Start) (todo : List Line)
     (h : Good { q with lines := stuck ++ todo, workers } arrived (now ++ starts) (now ++ running) left)
     (hs : todo.Pairwise (·.first < ·.first)) (ho : ∀ s ∈ stuck, ∀ t ∈ todo, s.first < t.first) (hk : Stuck stuck workers)
-    (hz : Order now stuck (stuck ++ todo)) :
+    (hz : Order now stuck (stuck ++ todo)) (hy : Known now running) :
     let r := round stuck workers now todo
     Good { q with lines := r.lines, workers := r.workers } arrived (r.starts ++ starts) (r.starts ++ running) left ∧
-      Stuck r.lines r.workers ∧ Order r.starts r.lines r.lines := by
+      Stuck r.lines r.workers ∧ Order r.starts r.lines r.lines ∧ Known r.starts running := by
   induction stuck, workers, now, todo using round.induct with
-  | case1 stuck workers now => rw [round]; exact ⟨by simpa using h, hk, by simpa using hz⟩
+  | case1 stuck workers now => rw [round]; exact ⟨by simpa using h, hk, by simpa using hz, hy⟩
   | case2 stuck workers now l todo hf ih =>
     rw [round, hf]
     obtain ⟨h1, h2⟩ := List.pairwise_cons.mp hs
     refine ih (h.perm List.perm_middle) h2 ?_ (hk.cons (fun s hs => ho s hs l (.head _)) hf)
-      (hz.mono (fun m hm a ha => ⟨m, List.perm_middle.mem_iff.mpr hm, ha, rfl⟩) fun b hb => ⟨b, .tail _ hb, rfl, id, rfl⟩)
+      (hz.mono (fun m hm a ha => ⟨m, List.perm_middle.mem_iff.mpr hm, ha, rfl⟩) fun b hb => ⟨b, .tail _ hb, rfl, id, rfl⟩) hy
     intro s hs t ht
     rcases List.mem_cons.mp hs with rfl | hs
     · exact h1 t ht
@@ -744,6 +773,7 @@ theorem round_good (stuck : List Line) (workers : List Worker) (now : List Start
     have hg := h.started rfl f1 f4 (fun m hm => ⟨ho m hm l (.head _), fun ha => ?_⟩) h1
     · rw [hn] at hg
       refine ih hg h2 ?_ (hk.start h.workers.size s) (hz.start hk f1 rfl h.lines h1 (by rw [hn]; exact .refl _))
+        (hy.start h.workers f1)
       intro s hs t ht
       obtain ⟨s, hs', rfl⟩ := List.mem_map.mp hs
       rw [(overtaken_same ..).2.1]; exact ho s hs' t (.tail _ ht)
@@ -770,6 +800,7 @@ theorem round_good (stuck : List Line) (workers : List Worker) (now : List Start
       refine ih (hg.perm ((insert_perm m todo).symm.append_left _)) (insert_sorted h2 hd) ?_
         (hk.start h.workers.size s)
         (hz.start hk f1 rfl h.lines h1 (by rw [hn]; exact (insert_perm m todo).append_left _))
+        (hy.start h.workers f1)
       intro s hs t ht
       obtain ⟨s, hs', rfl⟩ := List.mem_map.mp hs
       rw [(overtaken_same ..).2.1]
@@ -788,11 +819,13 @@ theorem Stuck.reverse {lines : List Line} (h : Stuck lines workers) : Stuck line
 
 theorem Good.round (h : Good q arrived starts running left) :
     Good q.start.1 arrived (q.start.2 ++ starts) (q.start.2 ++ running) left ∧
-      Stuck q.start.1.lines q.start.1.workers ∧ Order q.start.2 q.start.1.lines q.start.1.lines := by
-  obtain ⟨h1, h2, h3⟩ := round_good [] q.workers [] _ (h.perm (sort_perm q.lines).symm) (sort_sorted h.apart)
+      Stuck q.start.1.lines q.start.1.workers ∧ Order q.start.2 q.start.1.lines q.start.1.lines ∧
+      Known q.start.2 running := by
+  obtain ⟨h1, h2, h3, h4⟩ := round_good [] q.workers [] _ (h.perm (sort_perm q.lines).symm) (sort_sorted h.apart)
     (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h)
+    (fun later _ _ e => by cases later <;> cases e)
   exact ⟨h1.perm (List.reverse_perm _).symm, h2.reverse,
-    h3.mono (fun m hm a ha => ⟨m, List.mem_reverse.mp hm, ha, rfl⟩) fun b hb => ⟨b, List.mem_reverse.mpr hb, rfl, id, rfl⟩⟩
+    h3.mono (fun m hm a ha => ⟨m, List.mem_reverse.mp hm, ha, rfl⟩) fun b hb => ⟨b, List.mem_reverse.mpr hb, rfl, id, rfl⟩, h4⟩
 
 /-- What starts and what waits after a round waited before, and the workers are the same. -/
 theorem round_same (stuck : List Line) (workers : List Worker) (now : List Start) (todo : List Line) :
@@ -1262,7 +1295,7 @@ theorem oldest_first (events : List Event) {s : Start} (hs : s ∈ (after events
   have hg := after_good (events ++ [.start])
   have e : after (events ++ [.start]) = (after events).next .start := by simp [after]
   obtain ⟨l, hl, ha, rfl⟩ := h
-  have ho := (after_good events).round.2.2 s hs l (by rw [e] at hl; exact hl) action ha hlt
+  have ho := (after_good events).round.2.2.1 s hs l (by rw [e] at hl; exact hl) action ha hlt
   refine ho.imp_right fun ⟨b, hb, h1, h2, h3⟩ => ?_
   have hb : b ∈ (after (events ++ [.start])).queue.lines := by rw [e]; exact hb
   have hob := hg.lines b hb
@@ -1327,19 +1360,20 @@ theorem waits_for_a_reason (events : List Event) {action : Nat} {request : devic
 
 theorem free_iff_nobodys (events : List Event) {w : Worker} (hw : w ∈ (after events).queue.workers) {d : Nat}
     (hd : d < w.shape.n_devices.toNat) :
-    w.free[d]! = true ↔ ¬∃ r ∈ (after events).running, r.worker.id = w.id ∧ r.gets[d]! ≠ 0 := by
-  have h := (after_good events).workers
-  rw [free_iff w (by rw [h.size w hw]; exact hd)]
-  constructor
-  · rintro hn ⟨r, hr, e, h0⟩
-    obtain ⟨v, hv, e1, -, h1⟩ := h.holds r hr
-    obtain rfl := unique_id h.ids hv hw (e1.trans e)
-    rw [h1 d hd h0] at hn; cases hn
-  · intro hn
-    cases hh : w.holders[d]! with
-    | none => rfl
-    | some a =>
-      obtain ⟨r, hr, -, h1⟩ := h.held w hw d hd a hh
-      exact absurd ⟨r, hr, h1⟩ hn
+    w.free[d]! = true ↔ ¬∃ r ∈ (after events).running, r.worker.id = w.id ∧ r.gets[d]! ≠ 0 :=
+  (after_good events).workers.free hw hd
+
+theorem starts_know_what_is_free (events : List Event) {s : Start} {later earlier : List Start}
+    (hs : (after events).queue.start.2 = later ++ s :: earlier) {d : Nat} (hd : d < s.worker.shape.n_devices.toNat) :
+    s.worker.free[d]! = true ↔
+      ¬∃ r ∈ earlier ++ (after events).running, r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0 :=
+  (after_good events).round.2.2.2 later s earlier hs d hd
+
+theorem what_waits (events : List Event) {action : Nat} {request : device_request}
+    (h : (after events).waits action request) : (action, request) ∈ (after events).arrived ∧
+      action ∉ (after events).left ∧ ∀ s ∈ (after events).starts, s.action ≠ action := by
+  have hl := left_do_not_wait events h
+  obtain ⟨l, hm, ha, rfl⟩ := h
+  exact ⟨((after_good events).lines l hm).asked action ha, hl, (after_good events).fresh l hm action ha⟩
 
 end Schedule

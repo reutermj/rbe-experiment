@@ -71,15 +71,15 @@ structure _root_.Pool where
   private mk ::
   private sites : Std.Mutex (Std.HashMap String Site)
 
-/-- The most actions that may wait on one platform, but for those that had a worker already. -/
-def maxWaiting : Nat := 100000
-
 /-- The most different requests that may wait on one platform: each takes time whenever something starts. -/
 def maxDifferent : Nat := 200
 
 /-- The most platforms, and the longest key of one. -/
 def maxPlatforms : Nat := 1000
 def maxKey : Nat := 100000
+
+/-- The longest name that a worker may give itself, in bytes. -/
+def maxToken : Nat := 64
 
 /-- The longest encoded action: without its command, it has little but platform properties. -/
 def maxAction : Nat := 16384
@@ -127,27 +127,36 @@ private def refused (status : rpc_code) (message : String) : Execution.Performed
 
 private def abandoned : Execution.Performed := refused RPC_INTERNAL "nobody waits for this any more"
 
-/-- Uses names, and forgets those that nobody uses any more if there are too many. The names are not changed by it. -/
-private def named (act : StateT Platform.Names (Except String) α) : Locked (Except String (α × Platform.Names)) := do
+/-- The most names of kinds and types that there may be for an action to add one: the others are for workers, however
+much is asked for before they come. -/
+private def maxAskedNames : Nat := Platform.maxNames / 2
+
+/-- Uses names, and forgets those that nobody uses any more if there are too many: an action may add some only up to
+`most`. The new ones come back, and are not set. -/
+private def named (act : StateT Platform.Names (Except String) α) (most : Nat := Platform.maxNames) :
+    Locked (Except String (α × Platform.Names)) := do
+  let run (names : Platform.Names) := do
+    let (a, all) ← act.run names
+    if all.numbers.size > max most names.numbers.size then throw "too many names of kinds and types are asked for"
+    return (a, all)
   let s ← get
-  if let .ok r := act.run s.names then return .ok r
+  if let .ok r := run s.names then return .ok r
   let names := s.names.only <| s.queue.workers.flatMap (fun w => w.shape.kinds.toList ++ w.shape.types.toList) ++
     s.queue.lines.flatMap fun l => l.request.within :: l.request.parts.toList.flatMap fun p =>
       p.type :: p.demands.toList.map (·.kind)
   set { s with names }
-  return act.run names
+  return run names
 
 /-- Has a job wait, or says why it cannot: also if nobody waits for it any more. One that had a worker already may
 `always` wait. It is then the youngest: it does not get its place in the queue back. -/
 private def arrive (job : Job) (always : Bool := false) : Locked (Option Execution.Performed) := do
   -- Whoever leaves after this withdraws the job, once we no longer have the lock.
   if ← job.caller.hasLeft then return some abandoned
-  let (request, names) ← match ← named job.wanted.asked.request with
+  let (request, names) ← match ← named job.wanted.asked.request (if always then Platform.maxNames else maxAskedNames) with
     | .ok r => pure r
     | .error e => return some (refused RPC_RESOURCE_EXHAUSTED e)
   let s ← get
   if !always then
-    if s.waiting.size ≥ maxWaiting then return some (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for a worker")
     if !s.queue.lines.any (·.request == request) then
       if !s.queue.accepts request then
         return some (refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do")
@@ -196,6 +205,7 @@ structure Line where
 unlike itself before it was lost. -/
 def join (p : Pool) (token : ByteArray) (key : String) (has : String) : IO Line := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
+  if token.size > maxToken then throw <| .userError "too long a token"
   if key.utf8ByteSize > maxKey then throw <| .userError "too long platform properties"
   let site ← p.sites.atomically do
     if let some site := (← get)[key]? then return site

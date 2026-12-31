@@ -200,6 +200,8 @@ private partial def Log.finish (log : Log) (deadline size since : Nat) : IO (Opt
   if ← log.tooLarge.get then return none
   let now ← IO.monoMsNow
   let current ← log.data.modifyGet fun d => (d.size, d)
+  -- An error is not the end of the output.
+  if finished then if let .error e := log.reader.get then throw e
   if finished || (current == size && now ≥ since + lastOutput) then return some (← log.data.get)
   if now ≥ deadline then return none
   IO.sleep 1
@@ -388,9 +390,14 @@ structure Executor where
   /-- Runs an encoded action, here or elsewhere. -/
   private run : Caller → ByteArray → IO Performed
   private count : IO.Ref Nat
+  /-- How many calls there are now. -/
+  private calls : IO.Ref Nat
+
+/-- The most calls at once: each has a thread, mostly to wait, and a process that cannot have another one ends. -/
+def maxCalls : Nat := 5000
 
 def Executor.new (cache : Cache) (run : Caller → ByteArray → IO Performed) : IO Executor :=
-  return { cache, run, count := ← IO.mkRef 0 }
+  return { cache, run, count := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
 
 /-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and
 `execute_finish`, in the same order. -/
@@ -412,12 +419,16 @@ def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest)
 private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
   let some request := Messages.decodeExecute data
     | return .now { status := invalidArgument "malformed or unsupported request" }
+  if (← e.calls.modifyGet fun n => (n, n + 1)) ≥ maxCalls then
+    e.calls.modify (· - 1)
+    return .now { status := resourceExhausted "too many actions run or wait" }
   let n ← e.count.modifyGet fun n => (n, n + 1)
   -- On a thread of its own, as it mostly waits, and there are few others for calls that do not.
   let caller ← Caller.new
   return .later (abandon := caller.leave) (← IO.asTask (prio := .dedicated) do
     let done ← try e.execute caller request catch error => pure { status := RPC_INTERNAL, message := toString error }
     caller.leave
+    e.calls.modify (· - 1)
     return .one (Messages.encodeOperation s!"operations/{n}" request.action_digest done))
 
 /-- The calls of a cache that runs actions, too. -/

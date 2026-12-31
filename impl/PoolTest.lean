@@ -118,6 +118,7 @@ def limits : IO Unit := do
     return (caller, i)
   let q ← Pool.new
   let waiting ← callers.mapM fun (caller, i) => run q [("devices", s!"{i + 1} cpu")] (some caller)
+  -- Some of these may come too late themselves, as others have their place meanwhile.
   let mut refusedOne := false
   for _ in [0:1000] do
     let caller ← Execution.Caller.new
@@ -125,9 +126,25 @@ def limits : IO Unit := do
     IO.sleep 10
     caller.leave
     if (← status "one request too many" t).1 == RPC_RESOURCE_EXHAUSTED then refusedOne := true; break
+    if ← waiting.anyM fun t => IO.hasFinished t then refusedOne := true; break
   check refusedOne "there is no limit on different requests"
   for (caller, _) in callers do caller.leave
-  for t in waiting do check ((← status "a caller who left" t).1 == RPC_INTERNAL) "another status"
+  for t in waiting do
+    let (status, message) ← status "a caller who left" t
+    check (status == RPC_INTERNAL || status == RPC_RESOURCE_EXHAUSTED) s!"status {status.toInt}: {message}"
+
+  -- What waits before any worker comes does not take all names from those that come.
+  let r ← Pool.new
+  let many ← (List.range 20).mapM fun i => do
+    let caller ← Execution.Caller.new
+    let kinds (part : Nat) := " + ".intercalate <| (List.range 16).map fun j => s!"1 k{i}-{part}-{j}"
+    return (caller, ← run r [("devices", ", ".intercalate ((List.range 6).map kinds))] (some caller))
+  while !(← many.anyM fun (_, t) => IO.hasFinished t) do IO.sleep 10
+  let c ← join r "c" "2 gpu"
+  let t ← run r [("devices", "2 gpu")]
+  c.finish (← take "beside many names" c) done
+  check ((← status "beside many names" t).1 == RPC_OK) "it failed"
+  for (caller, _) in many do caller.leave
 
 /-- What the README has. -/
 def readme : IO Unit := do

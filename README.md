@@ -144,7 +144,8 @@ this machine alone, for workers too, and refuses any other address.
 - An action sees its inputs, its environment and the machine's own tools. Nothing keeps it from
   using files that it did not declare.
 - A command is stopped, with all it started, after its timeout: at most an hour. If the server or
-  worker is killed, commands that run then are not stopped.
+  worker is killed, commands that run then are not stopped. A worker that is started again does not
+  know of them, and gives out all its devices.
 - An action that no worker could run, even with nothing else to do, is refused.
 - Only what succeeded is cached.
 

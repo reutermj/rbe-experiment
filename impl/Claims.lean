@@ -356,6 +356,13 @@ theorem starts_get_what_they_asked_for (events : List Event) : ∀ s ∈ (after 
     placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
   starts_do events
 
+/-- What waits came with that request, has not left, and has not started: so nothing holds up others
+that nobody wants any more. -/
+theorem only_what_is_wanted_waits (events : List Event) (action : Nat) (request : device_request)
+    (h : (after events).waits action request) : (action, request) ∈ (after events).arrived ∧
+    action ∉ (after events).left ∧ ∀ s ∈ (after events).starts, s.action ≠ action :=
+  what_waits events h
+
 /-- What starts next waited until then, and so has not left. Its worker is there. -/
 theorem only_what_waits_starts (events : List Event) : ∀ s ∈ (after events).queue.start.2,
     (∃ request, (after events).waits s.action request) ∧ s.action ∉ (after events).left ∧
@@ -404,6 +411,15 @@ theorem nothing_waits_without_a_reason (events : List Event) (action : Nat) (req
         (fun s => older < s.action && couldRun s.worker.shape asks) = MAX_OVERTAKEN := by
   obtain ⟨_, hp⟩ := Option.isSome_iff_exists.mp ((Placement.place_spec hs hr).2 ⟨gets, ok⟩)
   exact waits_for_a_reason events h hw hp
+
+/-- What a start says of its worker is so: a device was free then if nothing had it that ran already, or
+started earlier in the same round. What started last is first in the list. -/
+theorem starts_say_what_was_free (events : List Event) (s : Start) (later earlier : List Start)
+    (hs : (after events).queue.start.2 = later ++ s :: earlier)
+    (d : Nat) (hd : d < s.worker.shape.n_devices.toNat) :
+    s.worker.free[d]! = true ↔ ¬∃ r ∈ earlier ++ (after events).running,
+      r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0 :=
+  starts_know_what_is_free events hs hd
 
 /-- The oldest goes first. If an action still waits once a younger one started, then what was free
 on that worker did not do for it, or the worker is kept for one that is older still, as above. -/
