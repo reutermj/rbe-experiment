@@ -127,6 +127,12 @@ lean_test(
 )
 
 lean_test(
+    name = "cache_test",
+    size = "small",
+    main = ":CacheTest",
+)
+
+lean_test(
     name = "http2_test",
     size = "small",
     main = ":Http2Test",
@@ -237,4 +243,14 @@ lean_module(
         "@rules_lean//lean/stdlib:Init.Data.UInt",
     ],
     visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "CacheTest",
+    src = "CacheTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.CacheTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Cache"],
 )

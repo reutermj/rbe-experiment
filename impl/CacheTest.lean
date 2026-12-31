@@ -1,0 +1,79 @@
+module
+
+import impl.Cache
+
+/-! Several calls on one connection at once: that a call which another thread answers does not have
+the others' uploads copied. Lean copies what several threads can reach before each change, so a task
+that holds on to too much makes uploads take time quadratic in their size, with the same answers. -/
+
+open Grpc Hpack
+
+def u32 (v : Nat) : ByteArray :=
+  ⟨#[(v / 16777216).toUInt8, (v / 65536).toUInt8, (v / 256).toUInt8, v.toUInt8]⟩
+
+def frame (type flags : UInt8) (id : Nat) (payload : ByteArray) : ByteArray :=
+  (u32 payload.size).extract 1 4 ++ ⟨#[type, flags]⟩ ++ u32 id ++ payload
+
+def headers (id : Nat) (path : String) : ByteArray := frame 1 0x4 id <| encode
+  #[.ofStrings ":method" "POST", .ofStrings ":path" path, .ofStrings "content-type" "application/grpc"]
+
+/-- A DATA frame with a message. -/
+def message (id : Nat) (last : Bool) (m : ByteArray) : ByteArray :=
+  frame 0 (if last then 1 else 0) id (messageHeader m.size ++ m)
+
+def uploadSize : Nat := 16000000
+def pieceSize : Nat := 16000
+
+/-- How many ms an upload takes on a connection where a large `FindMissingBlobs` came first, or not. -/
+def upload (cache : Cache) (withLarge : Bool) (name : ByteArray) : IO Nat := do
+  let woken ← IO.mkRef 0
+  let mut c : Grpc.Conn := { wake := woken.modify (· + 1) }
+  let give (c : Grpc.Conn) (bytes : ByteArray) : IO Grpc.Conn := do
+    let (_, c) ← c.receive cache.service bytes
+    let mut c := c
+    repeat
+      let (output, next) := c.takeOutput
+      c := next
+      if output.size == 0 then break
+    return c
+  c ← give c ("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toUTF8 ++ frame 4 0 0 .empty)
+  c ← give c (headers 1 "/google.bytestream.ByteStream/Write")
+  if withLarge then
+    let digests := (Array.range 100).map fun i => { (default : Digest) with size_bytes := i.toInt64 }
+    c ← give c (headers 3
+      "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs")
+    c ← give c (message 3 true (Messages.encodeDigests digests))
+    if c.pending.size != 1 then throw (.userError "the large call was not given to another thread")
+  let piece : ByteArray := ⟨Array.replicate pieceSize 7⟩
+  let start ← IO.monoMsNow
+  for i in [0:uploadSize / pieceSize] do
+    let offset := i * pieceSize
+    let m := Messages.putNumber (if i == 0 then Messages.putBytes .empty 1 name else .empty) 2 offset.toUInt64
+    let last := offset + pieceSize == uploadSize
+    let m := if last then Messages.putNumber m 3 1 else m
+    c ← give c (message 1 last (Messages.putBytes m 10 piece))
+  let time := (← IO.monoMsNow) - start
+  c.settle
+  c ← c.collect
+  if !c.pending.isEmpty then throw (.userError "a reply did not come")
+  -- The upload's own reply needs no other thread if its hashing has kept up.
+  if withLarge && (← woken.get) == 0 then throw (.userError "not woken for the reply")
+  return time
+
+public def main : IO UInt32 := do
+  let data : ByteArray := ⟨Array.replicate uploadSize 7⟩
+  let d : Digest := { hash := Sha256.hash data, size_bytes := uploadSize.toInt64 }
+  let hex := String.fromUTF8! (Messages.pushHash .empty d.hash)
+  let name := s!"uploads/x/blobs/{hex}/{uploadSize}".toUTF8
+  let cache ← Cache.new
+  let alone ← upload cache false name
+  if !(← cache.store.ask d (·.has d)) then
+    IO.eprintln "the upload was not stored"
+    return 1
+  let beside ← upload (← Cache.new) true name
+  IO.println s!"{alone} ms alone, {beside} ms beside a large call"
+  -- Copying the blob with each message takes over a second.
+  if beside > 10 * alone + 200 then
+    IO.eprintln "an upload beside a large call is far slower"
+    return 1
+  return 0

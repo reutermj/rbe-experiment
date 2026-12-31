@@ -321,11 +321,13 @@ def decodeUpdateActionResult (data : ByteArray) : Option (Digest × ByteArray) :
   return (← decodeDigest (← submessage fs 2), ← submessage fs 3)
 
 /-- `ServerCapabilities`: a cache for SHA256 whose action cache takes updates and which allows
-symlinks to absolute paths, for REAPI 2.0. -/
+symlinks to absolute paths, for REAPI 2.0 to 2.1. Bazel names outputs in the way of 2.1 only if we say
+so, and its actions' digests depend on that. -/
 def serverCapabilities : ByteArray :=
   let update := putNumber .empty 1 1
   let cache := putNumber (putBytes (putBytes .empty 1 (putVarint .empty 1)) 2 update) 5 2
-  let version := putNumber .empty 1 2
-  putBytes (putBytes (putBytes .empty 1 cache) 4 version) 5 version
+  let low := putNumber .empty 1 2
+  let high := putNumber low 2 1
+  putBytes (putBytes (putBytes .empty 1 cache) 4 low) 5 high
 
 end Messages

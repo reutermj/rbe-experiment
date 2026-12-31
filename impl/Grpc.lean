@@ -163,6 +163,13 @@ private def header (headers : Array Header) (name : String) : String :=
   | some h => (String.fromUTF8? h.value).getD ""
   | none => ""
 
+/-- Runs `wake` once `reply` is there. A function of its own so that the task holds on to nothing but
+these: Lean copies whatever a task can reach before each change to it, so holding on to a `Conn` has
+every upload on it copied with each of its messages. -/
+@[noinline] private def wakeAfter (reply : Task (Except IO.Error Reply)) (wake : BaseIO Unit) :
+    BaseIO (Task Unit) :=
+  BaseIO.mapTask (fun _ => wake) reply (sync := true)
+
 /-- Takes the replies that other threads have made. -/
 def Conn.collect (c : Conn) : IO Conn := do
   if c.pending.isEmpty then return c
@@ -201,7 +208,7 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
     | .later reply =>
       if h : c.pending.size ≥ maxPending then discard <| IO.wait (c.pending[0]'(by unfold maxPending at h; omega)).reply
       let c ← c.collect
-      let woken ← BaseIO.mapTask (fun _ => c.wake) reply (sync := true)
+      let woken ← wakeAfter reply c.wake
       return { c with calls := c.calls.erase id, pending := c.pending.push { id, reply, woken } }
   | .reset id => return { c with calls := c.calls.erase id }
 
