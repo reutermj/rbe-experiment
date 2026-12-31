@@ -121,25 +121,16 @@ def blob? (c : @& Cache) (g : Group) (d : Digest) : IO (Option ByteArray) :=
   | here s => s.blob? g d
   | shards s => if d = Store.emptyDigest then return some .empty else s.get? (blobKey d)
 
-/-- For each digest, whether its blob can be read. -/
-def present (s : Shards) (digests : Array Digest) : IO (List Bool) := do
-  let found ← s.find (digests.toList.filter (· != Store.emptyDigest))
-  return go digests.toList found
-where
-  go : List Digest → List Bool → List Bool
-    | [], _ => []
-    | d :: ds, found => if d = Store.emptyDigest then true :: go ds found else found.headD false :: go ds found.tail
-
 def has (c : @& Cache) (g : Group) (d : Digest) : IO Bool :=
   match c with
   | here s => s.has g d
-  | shards s => return (← present s #[d]).all id
+  | shards s => Shards.hasAll s.find [d]
 
 /-- Whether all of these blobs can be read. -/
 def hasAll (c : @& Cache) (g : Group) (digests : Array Digest) : IO Bool :=
   match c with
   | here s => digests.allM (s.has g)
-  | shards s => return (← present s digests).all id
+  | shards s => Shards.hasAll s.find digests.toList
 
 def put (c : Cache) (key : index_key) (data : ByteArray) : IO Bool :=
   match c with
@@ -160,18 +151,19 @@ private def largeHash : Nat := 32768
 
 /-- `answering`, but if the cache waits for others, then on a thread that is there for that alone. If they fail, the
 client may try again. -/
-private def Cache.answering (c : Cache) (large : Bool) (reply : Unit → IO Reply) : IO Answer :=
-  if c.waits then return .later (← IO.asTask (prio := .dedicated) (orUnavailable (reply ())))
-  else Grpc.answering large reply
-where
-  orUnavailable (reply : IO Reply) : IO Reply := try reply catch e =>
-    IO.eprintln s!"no answer from the storage: {e}"
-    return { status := { code := RPC_UNAVAILABLE, message := "no answer from the storage" } }
+private def Cache.answering (c : Cache) (large : Bool) (reply : Unit → IO Reply) : IO Answer := do
+  let .shards s := c | Grpc.answering large reply
+  if !(← s.enter) then return .now { status := resourceExhausted "too many calls wait for the storage" }
+  return .later <| ← IO.asTask (prio := .dedicated) do
+    try reply () catch e =>
+      IO.eprintln (toString e)
+      return { status := { code := RPC_UNAVAILABLE, message := "no answer from the storage" } }
+    finally s.leave
 
 private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := c.answering (data.size ≥ largeSize) fun _ => do
   if let .shards s := c then
     let some digests := Messages.decodeFindMissingBlobs data | return malformed
-    let there ← present s digests
+    let there ← Shards.present s.find digests.toList
     return .one (Messages.encodeDigests ((digests.toList.zip there).filterMap fun (d, is) => if is then none else some d).toArray)
   let group ← c.group
   if let some request := Messages.decodeUsualFindMissingBlobs data then
@@ -182,9 +174,8 @@ private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer :=
 /-- The bytes of a blob in each message of a `Read`. -/
 private def readPiece : Nat := 65536
 
-private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := c.answering false fun _ => do
-  let some request := Messages.decodeRead data | return malformed
-  let blob ← c.blob? (← c.group) request.resource
+/-- The answer to a `Read`, given the blob if there is one. -/
+private def readReply (blob : Option ByteArray) (request : ReadRequest) : Reply := Id.run do
   let (code, blob) := Store.readFrom blob request
   if code != RPC_OK then return { status := { code } }
   -- What comes before each piece, which stays where it is stored.
@@ -201,6 +192,17 @@ private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := c.answering
     pos := pos + readPiece
   return { status := ok, messages }
 
+private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := c.answering false fun _ => do
+  let some request := Messages.decodeRead data | return malformed
+  -- No blob has a size that is not its own, so if this one is none, then there is no such blob.
+  let size := request.resource.size_bytes
+  if size < 0 || size > MAX_CAS_BLOB_SIZE_BYTES then return { status := { code := (Store.readFrom none request).1 } }
+  let .shards s := c | return readReply (← c.blob? (← c.group) request.resource) request
+  let size := size.toUInt64.toNat
+  if !(← s.reserve size) then return { status := resourceExhausted "clients take their blobs too slowly" }
+  try
+    return { readReply (← c.blob? (← c.group) request.resource) request with done := some (s.release size) }
+  catch e => s.release size; throw e
 /-- An upload waits when about twice this many of its bytes are still to be hashed. -/
 private def maxUnhashed : Nat := 1048576
 

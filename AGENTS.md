@@ -82,9 +82,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Shards.lean`, the storage on several hosts, and `ShardServer.lean`, the other end, which has the same
     storage as a server alone. They speak a protocol of our own, in the frames of `Frames.lean`: change
     `version` in `Shards.lean` with it. Proved: that asking each shard for its part and putting the answers
-    together is asking one store (`Shards/Proofs.lean`). The rest is tested only. A shard believes who sends
+    together is asking one store (`Shards/Proofs.lean`), also for more blobs than are asked about at once
+    (`ActionCache/Proofs.lean`). The rest is tested only. A shard believes who sends
     it a result, so it keeps to this machine too. The server has nothing in memory that a shard may evict:
-    it asks for all blobs of a cached result before it gives that out.
+    it asks for all blobs of a cached result before it gives that out. The blobs that it reads for clients have a
+    limit (`Shards.reserve`), and so has how many calls wait for shards. Trees that it reads for
+    `GetActionResult`, and uploads, do not have one yet.
   - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
     one can harm others that have it at that time, until there is a sandbox. Proved: that what is kept stays
     within its limits, and that all else is said to be removed (`Shared/Proofs.lean`, over what

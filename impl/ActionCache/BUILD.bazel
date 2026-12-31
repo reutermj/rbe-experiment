@@ -24,6 +24,7 @@ lean_module(
         "//model/service/ActionCache:Proofs",
         "//server/Uses:Proofs",
         "@rules_lean//lean/stdlib:Init",
+        "//impl:Shards",
     ],
     visibility = ["//:__subpackages__"],
 )

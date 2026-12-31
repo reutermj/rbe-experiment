@@ -19,6 +19,7 @@ private def serveOne (storage : Locked) (s : Socket) : IO Unit := do
   repeat
     let some (kind, size) ← (try some <$> Frames.receiveHeader s catch _ => pure none) | return
     if kind == Frame.find then
+      if size > maxAtOnce * Frames.digestSize then throw <| .userError "too many digests at once"
       let some digests := Frames.decodeDigests (← Frames.exactly s size) | throw <| .userError "malformed digests"
       let group ← storage.group
       let mut out := ByteArray.emptyWithCapacity digests.length

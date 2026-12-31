@@ -33,6 +33,37 @@ def merge (n : Nat) : List Digest → Array (List Bool) → List Bool
     | some (a :: rest) => a :: merge n digests (answers.setIfInBounds i rest)
     | _ => false :: merge n digests answers
 
+/-! ## Asking about many -/
+
+/-- Puts the empty blob, which is always there, back among answers for all others. -/
+def withEmpty : List Digest → List Bool → List Bool
+  | [], _ => []
+  | d :: digests, there =>
+    if d = Store.emptyDigest then true :: withEmpty digests there
+    else there.headD false :: withEmpty digests there.tail
+
+section
+variable {m : Type → Type} [Monad m] (find : List Digest → m (List Bool))
+
+/-- For each blob, whether it can be read. `find` looks up all but the empty one. -/
+@[specialize] def present (digests : List Digest) : m (List Bool) :=
+  return withEmpty digests (← find (digests.filter (· != Store.emptyDigest)))
+
+/-- The most blobs to ask about at once. A shard says nothing until it has looked all of them up, and `merge` takes
+some of the stack for each. A tree may have millions. -/
+def maxAtOnce : Nat := 100000
+
+/-- Whether all of some blobs can be read. It does not ask on once one cannot. -/
+@[specialize] def hasAll (digests : List Digest) : m Bool := do
+  if h : digests = [] then return true
+  if (← present find (digests.take maxAtOnce)).all id then hasAll (digests.drop maxAtOnce) else return false
+termination_by digests.length
+decreasing_by
+  have := List.length_pos_iff.mpr h
+  simp only [List.length_drop, maxAtOnce]; omega
+
+end
+
 end Shards
 
 end
@@ -52,6 +83,12 @@ structure Shards where
   names : String
   private all : Array Shard
   private nonempty : 0 < all.size
+  /-- The most bytes of blobs that clients are to get and have not taken yet, and how many there are. Each has its own
+  copy, as nothing here keeps them. -/
+  private memory : Nat
+  private taken : IO.Ref Nat
+  /-- How many calls wait for shards. -/
+  private calls : IO.Ref Nat
 
 namespace Shards
 
@@ -93,9 +130,45 @@ def readAddress (s : String) : Option (UInt32 × UInt16) := do
 /-- Addresses with commas between them. -/
 def readNames (names : String) : Option (List (UInt32 × UInt16)) := (names.splitOn ",").mapM readAddress
 
-def new (names : String) (addresses : List (UInt32 × UInt16)) : IO Shards := do
+def new (names : String) (addresses : List (UInt32 × UInt16)) (memory : Nat := 4294967296) : IO Shards := do
   let all ← addresses.toArray.mapM fun (address, port) => return { address, port, idle := ← Std.Mutex.new [] }
-  if h : 0 < all.size then return { names, all, nonempty := h } else throw <| .userError "no shards"
+  if h : 0 < all.size then return { names, all, nonempty := h, memory, taken := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
+  else throw <| .userError "no shards"
+
+/-- Closes the connections that nobody uses. -/
+def close (s : Shards) : IO Unit := do
+  for shard in s.all do
+    for c in ← shard.idle.atomically (modifyGet fun idle => (idle, [])) do c.close
+
+/-- The most calls that may wait for shards: each has a thread, and a process that cannot have another one ends. -/
+private def maxCalls : Nat := 2000
+
+/-- Whether another call may wait for shards. It has to `leave` then, once it does not any more. -/
+def enter (s : Shards) : BaseIO Bool :=
+  s.calls.modifyGet fun n => if n < maxCalls then (true, n + 1) else (false, n)
+
+def leave (s : Shards) : BaseIO Unit := s.calls.modify (· - 1)
+
+/-- For how long to wait until clients took enough of what they are to get, in tenths of a second. -/
+private def maxTries : Nat := 100
+
+/-- Sets memory aside for a blob that a client is to get. Whether there was enough in time: if so, `release` gives it
+back. -/
+def reserve (s : Shards) (size : Nat) : IO Bool := do
+  for _ in [0:maxTries] do
+    if ← s.taken.modifyGet fun n => if n + size ≤ s.memory then (true, n + size) else (false, n) then return true
+    IO.sleep 100
+  return false
+
+def release (s : Shards) (size : Nat) : BaseIO Unit := s.taken.modify (· - size)
+
+/-- What calls to shards fail with if they cannot be reached, or do not answer as they should. -/
+private def unreachable (e : IO.Error) : IO.Error := .resourceVanished 0 s!"no answer from a shard: {e}"
+
+/-- Whether an error says that asking again later may help. -/
+def isUnreachable : IO.Error → Bool
+  | .resourceVanished .. => true
+  | _ => false
 
 /-- Asks a shard something, on a connection that nobody else uses meanwhile. All that is asked may be asked twice, so a
 connection that was idle may turn out to have ended. -/
@@ -113,17 +186,20 @@ private def _root_.Shard.ask (s : Shard) (kind : UInt8) (data : ByteArray) (firs
       return answer
     catch e => c.close; throw e
   if let some c ← s.idle.atomically (modifyGet fun idle => (idle.head?, idle.tail)) then
-    if let .ok answer ← (on c).toBaseIO then return answer
+    match ← (on c).toBaseIO with
+    | .ok answer => return answer
+    -- It took too long, and would again.
+    | .error e@(.resourceExhausted ..) => throw (unreachable e)
+    | .error _ => pure ()
     -- The shard may have ended since, and then the others are of no use either.
     for c in ← s.idle.atomically (modifyGet fun idle => (idle, [])) do c.close
-  let c ← Socket.connect s.address s.port
   try
-    c.setPatience patience.toUInt32
-    Frames.send c Frame.hello version
-  catch e => c.close; throw e
-  on c
+    let c ← Socket.connect s.address s.port patience.toUInt32
+    try Frames.send c Frame.hello version catch e => c.close; throw e
+    on c
+  catch e => throw (unreachable e)
 
-private def unexpected (kind : UInt8) : IO.Error := .userError s!"a shard answers with a frame of kind {kind}"
+private def unexpected (kind : UInt8) : IO.Error := unreachable <| .userError s!"a shard answers with a frame of kind {kind}"
 
 private def shard (s : Shards) (d : Digest) : Shard :=
   s.all[shardOf s.all.size d]'(Nat.mod_lt _ s.nonempty)
@@ -142,7 +218,7 @@ def put (s : Shards) (key : index_key) (data : ByteArray) : IO Bool := do
   if kind == Frame.no then return false
   throw (unexpected kind)
 
-/-- For each blob, whether it is there. That uses it. All shards are asked at once. -/
+/-- For each of at most `maxAtOnce` blobs, whether it is there. That uses it. All shards are asked at once. -/
 def find (s : Shards) (digests : List Digest) : IO (List Bool) := do
   let one (shard : Shard) (theirs : List Digest) : IO (List Bool) := do
     let (kind, data) ← shard.ask Frame.find (Frames.encodeDigests theirs)

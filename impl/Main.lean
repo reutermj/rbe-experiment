@@ -15,15 +15,15 @@ if it has `--execute`, itself, or `--workers`, on the workers that connect there
 removes below `--directory`. Input files stay there for the next actions, in `rbe-shared`: up to 8 GiB, and
 about half of the space there is.
 
-`rbe shard` keeps blobs and results in memory for a server with `--shards`, which then has none itself. The server
-can be given any number of them, always in the same order.
+`rbe shard` keeps blobs and results in memory for a server with `--shards`, which then has none itself: its
+`--memory` is for what clients are about to get. The server can be given any number of shards, always in the same order.
 
 Anyone who can connect to a server that runs actions can run commands as the user that they run as, so
 such a server and its workers refuse any address that is not of this machine, as do shards. Every other user of the
 machine can still connect. -/
 
 def usage : String :=
-  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB | --shards=ADDRESS:PORT,...] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
+  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
        rbe shard --listen=ADDRESS:PORT [--memory=GIB]
        rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
 MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...]
@@ -48,7 +48,7 @@ def readSize : USize := 262144
 /-- Sends all there is to send for now. -/
 partial def sendOutput (client : Socket) (conn : Grpc.Conn) : IO Grpc.Conn := do
   let (output, conn) := conn.takeOutput
-  if output.size == 0 then return conn
+  if output.size == 0 then return ← conn.settle
   client.send output
   sendOutput client conn
 
@@ -149,13 +149,12 @@ def server (args : List (String × String)) : Parse (IO Unit) := do
   let forWorkers ← workers.mapM (addressOf "--workers" · true)
   let memory ← memoryOf args
   let shards ← (args.lookup "--shards").mapM fun names => do
-    if (args.lookup "--memory").isSome then throw "--memory is for the shards to have, and not for a server with --shards"
     return (names, ← (names.splitOn ",").mapM (addressOf "--shards" · true))
   let (key, devices) ← machine args
   return do
     let cache ← match shards with
       | none => Cache.new memory
-      | some (names, addresses) => Cache.shards <$> Shards.new names addresses
+      | some (names, addresses) => Cache.shards <$> Shards.new names addresses memory
     let pool ← Pool.new
     if let some directory := execute then
       pool.work (← Execution.Worker.new directory) (return .ofCache cache (← cache.group)) key devices

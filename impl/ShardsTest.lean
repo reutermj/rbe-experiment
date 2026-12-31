@@ -53,6 +53,23 @@ def test : IO Unit := do
     if i % 20 == 0 then check ((← cache.blob? group (digestOf large)) == some large) "the large one is not as it was"
   for t in tasks do IO.ofExcept (← IO.wait t)
 
+  -- A tree may refer to millions, and asking about them takes no more of the stack.
+  let many := List.replicate 3000000 digests[0]!
+  check (← Shards.hasAll (fun ds => return ds.map fun _ => true) many) "not all of three million"
+
+  -- What clients are to get has a limit: the next one waits until one before it is done.
+  let narrow := Cache.shards (← Shards.new "narrow" (← sockets.mapM fun s => return (here, ← s.port)) (memory := 30000000))
+  let hash := String.fromUTF8! (Messages.pushHash .empty (digestOf large).hash)
+  let read := Messages.putBytes .empty 1 s!"blobs/{hash}/{large.size}".toUTF8
+  let one ← call narrow "/google.bytestream.ByteStream/Read" read
+  let some done := one.done | throw (.userError "nothing to run once it is sent")
+  let two ← IO.asTask (prio := .dedicated) (call narrow "/google.bytestream.ByteStream/Read" read)
+  IO.sleep 300
+  check (!(← IO.hasFinished two)) "two large blobs at once"
+  done
+  let two ← IO.ofExcept (← IO.wait two)
+  check (two.status.code == RPC_OK && two.done.isSome) s!"no room after the first was done: {two.status.code}"
+
   -- What `FindMissingBlobs` names is what is missing.
   let find := "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs"
   let reply ← call cache find (digests.foldl (fun out d => Messages.putBytes out 2 (Messages.putDigest .empty d)) .empty)

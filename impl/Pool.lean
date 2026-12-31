@@ -138,7 +138,7 @@ def work (p : Pool) (worker : Execution.Worker) (blobs : IO Execution.Blobs) (ke
           discard <| IO.wait woken.result?
           return false
         let performed ← try worker.perform (← blobs) work.job.action work.devices
-          catch e => pure (refused RPC_INTERNAL (toString e))
+          catch e => pure { executed := Execution.failed e }
         line.finish performed
 
 end Pool

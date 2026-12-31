@@ -238,18 +238,21 @@ private def Session.finish (s : Session) : IO Bool := do
   return true
 
 /-- The shards that a server names. `known` has the ones of the last time, with the connections to them. -/
-private def shardsOf (known : IO.Ref (Option Shards)) (names : ByteArray) : IO (Option Cache) := do
+private def shardsOf (known : Std.Mutex (Option Shards)) (names : ByteArray) : IO (Option Cache) := do
   let some names := String.fromUTF8? names | throw <| .userError "malformed names of shards"
   if names.isEmpty then return none
-  if let some s ← known.get then if s.names == names then return some (.shards s)
   let some addresses := Shards.readNames names | throw <| .userError s!"these are no shards: {names}"
-  let s ← Shards.new names addresses
-  known.set (some s)
-  return some (.shards s)
+  known.atomically do
+    if let some s ← get then
+      if s.names == names then return some (.shards s)
+      s.close
+    let s ← Shards.new names addresses
+    set (some s)
+    return some (.shards s)
 
 /-- Runs actions for the server at an address, one at a time, until the session is over. -/
 private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (session : Session)
-    (near : Cache) (known : IO.Ref (Option Shards)) (beat : Nat) : IO Unit := do
+    (near : Cache) (known : Std.Mutex (Option Shards)) (beat : Nat) : IO Unit := do
   let s ← Socket.connect address port
   let l : Line := { socket := s, state := ← Std.Mutex.new .idle }
   try
@@ -271,7 +274,7 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
       l.turn .busy Frame.alive .empty
       let performed ← try worker.perform (remote l near (← near.group) shards) action devices
         -- Such as an output that cannot be read. If it is the connection, `done` fails too.
-        catch e => pure { executed := { status := RPC_INTERNAL, message := toString e } }
+        catch e => pure { executed := Execution.failed e }
       l.turn .idle Frame.done (encodeDone performed)
   finally
     l.state.atomically (set State.gone)
@@ -282,7 +285,7 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
 def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has : String) (near : Cache)
     (beat : Nat := beat) : IO Unit := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
-  let known ← IO.mkRef none
+  let known ← Std.Mutex.new none
   repeat
     let session : Session :=
       { hello := { token := ← IO.getRandomBytes 16, key, has }, lines := ← Std.Mutex.new (some []) }

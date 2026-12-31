@@ -100,7 +100,7 @@ bazel-bin/impl/rbe shard --listen=127.0.0.1:9002 --memory=16
 bazel-bin/impl/rbe server --shards=127.0.0.1:9001,127.0.0.1:9002
 ```
 
-The server then stores nothing itself. A digest decides which shard has a blob or a result, by its place in the
+The server then stores nothing itself, and its own `--memory` is for blobs that clients are about to get. A digest decides which shard has a blob or a result, by its place in the
 list, so the list has to stay as it is. Workers ask the shards for blobs directly. Each shard evicts on its own. A
 cached result is given out only if all its blobs are there, on whichever shards, when the server asks. A shard that
 comes back is empty, and what it had is made again. While one cannot be reached, calls that need it answer

@@ -1,6 +1,7 @@
 module
 
 public import impl.ActionCache.Model
+public import impl.Shards
 public import impl.Store.Proofs
 public import model.service.ActionCache.Proofs
 public import server.Uses.Proofs
@@ -55,7 +56,54 @@ variable {cas : blob_map} {blob? : Digest → Option ByteArray}
 theorem oneByOne_asks : AsksAll blob? (oneByOne blob?) := fun ds =>
   (Looks.all (f := fun d => do return (← recorded blob? d).isSome) (p := fun d => (blob? d).isSome) (need := fun d x => x = d)
     (fun d log => ⟨d :: log, rfl, fun _ h => List.mem_cons_of_mem _ h, fun _ _ hx => hx ▸ List.mem_cons_self⟩) ds).weaken
-    fun x hx => ⟨x, hx, rfl⟩
+    fun x hx => ⟨x, hx.1, rfl⟩
+
+/-! ### Asking shards -/
+
+theorem withEmpty_filter (p : Digest → Bool) (hp : p Store.emptyDigest = true) (ds : List Digest) :
+    Shards.withEmpty ds ((ds.filter (· != Store.emptyDigest)).map p) = ds.map p := by
+  induction ds with
+  | nil => rfl
+  | cons d ds ih =>
+    by_cases h : d = Store.emptyDigest
+    · subst h; simp [Shards.withEmpty, hp, ih]
+    · simp [Shards.withEmpty, h, ih]
+
+theorem run_present (he : (blob? Store.emptyDigest).isSome) (ds log : List Digest) :
+    (Shards.present (found blob?) ds).run log =
+      (ds.map fun d => (blob? d).isSome, ds.filter (· != Store.emptyDigest) ++ log) := by
+  show (Shards.withEmpty ds ((ds.filter (· != Store.emptyDigest)).map fun d => (blob? d).isSome), _) = _
+  rw [withEmpty_filter (fun d => (blob? d).isSome) he]
+
+theorem shards_look (he : (blob? Store.emptyDigest).isSome) (ds : List Digest) :
+    Looks (Shards.hasAll (found blob?) ds) (ds.all fun d => (blob? d).isSome) fun d => d ∈ ds ∧ d ≠ Store.emptyDigest := by
+  fun_induction Shards.hasAll (found blob?) ds with
+  | case1 => exact Looks.pure true (by simp)
+  | case2 ds h ih =>
+    have hsplit := List.take_append_drop Shards.maxAtOnce ds
+    intro log
+    obtain ⟨l, h1, h2, h3⟩ := ih (((ds.take Shards.maxAtOnce).filter (· != Store.emptyDigest)) ++ log)
+    have hall : (ds.all fun d => (blob? d).isSome) = (((ds.take Shards.maxAtOnce).all fun d => (blob? d).isSome) &&
+        (ds.drop Shards.maxAtOnce).all fun d => (blob? d).isSome) := by rw [← List.all_append, hsplit]
+    have hid : ((ds.take Shards.maxAtOnce).map fun d => (blob? d).isSome).all id =
+        (ds.take Shards.maxAtOnce).all fun d => (blob? d).isSome := by rw [List.all_map]; rfl
+    simp only [StateT.run_bind, run_present he, hall]
+    show ∃ log', StateT.run (if ((ds.take Shards.maxAtOnce).map fun d => (blob? d).isSome).all id = true then
+      Shards.hasAll (found blob?) (ds.drop Shards.maxAtOnce) else pure false) _ = _ ∧ _
+    rw [hid]
+    cases ht : (ds.take Shards.maxAtOnce).all fun d => (blob? d).isSome with
+    | false => exact ⟨_, rfl, fun d hd => List.mem_append_right _ hd, by simp⟩
+    | true =>
+      refine ⟨l, h1, fun d hd => h2 d (List.mem_append_right _ hd), fun hb d hd => ?_⟩
+      rw [← hsplit, List.mem_append] at hd
+      rcases hd with ⟨hd | hd, hn⟩
+      · exact h2 d (List.mem_append_left _ (List.mem_filter.mpr ⟨hd, by simpa using hn⟩))
+      · exact h3 (by simpa using hb) d ⟨hd, hn⟩
+
+theorem shards_ask (he : (blob? Store.emptyDigest).isSome) :
+    AsksAll blob? fun ds => Shards.hasAll (found blob?) ds.toList := fun ds => by
+  have := shards_look he ds.toList
+  simpa using this
 
 variable {hasAll : Array Digest → StateM (List Digest) Bool} (hall : AsksAll blob? hasAll)
 
@@ -67,7 +115,7 @@ def treeThere (blob? : Digest → Option ByteArray) (d : Digest) : Bool :=
 
 include hall in
 theorem looks_hasTree (d : Digest) : Looks (hasTree (recorded blob?) hasAll d) (treeThere blob? d) fun x =>
-    x = d ∨ ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files := by
+    x ≠ Store.emptyDigest ∧ (x = d ∨ ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files) := by
   have h : ∀ log, (hasTree (recorded blob?) hasAll d).run log = (match (blob? d).bind Messages.treeFiles with
       | none => (false, d :: log)
       | some files => (hasAll files).run (d :: log)) := by
@@ -88,9 +136,9 @@ theorem looks_hasTree (d : Digest) : Looks (hasTree (recorded blob?) hasAll d) (
   | some files =>
     obtain ⟨l, h1, h2, h3⟩ := hall files (d :: log)
     refine ⟨l, h1, fun x hx => h2 x (List.mem_cons_of_mem _ hx), fun hb x hx => ?_⟩
-    rcases hx with rfl | ⟨fs, hf, hx⟩
+    rcases hx with ⟨hn, rfl | ⟨fs, hf, hx⟩⟩
     · exact h2 _ List.mem_cons_self
-    · exact h3 hb x (Option.some.inj hf ▸ hx)
+    · exact h3 hb x ⟨Option.some.inj hf ▸ hx, hn⟩
 
 /-- Whether all that a result refers to is there. -/
 def allThere (blob? : Digest → Option ByteArray) (r : Messages.ResultBlobs) : Bool :=
@@ -100,13 +148,16 @@ def allThere (blob? : Digest → Option ByteArray) (r : Messages.ResultBlobs) : 
 include hall in
 theorem looks_complete (r : Messages.ResultBlobs) :
     Looks (complete (recorded blob?) hasAll r) (allThere blob? r) fun x =>
-      x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x ∨ ∃ d ∈ r.trees, x = d ∨
-        ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files := by
+      x ≠ Store.emptyDigest ∧ (x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x ∨ ∃ d ∈ r.trees, x = d ∨
+        ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files) := by
   have h := ((hall (r.files ++ r.stdout.toArray ++ r.stderr.toArray)).and
     (Looks.all (looks_hasTree hall) r.trees)).weaken (q := fun x =>
-      x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x ∨ ∃ d ∈ r.trees, x = d ∨
-        ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files) fun x hx => by
-    simpa [or_assoc] using hx
+      x ≠ Store.emptyDigest ∧ (x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x ∨ ∃ d ∈ r.trees, x = d ∨
+        ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files)) fun x hx => by
+    obtain ⟨hn, hx⟩ := hx
+    have hx : (x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x) ∨ ∃ d ∈ r.trees, x = d ∨
+        ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files := by simpa [or_assoc] using hx
+    refine hx.imp (fun hx => ⟨by simpa [or_assoc] using hx, hn⟩) fun ⟨d, hd, hx⟩ => ⟨d, hd, hn, hx⟩
   have he : allThere blob? r = ((r.files ++ r.stdout.toArray ++ r.stderr.toArray).all (fun d => (blob? d).isSome) &&
       r.trees.all (treeThere blob?)) := by
     obtain ⟨files, stdout, stderr, trees⟩ := r
@@ -142,6 +193,12 @@ theorem all_index {p : Digest → Bool} (ds : Array Digest) (hn : ds.size < 2 ^ 
 section
 variable {cas : blob_map} {blob? : Digest → Option ByteArray} (h : Ties cas blob?)
 include h
+
+theorem Ties.empty : (blob? Store.emptyDigest).isSome := by
+  have := h.same Store.emptyDigest
+  rw [Store.emptyDigest_eq, if_pos rfl] at this
+  rw [Store.emptyDigest_eq]
+  cases hb : blob? (digest_of empty_blob) <;> simp [hb] at this ⊢
 
 theorem Ties.has (d : Digest) : cas_has cas d = (blob? d).isSome := by
   rw [cas_has_eq, stored, h.same, Option.isSome_map]
@@ -232,7 +289,8 @@ theorem get_is_the_models {hasAll : Array Digest → StateM (List Digest) Bool} 
       r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
     let r := (get (recorded blob?) hasAll (find found)).run []
     ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
-      if r.1.1 = RPC_OK then toModel r.1.2 = some result ∧ ∀ d, result_refers_to cas result d = true → d ∈ r.2
+      if r.1.1 = RPC_OK then toModel r.1.2 = some result ∧
+          ∀ d, result_refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
       else result = out := by
   have h0 : RPC_NOT_FOUND ≠ RPC_OK := by decide
   rw [GetActionResult_eq, hac]
@@ -257,7 +315,8 @@ theorem get_is_the_models {hasAll : Array Digest → StateM (List Digest) Bool} 
       simp only [Option.bind_some, h1, h2, h3, h.has_result hr h2 n1 n2]
       cases ha : allThere blob? r
       · exact ⟨out, rfl, by simp [h0]⟩
-      · exact ⟨result, rfl, by simpa [h2] using fun d hd => l3 ha d (h.refers hr h2 n1 n2 ha d hd)⟩
+      · exact ⟨result, rfl, by
+          simpa [h2] using fun d hd => Classical.or_iff_not_imp_left.mpr fun hn => l3 ha d ⟨hn, h.refers hr h2 n1 n2 ha d hd⟩⟩
 
 end
 

@@ -146,12 +146,12 @@ Its results are stored encoded, as they came. `ActionCache.toModel` is what one 
 far as the server decodes it. -/
 
 /-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs
-that it refers to were looked up, which uses them. `found` is what the server has for the action,
-encoded, and `r.2` what it looked up. `blob?` is what the storage has, which does not change
-meanwhile here: in the server, a blob can go after it was looked up. `hcas` also assumes that a
-tree refers to what we decode, as `tree_of` leaves that open. `hasAll` is any way to look up
-several blobs: the next theorem is about the server's own storage, and
-`asking_shards_is_asking_one` about shards. -/
+that it refers to were looked up, which uses them, but for the empty one, which is always there.
+`found` is what the server has for the action, encoded, and `r.2` what it looked up. `blob?` is what
+the storage has, which does not change meanwhile here: in the server, a blob can go after it was
+looked up. `hcas` also assumes that a tree refers to what we decode, as `tree_of` leaves that open.
+`hasAll` is any way to look up several blobs: the next two theorems have the server's own, without
+shards and with them. -/
 theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
     (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)
@@ -163,7 +163,7 @@ theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
       if r.1.1 = RPC_OK then
         ActionCache.toModel r.1.2 = some result ∧
-          ∀ d, result_refers_to cas result d = true → d ∈ r.2
+          ∀ d, result_refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
       else result = out :=
   ActionCache.get_is_the_models hcas hall ac q out found hac hn
 
@@ -171,6 +171,14 @@ theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
 theorem one_by_one_asks_all (blob? : Digest → Option ByteArray) :
     ActionCache.AsksAll blob? (ActionCache.oneByOne blob?) :=
   ActionCache.oneByOne_asks
+
+/-- So is asking shards, for many at once, if they answer (`ActionCache.found`) and the empty blob is
+there, as it is for every `blob?` that has the `Ties` above. -/
+theorem shards_ask_all (blob? : Digest → Option ByteArray)
+    (he : (blob? Store.emptyDigest).isSome) :
+    ActionCache.AsksAll blob? fun digests =>
+      Shards.hasAll (ActionCache.found blob?) digests.toList :=
+  ActionCache.shards_ask he
 
 /-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and
 stores nothing then. Else it stores what it was sent, once and as it is, and answers as the model
@@ -200,8 +208,9 @@ theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : 
 /-! ## Shards
 
 With `--shards`, the storage is spread over several hosts, each with a storage as below. Not proved:
-the messages between them (`impl.Frames`, `impl.Shards.find` and `impl.ShardServer`), and what
-clients see while a shard cannot be reached, which is `UNAVAILABLE`. -/
+the messages between them (`impl.Frames`, the rest of `impl.Shards` and `impl.ShardServer`), that
+memory for blobs that clients are to get has a limit, and what clients see while a shard cannot be
+reached, which is `UNAVAILABLE`. -/
 
 /-- Asking each of `n` shards for the blobs that are in it, and putting together what they answer,
 gives for each digest what `has` says, in order. `has` is whether a digest's own shard has it, and

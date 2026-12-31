@@ -51,10 +51,17 @@ def oneByOne (blob? : Digest → Option ByteArray) (digests : Array Digest) :
 def Looks (x : StateM (List Digest) Bool) (b : Bool) (all : Digest → Prop) : Prop :=
   ∀ log, ∃ log', x.run log = (b, log') ∧ (∀ d ∈ log, d ∈ log') ∧ (b = true → ∀ d, all d → d ∈ log')
 
-/-- `hasAll` says whether all of some blobs are there, and has looked all of them up if so. -/
+/-- `hasAll` says whether all of some blobs are there, and has looked all of them up if so, but for
+the empty one: that is always there, and need not be stored. -/
 def AsksAll (blob? : Digest → Option ByteArray)
     (hasAll : Array Digest → StateM (List Digest) Bool) : Prop :=
-  ∀ digests, Looks (hasAll digests) (digests.all fun d => (blob? d).isSome) (· ∈ digests)
+  ∀ digests, Looks (hasAll digests) (digests.all fun d => (blob? d).isSome) fun d =>
+    d ∈ digests ∧ d ≠ Store.emptyDigest
+
+/-- What shards answer for some blobs, all of them looked up: `Shards.find`, if they can be reached. -/
+def found (blob? : Digest → Option ByteArray) (digests : List Digest) :
+    StateM (List Digest) (List Bool) :=
+  modifyGet fun log => (digests.map fun d => (blob? d).isSome, digests ++ log)
 
 /-- Stores with `put`, and writes down what it was given, in order. -/
 def recordedPut (put : ByteArray → Bool) (result : ByteArray) : StateM (List ByteArray) Bool :=

@@ -404,6 +404,10 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
 where
   liftExcept {α} (e : Except (rpc_code × String) α) : Try α := ExceptT.mk (pure e)
 
+/-- What to answer after an error: if the storage cannot be reached, the client may ask again. -/
+def failed (e : IO.Error) : Messages.Executed :=
+  { status := if Shards.isUnreachable e then RPC_UNAVAILABLE else RPC_INTERNAL, message := toString e }
+
 /-- What answers `Execute`. -/
 structure Executor where
   private mk ::
@@ -432,9 +436,10 @@ def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest)
   if !request.skip_cache_lookup && !action.doNotCache then
     if let some result ← c.result? group request.action_digest then return { result, cached := true }
   let performed ← e.run caller data
-  -- If there is no memory to keep it, then the client still has it.
+  -- If there is no memory to keep it, or no shard to have it, then the client still has it.
   if performed.succeeded && !action.doNotCache then
-    discard <| c.put (resultKey request.action_digest) performed.executed.result
+    if let .error e ← (c.put (resultKey request.action_digest) performed.executed.result).toBaseIO then
+      IO.eprintln s!"a result is not cached: {e}"
   return performed.executed
 
 private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
@@ -447,7 +452,7 @@ private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
   -- On a thread of its own, as it mostly waits, and there are few others for calls that do not.
   let caller ← Caller.new
   return .later (abandon := caller.leave) (← IO.asTask (prio := .dedicated) do
-    let done ← try e.execute caller request catch error => pure { status := RPC_INTERNAL, message := toString error }
+    let done ← try e.execute caller request catch error => pure (failed error)
     caller.leave
     e.calls.modify (· - 1)
     return .one (Messages.encodeOperation s!"operations/{n}" request.action_digest done))
