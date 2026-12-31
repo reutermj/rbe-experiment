@@ -178,8 +178,8 @@ theorem exists_max {α : Type} (f : α → Nat) {p : α → Prop} {xs : List α}
         · exact absurd ⟨y, hy, hpy⟩ ht
       · exact absurd ⟨x, hx, hpx⟩ ht
 
-/-- If `put` evicts something, then without some entry of what it evicts, that would be a sixteenth of the limit
-at most, beyond what it had to. -/
+/-- If `put` evicts something, then all of the limit is in use afterwards, but for a sixteenth of it and the size of
+some entry that it evicts. -/
 theorem put_leaves {limit : Nat} {key : index_key} {data : ByteArray} (hsize : memoryOf data ≤ limit) {w : World n}
     (hh : Home place w) (hl : Says w.ledger w.items) (even : Even limit w.ledger w.items) :
     let r := (putP place limit key data).run w
