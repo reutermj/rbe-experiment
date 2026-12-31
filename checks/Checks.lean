@@ -157,9 +157,12 @@ open CStyle.Ext.Api
   INDEX_PUT, INDEX_USE, INDEX_START_GROUP,
   index_new, index_run, index_last_use, index_apply, index_put, index_use, index_start_group
 
--- Constants; what only puts a call or a value together; the calls and histories of `model.service`,
--- as above; and those of the server. Their answers and what they store are said for each, but which
--- of the oldest go is open, as for the index.
+-- The exceptions, in this order:
+-- - Constants. `ENTRY_OVERHEAD` was measured, and `impl.Claims` says that the server has the same.
+-- - Helpers that only put a call or a value together, whose C has to be read.
+-- - The calls and histories of `model.service`, as above.
+-- - The index and the server's calls and histories. `server.Uses` says what each call answers,
+--   stores and uses, and what may go. It leaves open how much more than necessary goes at once.
 #check_pins server.Uses, server.Uses.Helpers except
   RPC_OK, RPC_RESOURCE_EXHAUSTED, ENTRY_OVERHEAD, SERVER_FIND_MISSING, SERVER_READ, SERVER_WRITE,
   SERVER_GET_RESULT, SERVER_UPDATE_RESULT, SERVER_START_GROUP,

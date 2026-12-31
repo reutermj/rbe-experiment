@@ -6,10 +6,13 @@ public import model.storage.Server.History.Proofs
 public import reapi.ActionCache.Proofs
 import model.service.ActionCache.Proofs
 import model.service.Cas.Proofs
+import Std.Tactic.Do
 
 /-! Proves the properties of `server.Uses`. The build checks these proofs: review the properties. -/
 
-open CStyle.Ext.Api
+open CStyle.Ext.Api Std.Do
+-- `mvcgen` is being renamed `vcgen`, which is still experimental.
+set_option linter.deprecated.syntax false
 
 public section
 
@@ -18,6 +21,9 @@ theorem is_empty_blob_eq (key : index_key) : is_empty_blob key = decide (key = b
   simp only [is_empty_blob, digest_equal_eq]
   cases key.is_result <;> simp [eq_comm]
 
+theorem Put.pair {ix key size r g} (p : Put ix key size r g) : Put ix key size (true, r.2) g :=
+  ⟨rfl, p.wf, p.newest, p.limit, p.ents, p.bytes, p.all, p.least⟩
+
 /-- What clients see is there if the maps have it, or it is the empty blob. -/
 theorem server_has_eq (s : server_state) (key : index_key) :
     server_has s.2.1 s.2.2 key = (has s key || is_empty_blob key) := by
@@ -25,57 +31,6 @@ theorem server_has_eq (s : server_state) (key : index_key) :
   · simp only [server_has, has, is_empty_blob, hr, read_whole_ok, cas_has, digest_matches_eq, digest_equal_eq]
     simp [Bool.or_comm]
   · simp [server_has, has, is_empty_blob, hr]
-
-section
-variable {S : Type} [CArray S server_event]
-
-/-- After a history and one more group, nothing is in the newest group yet. -/
-theorem group_started (limit : uint64_t) (events : S) {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) :
-    ∃ s : server_state, ((index_start_group (server_run (index_new limit) cas_new ac_new events n).2.1).2,
-        (server_run (index_new limit) cas_new ac_new events n).2.2) = s ∧
-      Good limit (n.toNat + 1) s ∧ Fresh (fun _ => false) s.1 := by
-  have h := good_run limit events n
-  exact ⟨_, rfl, h.next (room hn) (r := fun _ _ => False) (.group rfl), Fresh.start h.tidy (room hn)⟩
-
-end
-
-theorem goes_first_eq (s : server_state) (other used : index_key) (later : server_event) :
-    goes_first s.1 s.2.1 s.2.2 other used later =
-      let r := (server_apply s.1 s.2.1 s.2.2 later).2
-      (!server_has s.2.1 s.2.2 used || !server_has s.2.1 s.2.2 other || is_empty_blob other ||
-        decide (later.kind = SERVER_UPDATE_RESULT ∧ other = result_key later.update_result.action_digest) ||
-        server_has r.2.1 r.2.2 used || !server_has r.2.1 r.2.2 other) := by
-  simp only [goes_first, index_key_equal_eq]
-  generalize server_has s.2.1 s.2.2 used = b1
-  generalize server_has s.2.1 s.2.2 other = b2
-  generalize is_empty_blob other = b3
-  generalize server_has _ _ used = b4
-  generalize server_has _ _ other = b5
-  by_cases h1 : later.kind = SERVER_UPDATE_RESULT <;>
-    by_cases h2 : other = result_key later.update_result.action_digest <;>
-      cases b1 <;> cases b2 <;> cases b3 <;> cases b4 <;> cases b5 <;> simp [h1, h2]
-
-theorem goes_first_true {limit k p} {s : server_state} (h : Good limit k s) (hf : Fresh p s.1)
-    {used other : index_key} (hu : p used = true) (ho : p other = false) (later : server_event) :
-    goes_first s.1 s.2.1 s.2.2 other used later = true := by
-  have e := server_apply_effect h later
-  rw [goes_first_eq]
-  generalize (server_apply s.1 s.2.1 s.2.2 later).2 = r at e ⊢
-  simp only [server_has_eq]
-  by_cases h1 : has s used = true
-  · by_cases h2 : has s other = true
-    · by_cases h4 : later.kind = SERVER_UPDATE_RESULT ∧ other = result_key later.update_result.action_digest
-      · simp [h4]
-      have h5 : has r other = true → has r used = true := by
-        refine e.keeps h hf hu ho (fun size hr => ?_) h1 h2
-        rcases hr with ⟨-, hr, -⟩ | ⟨hk, hr, -⟩
-        · rw [hr]; rfl
-        · exact absurd ⟨hk, hr⟩ h4
-      cases h8 : has r other
-      · cases is_empty_blob other <;> simp
-      · simp [h5 h8]
-    · cases is_empty_blob other <;> simp [h2]
-  · cases is_empty_blob used <;> simp [h1]
 
 #property prop_clients_see_what_the_index_has by
   intro limit S _ events n key
@@ -317,10 +272,11 @@ theorem Write_has {T : Type} [CArray T WriteRequest] (cas : blob_map) (rs : T) (
       · simp [hk, n2 hu]
   · simp [hp, h0, same_stored_self]
 
+
 /-- What takes more than fits next to the others, without what `key0` had, is all that evicts. -/
 theorem evicts {limit k e key} {s r : server_state} (h : Good limit k s) (f : Effect (event_stores limit e) s r)
     (h1 : server_has s.2.1 s.2.2 key = true) (h2 : server_has r.2.1 r.2.2 key = false) :
-    ∃ key0 size, (key0.is_result = false → index_size s.1 key0 = 0) ∧ event_stores limit e key0 (size + 256) ∧
+    ∃ key0 size, event_stores limit e key0 (size + 256) ∧
       can_fit (limit - (index_bytes s.1 - index_size s.1 key0)) size = false := by
   rw [server_has_eq] at h1 h2
   rw [Bool.or_eq_false_iff] at h2
@@ -328,16 +284,12 @@ theorem evicts {limit k e key} {s r : server_state} (h : Good limit k s) (f : Ef
   cases f with
   | use q t same => rw [has, same] at h2; exact absurd (h1.symm.trans h2.1) (by decide)
   | group eq => subst eq; exact absurd (h1.symm.trans h2.1) (by decide)
-  | put key0 size0 g big p same st new =>
+  | put key0 size0 g big p same st _ _ =>
     have hst : ∃ size, size0 = size + 256 ∧ fits size limit := by
       rcases st with ⟨-, -, h3, h4⟩ | ⟨-, -, h3, h4⟩ <;> exact ⟨_, h3, h4⟩
     obtain ⟨size, rfl, hf⟩ := hst
     have hz := index_size_eq s.1 key0 h.tidy.wf h.tidy.keys
-    refine ⟨key0, size, fun hr => ?_, st, Bool.eq_false_iff.mpr fun hc => ?_⟩
-    · rw [hz]
-      refine look_none fun a ha hk => ?_
-      have := new ((index_has_iff _ _ h.tidy.wf).mpr ⟨a, ha, hk⟩)
-      rw [hr] at this; cases this
+    refine ⟨key0, size, st, Bool.eq_false_iff.mpr fun hc => ?_⟩
     · rw [can_fit_iff, index_bytes_eq _ h.tidy.wf, hz, ← sizes_without _ _ h.tidy.keys] at hc
       have h3 : total (s.1.ents.filter fun e => e.key != key0) ≤ limit.toNat :=
         Nat.le_trans (total_filter _ _) h.tidy.bytes
@@ -368,19 +320,16 @@ theorem evicts {limit k e key} {s r : server_state} (h : Good limit k s) (f : Ef
   generalize (server_run (index_new limit) cas_new ac_new events n).2 = s at h ⊢
   have e := server_apply_effect h event
   generalize (server_apply s.1 s.2.1 s.2.2 event).2 = r at e ⊢
-  have hk : SERVER_WRITE ≠ SERVER_UPDATE_RESULT := by decide
   cases h1 : server_has s.2.1 s.2.2 key
   · simp
   cases h2 : server_has r.2.1 r.2.2 key
-  · obtain ⟨key0, size, h3, h4, h5⟩ := evicts h e h1 h2
+  · obtain ⟨key0, size, h4, h5⟩ := evicts h e h1 h2
     rcases h4 with ⟨he, rfl, h6, -⟩ | ⟨he, rfl, h6, -⟩
     · obtain rfl := (UInt64.add_left_inj 256).mp h6
-      rw [h3 rfl, UInt64.sub_zero] at h5
-      simp [he, CStyle.CCast.cast]
-      exact h5
+      simpa [he, stored_key, stored_size, CStyle.CCast.cast] using h5
     · obtain rfl := (UInt64.add_left_inj 256).mp h6
-      simp [he, hk.symm, h5]
-  · by_cases hw : event.kind = SERVER_WRITE <;> by_cases hu : event.kind = SERVER_UPDATE_RESULT <;> simp [hw, hu]
+      simpa [he, stored_key, stored_size] using h5
+  · simp
 
 /-! ## What counts as a use -/
 
@@ -389,111 +338,6 @@ theorem blob_in_eq {T : Type} [CArray T Digest] (ds : T) (n : uint32_t) (key : i
   rw [Bool.eq_iff_iff, blob_in, decide_eq_true_iff, Bool.and_eq_true, digests_contain_iff]
   simp only [blob_key_iff, UInt32.lt_iff_toNat_lt]
   cases key.is_result <;> simp
-
-/-- The server after a call that only used something. -/
-theorem goes_first_touched {limit k p} {s : server_state} (h : Good limit k s) (hf : Fresh (fun _ => false) s.1)
-    {ix : storage_index} (t : Touch p s.1 ix) {used other : index_key} (hu : p used = true) (ho : p other = false)
-    (later : server_event) : goes_first ix s.2.1 s.2.2 other used later = true := by
-  have h' : Good limit k (ix, s.2) :=
-    ⟨h.tidy.touch t, fun key => (h.same key).trans (index_has_touch h.tidy.wf t key).symm⟩
-  exact goes_first_true h' (hf.touch t) (by simp [hu]) (by simp [ho]) later
-
-#property prop_FindMissingBlobs_uses_what_is_there by
-  intro limit S _ events n request later d other
-  by_cases hn : n = 0xffffffffffffffff
-  · simp [prop_FindMissingBlobs_uses_what_is_there, hn]
-  obtain ⟨s, hs, h, hf⟩ := group_started limit events hn
-  simp only [prop_FindMissingBlobs_uses_what_is_there, server_FindMissingBlobs_eq]
-  generalize (server_run (index_new limit) cas_new ac_new events n).2 = r at hs ⊢
-  subst hs
-  have g := goes_first_touched h hf (server_use_blobs_touch h.tidy.wf h.tidy.keys request.blob_digests
-    request.n_blob_digests) (used := blob_key d) (other := other) (later := later)
-  rw [blob_in_eq, blob_in_eq] at g
-  by_cases h1 : digests_contain request.blob_digests request.n_blob_digests d = true
-  · cases h2 : other.is_result <;>
-      cases h3 : digests_contain request.blob_digests request.n_blob_digests other.digest <;>
-        simp [hn, h1, h2, h3, show (blob_key d).is_result = false from rfl, show (blob_key d).digest = d from rfl] at g ⊢ <;>
-          exact g
-  · simp [hn, h1]
-
-#property prop_Read_uses_the_blob by
-  intro limit S _ events n request later other
-  by_cases hn : n = 0xffffffffffffffff
-  · simp [prop_Read_uses_the_blob, hn]
-  obtain ⟨s, hs, h, hf⟩ := group_started limit events hn
-  simp only [prop_Read_uses_the_blob, server_Read_eq, index_key_equal_eq]
-  generalize (server_run (index_new limit) cas_new ac_new events n).2 = r at hs ⊢
-  subst hs
-  have g := goes_first_touched h hf (index_use_touch h.tidy.wf h.tidy.keys (blob_key request.resource))
-    (used := blob_key request.resource) (other := other) (later := later) (by simp)
-  by_cases h1 : (Read r.2.1 request default).1 = RPC_OK
-  · by_cases h2 : other = blob_key request.resource
-    · simp [hn, h1, h2]
-    · simp [hn, h1, h2] at g ⊢
-      exact g
-  · simp [hn, h1]
-
-/-- The server after a call that stored something. -/
-theorem goes_first_put {limit k size g} {s : server_state} (h : Good limit k s) (hf : Fresh (fun _ => false) s.1)
-    {ix : storage_index} {cas : blob_map} {ac : action_map} {used other : index_key} (hb : 256 ≤ size.toNat)
-    (p : Put s.1 used size (true, ix) g) (hs : ∀ key, has (ix, cas, ac) key = index_has ix key) (ho : other ≠ used)
-    (later : server_event) : goes_first ix cas ac other used later = true :=
-  goes_first_true (s := (ix, cas, ac)) ⟨h.tidy.puts p hb, hs⟩ (hf.puts p) (by simp) (by simp [ho]) later
-
-theorem Put.pair {ix key size r g} (p : Put ix key size r g) : Put ix key size (true, r.2) g :=
-  ⟨rfl, p.wf, p.newest, p.limit, p.ents, p.bytes, p.all, p.least⟩
-
-#property prop_Write_uses_the_blob by
-  intro limit S _ events n T _ requests m later other
-  by_cases hn : n = 0xffffffffffffffff
-  · simp [prop_Write_uses_the_blob, hn]
-  obtain ⟨s, hs, h, hf⟩ := group_started limit events hn
-  simp only [prop_Write_uses_the_blob, index_key_equal_eq]
-  generalize (server_run (index_new limit) cas_new ac_new events n).2 = r at hs ⊢
-  subst hs
-  rw [server_Write_eq]
-  have h0 : RPC_RESOURCE_EXHAUSTED ≠ RPC_OK := by decide
-  by_cases ho : other = blob_key (CArray.get requests 0).resource
-  · simp [ho]
-  generalize Write r.2.1 requests m default = w
-  by_cases h1 : w.1 = RPC_OK
-  · by_cases h2 : cas_has r.2.1 (CArray.get requests 0).resource = true
-    · have g := goes_first_touched h hf (index_use_touch h.tidy.wf h.tidy.keys (blob_key (CArray.get requests 0).resource))
-        (used := blob_key (CArray.get requests 0).resource) (other := other) (later := later) (by simp) (by simp [ho])
-      simp [hn, h1, h2, ho]
-      exact g
-    · rcases server_put_spec h.tidy (blob_key (CArray.get requests 0).resource)
-        (CArray.get requests 0).resource.size_bytes.toUInt64 with ⟨-, hb, g, p⟩ | ⟨-, hp⟩
-      · have g := goes_first_put h hf hb p.pair (dropped_same _ p.wf w.2.1 r.2.2) ho later
-        have p1 := p.ok
-        simp only at p1 g
-        simp [hn, h1, h2, ho, p1]
-        exact g
-      · simp only at hp
-        simp [hn, h1, h2, hp, h0]
-  · simp [hn, h1]
-
-#property prop_UpdateActionResult_uses_the_result by
-  intro limit S _ events n request size later other
-  by_cases hn : n = 0xffffffffffffffff
-  · simp [prop_UpdateActionResult_uses_the_result, hn]
-  obtain ⟨s, hs, h, hf⟩ := group_started limit events hn
-  simp only [prop_UpdateActionResult_uses_the_result, index_key_equal_eq]
-  generalize (server_run (index_new limit) cas_new ac_new events n).2 = r at hs ⊢
-  subst hs
-  rw [server_UpdateActionResult_eq]
-  have h0 : RPC_RESOURCE_EXHAUSTED ≠ RPC_OK := by decide
-  by_cases ho : other = result_key request.action_digest
-  · simp [ho]
-  rcases server_put_spec h.tidy (result_key request.action_digest) size with ⟨-, hb, g, p⟩ | ⟨-, hp⟩
-  · have g := goes_first_put h hf hb p.pair (dropped_same _ p.wf r.2.1
-      (action_map_put r.2.2 request.action_digest request.action_result)) ho later
-    have p1 := p.ok
-    simp only at p1 g
-    simp [hn, ho, p1]
-    exact g
-  · simp only at hp
-    simp [hn, hp, h0]
 
 /-- `trees_contain` finds a tree with the file. -/
 theorem trees_contain_iff {T : Type} [CArray T Digest] (cas : blob_map) (ds : T) (n : uint32_t) (d : Digest) :
@@ -534,27 +378,595 @@ theorem needs_eq (cas : blob_map) (d : Digest) (r : ActionResult) (key : index_k
   simp only [needs, result_needs, result_refers_to_eq, blob_in_eq, tree_file_in_eq, digest_equal_eq]
   cases kind <;> simp [blob_key_iff, result_key_iff, eq_comm (a := x)]
 
-#property prop_GetActionResult_uses_the_result_and_its_blobs by
-  intro limit S _ events n request later used other
-  by_cases hn : n = 0xffffffffffffffff
-  · simp [prop_GetActionResult_uses_the_result_and_its_blobs, hn]
-  obtain ⟨s, hs, h, hf⟩ := group_started limit events hn
-  simp only [prop_GetActionResult_uses_the_result_and_its_blobs]
-  generalize (server_run (index_new limit) cas_new ac_new events n).2 = r at hs ⊢
-  subst hs
-  obtain ⟨ix', h1, t⟩ := server_GetActionResult_eq h.tidy.wf h.tidy.keys r.2.1 r.2.2 request default
-  simp only at h1
-  simp only [h1]
-  by_cases h2 : (GetActionResult r.2.2 r.2.1 request default).1 = RPC_OK
-  · simp only [h2, decide_true, Bool.true_and, needs_eq] at t
-    have g := goes_first_touched h hf t (used := used) (other := other) (later := later)
-    cases h3 : result_needs r.2.1 request.action_digest (GetActionResult r.2.2 r.2.1 request default).2 used
-    · simp [hn, h2]
-    · cases h4 : result_needs r.2.1 request.action_digest (GetActionResult r.2.2 r.2.1 request default).2 other
-      · simp [hn, h2, h3, h4] at g ⊢
-        exact g
-      · simp [hn, h2]
-  · simp [hn, h2]
+/-- What one event does to the index, in terms of what `server.Uses` says that it uses and stores. -/
+inductive Step (limit : UInt64) (e : server_event) (s : server_state) (ix : storage_index) : Prop
+  | touch (p : index_key → Bool) (kind : e.kind ≠ SERVER_START_GROUP) (t : Touch p s.1 ix)
+      (uses : ∀ key, key ≠ blob_key (digest_of empty_blob) →
+        event_uses s.1 s.2.1 s.2.2 e key = (p key && index_has s.1 key))
+      (refused : e.kind = SERVER_UPDATE_RESULT → ¬ fits e.result_size limit)
+  | put (g : Nat) (kind : e.kind = SERVER_WRITE ∨ e.kind = SERVER_UPDATE_RESULT)
+      (p : Put s.1 (stored_key e) (stored_size e + 256) (true, ix) g) (fit : fits (stored_size e) limit)
+      (uses : ∀ key, event_uses s.1 s.2.1 s.2.2 e key = decide (key = stored_key e))
+  | group (kind : e.kind = SERVER_START_GROUP) (eq : ix = (index_start_group s.1).2)
+      (uses : ∀ key, event_uses s.1 s.2.1 s.2.2 e key = false)
+
+theorem event_uses_eq (s : server_state) (e : server_event) (key : index_key) : event_uses s.1 s.2.1 s.2.2 e key =
+    if e.kind = SERVER_FIND_MISSING then (!key.is_result && server_has s.2.1 s.2.2 key) &&
+      digests_contain e.find_missing.blob_digests e.find_missing.n_blob_digests key.digest
+    else if e.kind = SERVER_READ then decide (key = blob_key e.read.resource) && server_has s.2.1 s.2.2 key
+    else if e.kind = SERVER_WRITE then
+      decide ((server_Write s.1 s.2.1 s.2.2 e.writes e.n_writes default).1 = RPC_OK) &&
+        decide (key = blob_key (CArray.get e.writes 0).resource)
+    else if e.kind = SERVER_GET_RESULT then
+      let r := server_GetActionResult s.1 s.2.1 s.2.2 e.get_result default
+      decide (r.1 = RPC_OK) && result_needs s.2.1 e.get_result.action_digest r.2.2 key
+    else if e.kind = SERVER_UPDATE_RESULT then
+      decide ((server_UpdateActionResult s.1 s.2.1 s.2.2 e.update_result e.result_size default).1 = RPC_OK) &&
+        decide (key = result_key e.update_result.action_digest)
+    else false := by
+  simp only [event_uses, beq_iff_eq, index_key_equal_eq]
+  repeat' split
+  all_goals simp_all
+
+/-- A key that is not the empty blob's is there if the index has it. -/
+theorem server_has_index {limit k} {s : server_state} (h : Good limit k s) {key : index_key}
+    (hk : key ≠ blob_key (digest_of empty_blob)) : server_has s.2.1 s.2.2 key = index_has s.1 key := by
+  rw [server_has_eq, h.same, is_empty_blob_eq]; simp [hk]
+
+/-- What a result needs is there, if a client gets it. -/
+theorem needed_there (cas : blob_map) (ac : action_map) (q : GetActionResultRequest) {key : index_key}
+    (h : (GetActionResult ac cas q default).1 = RPC_OK)
+    (hk : result_needs cas q.action_digest (GetActionResult ac cas q default).2 key = true) :
+    server_has cas ac key = true := by
+  have h0 : RPC_NOT_FOUND ≠ RPC_OK := by decide
+  rw [GetActionResult_eq] at h hk
+  cases hf : ac.find q.action_digest with
+  | none => simp [hf, h0] at h
+  | some r =>
+    cases hr : cas_has_result cas r
+    · simp [hf, hr, h0] at h
+    simp only [hf, hr, ite_true] at hk
+    obtain ⟨kind, d⟩ := key
+    cases kind
+    · suffices hd : cas_has cas d = true by simp [server_has, read_whole_ok, hd]
+      have hk : result_refers_to cas r d = true := by simpa [result_needs] using hk
+      rw [result_refers_to_eq] at hk
+      simp only [cas_has_result_eq, Bool.and_eq_true, cas_has_all_iff, cas_has_all_trees_iff] at hr
+      obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hr
+      have tree {i : uint32_t} (hi : i < r.n_output_directories) := by
+        have := h4 i hi
+        rw [cas_has_tree_eq _ _ default, Bool.and_eq_true, Bool.and_eq_true, cas_has_all_iff] at this
+        exact this
+      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, digests_contain_iff, trees_contain_iff] at hk
+      rcases hk with ((⟨hs, rfl⟩ | ⟨hs, rfl⟩) | ⟨i, hi, rfl⟩) | ⟨i, hi, rfl⟩ | ⟨i, hi, j, hj, rfl⟩
+      · simpa [hs] using h1
+      · simpa [hs] using h2
+      · exact h3 i hi
+      · exact (tree hi).1
+      · exact (tree hi).2.2 j hj
+    · have hk : d = q.action_digest := by simpa [result_needs, digest_equal_eq] using hk
+      simp [server_has, action_map_has, hk, hf]
+
+/-- A call that uses blobs alone, or a result with its blobs, changes no more than their groups. -/
+theorem server_step {limit k} {s : server_state} (h : Good limit k s) (e : server_event) :
+    Step limit e s (server_apply s.1 s.2.1 s.2.2 e).2.1 := by
+  have hu := event_uses_eq s e
+  have hx := h.tidy
+  have h0 : RPC_RESOURCE_EXHAUSTED ≠ RPC_OK := by decide
+  have k1 : SERVER_WRITE ≠ SERVER_UPDATE_RESULT := by decide
+  rw [server_apply_eq]
+  by_cases c1 : e.kind = SERVER_FIND_MISSING
+  · simp only [c1, ite_true] at hu ⊢
+    refine .touch _ (by rw [c1]; decide) (server_use_blobs_touch hx.wf hx.keys _ _) (fun key hk => ?_)
+      (by rw [c1]; exact fun h => absurd h (by decide))
+    rw [hu, server_has_index h hk, blob_in_eq]
+    cases key.is_result <;> simp [Bool.and_comm]
+  simp only [c1, ite_false] at hu ⊢
+  by_cases c2 : e.kind = SERVER_READ
+  · simp only [c2, ite_true] at hu ⊢
+    refine .touch _ (by rw [c2]; decide) (index_use_touch hx.wf hx.keys _) (fun key hk => ?_)
+      (by rw [c2]; exact fun h => absurd h (by decide))
+    rw [hu, server_has_index h hk]
+  simp only [c2, ite_false] at hu ⊢
+  by_cases c3 : e.kind = SERVER_WRITE
+  · have hg : e.kind ≠ SERVER_START_GROUP := by rw [c3]; decide
+    have hr : e.kind = SERVER_UPDATE_RESULT → ¬ fits e.result_size limit := fun h => absurd (c3.symm.trans h) k1
+    simp only [c3, ite_true] at hu ⊢
+    rw [server_Write_eq] at hu ⊢
+    generalize Write s.2.1 e.writes e.n_writes default = w at hu ⊢
+    by_cases h1 : w.1 = RPC_OK
+    · by_cases h2 : cas_has s.2.1 (CArray.get e.writes 0).resource = true
+      · simp only [h1, h2, ne_eq, not_true_eq_false, ite_true, ite_false, decide_true, Bool.true_and] at hu ⊢
+        refine .touch _ hg (index_use_touch hx.wf hx.keys _) (fun key hk => ?_) hr
+        rw [hu]
+        by_cases h3 : key = blob_key (CArray.get e.writes 0).resource
+        · have := (server_has_index h hk).symm
+          rw [h3, has_named, h2] at this
+          rw [h3, this]; simp
+        · rw [decide_eq_false h3, Bool.false_and]
+      · have hs : stored_size e = (CArray.get e.writes 0).resource.size_bytes.toUInt64 := by
+          simp [stored_size, c3, CStyle.CCast.cast]
+        have hk : stored_key e = blob_key (CArray.get e.writes 0).resource := by simp [stored_key, c3]
+        rcases server_put_spec hx (blob_key (CArray.get e.writes 0).resource)
+          (CArray.get e.writes 0).resource.size_bytes.toUInt64 with ⟨hf, -, g, p⟩ | ⟨-, hp⟩
+        · have p1 := p.ok
+          simp only [h1, h2, p1, ne_eq, not_true_eq_false, ite_true, ite_false, decide_true, Bool.true_and,
+            Bool.false_eq_true] at hu ⊢
+          exact .put g (.inl c3) (by rw [hk, hs]; exact p.pair) (hs ▸ hf) (hk ▸ hu)
+        · simp only [h1, h2, hp, ne_eq, not_true_eq_false, ite_false, Bool.false_eq_true, h0, decide_false,
+            Bool.false_and] at hu ⊢
+          exact .touch _ hg (Touch.none hx.wf) (fun key _ => by simp [hu]) hr
+    · simp only [h1, ne_eq, not_false_eq_true, ite_true, decide_false, Bool.false_and] at hu ⊢
+      exact .touch _ hg (Touch.none hx.wf) (fun key _ => by simp [hu]) hr
+  simp only [c3, ite_false] at hu ⊢
+  by_cases c4 : e.kind = SERVER_GET_RESULT
+  · have hg : e.kind ≠ SERVER_START_GROUP := by rw [c4]; decide
+    have hr : e.kind = SERVER_UPDATE_RESULT → ¬ fits e.result_size limit :=
+      fun h => absurd (c4.symm.trans h) (by decide)
+    simp only [c4, ite_true] at hu ⊢
+    obtain ⟨ix', h1, t⟩ := server_GetActionResult_eq hx.wf hx.keys s.2.1 s.2.2 e.get_result default
+    rw [h1] at hu ⊢
+    refine .touch _ hg t (fun key hk => ?_) hr
+    rw [hu, needs_eq]
+    by_cases h2 : (GetActionResult s.2.2 s.2.1 e.get_result default).1 = RPC_OK
+    · cases h3 : result_needs s.2.1 e.get_result.action_digest (GetActionResult s.2.2 s.2.1 e.get_result default).2 key
+      · simp
+      · rw [← server_has_index h hk, needed_there s.2.1 s.2.2 e.get_result h2 h3]
+        simp
+    · simp [h2]
+  simp only [c4, ite_false] at hu ⊢
+  by_cases c5 : e.kind = SERVER_UPDATE_RESULT
+  · have hg : e.kind ≠ SERVER_START_GROUP := by rw [c5]; decide
+    have hs : stored_size e = e.result_size := by simp [stored_size, c5]
+    have hk : stored_key e = result_key e.update_result.action_digest := by simp [stored_key, c3]
+    simp only [c5, ite_true] at hu ⊢
+    rw [server_UpdateActionResult_eq] at hu ⊢
+    rcases server_put_spec hx (result_key e.update_result.action_digest) e.result_size with ⟨hf, -, g, p⟩ | ⟨hf, hp⟩
+    · have p1 := p.ok
+      simp only [p1, ite_true, decide_true, Bool.true_and] at hu ⊢
+      exact .put g (.inr c5) (by rw [hk, hs]; exact p.pair) (hs ▸ hf) (hk ▸ hu)
+    · simp only [hp, Bool.false_eq_true, ite_false, h0, decide_false, Bool.false_and] at hu ⊢
+      exact .touch _ hg (Touch.none hx.wf) (fun key _ => by simp [hu]) fun _ => hf
+  simp only [c5, ite_false] at hu ⊢
+  by_cases c6 : e.kind = SERVER_START_GROUP
+  · simp only [c6, ite_true]
+    exact .group c6 rfl hu
+  · simp only [c6, ite_false]
+    exact .touch _ c6 (Touch.none hx.wf) (fun key _ => by simp [hu]) fun h => absurd h c5
+
+section
+variable {S : Type} [CArray S server_event]
+
+/-- Which of the first `k` events used `key` last. -/
+@[expose] def server_used_after (limit : UInt64) (events : S) (key : index_key) : Nat → Nat
+  | 0 => 0
+  | k + 1 =>
+    let s := server_after events (index_new limit, cas_new, ac_new) k
+    if event_uses s.1 s.2.1 s.2.2 (CArray.get events k) key = true then k + 1
+    else server_used_after limit events key k
+
+/-- Which of the first `k` events started the last group. -/
+@[expose] def group_started_after (events : S) : Nat → Nat
+  | 0 => 0
+  | k + 1 => if (CArray.get events k).kind = SERVER_START_GROUP then k + 1 else group_started_after events k
+
+/-- When a key was last used, for all but the empty blob, which the index never has. -/
+def real_last (limit : UInt64) (events : S) (k : Nat) (key : index_key) : Nat :=
+  if key = blob_key (digest_of empty_blob) then 0 else server_used_after limit events key k
+
+/-- The index has the order that `event_uses` says, after any history. -/
+theorem server_held (limit : UInt64) (events : S) (k : Nat) (hk : k < 2 ^ 64) :
+    Held limit k (real_last limit events k) (group_started_after events k)
+      (server_after events (index_new limit, cas_new, ac_new) k).1 := by
+  induction k with
+  | zero =>
+    have : real_last limit events 0 = fun _ => 0 := by funext key; simp [real_last, server_used_after]
+    rw [this]
+    exact Held.start limit
+  | succ k ih =>
+    have ih := ih (by omega)
+    have h := good_after limit events k (by omega)
+    have h' := (good_after limit events (k + 1) hk).real
+    have hs : real_last limit events (k + 1) = fun key =>
+        if key = blob_key (digest_of empty_blob) then 0 else
+          let s := server_after events (index_new limit, cas_new, ac_new) k
+          if event_uses s.1 s.2.1 s.2.2 (CArray.get events k) key = true then k + 1
+          else server_used_after limit events key k := rfl
+    have hl : real_last limit events k = fun key =>
+        if key = blob_key (digest_of empty_blob) then 0 else server_used_after limit events key k := rfl
+    rw [hs, group_started_after]
+    simp only [server_after] at h' ⊢
+    generalize server_after events (index_new limit, cas_new, ac_new) k = s at ih h h' ⊢
+    generalize CArray.get events k = e at h' ⊢
+    cases server_step h e with
+    | touch p kind t uses =>
+      rw [ite_eq_right kind]
+      have := ih.touch t
+      refine (congrArg (fun l => Held limit (k + 1) l _ _) (funext fun key => ?_)).mp this
+      by_cases he : key = blob_key (digest_of empty_blob)
+      · have hn : index_has s.1 key = false := Bool.eq_false_iff.mpr fun hh => by
+          obtain ⟨a, ha, hk⟩ := (index_has_iff _ _ h.tidy.wf).mp hh
+          exact h.real a ha (hk.trans he)
+        simp only [hl, hn, Bool.and_false, Bool.false_eq_true, ite_false, ite_eq_left he]
+      · rw [hl, ← uses key he]; simp only [he, ite_false]
+    | put g kind p fit uses =>
+      rw [ite_eq_right (by rcases kind with h | h <;> rw [h] <;> decide)]
+      have := ih.puts p
+      refine (congrArg (fun l => Held limit (k + 1) l _ _) (funext fun key => ?_)).mp this
+      have hr : stored_key e ≠ blob_key (digest_of empty_blob) := h' _ ((p.mem _).mpr (.inr rfl))
+      rw [use_now, hl, uses key]
+      by_cases he : key = stored_key e
+      · simp [he, hr]
+      · simp [he, Ne.symm he]
+    | group kind eq uses =>
+      rw [ite_eq_left kind, eq]
+      have := ih.start_group hk
+      refine (congrArg (fun l => Held limit (k + 1) l _ _) (funext fun key => ?_)).mp this
+      rw [hl, uses key]; simp
+
+theorem server_last_use_eq (limit : uint64_t) (events : S) (n : uint64_t) (key : index_key) :
+    (server_last_use limit events n key).toNat = server_used_after limit events key n.toNat := by
+  generalize h : server_last_use limit events n key = r
+  apply Id.of_wp_run_eq h
+  mvcgen
+  invariants
+  | inv1 => fun s => ULift.up (n.toNat - s.2.2.2.2.toNat)
+  | inv2 => ⇓ r => match r with
+    | .inl s => ⌜s.2.2.2.2 ≤ n ∧
+        (s.1, s.2.1, s.2.2.1) = server_after events (index_new limit, cas_new, ac_new) s.2.2.2.2.toNat ∧
+        s.2.2.2.1.toNat = server_used_after limit events key s.2.2.2.2.toNat⌝
+    | .inr s => ⌜s.2.2.2.1.toNat = server_used_after limit events key n.toNat⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
+  case vc1 | vc2 =>
+    rename_i s _ _ _ _ _ _ _ _ i hi _ _ _ hu _ _ _ _ _ hinv
+    obtain ⟨hv, h1, h2, h3⟩ := hinv
+    have hi' : s.2.2.2.2 < n := by simpa +zetaDelta using hi
+    obtain ⟨hs, hle⟩ := succ_u64 hi'
+    have := UInt64.lt_iff_toNat_lt.mp hi'
+    refine ⟨_, rfl, ?_, hle, ?_, ?_⟩
+    · simp +zetaDelta [hs] at hv ⊢
+      omega
+    · show _ = server_after events _ (s.2.2.2.2 + 1).toNat
+      rw [hs, server_after, ← h2]
+      rfl
+    · show _ = server_used_after limit events key (s.2.2.2.2 + 1).toNat
+      rw [hs, server_used_after, ← h2]
+      first
+      | exact (ite_eq_left hu).symm
+      | exact h3.trans (ite_eq_right hu).symm
+  case vc5 =>
+    rename_i s _ _ _ _ _ _ _ _ i hi hinv
+    obtain ⟨-, h1, -, h3⟩ := hinv
+    have hi' : n ≤ s.2.2.2.2 := by simpa +zetaDelta using hi
+    rw [UInt64.le_antisymm h1 hi'] at h3
+    exact h3
+  case vc6 => exact ⟨by simp [UInt64.le_iff_toNat_le], rfl, by simp [server_used_after]⟩
+
+theorem last_group_start_eq (events : S) (n : uint64_t) :
+    (last_group_start events n).toNat = group_started_after events n.toNat := by
+  generalize h : last_group_start events n = r
+  apply Id.of_wp_run_eq h
+  mvcgen
+  invariants
+  | inv1 => fun s => ULift.up (n.toNat - s.2.toNat)
+  | inv2 => ⇓ r => match r with
+    | .inl s => ⌜s.2 ≤ n ∧ s.1.toNat = group_started_after events s.2.toNat⌝
+    | .inr s => ⌜s.1.toNat = group_started_after events n.toNat⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
+  case vc1 | vc2 =>
+    rename_i s _ _ i hi _ _ _ hu hinv
+    obtain ⟨hv, h1, h2⟩ := hinv
+    have hi' : s.2 < n := by simpa +zetaDelta using hi
+    obtain ⟨hs, hle⟩ := succ_u64 hi'
+    have := UInt64.lt_iff_toNat_lt.mp hi'
+    refine ⟨_, rfl, ?_, hle, ?_⟩
+    · simp +zetaDelta [hs] at hv ⊢
+      omega
+    · show _ = group_started_after events (s.2 + 1).toNat
+      rw [hs, group_started_after]
+      first
+      | have hu : (CArray.get events s.2.toNat).kind = SERVER_START_GROUP := by simpa +zetaDelta using hu
+        exact (ite_eq_left hu).symm
+      | have hu : (CArray.get events s.2.toNat).kind ≠ SERVER_START_GROUP := by simpa +zetaDelta using hu
+        exact h2.trans (ite_eq_right hu).symm
+  case vc5 =>
+    rename_i s _ _ i hi hinv
+    obtain ⟨-, h1, h2⟩ := hinv
+    have hi' : n ≤ s.2 := by simpa +zetaDelta using hi
+    rw [UInt64.le_antisymm h1 hi'] at h2
+    exact h2
+  case vc6 => exact ⟨by simp [UInt64.le_iff_toNat_le], by simp [group_started_after]⟩
+
+/-- Whether the first `n` events used a key since the last group started, for any but `key`. -/
+@[expose] def latest (limit : UInt64) (events : S) (n : Nat) (key : index_key) (e : index_entry) : Bool :=
+  e.key != key && decide (group_started_after events n < server_used_after limit events e.key n)
+
+/-- The sizes of those of the first `k` entries that `p` accepts, added up. -/
+@[expose] def bytesOf (p : index_entry → Bool) (es : Array index_entry) : Nat → UInt64
+  | 0 => 0
+  | k + 1 => if p es[k]! then bytesOf p es k + es[k]!.size else bytesOf p es k
+
+theorem latest_bytes_to (limit : uint64_t) (events : S) (n : uint64_t) (ix : storage_index) (key : index_key) :
+    latest_bytes limit events n ix key = bytesOf (latest limit events n.toNat key) ix.entries ix.n.toNat := by
+  generalize h : latest_bytes limit events n ix key = r
+  apply Id.of_wp_run_eq h
+  mvcgen
+  invariants
+  | inv1 => fun s => ULift.up (ix.n.toNat - s.2.2.2.toNat)
+  | inv2 => ⇓ r => match r with
+    | .inl s => ⌜s.1 = events ∧ s.2.1 = ix ∧ s.2.2.2 ≤ s.2.1.n ∧
+        s.2.2.1 = bytesOf (latest limit events n.toNat key) ix.entries s.2.2.2.toNat⌝
+    | .inr s => ⌜s.2.2.1 = bytesOf (latest limit events n.toNat key) ix.entries ix.n.toNat⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
+  case vc1 | vc2 =>
+    rename_i s _ _ _ _ _ _ _ hi _ _ _ _ _ hk _ _ _ hc hinv
+    obtain ⟨hv, h0, h1, h2, h3⟩ := hinv
+    have hi' : s.2.2.2 < s.2.1.n := by simpa +zetaDelta using hi
+    obtain ⟨hs, hle⟩ := succ_u64 hi'
+    have := UInt64.lt_iff_toNat_lt.mp hi'
+    rw [h1] at this
+    have hk' : s.2.1.entries[s.2.2.2.toNat]!.key ≠ key := by simpa +zetaDelta [index_key_equal_eq] using hk
+    simp +zetaDelta only [gt_iff_lt, h0, UInt64.lt_iff_toNat_lt, server_last_use_eq, last_group_start_eq] at hc
+    refine ⟨_, rfl, ?_, h0, h1, hle, ?_⟩
+    · simp +zetaDelta [hs] at hv ⊢
+      omega
+    · show _ = bytesOf _ ix.entries (s.2.2.2 + 1).toNat
+      rw [hs, bytesOf, ← h3, ← h1]
+      first
+      | exact (ite_eq_left (by simpa [latest, hk'] using hc)).symm
+      | exact (ite_eq_right (by simpa [latest, hk'] using hc)).symm
+  case vc4 =>
+    rename_i s _ _ _ _ _ _ _ hi _ _ _ _ _ hk _ _ hinv
+    obtain ⟨hv, h0, h1, h2, h3⟩ := hinv
+    have hi' : s.2.2.2 < s.2.1.n := by simpa +zetaDelta using hi
+    obtain ⟨hs, hle⟩ := succ_u64 hi'
+    have := UInt64.lt_iff_toNat_lt.mp hi'
+    rw [h1] at this
+    have hk' : s.2.1.entries[s.2.2.2.toNat]!.key = key := by simpa +zetaDelta [index_key_equal_eq] using hk
+    refine ⟨_, rfl, ?_, h0, h1, hle, ?_⟩
+    · simp +zetaDelta [hs] at hv ⊢
+      omega
+    · show _ = bytesOf _ ix.entries (s.2.2.2 + 1).toNat
+      rw [hs, bytesOf, ← h3, ← h1]
+      exact (ite_eq_right (by simp [latest, hk'])).symm
+  case vc7 =>
+    rename_i s _ _ _ _ _ _ i hi hinv
+    obtain ⟨-, h0, h1, h2, h3⟩ := hinv
+    have hi' : s.2.1.n ≤ s.2.2.2 := by simpa +zetaDelta using hi
+    rw [UInt64.le_antisymm h2 hi', h1] at h3
+    exact h3
+  case vc8 => exact ⟨trivial, trivial, by simp [UInt64.le_iff_toNat_le], by simp [bytesOf]⟩
+
+theorem latest_bytes_eq (limit : uint64_t) (events : S) (n : uint64_t) (ix : storage_index) (hw : ix.Wf)
+    (key : index_key) :
+    latest_bytes limit events n ix key = sizes (ix.ents.filter (latest limit events n.toNat key)) := by
+  have h : ∀ k, k ≤ ix.entries.size → bytesOf (latest limit events n.toNat key) ix.entries k =
+      sizes ((ix.entries.toList.take k).filter (latest limit events n.toNat key)) := by
+    intro k hk
+    induction k with
+    | zero => simp [bytesOf, sizes]
+    | succ k ih =>
+      have ih := ih (by omega)
+      have hk : k < ix.entries.size := hk
+      rw [List.take_add_one, List.getElem?_eq_getElem (by simpa using hk), List.filter_append, bytesOf,
+        getElem!_pos ix.entries k hk, ih]
+      cases hp : latest limit events n.toNat key ix.entries[k] <;> simp [hp, sizes_append]
+  rw [latest_bytes_to]
+  exact h _ hw
+
+theorem last_use_next (limit : uint64_t) (events : S) {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) (key : index_key) :
+    server_last_use limit events (n + 1) key =
+      let s := (server_run (index_new limit) cas_new ac_new events n).2
+      if event_uses s.1 s.2.1 s.2.2 (CArray.get events n.toNat) key = true then n + 1
+      else server_last_use limit events n key := by
+  apply UInt64.toNat_inj.mp
+  rw [server_last_use_eq, next_toNat hn, server_used_after, ← server_run_eq]
+  simp only
+  split
+  · exact (next_toNat hn).symm
+  · exact (server_last_use_eq _ _ _ _).symm
+
+theorem last_group_next (events : S) {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) :
+    last_group_start events (n + 1) =
+      if (CArray.get events n.toNat).kind = SERVER_START_GROUP then n + 1 else last_group_start events n := by
+  apply UInt64.toNat_inj.mp
+  rw [last_group_start_eq, next_toNat hn, group_started_after]
+  split
+  · exact (next_toNat hn).symm
+  · exact (last_group_start_eq _ _).symm
+
+theorem run_last (limit : uint64_t) (events : S) (n : uint64_t) {key : index_key}
+    (hk : key ≠ blob_key (digest_of empty_blob)) :
+    (server_last_use limit events n key).toNat = real_last limit events n.toNat key := by
+  rw [server_last_use_eq, real_last, ite_eq_right hk]
+
+theorem run_held (limit : uint64_t) (events : S) (n : uint64_t) :
+    Held limit n.toNat (real_last limit events n.toNat) (group_started_after events n.toNat)
+      (server_run (index_new limit) cas_new ac_new events n).2.1 := by
+  rw [server_run_eq]
+  exact server_held limit events _ (UInt64.toNat_lt n)
+
+end
+
+#property prop_the_least_recently_used_go_first by
+  intro limit S _ events n kept gone
+  have h := good_run limit events n
+  have held := run_held limit events n
+  simp only [prop_the_least_recently_used_go_first]
+  generalize (server_run (index_new limit) cas_new ac_new events n).2 = s at h held ⊢
+  cases h1 : server_has s.2.1 s.2.2 kept
+  · simp
+  cases h2 : server_has s.2.1 s.2.2 gone
+  · by_cases h3 : kept = blob_key (digest_of empty_blob)
+    · simp [is_empty_blob_eq, h3]
+    have h4 : gone ≠ blob_key (digest_of empty_blob) := fun h => by
+      rw [server_has_eq, is_empty_blob_eq, h] at h2; simp at h2
+    rw [server_has_index h h3, index_has_iff _ _ held.wf] at h1
+    obtain ⟨a, ha, rfl⟩ := h1
+    have h5 := held.gone a ha gone fun e he hk => by
+      rw [server_has_index h h4] at h2
+      exact Bool.eq_false_iff.mp h2 ((index_has_iff _ _ held.wf).mpr ⟨e, he, hk⟩)
+    rw [← run_last _ _ _ h3, ← run_last _ _ _ h4, ← UInt64.lt_iff_toNat_lt] at h5
+    simp [h5]
+  · simp
+
+#property prop_the_latest_used_stay_if_they_fit by
+  intro limit S _ events n event other
+  have h := good_run limit events n
+  have held := run_held limit events n
+  simp only [prop_the_latest_used_stay_if_they_fit]
+  generalize (server_run (index_new limit) cas_new ac_new events n).2 = s at h held ⊢
+  have hb := latest_bytes_eq limit events n s.1 h.tidy.wf (stored_key event)
+  have e := (server_apply_effect h event).same h other
+  have st := server_step h event
+  generalize (server_apply s.1 s.2.1 s.2.2 event).2 = r at e st ⊢
+  by_cases h1 : can_fit (limit - latest_bytes limit events n s.1 (stored_key event)) (stored_size event) = true
+  · cases h2 : server_has s.2.1 s.2.2 other
+    · simp
+    by_cases h3 : server_last_use limit events n other ≤ last_group_start events n
+    · simp [h3]
+    suffices h5 : server_has r.2.1 r.2.2 other = true by simp [h5]
+    by_cases h4 : other = blob_key (digest_of empty_blob)
+    · rw [server_has_eq, is_empty_blob_eq, h4]; simp
+    rw [server_has_index h h4] at h2
+    rw [server_has_eq, e, Bool.or_eq_true]
+    refine .inl ?_
+    cases st with
+    | touch p _ t => rw [index_has_touch held.wf t]; exact h2
+    | group _ eq => rw [eq, index_has_start_group held.wf]; exact h2
+    | put g _ p fit =>
+      have h3 := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h3)
+      rw [last_group_start_eq, run_last _ _ _ h4] at h3
+      refine held.latest_stays p ?_ h2 h3
+      have hf : (s.1.ents.filter fun e => e.key != stored_key event && decide (group_started_after events n.toNat <
+            real_last limit events n.toNat e.key)) =
+          s.1.ents.filter (latest limit events n.toNat (stored_key event)) :=
+        List.filter_congr fun e he => by rw [real_last, ite_eq_right (h.real e he), latest]
+      rw [hf, ← hb]
+      rw [can_fit_iff] at h1
+      have hl : latest_bytes limit events n s.1 (stored_key event) ≤ limit := by
+        have h6 := Nat.le_trans (total_filter s.1.ents (latest limit events n.toNat (stored_key event))) held.bytes
+        rw [hb, UInt64.le_iff_toNat_le, sizes_total h6]
+        exact h6
+      unfold fits at h1 fit
+      have h7 : (stored_size event + 256).toNat = (stored_size event).toNat + 256 := by
+        have := UInt64.toNat_lt limit
+        rw [UInt64.toNat_add, show (256 : UInt64).toNat = 256 from rfl]; omega
+      rw [UInt64.toNat_sub_of_le _ _ hl] at h1
+      have h8 := UInt64.le_iff_toNat_le.mp hl
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [h7]; exact fit)), h7]
+      omega
+  · simp [h1]
+
+/-! ## Sizes -/
+
+theorem look_touched (p : index_key → Bool) (g : UInt64) (es : List index_entry) (key : index_key) :
+    look (es.map (touched p g)) key = look es key := by
+  simp only [look, List.find?_map, Function.comp_def, touched_key, Option.map_map, touched_size]
+
+/-- What is still there has the size that it had. -/
+theorem Put.look_other {ix key size r g} (p : Put ix key size r g) (hd : (ix.ents.map (·.key)).Nodup)
+    (hd' : (r.2.ents.map (·.key)).Nodup) {other : index_key} (ho : other ≠ key) (h : index_has r.2 other = true) :
+    look r.2.ents other = look ix.ents other := by
+  obtain ⟨e, he, rfl⟩ := (index_has_iff _ _ p.wf).mp h
+  rcases (p.mem e).mp he with ⟨h1, -, -⟩ | rfl
+  · rw [look_of_mem hd' he, look_of_mem hd h1]
+  · exact absurd rfl ho
+
+theorem blob_sizes {S : Type} [CArray S server_event] (limit : UInt64) (events : S) (k : Nat) (hk : k < 2 ^ 64) :
+    ∀ e ∈ (server_after events (index_new limit, cas_new, ac_new) k).1.ents, ∀ d, e.key = blob_key d →
+      e.size = d.size_bytes.toUInt64 + 256 := by
+  induction k with
+  | zero => intro e he; exact absurd he (by simp [server_after, show (index_new limit).ents = [] from rfl])
+  | succ k ih =>
+    have ih := ih (by omega)
+    have h := good_after limit events k (by omega)
+    simp only [server_after]
+    generalize server_after events (index_new limit, cas_new, ac_new) k = s at ih h ⊢
+    generalize CArray.get events k = event
+    have e := server_apply_effect h event
+    generalize (server_apply s.1 s.2.1 s.2.2 event).2 = r at e ⊢
+    cases e with
+    | use p t _ =>
+      rw [t.ents]
+      simp only [List.mem_map]
+      rintro _ ⟨e, he, rfl⟩ d hd
+      rw [touched_key] at hd
+      rw [touched_size]; exact ih e he d hd
+    | group eq => subst eq; exact ih
+    | put key size g _ p _ st =>
+      intro e he d hd
+      rcases (p.mem e).mp he with ⟨he, -⟩ | rfl
+      · exact ih e he d hd
+      · rcases st with ⟨-, h1, h2, -⟩ | ⟨-, h1, -⟩
+        · have : (CArray.get event.writes 0).resource = d := congrArg index_key.digest (h1.symm.trans hd)
+          rw [← this]; exact h2
+        · cases h1.symm.trans hd
+
+#property prop_blobs_count_with_their_size by
+  intro limit S _ events n d
+  have h := (good_run limit events n).tidy
+  have hs := blob_sizes limit events n.toNat (UInt64.toNat_lt n)
+  simp only [prop_blobs_count_with_their_size]
+  rw [← server_run_eq] at hs
+  generalize (server_run (index_new limit) cas_new ac_new events n).2 = s at h hs ⊢
+  by_cases h1 : index_has s.1 (blob_key d) = true
+  · obtain ⟨e, he, hk⟩ := (index_has_iff _ _ h.wf).mp h1
+    have h2 := hs e he d hk
+    rw [index_size_eq _ _ h.wf h.keys, ← hk, look_of_mem h.keys he, h2]
+    simp [ENTRY_OVERHEAD, CStyle.CCast.cast]
+  · simp [h1]
+
+#property prop_results_count_with_their_size by
+  intro limit S _ events n event d
+  have h := good_run limit events n
+  simp only [prop_results_count_with_their_size, digest_equal_eq]
+  generalize (server_run (index_new limit) cas_new ac_new events n).2 = s at h ⊢
+  have st := server_step h event
+  generalize (server_apply s.1 s.2.1 s.2.2 event).2 = r at st ⊢
+  have hx := h.tidy
+  cases st with
+  | touch p _ t _ refused =>
+    have h3 : index_size r.1 (result_key d) = index_size s.1 (result_key d) := by
+      rw [index_size_eq _ _ t.wf (t.nodup hx.keys), index_size_eq _ _ hx.wf hx.keys, t.ents, look_touched]
+    by_cases h1 : event.kind = SERVER_UPDATE_RESULT
+    · have h2 := Bool.eq_false_iff.mpr ((can_fit_iff _ _).not.mpr (refused h1))
+      by_cases h4 : event.update_result.action_digest = d <;> simp [h1, h2, h3, h4]
+    · simp [h3, beq_false_of_ne h1]
+  | group kind eq =>
+    have h3 : index_size r.1 (result_key d) = index_size s.1 (result_key d) := by
+      rw [eq, index_size_eq _ _ hx.wf hx.keys]
+      exact index_size_eq (index_start_group s.1).2 _ hx.wf hx.keys
+    have hk : SERVER_START_GROUP ≠ SERVER_UPDATE_RESULT := by decide
+    simp [kind, h3, beq_false_of_ne hk]
+  | put g kind p fit =>
+    have hb : 256 ≤ (stored_size event + 256).toNat := by
+      have := UInt64.toNat_lt limit
+      unfold fits at fit
+      rw [UInt64.toNat_add, show (256 : UInt64).toNat = 256 from rfl]; omega
+    have hd := (hx.puts p hb).keys
+    by_cases h1 : result_key d = stored_key event
+    · have h2 : event.kind = SERVER_UPDATE_RESULT := kind.resolve_left fun hw => by
+        rw [stored_key] at h1; simp only [hw, beq_self_eq_true] at h1; cases h1
+      have hw : event.kind ≠ SERVER_WRITE := by rw [h2]; decide
+      have h3 : event.update_result.action_digest = d := by
+        simp [stored_key, hw] at h1; exact (congrArg index_key.digest h1).symm
+      have h4 : stored_size event = event.result_size := by simp [stored_size, h2]
+      have h5 : index_size r.1 (result_key d) = event.result_size + 256 := by rw [h1, p.size hd, h4]
+      have h6 : index_has r.1 (result_key d) = true := by
+        rw [h1]; exact (index_has_iff _ _ p.wf).mpr ⟨_, (p.mem _).mpr (.inr rfl), rfl⟩
+      simp [h2, h3, h5, h6, (can_fit_iff _ _).mpr (h4 ▸ fit), ENTRY_OVERHEAD]
+    · have h4 : index_has r.1 (result_key d) = true →
+          index_size r.1 (result_key d) = index_size s.1 (result_key d) := fun h3 => by
+        rw [index_size_eq _ _ p.wf hd, index_size_eq _ _ hx.wf hx.keys, p.look_other hx.keys hd h1 h3]
+      have h5 : event.kind = SERVER_UPDATE_RESULT → event.update_result.action_digest ≠ d := fun h2 h => by
+        have hw : event.kind ≠ SERVER_WRITE := by rw [h2]; decide
+        simp [stored_key, hw, h] at h1
+      cases h3 : index_has r.1 (result_key d) <;> by_cases h2 : event.kind = SERVER_UPDATE_RESULT
+      · simp [h2, h5 h2]
+      · simp [h2]
+      · simp [h2, h4 h3, h5 h2]
+      · simp [h2, h4 h3]
 
 /-! ## Something is evicted -/
 

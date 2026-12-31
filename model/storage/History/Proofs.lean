@@ -450,13 +450,12 @@ theorem Held.put_spec {limit k last start ix} (h : Held limit k last start ix) (
     (size : UInt64) (hs : size ≤ ix.limit) : ∃ g, Put ix key size (index_put ix key size) g :=
   index_put_puts h.wf h.keys h.groups (h.limit ▸ h.bytes) (by have := h.length; omega) key size hs
 
-theorem Held.put {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
-    (size : UInt64) (hs : size ≤ ix.limit) :
-    Held limit (k + 1) (use_now last k key) start (index_put ix key size).2 := by
-  obtain ⟨g, p⟩ := h.put_spec hk key size hs
+/-- Something was stored, and used by that. -/
+theorem Held.puts {limit k last start ix key size r g} (h : Held limit k last start ix) (p : Put ix key size r g) :
+    Held limit (k + 1) (use_now last k key) start r.2 := by
   have hle : ∀ o, use_now last k key o ≤ k + 1 := by
     intro o; have := h.last_le o; unfold use_now; split <;> omega
-  have old : ∀ e, e ∈ (index_put ix key size).2.ents ↔
+  have old : ∀ e, e ∈ r.2.ents ↔
       (e ∈ ix.ents ∧ e.key ≠ key ∧ g ≤ e.group.toNat) ∨ e = ⟨key, size, ix.newest⟩ := by
     intro e; rw [p.ents]; simp
   have now : use_now last k key key = k + 1 := ite_eq_left rfl
@@ -512,6 +511,44 @@ theorem Held.put {limit k last start ix} (h : Held limit k last start ix) (hk : 
     · have := h.start_le
       rw [now]
       exact ⟨fun _ => rfl, fun _ => by omega⟩
+
+theorem Held.put {limit k last start ix} (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) (key : index_key)
+    (size : UInt64) (hs : size ≤ ix.limit) :
+    Held limit (k + 1) (use_now last k key) start (index_put ix key size).2 :=
+  have ⟨_, p⟩ := h.put_spec hk key size hs
+  h.puts p
+
+/-- What was used since the last group started stays, if all of it fits next to what is stored. -/
+theorem Held.latest_stays {limit k last start ix key size r g} (h : Held limit k last start ix)
+    (p : Put ix key size r g) {other : index_key}
+    (hfit : sizes (ix.ents.filter fun e => e.key != key && decide (start < last e.key)) ≤ limit - size)
+    (hhas : index_has ix other = true) (hlate : start < last other) :
+    index_has r.2 other = true := by
+  rw [← h.limit] at hfit
+  rw [index_has_iff _ _ p.wf, p.ents]
+  by_cases hko : key = other
+  · exact ⟨⟨key, size, ix.newest⟩, by simp, hko⟩
+  obtain ⟨e, he, rfl⟩ := (index_has_iff _ _ h.wf).mp hhas
+  have hnew : e.group = ix.newest := (h.fresh e he).mp hlate
+  refine ⟨e, ?_, rfl⟩
+  suffices hg : g ≤ e.group.toNat by simp [he, hg, Ne.symm hko]
+  refine Nat.not_lt.mp fun hlt => ?_
+  -- Else what is left of the newest group would not fit, though all of it does.
+  refine p.least e.group.toNat ⟨e, by simp [he, Ne.symm hko], Nat.le_refl _, hlt⟩ ?_
+  have hsub : ((ix.ents.filter fun e => e.key != key).filter fun x => decide (e.group.toNat ≤ x.group.toNat)) =
+      ix.ents.filter fun e => e.key != key && decide (start < last e.key) := by
+    rw [List.filter_filter]
+    apply List.filter_congr
+    intro x hx
+    have h1 := h.fresh x hx
+    have h2 := UInt64.le_iff_toNat_le.mp (h.groups x hx)
+    have h3 : e.group.toNat ≤ x.group.toNat ↔ start < last x.key := by
+      rw [h1, hnew, ← UInt64.toNat_inj]
+      omega
+    rw [Bool.and_comm]
+    simp [h3]
+  rw [hsub]
+  exact hfit
 
 /-- What the index is after any history. -/
 theorem inv_after {S : Type} [CArray S index_event] (limit : UInt64) (events : S) (k : Nat) (hk : k < 2 ^ 64) :

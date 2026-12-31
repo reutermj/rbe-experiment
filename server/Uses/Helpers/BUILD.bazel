@@ -15,5 +15,6 @@ lean_module(
     deps = [
         "//model/service/ActionCache:Proofs",
         "//model/service/Cas:Proofs",
+        "//server/Eviction/Helpers:Proofs",
     ],
 )

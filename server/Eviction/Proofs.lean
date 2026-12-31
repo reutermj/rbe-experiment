@@ -169,39 +169,6 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
   · simp only [index_put_refused _ _ _ hs, hko]
     cases h1 : index_has ix other <;> simp [hn]
 
-theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat} {ix : storage_index}
-    (h : Held limit k last start ix) (hk : k + 1 < 2 ^ 64) {key other : index_key} {size : UInt64}
-    (hs : size ≤ limit)
-    (hfit : sizes (ix.ents.filter fun e => e.key != key && decide (start < last e.key)) ≤ limit - size)
-    (hhas : index_has ix other = true) (hlate : start < last other) :
-    index_has (index_put ix key size).2 other = true := by
-  rw [← h.limit] at hs hfit
-  obtain ⟨g, p⟩ := h.put_spec hk key size hs
-  rw [index_has_iff _ _ p.wf, p.ents]
-  by_cases hko : key = other
-  · exact ⟨⟨key, size, ix.newest⟩, by simp, hko⟩
-  obtain ⟨e, he, rfl⟩ := (index_has_iff _ _ h.wf).mp hhas
-  have hnew : e.group = ix.newest := (h.fresh e he).mp hlate
-  refine ⟨e, ?_, rfl⟩
-  suffices hg : g ≤ e.group.toNat by simp [he, hg, Ne.symm hko]
-  refine Nat.not_lt.mp fun hlt => ?_
-  -- Else what is left of the newest group would not fit, though all of it does.
-  refine p.least e.group.toNat ⟨e, by simp [he, Ne.symm hko], Nat.le_refl _, hlt⟩ ?_
-  have hsub : ((ix.ents.filter fun e => e.key != key).filter fun x => decide (e.group.toNat ≤ x.group.toNat)) =
-      ix.ents.filter fun e => e.key != key && decide (start < last e.key) := by
-    rw [List.filter_filter]
-    apply List.filter_congr
-    intro x hx
-    have h1 := h.fresh x hx
-    have h2 := UInt64.le_iff_toNat_le.mp (h.groups x hx)
-    have h3 : e.group.toNat ≤ x.group.toNat ↔ start < last x.key := by
-      rw [h1, hnew, ← UInt64.toNat_inj]
-      omega
-    rw [Bool.and_comm]
-    simp [h3]
-  rw [hsub]
-  exact hfit
-
 #property prop_the_latest_used_stay by
   intro limit S _ events n key size other
   have held := after limit events n
@@ -297,7 +264,9 @@ theorem latest_stays {limit : UInt64} {k start : Nat} {last : index_key → Nat}
     rename_i hn r1 _ hst s _ _ _ _ _ hfit _ _ hhas _ _ hlate hinv
     obtain ⟨h0, h1, h2⟩ := hinv
     simp +zetaDelta only [h0, h1, h2, decide_eq_true_eq, Bool.or_eq_true, not_or, gt_iff_lt, UInt64.not_lt, Bool.not_not] at hfit hhas hlate ⊢
-    refine latest_stays held (room (by simpa using hn)) hfit.1 hfit.2 (by simpa using hhas) ?_
+    have hs := held.limit ▸ hfit.1
+    obtain ⟨g, p⟩ := held.put_spec (room (by simpa using hn)) key size hs
+    refine held.latest_stays p hfit.2 (by simpa using hhas) ?_
     have hlate : ¬ index_last_use limit events n other ≤ r1.1 := by simpa using hlate
     have hlate := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp hlate)
     rwa [index_last_use_eq, hst] at hlate

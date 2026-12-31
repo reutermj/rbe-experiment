@@ -82,6 +82,8 @@ structure Tidy (max : UInt64) (k : Nat) (ix : storage_index) : Prop where
 structure Good (limit : UInt64) (k : Nat) (s : server_state) : Prop where
   tidy : Tidy limit k s.1
   same : ∀ key, has s key = index_has s.1 key
+  /-- The empty blob is always there, so nothing stores it. -/
+  real : ∀ e ∈ s.1.ents, e.key ≠ blob_key (digest_of empty_blob)
 
 theorem total_big {es : List index_entry} (h : ∀ e ∈ es, 256 ≤ e.size.toNat) : 256 * es.length ≤ total es := by
   induction es with
@@ -183,71 +185,78 @@ inductive Effect (stored : index_key → UInt64 → Prop) (s s' : server_state) 
   | use (p : index_key → Bool) (touch : Touch p s.1 s'.1) (same : s'.2 = s.2)
   | put (key : index_key) (size : UInt64) (g : Nat) (big : 256 ≤ size.toNat) (put : Put s.1 key size (true, s'.1) g)
       (same : ∀ k, has s' k = index_has s'.1 k) (stores : stored key size)
-      (new : index_has s.1 key = true → key.is_result = true)
+      (new : index_has s.1 key = true → key.is_result = true) (real : key ≠ blob_key (digest_of empty_blob))
   | group (eq : s' = ((index_start_group s.1).2, s.2))
 
 theorem Good.next {limit k r s s'} (h : Good limit k s) (hk : k + 1 < 2 ^ 64) (e : Effect r s s') :
     Good limit (k + 1) s' := by
   cases e with
   | use p t same =>
-    refine ⟨(h.tidy.touch t).next, fun key => ?_⟩
-    rw [index_has_touch h.tidy.wf t, ← h.same, has, has, same]
-  | put key size g big p same _ _ => exact ⟨(h.tidy.puts p big).next, same⟩
-  | group eq => subst eq; exact ⟨h.tidy.start_group hk, fun key => (h.same key).trans (index_has_start_group h.tidy.wf key).symm⟩
+    refine ⟨(h.tidy.touch t).next, fun key => ?_, ?_⟩
+    · rw [index_has_touch h.tidy.wf t, ← h.same, has, has, same]
+    · rw [t.ents]
+      simp only [List.mem_map]
+      rintro _ ⟨e, he, rfl⟩
+      rw [touched_key]; exact h.real e he
+  | put key size g big p same _ _ real =>
+    refine ⟨(h.tidy.puts p big).next, same, fun e he => ?_⟩
+    rcases (p.mem e).mp he with ⟨he, -⟩ | rfl
+    · exact h.real e he
+    · exact real
+  | group eq =>
+    subst eq
+    exact ⟨h.tidy.start_group hk, fun key => (h.same key).trans (index_has_start_group h.tidy.wf key).symm, h.real⟩
 
-/-- Entries are in the newest group if `p` accepts their key, and older if not. -/
-def Fresh (p : index_key → Bool) (ix : storage_index) : Prop :=
-  ∀ e ∈ ix.ents, if p e.key then e.group = ix.newest else e.group < ix.newest
-
-theorem Fresh.start {limit k ix} (h : Tidy limit k ix) (hk : k + 1 < 2 ^ 64) :
-    Fresh (fun _ => false) (index_start_group ix).2 := by
-  intro e he
-  show e.group < ix.newest + 1
-  have h1 := UInt64.le_iff_toNat_le.mp (h.groups e he)
-  have h2 := start_group_newest h hk
-  exact UInt64.lt_iff_toNat_lt.mpr (by omega)
-
-theorem Fresh.touch {p q ix ix'} (h : Fresh p ix) (t : Touch q ix ix') : Fresh (fun k => p k || q k) ix' := by
-  intro e he
-  rw [t.ents, List.mem_map] at he
-  obtain ⟨a, ha, rfl⟩ := he
-  have := h a ha
-  rw [touched_key, t.newest]
-  by_cases hq : q a.key = true
-  · simp [touched, hq]
-  · simpa [touched, hq] using this
-
-theorem Fresh.puts {p ix key size r g} (h : Fresh p ix) (q : Put ix key size r g) :
-    Fresh (fun k => p k || decide (k = key)) r.2 := by
-  intro e he
-  rw [q.newest]
-  rcases (q.mem e).mp he with ⟨he, hk, -⟩ | rfl
-  · simpa [hk] using h e he
-  · simp
-
-/-- What the newest group has outlives the rest, unless the event stores that again. -/
-theorem Effect.keeps {limit k r s s' p used other} (h : Good limit k s) (hf : Fresh p s.1) (e : Effect r s s')
-    (hu : p used = true) (ho : p other = false) (hr : ∀ size, r other size → other.is_result = false) (h1 : has s used = true) (h2 : has s other = true)
-    (h3 : has s' other = true) : has s' used = true := by
-  cases e with
-  | use q t same => rw [has, same]; exact h1
-  | group eq => subst eq; exact h1
-  | put key size g big q same st new =>
-    rw [same, index_has_iff _ _ q.wf] at h3 ⊢
-    rw [h.same] at h2
-    rw [h.same, index_has_iff _ _ h.tidy.wf] at h1
-    by_cases hk : key = used
-    · exact ⟨⟨key, size, s.1.newest⟩, (q.mem _).mpr (.inr rfl), hk⟩
-    · obtain ⟨a, ha, rfl⟩ := h1
-      obtain ⟨b, hb, rfl⟩ := h3
-      refine ⟨a, (q.mem _).mpr (.inl ⟨ha, Ne.symm hk, ?_⟩), rfl⟩
-      rcases (q.mem b).mp hb with ⟨hb, -, hg⟩ | rfl
-      · have g1 := hf a ha
-        have g2 := hf b hb
-        simp only [hu, ho, ite_true, Bool.false_eq_true, ite_false] at g1 g2
-        have := UInt64.lt_iff_toNat_lt.mp g2
-        rw [g1]; omega
-      · exact absurd ((hr _ st).symm.trans (new h2)) (by decide)
+/-- What was used is in the newest group, and so was used after all else. -/
+theorem Held.touch {limit k last start ix p ix'} (h : Held limit k last start ix) (t : Touch p ix ix') :
+    Held limit (k + 1) (fun key => if p key && index_has ix key then k + 1 else last key) start ix' := by
+  have there : ∀ e ∈ ix.ents, index_has ix e.key = true := fun e he => (index_has_iff _ _ h.wf).mpr ⟨e, he, rfl⟩
+  have hg : ∀ e ∈ ix.ents, (touched p ix.newest e).group ≤ ix.newest := by
+    intro e he
+    unfold touched; split
+    · exact UInt64.le_refl _
+    · exact h.groups e he
+  refine ⟨t.wf, t.limit.trans h.limit, t.newest ▸ Nat.le_succ_of_le h.newest, ?_, t.keys ▸ h.keys, ?_, ?_,
+    fun key => ?_, ?_, ?_, Nat.le_succ_of_le h.start_le, ?_⟩
+  · rw [t.ents, List.length_map]; exact Nat.le_succ_of_le h.length
+  · rw [t.ents, total_touched]; exact h.bytes
+  · rw [t.ents, t.newest]
+    simp only [List.mem_map]
+    rintro _ ⟨e, he, rfl⟩
+    exact hg e he
+  · have := h.last_le key
+    rcases Bool.eq_false_or_eq_true (p key && index_has ix key) with hq | hq <;> simp only [hq, Bool.false_eq_true, ite_true, ite_false] <;> omega
+  · rw [t.ents]
+    simp only [List.mem_map]
+    rintro _ ⟨a, ha, rfl⟩ _ ⟨b, hb, rfl⟩ hlt
+    simp only [touched_key, there a ha, there b hb, Bool.and_true]
+    cases hp : p a.key
+    · have := h.last_le a.key
+      cases hq : p b.key
+      · simp only [touched, hp, hq, Bool.false_eq_true, ite_false] at hlt ⊢
+        exact h.older a ha b hb hlt
+      · simp only [Bool.false_eq_true, ite_false, ite_true]; omega
+    · refine absurd (hg b hb) (UInt64.not_le.mpr ?_)
+      simpa [touched, hp] using hlt
+  · rw [t.ents]
+    simp only [List.mem_map]
+    rintro _ ⟨a, ha, rfl⟩ o ho
+    have ho' : ∀ e ∈ ix.ents, e.key ≠ o := fun e he => touched_key p ix.newest e ▸ ho _ ⟨e, he, rfl⟩
+    have h1 : index_has ix o = false := Bool.eq_false_iff.mpr fun hh => by
+      obtain ⟨e, he, hk⟩ := (index_has_iff _ _ h.wf).mp hh
+      exact ho' e he hk
+    have h2 := h.gone a ha o ho'
+    have h3 := h.last_le o
+    simp only [touched_key, h1, there a ha, Bool.and_false, Bool.and_true, Bool.false_eq_true, ite_false]
+    split <;> omega
+  · rw [t.ents, t.newest]
+    simp only [List.mem_map]
+    rintro _ ⟨e, he, rfl⟩
+    have := h.start_le
+    simp only [touched_key, there e he, Bool.and_true]
+    cases hp : p e.key
+    · simpa [touched, hp] using h.fresh e he
+    · simp [touched, hp]; omega
 
 /-! ## Each call -/
 
@@ -443,9 +452,11 @@ theorem server_Write_effect {S : Type} [CArray S WriteRequest] {limit k s} (h : 
         (CArray.get rs 0).resource.size_bytes.toUInt64 with ⟨hf, hb, g, p⟩ | ⟨-, hp⟩
       · rw [ite_eq_left p.ok]
         refine .put _ _ g hb ⟨rfl, p.wf, p.newest, p.limit, p.ents, p.bytes, p.all, p.least⟩ (dropped_same _ p.wf _ _)
-          ⟨rfl, rfl, hf⟩ fun hh => ?_
-        rw [← h.same, has_blob] at hh
-        simp [cas_has, hh] at h2
+          ⟨rfl, rfl, hf⟩ (fun hh => ?_) fun he => ?_
+        · rw [← h.same, has_blob] at hh
+          simp [cas_has, hh] at h2
+        · rw [show (CArray.get rs 0).resource = digest_of empty_blob from congrArg index_key.digest he] at h2
+          simp [cas_has_eq, stored] at h2
       · rw [hp]; exact nothing
 
 theorem server_UpdateActionResult_effect {limit k s} (h : Good limit k s) (q : UpdateActionResultRequest)
@@ -456,14 +467,14 @@ theorem server_UpdateActionResult_effect {limit k s} (h : Good limit k s) (q : U
   rcases server_put_spec h.tidy (result_key q.action_digest) size with ⟨hf, hb, g, p⟩ | ⟨-, hp⟩
   · rw [ite_eq_left p.ok]
     exact .put _ _ g hb ⟨rfl, p.wf, p.newest, p.limit, p.ents, p.bytes, p.all, p.least⟩ (dropped_same _ p.wf _ _)
-      ⟨rfl, rfl, hf⟩ fun _ => rfl
+      ⟨rfl, rfl, hf⟩ (fun _ => rfl) fun he => by cases he
   · rw [hp]; exact .use _ (Touch.none h.tidy.wf) rfl
 
 theorem Effect.weaken {r r' : index_key → UInt64 → Prop} {s s'} (h : Effect r s s') (hr : ∀ k n, r k n → r' k n) :
     Effect r' s s' := by
   cases h with
   | use p t same => exact .use p t same
-  | put key size g big p same st new => exact .put key size g big p same (hr _ _ st) new
+  | put key size g big p same st new real => exact .put key size g big p same (hr _ _ st) new real
   | group eq => exact .group eq
 
 theorem server_apply_effect {limit k s} (h : Good limit k s) (e : server_event) :
@@ -487,10 +498,18 @@ theorem server_apply_effect {limit k s} (h : Good limit k s) (e : server_event) 
   · exact .group rfl
   · exact .use _ (Touch.none h.tidy.wf) rfl
 
+/-- The maps have what the index has. -/
+theorem Effect.same {limit k r s s'} (h : Good limit k s) (e : Effect r s s') (key : index_key) :
+    has s' key = index_has s'.1 key := by
+  cases e with
+  | use p t same => rw [index_has_touch h.tidy.wf t, ← h.same, has, has, same]
+  | put _ _ _ _ _ same => exact same key
+  | group eq => subst eq; exact (h.same key).trans (index_has_start_group h.tidy.wf key).symm
+
 theorem Good.start (limit : UInt64) : Good limit 0 (index_new limit, cas_new, ac_new) := by
   have h : (index_new limit).ents = [] := rfl
   have hw : (index_new limit).Wf := Nat.zero_le _
-  refine ⟨⟨hw, rfl, Nat.le_refl _, ?_, ?_, ?_, ?_⟩, fun key => ?_⟩
+  refine ⟨⟨hw, rfl, Nat.le_refl _, ?_, ?_, ?_, ?_⟩, fun key => ?_, ?_⟩
   all_goals simp [h]
   rw [Bool.eq_iff_iff, index_has_iff _ _ hw, h]
   cases hr : key.is_result <;>

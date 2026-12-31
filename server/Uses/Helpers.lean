@@ -61,17 +61,19 @@ bool prop_same_stored_compares_what_is_stored(blob_map cas, action_map ac, blob_
   return same == blob_equal(a, b);
 }
 
--- It is false only if both are there at first, `other` is neither the empty blob nor what `later`
--- stores, and `later` evicts `used` alone.
-bool prop_goes_first_compares_what_is_left(storage_index ix, blob_map cas, action_map ac,
-    index_key other, index_key used, server_event later) {
-  bool goes = goes_first(ix, cas, ac, other, used, later);
-  bool both = server_has<&cas, &ac>(used) && server_has<&cas, &ac>(other);
-  bool replaced = later.kind == SERVER_UPDATE_RESULT
-      && index_key_equal(other, result_key(later.update_result.action_digest));
-  server_apply<&ix, &cas, &ac>(later);
-  bool used_alone = !server_has<&cas, &ac>(used) && server_has<&cas, &ac>(other);
-  return goes == !(both && !is_empty_blob(other) && !replaced && used_alone);
+-- Of an event that stores nothing, the key does not matter, and the size is 0.
+bool prop_stored_key_is_that_of_the_upload(server_event event) {
+  index_key blob_stored = blob_key(event.writes[0].resource);
+  index_key result_stored = result_key(event.update_result.action_digest);
+  return index_key_equal(stored_key(event),
+      event.kind == SERVER_WRITE ? blob_stored : result_stored);
+}
+
+bool prop_stored_size_is_that_of_the_upload(server_event event) {
+  uint64_t size = stored_size(event);
+  if (event.kind == SERVER_WRITE) return size == (uint64_t)event.writes[0].resource.size_bytes;
+  if (event.kind == SERVER_UPDATE_RESULT) return size == event.result_size;
+  return size == 0;
 }
 
 /-! ## What a result needs -/
@@ -102,6 +104,77 @@ bool prop_result_needs_itself_and_its_blobs(blob_map cas, Digest action_digest,
   bool itself = index_key_equal(key, result_key(action_digest));
   bool blob_of_it = !key.is_result && result_refers_to<&cas>(result, key.digest);
   return result_needs<&cas>(action_digest, result, key) == (itself || blob_of_it);
+}
+
+/-! ## Uses -/
+
+-- `FindMissingBlobs` and `Read` use what they name and find, uploads what they store or find, and
+-- `GetActionResult` what the result needs that it returns. Starting a group uses nothing.
+bool prop_event_uses_what_the_call_does(storage_index ix, blob_map cas, action_map ac,
+    server_event event, index_key key) {
+  bool uses = event_uses(ix, cas, ac, event, key);
+  bool there = server_has<&cas, &ac>(key);
+  if (event.kind == SERVER_FIND_MISSING) {
+    FindMissingBlobsRequest request = event.find_missing;
+    bool named = digests_contain(request.blob_digests, request.n_blob_digests, key.digest);
+    return uses == (there && !key.is_result && named);
+  }
+  if (event.kind == SERVER_READ) {
+    return uses == (there && index_key_equal(key, blob_key(event.read.resource)));
+  }
+  if (event.kind == SERVER_GET_RESULT) {
+    Digest action_digest = event.get_result.action_digest;
+    ActionResult result = {};
+    rpc_code status = server_GetActionResult<&ix, &cas, &ac>(event.get_result, &result);
+    if (status != RPC_OK) return !uses;
+    return uses == result_needs<&cas>(action_digest, result, key);
+  }
+  if (event.kind != SERVER_WRITE && event.kind != SERVER_UPDATE_RESULT) return !uses;
+  rpc_code status;
+  if (event.kind == SERVER_WRITE) {
+    WriteResponse response = {};
+    status = server_Write<&ix, &cas, &ac>(event.writes, event.n_writes, &response);
+  } else {
+    ActionResult result = {};
+    status = server_UpdateActionResult<&ix, &cas, &ac>(event.update_result, event.result_size,
+        &result);
+  }
+  return uses == (status == RPC_OK && index_key_equal(key, stored_key(event)));
+}
+
+-- No events use nothing, and event `n + 1` is the last use of `key` if it used that, or else the
+-- last use stays what it was.
+bool prop_server_last_use_is_the_last(uint64_t limit, const server_event events[], uint64_t n,
+    index_key key) {
+  if (server_last_use(limit, events, 0, key) != 0) return false;
+  if (n == 0xffffffffffffffff) return true; -- no room for one more
+  storage_index ix = index_new(limit);
+  blob_map cas = cas_new();
+  action_map ac = ac_new();
+  server_run<&ix, &cas, &ac>(events, n);
+  bool used = event_uses(ix, cas, ac, events[n], key);
+  uint64_t last = server_last_use(limit, events, n + 1, key);
+  return last == (used ? n + 1 : server_last_use(limit, events, n, key));
+}
+
+-- The same for the start of a group.
+bool prop_last_group_start_is_the_last(const server_event events[], uint64_t n) {
+  if (last_group_start(events, 0) != 0) return false;
+  if (n == 0xffffffffffffffff) return true; -- no room for one more
+  bool starts = events[n].kind == SERVER_START_GROUP;
+  return last_group_start(events, n + 1) == (starts ? n + 1 : last_group_start(events, n));
+}
+
+-- The last entry counts if its key is another and was used in time, and the rest as without it.
+bool prop_latest_bytes_adds_what_was_used(uint64_t limit, const server_event events[], uint64_t n,
+    storage_index ix, index_key key) {
+  uint64_t bytes = latest_bytes(limit, events, n, ix, key);
+  if (ix.n == 0) return bytes == 0;
+  index_entry last = ix.entries[ix.n - 1];
+  bool counts = !index_key_equal(last.key, key)
+      && server_last_use(limit, events, n, last.key) > last_group_start(events, n);
+  ix.n -= 1;
+  return bytes == latest_bytes(limit, events, n, ix, key) + (counts ? last.size : 0);
 }
 
 /-! ## Histories -/
