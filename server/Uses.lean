@@ -25,8 +25,8 @@ some group started stays as long as it fits.
 What is open:
 
 - How often the server starts groups, as in `server.Eviction`, and with it how much more than
-  necessary goes at once. The history says when groups start. A server that starts more of them,
-  even within a call, has these properties too.
+  necessary goes at once. The history says when groups start, and the properties allow a server that
+  starts more of them, even within a call.
 - What goes first of what one call used.
 - Whether a call that fails uses what it names.
 
