@@ -3,7 +3,7 @@
   "version": 1,
   "packages": {
     "cstyle": {
-      "rev": "71119f9953c0460acdeeb778eadafe41542da422",
+      "rev": "11269ac214139cd3fd5f7bf46aa502bd0477dde4",
       "lakefile.toml": [
         "name = \"cstyle\"",
         "defaultTargets = [\"CStyle\", \"CStyleTest\"]",

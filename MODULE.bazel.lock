@@ -369,8 +369,8 @@
           "REPO_MAPPING:rules_cc++compatibility_proxy+cc_compatibility_proxy,rules_cc rules_cc+",
           "REPO_MAPPING:rules_lean+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_lean+,rules_cc rules_cc+",
-          "FILE:@@//lake-config.lock.json b1fc104edc7cf4c67ce6b6a9c45e898333e9eb86086878ed0b3da9e9b1a44ff9",
-          "FILE:@@//lake-manifest.json 255ffea81855161d3e2ad7766df725127d96a0175174472dc9954c99fbd778f1"
+          "FILE:@@//lake-config.lock.json d5faaddd24e26e2d631a87519fc309c9e2462d8b64293d208288a9a1a92aa55c",
+          "FILE:@@//lake-manifest.json d7306d7eab2a518097a59436043406734fb5eb6f5739fd307e7ecd645b8a0874"
         ],
         "generatedRepoSpecs": {
           "cslib-frontier": {
@@ -583,7 +583,7 @@
               },
               "precompile_modules": false,
               "package": "cstyle",
-              "rev": "71119f9953c0460acdeeb778eadafe41542da422",
+              "rev": "11269ac214139cd3fd5f7bf46aa502bd0477dde4",
               "sha256": "",
               "src_dir": "",
               "url": "https://github.com/reutermj/cstyle-lean"
@@ -1665,7 +1665,7 @@
               "lock": "lake-config.lock.json",
               "packages": {
                 "cslib-frontier": "https://github.com/cslib-community/cslib-frontier f0eaf35eb76b91b54f5f62da8358e3f423a724d5 lakefile.toml",
-                "cstyle": "https://github.com/reutermj/cstyle-lean 71119f9953c0460acdeeb778eadafe41542da422 lakefile.lean",
+                "cstyle": "https://github.com/reutermj/cstyle-lean 11269ac214139cd3fd5f7bf46aa502bd0477dde4 lakefile.lean",
                 "cslib": "https://github.com/leanprover/cslib 563b555c8d96cd552e9943adf7bf560801c12603 lakefile.toml",
                 "mathlib": "https://github.com/leanprover-community/mathlib4 b19a33db3379b26e9dd8e640ee93c4f0548fca0a lakefile.lean",
                 "plausible": "https://github.com/leanprover-community/plausible a8bf4891aaf66ddc65658bd750547a9bf92d24e9 lakefile.toml",
