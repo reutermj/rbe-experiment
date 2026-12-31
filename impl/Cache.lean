@@ -74,7 +74,9 @@ private def largeSize : Nat := 4096
 private def largeHash : Nat := 32768
 
 private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := answering (data.size ≥ largeSize) fun _ => do
-  let some request := Messages.decodeFindMissingBlobs data | return malformed
+  if let some request := Messages.decodeUsualFindMissingBlobs data then
+    return .one (← Messages.copyDigests data request fun d => return !(← c.has d))
+  let some request := Messages.decodeAnyFindMissingBlobs data | return malformed
   return .one (Messages.encodeDigests (← request.filterM fun d => return !(← c.has d)))
 
 /-- The bytes of a blob in each message of a `Read`. -/

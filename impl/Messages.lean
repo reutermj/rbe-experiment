@@ -4,9 +4,11 @@ public import model.service.ByteStream
 public import model.service.Cas
 public import model.wire.Protobuf
 public import impl.Bytes
+public import impl.Hex
 
 /-! Decoding and encoding the messages of the calls we answer, on top of `model.wire.Protobuf`,
-which is proved. The messages themselves are only tested so far. -/
+which is proved. Decoding hashes is proved too, in `impl.Messages.Proofs`; the messages themselves are
+only tested so far. -/
 
 public section
 
@@ -72,11 +74,11 @@ def lastVarint (fs : Fields) (number : UInt64) : UInt64 :=
   | none => 0
 
 def putVarint (out : ByteArray) (value : UInt64) : ByteArray :=
-  if h : value < 128 then out.push value.toUInt8
+  if _h : value < 128 then out.push value.toUInt8
   else putVarint (out.push (value.toUInt8 ||| 128)) (value >>> 7)
 termination_by value.toNat
 decreasing_by
-  have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp h)
+  have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp _h)
   simp only [UInt64.toNat_shiftRight, UInt64.reduceToNat, Nat.reduceMod, Nat.shiftRight_eq_div_pow] at *
   omega
 
@@ -110,13 +112,24 @@ are 16 or more if one is not a digit. -/
     a0 ||| b0 ||| a1 ||| b1 ||| a2 ||| b2 ||| a3 ||| b3 ||| a4 ||| b4 ||| a5 ||| b5 ||| a6 ||| b6
       ||| a7 ||| b7)
 
-/-- A SHA-256 in lowercase hexadecimal, the 64 bytes at `i`. -/
-def hashAt (hex : ByteArray) (i : Nat) : Option sha256_hash :=
+/-- A SHA-256 as four numbers, each with eight of its bytes, the first one lowest. -/
+def ofWords (w0 w1 w2 w3 : UInt64) : sha256_hash :=
+  { storage := ⟨w0, w1, w2, w3⟩, wf := ⟨rfl, fun _ hj h => (h ⟨Nat.zero_le _, hj⟩).elim⟩ }
+
+/-- A SHA-256 in lowercase hexadecimal, the 64 bytes at `i`, digit by digit. -/
+def hashAtSimple (hex : ByteArray) (i : Nat) : Option sha256_hash :=
   let (w0, d0) := hexWord hex i
   let (w1, d1) := hexWord hex (i + 16)
   let (w2, d2) := hexWord hex (i + 32)
   let (w3, d3) := hexWord hex (i + 48)
-  if d0 ||| d1 ||| d2 ||| d3 < 16 then some { storage := ⟨w0, w1, w2, w3⟩, wf := ⟨rfl, fun _ hj h => (h ⟨Nat.zero_le _, hj⟩).elim⟩ } else none
+  if d0 ||| d1 ||| d2 ||| d3 < 16 then some (ofWords w0 w1 w2 w3) else none
+
+/-- `hashAtSimple`, eight digits at a time. `impl.Messages.Proofs` proves that it is the same. -/
+def hashAt (hex : ByteArray) (i : Nat) : Option sha256_hash :=
+  if h : hex.size < USize.size ∧ i + 64 ≤ hex.size then
+    Hex.decode hex i.toUSize (by rw [USize.toNat_ofNat_of_lt' (by omega)]; exact h.2) h.1
+      (fun w0 w1 w2 w3 => some (ofWords w0 w1 w2 w3)) none
+  else hashAtSimple hex i
 
 /-- A SHA-256 in lowercase hexadecimal. -/
 def parseHash (hex : ByteArray) : Option sha256_hash :=
@@ -220,11 +233,32 @@ def digestsFrom (data : ByteArray) (i : Nat) (out : Array Digest) : Option (Arra
   else if i = data.size then some out else none
 termination_by data.size - i
 
+/-- The digests of a `FindMissingBlobsRequest`, if it is such as `digestsFrom` reads. -/
+def decodeUsualFindMissingBlobs (data : ByteArray) : Option (Array Digest) :=
+  digestsFrom data 0 (Array.emptyWithCapacity (data.size / 70))
+
 /-- The digests of a `FindMissingBlobsRequest`. -/
 def decodeFindMissingBlobs (data : ByteArray) : Option (Array Digest) :=
-  match digestsFrom data 0 (Array.emptyWithCapacity (data.size / 70)) with
+  match decodeUsualFindMissingBlobs data with
   | some digests => some digests
   | none => decodeAnyFindMissingBlobs data
+
+/-- `encodeDigests` of those of `digests` that `missing` holds for, out of the request that
+`digestsFrom` found them in: it has each in the encoding that the response needs. -/
+@[specialize] def copyDigests (data : ByteArray) (digests : Array Digest)
+    (missing : Digest → IO Bool) : IO ByteArray := do
+  let mut out := ByteArray.empty
+  let mut start := 0 -- what is before is done with
+  let mut pos := 0
+  for d in digests do
+    let next := pos + 2 + data[pos + 1]!.toNat
+    if !(← missing d) then
+      if start < pos then out := data.copySlice start out out.size (pos - start) false
+      start := next
+    pos := next
+  if start == 0 then return data.extract 0 pos
+  if start < pos then out := data.copySlice start out out.size (pos - start) false
+  return out
 
 /-- A `FindMissingBlobsResponse`. -/
 def encodeDigests (digests : Array Digest) : ByteArray :=

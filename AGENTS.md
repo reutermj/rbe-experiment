@@ -32,6 +32,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `impl/`: the server, plain Lean.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
+    Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
     cache and locking (`Cache.lean`).
@@ -45,6 +46,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 ## Implementation
 
 - Write the server in Lean, networking and decoding included, and prove that it meets the spec.
+- Try 64-bit arithmetic on eight bytes at once before assembly, as in `Hex.lean`: it is about as fast
+  for short inputs, works on every processor, and adds nothing to trust.
 - Move a part to assembly only once it is both hot, by measurement, and stable, such as SHA-256.
   Prove it equal to the Lean version, or to the spec, so that nothing that calls it changes.
 - Give every buffer a limit, and prove that no client can make the server exceed it.

@@ -89,6 +89,7 @@ lean_module(
         "//model/wire:Protobuf",
         "@rules_lean//lean/stdlib:Init",
         ":Bytes",
+        ":Hex",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -191,7 +192,10 @@ lean_module(
     module = "impl.MessagesTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
-    deps = [":Messages"],
+    deps = [
+        ":Messages",
+        ":Store",
+    ],
 )
 
 cc_library(
@@ -219,5 +223,18 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.Bytes",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Hex",
+    src = "Hex.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Hex",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.Data.ByteArray",
+        "@rules_lean//lean/stdlib:Init.Data.UInt",
+    ],
     visibility = ["//:__subpackages__"],
 )

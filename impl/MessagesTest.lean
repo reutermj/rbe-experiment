@@ -1,6 +1,7 @@
 module
 
 import impl.Messages
+import impl.Store
 
 /-! That the fast paths of decoding answer as the general decoder does, on messages as encoders write
 them, on others that mean the same, and on damaged ones; and that digests survive encoding. -/
@@ -47,6 +48,10 @@ public def main : IO UInt32 := do
     for request in [e, e ++ sha256] do
       if decodeFindMissingBlobs request != some ds then
         IO.eprintln s!"request {i}: wrong digests"
+        failed := 1
+      let missing (d : Digest) := (hash d >>> 7) % (1 + i.toUInt64 % 4) == 0
+      if (← copyDigests request ds fun d => return missing d) != encodeDigests (ds.filter missing) then
+        IO.eprintln s!"request {i}: wrong response"
         failed := 1
     let r := next (next i.toUInt64) >>> 33
     let k := if e.size = 0 then 0 else (r % e.size.toUInt64).toNat
