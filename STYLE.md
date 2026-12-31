@@ -11,7 +11,7 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
 |---|---|---|
 | Properties: `prop_` and `witness_` functions | That they say what we require | People |
 | What properties call: models, helpers | That a wrong one would show | `#pins`, and people for the exceptions in `checks/Checks.lean` |
-| What ties the server to the models: the main theorems of `impl/` and `asm/` | Their statements, above all what they assume | People *(open)* |
+| What ties the server to the models: `impl/Claims.lean` | The statements, above all what they assume | People |
 | What proofs take for granted: `asm/X86.lean`, C functions, `Cache.lean`'s `Steps` | That it describes the real thing | People, and tests |
 | Proofs | Nothing | Lean |
 
@@ -155,6 +155,8 @@ Nobody has to read a proof, but somebody has to repair it.
 - A lemma that others build on has a comment saying what it states. Name it after that: `index_has_iff`.
 - Over about 60 lines, look for a lemma inside it. *(open)*
 - No warnings, and no option set without a comment that says why. *(open)*
+- What is proved of the server's code is stated in `impl/Claims.lean`, in words that a reader can follow
+  from there alone. A theorem that matters and is not there does not count as shown.
 - A proof that takes gigabytes or minutes is a mistake in the proof, usually Lean's kernel computing
   with something large. Split it into lemmas about variables rather than give it more memory.
 - Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand
@@ -191,9 +193,6 @@ Too weak:
 
 In the wrong place, or missing:
 
-- The main theorems of `impl/` and `asm/`, such as `memory_within_the_limit`, `verdict_eq` and
-  `program_correct`, are inside `Proofs.lean` files, which we tell people to skip. Their statements have
-  assumptions, such as uploads below 2^63 bytes. They belong together in one short file.
 - Nearly half of `reapi/Cas.lean` is about helpers. `read_whole` and `digests_contain`, which only
   properties use, are in `model/service/Cas/History.lean`.
 - `cas_run` counts in 32 bits, and `index_run` in 64.

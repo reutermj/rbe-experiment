@@ -264,6 +264,18 @@ def bytesAfter (rs : Array WriteRequest) : Nat → ByteArray
   | 0 => .empty
   | k + 1 => bytesAfter rs k ++ rs[k]!.data.data
 
+/-- That is as many as the messages have in all. -/
+theorem bytesAfter_size (rs : Array WriteRequest) :
+    (bytesAfter rs rs.size).size = (rs.toList.map fun r => r.data.data.size).sum := by
+  suffices h : ∀ k ≤ rs.size, (bytesAfter rs k).size = ((rs.toList.take k).map fun r => r.data.data.size).sum by
+    rw [h _ (Nat.le_refl _), ← Array.length_toList, List.take_length]
+  intro k hk
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [List.take_succ_eq_append_getElem (by simp; omega), List.map_append, List.sum_append, ← ih (by omega)]
+    simp [bytesAfter, ByteArray.size_append, getElem!_pos rs k hk]
+
 theorem bytesAfter_mono (rs : Array WriteRequest) {j k : Nat} (h : j ≤ k) :
     (bytesAfter rs j).size ≤ (bytesAfter rs k).size := by
   induction h with

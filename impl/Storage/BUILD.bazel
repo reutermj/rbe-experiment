@@ -6,7 +6,20 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.Storage.Proofs",
     public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        ":Threads",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Threads",
+    src = "Threads.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Storage.Threads",
+    public_deps = [
         "//impl:Storage",
+        "//model/storage:History",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],

@@ -55,7 +55,9 @@ import all impl.Store
 import all impl.Store.Proofs
 import all impl.Storage
 import all impl.Storage.Proofs
+import all impl.Storage.Threads
 import all impl.Storage.Model.Proofs
+import all impl.Claims
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
 that no proof is missing (`sorry`) or trusts compiled code, and if every `prop_` function is proved
@@ -80,7 +82,8 @@ open CStyle.Ext.Api
   asm.X86, asm.Sha256, asm.Sha256.Call,
   asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks, impl.Sha256,
   impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs, impl.Store,
-  impl.Store.Proofs, impl.Storage, impl.Storage.Proofs, impl.Storage.Model.Proofs
+  impl.Store.Proofs, impl.Storage, impl.Storage.Threads, impl.Storage.Proofs,
+  impl.Storage.Model.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.

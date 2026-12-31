@@ -268,10 +268,6 @@ theorem shuffle_load (mem : Mem) (a : UInt64) :
 
 /-! ## The loop -/
 
-/-- That `mem` holds bytes `i` to `i + len - 1` of `data` at `a`. -/
-def At (mem : Mem) (a : UInt64) (data : ByteArray) (i len : Nat) : Prop :=
-  ∀ k, k < len → mem (a + k.toUInt64) = data.data[i + k]?.getD 0
-
 theorem loadBlock_run (m : Machine) (data : ByteArray) (i : Nat)
     (hmem : At m.mem (m.gpr .rsi) data i 64) (h10 : m.xmm 10 = swapBytes) :
     let m' := run m loadBlock

@@ -12,12 +12,6 @@ namespace Storage
 
 variable {n : Nat} {α β : Type}
 
-/-- Takes all steps of a call, with no other thread's between them. -/
-def Prog.run : Prog n α → World n → α × World n
-  | .done a, w => (a, w)
-  | .ledger f next, w => (next (f w.ledger).1).run { w with ledger := (f w.ledger).2 }
-  | .part i f next, w => (next (f (w.parts i)).1).run { w with parts := set w.parts i (f (w.parts i)).2 }
-
 theorem run_bind (p : Prog n α) (k : α → Prog n β) (w : World n) :
     (p.bind k).run w = (k (p.run w).1).run (p.run w).2 := by
   induction p generalizing w with
@@ -26,12 +20,6 @@ theorem run_bind (p : Prog n α) (k : α → Prog n β) (w : World n) :
   | part i f next ih => exact ih _ _
 
 /-! ## What the parts have together -/
-
-/-- An entry and its key. -/
-abbrev Item := index_key × Entry
-
-/-- All entries, by part. -/
-def World.items (w : World n) : List Item := (List.finRange n).flatMap fun i => (w.parts i).entries.toList
 
 /-- Each entry is in the part of its digest. -/
 def Home (place : Digest → Fin n) (w : World n) : Prop :=
@@ -110,10 +98,6 @@ theorem items_part {w : World n} (hh : Home place w) (key : index_key) (s : Stor
       · rw [hnew x hx]
       · exact hh _ x (List.mem_filter.mp hx).1
     · exact hh j x (by simpa [set, hj] using hx)
-
-/-- The entry for a key. -/
-def World.find (place : Digest → Fin n) (w : World n) (key : index_key) : Option Entry :=
-  (w.parts (place key.digest)).entries[key]?
 
 theorem find_iff {w : World n} (hh : Home place w) (key : index_key) (e : Entry) :
     w.find place key = some e ↔ (key, e) ∈ w.items := by
@@ -298,9 +282,6 @@ theorem run_sweep (w : World n) (hh : Home place w) (group : UInt64) :
 
 /-! ## Which groups go -/
 
-/-- What an entry is in the model's index. -/
-def entryOf (x : Item) : index_entry := ⟨x.1, (memoryOf x.2.data).toUInt64, x.2.group⟩
-
 /-- Every size fits 64 bits. -/
 def Small (xs : List Item) : Prop := ∀ x ∈ xs, memoryOf x.2.data < 2 ^ 64
 
@@ -396,7 +377,7 @@ theorem makeRoom_run (limit size : Nat) (hsize : size ≤ limit) (xs : List Item
     (hr : (w.ledger.newest.toNat - w.ledger.oldest.toNat) + 2 ≤ rounds ∨ w.items = [] ∧ 1 ≤ rounds) :
     MadeRoom place limit size xs w.ledger
       ((letI := Prog.steps place; makeRoom limit size rounds : Prog n _).run w) := by
-  letI := Prog.steps place
+  let := Prog.steps place
   induction rounds generalizing w g with
   | zero => rcases hr with hr | hr <;> omega
   | succ rounds ih =>
@@ -985,25 +966,6 @@ theorem put_same {limit k start : Nat} {last : index_key → Nat} {w : World n} 
 
 /-! ## Any number of calls -/
 
-/-- A call on the storage. -/
-inductive Op where
-  | use (key : index_key)
-  | put (key : index_key) (data : ByteArray)
-
-/-- The event that the model has for it. -/
-def Op.event : Op → index_event
-  | use key => { kind := INDEX_USE, key, size := 0 }
-  | put key data => { kind := INDEX_PUT, key, size := (memoryOf data).toUInt64 }
-
-def Op.small : Op → Prop
-  | use _ => True
-  | put _ data => memoryOf data < 2 ^ 64
-
-/-- Makes the call, on its own. -/
-def Op.run (place : Digest → Fin n) (limit : Nat) (w : World n) : Op → World n
-  | use key => ((useP place limit w.ledger.newest key).run w).2
-  | put key data => ((putP place limit key data).run w).2
-
 theorem index_after_append (ix : storage_index) (a b : Array index_event) (k : Nat) (hk : k ≤ a.size) :
     index_after ix (a ++ b) k = index_after ix a k := by
   induction k with
@@ -1099,10 +1061,6 @@ theorem runs_the_model (place : Digest → Fin n) (limit : UInt64) (ops : List O
         (put_same h3 hd hk key data (hs (.put key data) (by simp))).2
 
 /-! ## What is read -/
-
-/-- The data that the storage has for a key. -/
-def World.data (place : Digest → Fin n) (w : World n) (key : index_key) : Option ByteArray :=
-  (w.find place key).map (·.data)
 
 theorem data_iff {w : World n} (hh : Home place w) (key : index_key) (d : ByteArray) :
     w.data place key = some d ↔ ∃ e, (key, e) ∈ w.items ∧ e.data = d := by

@@ -33,7 +33,10 @@ Start with [model/service/Cas.lean](model/service/Cas.lean), then
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and
 whether the model leaves anything out. The proofs, in the files named `Proofs.lean`, are checked by
-Lean and can be skipped. [STYLE.md](STYLE.md) says what belongs where and how much to require, and
+Lean and can be skipped.
+
+[impl/Claims.lean](impl/Claims.lean) says what is proved of the server's own code, and what is not. Its
+statements need the same review. [STYLE.md](STYLE.md) says what belongs where and how much to require, and
 [AGENTS.md](AGENTS.md) how to work on it.
 
 ## Not modelled yet

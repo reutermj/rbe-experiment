@@ -27,7 +27,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server.
 - SHA-256 is [cslib-frontier](https://github.com/cslib-community/cslib-frontier)'s spec of it.
   `model/service/Sha256.lean` only converts to and from the C types.
-- `Proofs.lean` files, anywhere: proofs. No other file holds a proof.
+- `Proofs.lean` files, anywhere: proofs. No other file holds one, except that `impl/Claims.lean` refers to
+  them.
 - `checks/Checks.lean`: runs `#check_api`.
 - `asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, as instructions whose
   meaning `X86.lean` gives; `Sha256/Proofs.lean` proves that running them compresses blocks as
@@ -35,7 +36,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - Trusted: that `X86.lean` describes and prints each instruction as Intel's manual does, and that
     `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
     proof. Keep them small, and check every instruction added against the manual.
-- `impl/`: the server, plain Lean.
+- `impl/`: the server, plain Lean. `Claims.lean` states what is proved of it, for people to review, and
+  `Storage/Threads.lean` what those statements are written in.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
     `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any

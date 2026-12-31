@@ -268,3 +268,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Claims",
+    src = "Claims.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Claims",
+    public_deps = [
+        "//asm/Sha256:Proofs",
+        "//impl/Storage/Model:Proofs",
+        "//impl/Store:Proofs",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

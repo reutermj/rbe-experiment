@@ -60,6 +60,8 @@ lean_module(
         "//impl/Storage/Model:Proofs",
         "//impl/Storage:Proofs",
         "//impl:Storage",
+        "//impl/Storage:Threads",
+        "//impl:Claims",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "checks.Checks",
