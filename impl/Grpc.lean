@@ -41,14 +41,24 @@ deriving Inhabited
 
 def Reply.one (message : ByteArray) : Reply := { status := ok, messages := #[.ofByteArray (messageHeader message.size ++ message)] }
 
+/-- A reply, or a task that makes it, for one that takes long enough to be worth another thread. -/
+inductive Answer where
+  | now (reply : Reply)
+  | later (reply : Task (Except IO.Error Reply))
+
 /-- What a call does with its request: `message` with each message, `finish` once it is complete.
 A call that `message` refuses ends there. -/
 structure Handler where
   message : Bytes → IO (Except Status Unit)
-  finish : IO Reply
+  finish : IO Answer
+
+/-- Answers now, or on another thread if the work is `large`. `reply` is a function for all of the
+work to be there: what an `IO` action does before its first effect may happen when it is made. -/
+def answering (large : Bool) (reply : Unit → IO Reply) : IO Answer :=
+  if large then return .later (← IO.asTask (do reply (← pure ()))) else return .now (← reply ())
 
 /-- A call with one request message. -/
-def unary (f : ByteArray → IO Reply) : IO Handler := do
+def unary (f : ByteArray → IO Answer) : IO Handler := do
   let request ← IO.mkRef (none : Option ByteArray)
   return {
     message := fun m => do
@@ -56,7 +66,7 @@ def unary (f : ByteArray → IO Reply) : IO Handler := do
       request.set (some m.toByteArray)
       return .ok ()
     finish := do
-      let some m ← request.get | return { status := invalidArgument "no request message" }
+      let some m ← request.get | return .now { status := invalidArgument "no request message" }
       f m }
 
 /-- The calls a server answers, by path. -/
@@ -113,15 +123,28 @@ private def Call.data (call : Call) (data : Bytes) : IO (Except Status Unit) := 
   call.buffer.set buffer
   return .ok ()
 
-private def Call.finish (call : Call) : IO Reply := do
+private def Call.finish (call : Call) : IO Answer := do
   if (← call.buffer.get).size > 0 then
-    return { status := invalidArgument "the request ends within a message" }
+    return .now { status := invalidArgument "the request ends within a message" }
   call.handler.finish
+
+/-- A call whose request is complete, and whose reply another thread makes. -/
+structure Pending where
+  id : UInt32
+  reply : Task (Except IO.Error Reply)
+  /-- Runs the connection's `wake`, once `reply` is there. -/
+  woken : Task Unit
+
+/-- The most replies in the making on other threads for one connection. -/
+def maxPending : Nat := 100
 
 /-- A connection and its calls. -/
 structure Conn where
+  /-- Is run, on any thread, when a reply is there for `collect` to take. -/
+  wake : BaseIO Unit
   http : Http2.Conn := .new
   calls : Std.HashMap UInt32 Call := ∅
+  pending : Array Pending := #[]
 
 private def responseHeaders : Array Header :=
   #[.ofStrings ":status" "200", .ofStrings "content-type" "application/grpc"]
@@ -133,12 +156,29 @@ private def Conn.reply (c : Conn) (id : UInt32) (r : Reply) : Conn :=
   let http := if r.status.code == RPC_OK then
       c.http.respond id (some responseHeaders) r.messages trailers
     else c.http.respond id none #[] (responseHeaders ++ trailers)
-  { http, calls := c.calls.erase id }
+  { c with http, calls := c.calls.erase id }
 
 private def header (headers : Array Header) (name : String) : String :=
   match headers.find? (·.name == name.toUTF8) with
   | some h => (String.fromUTF8? h.value).getD ""
   | none => ""
+
+/-- Takes the replies that other threads have made. -/
+def Conn.collect (c : Conn) : IO Conn := do
+  if c.pending.isEmpty then return c
+  let mut left := #[]
+  let mut c := c
+  let pending := c.pending
+  c := { c with pending := #[] }
+  for p in pending do
+    if ← IO.hasFinished p.reply then
+      IO.wait p.woken -- which comes right after
+      c := c.reply p.id (← IO.ofExcept p.reply.get)
+    else left := left.push p
+  return { c with pending := left }
+
+/-- Waits until no other thread will run `wake`. -/
+def Conn.settle (c : Conn) : BaseIO Unit := c.pending.forM (IO.wait ·.woken)
 
 private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
   | .headers id headers => do
@@ -156,23 +196,29 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
     | .error status => return c.reply id { status }
   | .finished id => do
     let some call := c.calls[id]? | return c
-    return c.reply id (← call.finish)
+    match ← call.finish with
+    | .now reply => return c.reply id reply
+    | .later reply =>
+      if h : c.pending.size ≥ maxPending then discard <| IO.wait (c.pending[0]'(by unfold maxPending at h; omega)).reply
+      let c ← c.collect
+      let woken ← BaseIO.mapTask (fun _ => c.wake) reply (sync := true)
+      return { c with calls := c.calls.erase id, pending := c.pending.push { id, reply, woken } }
   | .reset id => return { c with calls := c.calls.erase id }
 
 /-- Takes in bytes from the client, and says how many of them it is done with. The rest has to come
 again, followed by more. -/
 def Conn.receive (c : Conn) (service : Service) (input : ByteArray) : IO (Nat × Conn) := do
-  let { http, calls } := c
+  let { wake, http, calls, pending } := c
   let (events, used, http) := http.receive input
-  let mut c : Conn := { http, calls }
+  let mut c : Conn := { wake, http, calls, pending }
   for e in events do
     c ← c.event service e
   return (used, c)
 
 /-- Some bytes to send now, or none if there are none. -/
 def Conn.takeOutput (c : Conn) : ByteArray × Conn :=
-  let { http, calls } := c
+  let { wake, http, calls, pending } := c
   let (output, http) := http.takeOutput
-  (output, { http, calls })
+  (output, { wake, http, calls, pending })
 
 end Grpc

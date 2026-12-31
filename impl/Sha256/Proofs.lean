@@ -282,7 +282,7 @@ theorem listBlocks_rest (l r : List UInt8) :
   rw [listBlocks_append _ _ _ _ _ (by simp; omega), listBlocks_take _ _ _ (by omega)]
 
 /-- That `s` is what the blocks of `l` compress to. -/
-def State.Of (s : State) (l : List UInt8) : Prop := s = listBlocks (l.length / 64) l initial
+@[expose] def State.Of (s : State) (l : List UInt8) : Prop := s = listBlocks (l.length / 64) l initial
 
 theorem State.Of.empty : initial.Of [] := by
   simp [State.Of, listBlocks]

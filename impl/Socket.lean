@@ -23,6 +23,10 @@ private opaque recvRaw (fd : UInt32) (buffer : ByteArray) (start max : USize) : 
 @[extern "rbe_socket_end"] private opaque endRaw (fd : UInt32) : IO Unit
 @[extern "rbe_socket_close"] private opaque closeRaw (fd : UInt32) : IO Unit
 
+@[extern "rbe_waker_new"] private opaque wakerNewRaw : IO UInt64
+@[extern "rbe_waker_wake"] private opaque wakeRaw (fd : UInt32) : BaseIO Unit
+@[extern "rbe_socket_wait"] private opaque waitRaw (fd wake : UInt32) : IO Bool
+
 /-- Listens on an IPv4 address, its first byte highest, and a port; 0 lets the system choose one. -/
 def listen (address : UInt32) (port : UInt16) : IO Socket := return ⟨← listenRaw address port⟩
 
@@ -44,5 +48,28 @@ def send (s : Socket) (data : ByteArray) : IO Unit := sendRaw s.fd data
 def finish (s : Socket) : IO Unit := endRaw s.fd
 
 def close (s : Socket) : IO Unit := closeRaw s.fd
+
+end Socket
+
+/-- Lets other threads end a `Socket.wait`: a pipe. It has to be closed once, and not used after. -/
+structure Waker where
+  private read : UInt32
+  private write : UInt32
+
+def Waker.new : IO Waker := do
+  let fds ← Socket.wakerNewRaw
+  return ⟨(fds >>> 32).toUInt32, fds.toUInt32⟩
+
+/-- Ends the `wait` that goes on, or else the next one. -/
+def Waker.wake (w : Waker) : BaseIO Unit := Socket.wakeRaw w.write
+
+def Waker.close (w : Waker) : IO Unit := do
+  Socket.closeRaw w.read
+  Socket.closeRaw w.write
+
+namespace Socket
+
+/-- Waits until `recv` would not wait, or until `w` is woken. Returns whether `recv` would not. -/
+def wait (s : Socket) (w : Waker) : IO Bool := waitRaw s.fd w.read
 
 end Socket

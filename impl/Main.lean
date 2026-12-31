@@ -10,34 +10,47 @@ has no authentication, so it listens on this machine alone unless told otherwise
 def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
   let handler ← make
   let start ← IO.monoMsNow
-  return { handler with finish := do
-    let reply ← handler.finish
+  let line (reply : Grpc.Reply) : IO Grpc.Reply := do
     let method := (path.splitOn "/").getLast!
     IO.eprintln s!"{method} {reply.status.code} {reply.messages.foldl (· + ·.size) 0}B {(← IO.monoMsNow) - start}ms"
-    return reply }
+    return reply
+  return { handler with finish := do
+    match ← handler.finish with
+    | .now reply => return .now (← line reply)
+    | .later reply => return .later (← IO.mapTask (fun r => do line (← IO.ofExcept r)) reply) }
 
 /-- The most bytes to take from a connection at once. -/
 def readSize : USize := 262144
 
+/-- Sends all there is to send for now. -/
+partial def sendOutput (client : Socket) (conn : Grpc.Conn) : IO Grpc.Conn := do
+  let (output, conn) := conn.takeOutput
+  if output.size == 0 then return conn
+  client.send output
+  sendOutput client conn
+
 /-- Serves one connection until either side closes it. -/
 def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
+  let waker ← Waker.new
+  let mut conn : Grpc.Conn := { wake := waker.wake }
   try
-    let mut conn : Grpc.Conn := {}
     let mut input := ByteArray.empty -- our SETTINGS do not wait for the client
     repeat
       let (used, next) ← conn.receive service input
       conn := next
-      repeat
-        let (output, next) := conn.takeOutput
-        conn := next
-        if output.size == 0 then break
-        client.send output
+      repeat -- until the client sends more
+        conn ← conn.collect
+        conn ← sendOutput client conn
+        if conn.http.closed || conn.pending.isEmpty then break
+        if ← client.wait waker then break
       if conn.http.closed then break
       let kept := input.size - used
       input ← client.recv input used.toUSize readSize
       if input.size == kept then break
     client.finish
   catch _ => pure () -- the client went away
+  conn.settle
+  try waker.close catch _ => pure ()
   try client.close catch _ => pure ()
 
 /-- `ADDRESS:PORT`, the address as four numbers with dots. -/

@@ -68,14 +68,19 @@ private def Cache.get? (c : Cache) (d : Digest) : IO (Option ByteArray) := c.sto
 
 private def malformed : Reply := { status := invalidArgument "malformed or unsupported request" }
 
-private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Reply := do
+/-- From how many bytes to parse or hash on, a call is worth another thread. Handing it over takes
+several µs of work, and this many bytes take more. -/
+private def largeSize : Nat := 4096
+private def largeHash : Nat := 32768
+
+private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := answering (data.size ≥ largeSize) fun _ => do
   let some request := Messages.decodeFindMissingBlobs data | return malformed
   return .one (Messages.encodeDigests (← request.filterM fun d => return !(← c.has d)))
 
 /-- The bytes of a blob in each message of a `Read`. -/
 private def readPiece : Nat := 65536
 
-private def Cache.read (c : Cache) (data : ByteArray) : IO Reply := do
+private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := answering false fun _ => do
   let some request := Messages.decodeRead data | return malformed
   let blob ← c.get? request.resource
   let (code, blob) := Store.readFrom blob request
@@ -94,25 +99,38 @@ private def Cache.read (c : Cache) (data : ByteArray) : IO Reply := do
     pos := pos + readPiece
   return { status := ok, messages }
 
+/-- An upload waits when about twice this many of its bytes are still to be hashed. -/
+private def maxUnhashed : Nat := 1048576
+
 private def Cache.write (c : Cache) : IO Handler := do
   let upload ← IO.mkRef ({} : Store.Upload)
+  let answer (upload : Store.Done) : IO Reply := do
+    let code ← c.store.change upload.resource (·.write upload)
+    if code != RPC_OK then return { status := { code } }
+    return .one (Messages.encodeWrite upload.resource.size_bytes)
+  -- What was being hashed a while ago, and up to where. We wait for it before going much further.
+  let earlier ← IO.mkRef (Task.pure Sha256.initial, 0)
   return {
     message := fun data => do
       let some (request, bytes) := Messages.decodeWrite data | return .error malformed.status
       if request.resource.size_bytes > Cache.maxBlobSize then
         return .error (resourceExhausted "blob too large")
       upload.modify (·.add request bytes)
+      let (hash, hashed) ← upload.modifyGet fun u => ((u.hash, u.hashed), u)
+      let (task, upTo) ← earlier.get
+      if hashed ≥ upTo + maxUnhashed then
+        discard <| IO.wait task
+        earlier.set (hash, hashed)
       return .ok ()
     finish := do
-      let upload := (← upload.swap {}).done
-      let code ← c.store.change upload.resource (·.write upload)
-      if code != RPC_OK then return { status := { code } }
-      return .one (Messages.encodeWrite upload.resource.size_bytes) }
+      let upload ← upload.swap {}
+      if (← IO.hasFinished upload.hash) && upload.data.size < upload.hashed + largeHash then
+        return .now (← answer upload.done)
+      return .later (← IO.mapTask (answer <| upload.doneWith ·) upload.hash) }
 
-/-- Whether every blob an action result refers to can be read. REAPI has a server check that when it
-returns a result, as Bazel does not. -/
-private def Cache.complete (c : Cache) (result : ByteArray) : IO Bool := do
-  let some (blobs, trees) := Messages.actionResultBlobs result | return false
+/-- Whether every blob an action result refers to, these and those in the trees, can be read. REAPI
+has a server check that when it returns a result, as Bazel does not. -/
+private def Cache.complete (c : Cache) (blobs trees : Array Digest) : IO Bool := do
   if !(← blobs.allM c.has) then return false
   for tree in trees do
     let some tree ← c.get? tree | return false
@@ -120,14 +138,15 @@ private def Cache.complete (c : Cache) (result : ByteArray) : IO Bool := do
     if !(← files.allM c.has) then return false
   return true
 
-private def Cache.getActionResult (c : Cache) (data : ByteArray) : IO Reply := do
-  let some digest := Messages.decodeGetActionResult data | return malformed
-  let some result ← c.actions.ask digest (·[digest]?)
-    | return { status := { code := RPC_NOT_FOUND } }
-  if !(← c.complete result) then return { status := { code := RPC_NOT_FOUND } }
-  return .one result
+private def Cache.getActionResult (c : Cache) (data : ByteArray) : IO Answer := do
+  let some digest := Messages.decodeGetActionResult data | return .now malformed
+  let notFound : Reply := { status := { code := RPC_NOT_FOUND } }
+  let some result ← c.actions.ask digest (·[digest]?) | return .now notFound
+  let some (blobs, trees) := Messages.actionResultBlobs result | return .now notFound
+  answering (result.size ≥ largeSize || !trees.isEmpty) fun _ => do
+    return if ← c.complete blobs trees then .one result else notFound
 
-private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Reply := do
+private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer := answering false fun _ => do
   let some (digest, result) := Messages.decodeUpdateActionResult data | return malformed
   if (Messages.actionResultBlobs result).isNone then return malformed
   c.actions.change digest fun actions => ((), actions.insert digest result)
@@ -135,7 +154,7 @@ private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Reply :
 
 def Cache.service (c : Cache) : Service
   | "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities" =>
-    some (unary fun _ => return .one Messages.serverCapabilities)
+    some (unary fun _ => return .now (.one Messages.serverCapabilities))
   | "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs" =>
     some (unary c.findMissingBlobs)
   | "/build.bazel.remote.execution.v2.ActionCache/GetActionResult" => some (unary c.getActionResult)

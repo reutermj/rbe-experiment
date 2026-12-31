@@ -3,9 +3,11 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <lean/lean.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -92,3 +94,35 @@ lean_object *rbe_socket_send(uint32_t fd, lean_object *data) {
 lean_object *rbe_socket_end(uint32_t fd) { return shutdown((int)fd, SHUT_WR) < 0 ? failed() : done(); }
 
 lean_object *rbe_socket_close(uint32_t fd) { return close((int)fd) < 0 ? failed() : done(); }
+
+// The end to read from in the upper half, and the one to write to in the lower. Neither waits.
+lean_object *rbe_waker_new(void) {
+  int fds[2];
+  if (pipe(fds) < 0) return failed();
+  if (fcntl(fds[0], F_SETFL, O_NONBLOCK) < 0 || fcntl(fds[1], F_SETFL, O_NONBLOCK) < 0) {
+    lean_object *error = failed();
+    close(fds[0]);
+    close(fds[1]);
+    return error;
+  }
+  return lean_io_result_mk_ok(lean_box_uint64((uint64_t)(uint32_t)fds[0] << 32 | (uint32_t)fds[1]));
+}
+
+// If the pipe is full, that wakes the reader just as well.
+lean_object *rbe_waker_wake(uint32_t fd) {
+  char byte = 0;
+  while (write((int)fd, &byte, 1) < 0 && errno == EINTR) {}
+  return lean_box(0);
+}
+
+lean_object *rbe_socket_wait(uint32_t fd, uint32_t wake) {
+  struct pollfd fds[2] = {{.fd = (int)fd, .events = POLLIN}, {.fd = (int)wake, .events = POLLIN}};
+  int n;
+  do n = poll(fds, 2, -1);
+  while (n < 0 && errno == EINTR);
+  if (n < 0) return failed();
+  char bytes[256];
+  if (fds[1].revents != 0)
+    while (read((int)wake, bytes, sizeof bytes) == sizeof bytes) {}
+  return lean_io_result_mk_ok(lean_box(fds[0].revents != 0));
+}

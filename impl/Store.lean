@@ -7,8 +7,8 @@ public import model.service.ByteStream
 public import model.service.Cas
 
 /-! The store the server runs on: a hash table of blobs, read without copying them, and uploads
-hashed where they are kept, piece by piece as they come. `impl.Store.Proofs` proves that its calls answer, and change the
-store, as the model's do. -/
+hashed piece by piece as they come, on other threads if they are large. `impl.Store.Proofs` proves
+that its calls answer, and change the store, as the model's do. -/
 
 @[expose] public section
 
@@ -63,8 +63,10 @@ structure Upload where
   /-- Whether the last message finished the upload. -/
   finished : Bool := false
   data : ByteArray := .empty
-  /-- What the blocks of `data` compress to. -/
-  hash : Sha256.State := Sha256.initial
+  /-- How many bytes of `data`, all whole blocks, are hashed or being hashed. -/
+  hashed : Nat := 0
+  /-- What those compress to. -/
+  hash : Task Sha256.State := .pure Sha256.initial
   /-- How many bytes `data` has memory for. It is only a matter of speed. -/
   room : Nat := 0
 deriving Inhabited
@@ -85,19 +87,33 @@ def roomFor (need declared : Nat) : Nat := max need (min declared (max (4 * need
 @[inline] def withRoom (data : ByteArray) (room : Nat) : ByteArray :=
   data.copySlice 0 (.emptyWithCapacity room) 0 data.size
 
+/-- How many bytes to hash on another thread at once. That takes about 60 µs, and copying them for it
+a tenth of that: `data` itself would not be ours alone to add to. -/
+def pieceSize : Nat := 131072
+
+/-- Hashes some more blocks, on another thread. -/
+def hashPiece (hash : Task Sha256.State) (piece : ByteArray) : Task Sha256.State :=
+  hash.map (Sha256.blocksAll piece)
+
 /-- Takes in the next message: `r`, with `bytes` as its data in place of its own. -/
 def Upload.add (u : Upload) (r : WriteRequest) (bytes : Bytes) : Upload :=
   let has_resource := if u.started then u.has_resource else r.has_resource
   let resource := if u.started then u.resource else r.resource
   if u.accepts resource r bytes.size then
-    let old := u.data.size
-    let need := old + bytes.size
+    let need := u.data.size + bytes.size
+    let hashed := u.hashed
     let hash := u.hash
     let enough := need ≤ u.room
     let room := if enough then u.room else roomFor need resource.size_bytes.toUInt64.toNat
     let data := bytes.appendTo (if enough then u.data else withRoom u.data room)
-    { started := true, has_resource, resource, whole := true, finished := r.finish_write
-      hash := Sha256.advance hash data old, data, room }
+    if hashed + pieceSize ≤ need then
+      let next := 64 * (need / 64)
+      let hash := hashPiece hash (data.extract hashed next)
+      { started := true, has_resource, resource, whole := true, finished := r.finish_write
+        hashed := next, hash, data, room }
+    else
+      { started := true, has_resource, resource, whole := true, finished := r.finish_write
+        hashed, hash, data, room }
   else { started := true, has_resource, resource, whole := false, finished := r.finish_write }
 
 /-- A complete request: whether it names a blob, which one, and the bytes, if they are a whole
@@ -108,13 +124,19 @@ structure Done where
   data : Option ByteArray
 deriving Inhabited
 
-/-- Ends an upload. This finishes the hash, so that `write` has little left to do. -/
-def Upload.done (u : Upload) : Done :=
+/-- Ends an upload, given what `u.hash` came to. This finishes the hash, so that `write` has little
+left to do. -/
+def Upload.doneWith (u : Upload) (hash : Sha256.State) : Done :=
   { has_resource := u.has_resource
     resource := u.resource
     data := if u.whole && u.finished
-        && u.resource = { hash := Sha256.finishAll u.hash u.data, size_bytes := u.data.size.toUInt64.toInt64 }
+        && u.resource = 
+          { hash := Sha256.finishAll (Sha256.advance hash u.data u.hashed) u.data
+            size_bytes := u.data.size.toUInt64.toInt64 }
       then some u.data else none }
+
+/-- Ends an upload. -/
+def Upload.done (u : Upload) : Done := u.doneWith u.hash.get
 
 /-- Answers a complete request. On `RPC_OK`, the size committed is what the digest says. -/
 def write (s : Store) (u : Done) : rpc_code × Store :=

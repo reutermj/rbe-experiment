@@ -37,6 +37,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     cache and locking (`Cache.lean`).
   - Trusted: `socket.c`, which does what the comments in `Socket.lean` say. Each connection has a
     thread, which waits in its calls: Lean's own sockets pass every byte through one thread for all.
+  - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with
+    `Grpc.answering` or a `Task`, and `Waker` tells the connection's thread that a reply is there.
   - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
 - `e2e/`: tests that run Bazel against the server.
 

@@ -336,6 +336,60 @@ def Starts (rs : Array WriteRequest) (k : Nat) : Prop :=
     (0 < k → (0 : Int64) ≤ rs[0]!.resource.size_bytes ∧
       (bytesAfter rs k).size ≤ rs[0]!.resource.size_bytes.toUInt64.toNat)
 
+/-- That `hash` is what the first `n` bytes of `data` compress to, all whole blocks. -/
+structure Hashed (hash : Task Sha256.State) (n : Nat) (data : ByteArray) : Prop where
+  le : n ≤ data.size
+  blocks : n % 64 = 0
+  state : hash.get.Of (data.data.toList.take n)
+
+theorem Hashed.append {hash : Task Sha256.State} {n : Nat} {data : ByteArray} (h : Hashed hash n data)
+    (more : ByteArray) : Hashed hash n (data ++ more) := by
+  have hle : n ≤ data.data.toList.length := h.le
+  refine ⟨by rw [ByteArray.size_append]; have := h.le; omega, h.blocks, ?_⟩
+  rw [ByteArray.data_append, Array.toList_append, List.take_append_of_le_length hle]
+  exact h.state
+
+/-- Hashing the blocks from `n` up to `m`. -/
+theorem Hashed.hashPiece {hash : Task Sha256.State} {n m : Nat} {data : ByteArray}
+    (h : Hashed hash n data) (hn : n ≤ m) (hm : m ≤ data.size) (hb : m % 64 = 0) :
+    Hashed (hashPiece hash (data.extract n m)) m data := by
+  have hle : m ≤ data.data.toList.length := hm
+  have h64 := h.blocks
+  refine ⟨hm, hb, ?_⟩
+  have hs := h.state
+  unfold Sha256.State.Of at hs ⊢
+  have hget : (Store.hashPiece hash (data.extract n m)).get =
+      Sha256.blocksAll (data.extract n m) hash.get := rfl
+  have hlist : (data.extract n m).data.toList = (data.data.toList.take m).drop n := by
+    simp [ByteArray.data_extract, List.extract_eq_take_drop, List.drop_take]
+  have hsize : (data.extract n m).size = m - n := by
+    rw [ByteArray.size_extract]; omega
+  have hsplit : data.data.toList.take m = data.data.toList.take n ++ (data.data.toList.take m).drop n := by
+    conv => lhs; rw [← List.take_append_drop n (data.data.toList.take m)]
+    rw [List.take_take, Nat.min_eq_left hn]
+  rw [hget, Sha256.blocksAll_eq, hlist, hsize, hs]
+  have l1 : (data.data.toList.take n).length = n := by rw [List.length_take]; omega
+  have l2 : (data.data.toList.take m).length = m := by rw [List.length_take]; omega
+  rw [l1, l2]
+  conv => rhs; rw [hsplit, show m / 64 = n / 64 + (m - n) / 64 by omega]
+  rw [Sha256.listBlocks_append _ _ _ _ _ (by rw [l1]; omega)]
+
+/-- What `done` makes of it is the hash of all the bytes. -/
+theorem Hashed.finish {hash : Task Sha256.State} {n : Nat} {data : ByteArray} (h : Hashed hash n data)
+    (hs : data.size < 2 ^ 64) :
+    Sha256.finishAll (Sha256.advance hash.get data n) data = sha256 (toBlob data) := by
+  have hle := h.le
+  have hsplit : data = data.extract 0 n ++ data.extract n data.size := by
+    rw [ByteArray.extract_append_extract, Nat.min_eq_left (Nat.zero_le n), Nat.max_eq_right hle,
+      ByteArray.extract_zero_size]
+  have hsize : (data.extract 0 n).size = n := by rw [ByteArray.size_extract]; omega
+  have hold : hash.get.Of (data.extract 0 n).data.toList := by
+    have := h.state
+    simpa [ByteArray.data_extract, List.extract_eq_take_drop] using this
+  have := hold.advance (new := data.extract n data.size)
+  rw [← hsplit, hsize] at this
+  exact finishAll_toBlob this hs
+
 /-- What an upload holds after the first `k` messages. -/
 structure Upload.After (u : Upload) (rs : Array WriteRequest) (k : Nat) : Prop where
   started : u.started = decide (0 < k)
@@ -343,7 +397,7 @@ structure Upload.After (u : Upload) (rs : Array WriteRequest) (k : Nat) : Prop w
   unnamed : k = 0 → u.has_resource = false
   whole : u.whole = true ↔ Starts rs k
   finished : u.finished = (decide (0 < k) && rs[k - 1]!.finish_write)
-  data : u.whole = true → u.data = bytesAfter rs k ∧ u.hash.Of (bytesAfter rs k).data.toList
+  data : u.whole = true → u.data = bytesAfter rs k ∧ Hashed u.hash u.hashed (bytesAfter rs k)
 
 theorem Upload.After.empty (rs : Array WriteRequest) : ({} : Upload).After rs 0 where
   started := rfl
@@ -351,7 +405,7 @@ theorem Upload.After.empty (rs : Array WriteRequest) : ({} : Upload).After rs 0 
   unnamed _ := rfl
   whole := by simp [Starts]
   finished := rfl
-  data _ := ⟨rfl, .empty⟩
+  data _ := ⟨rfl, Nat.le_refl 0, rfl, .empty⟩
 
 theorem Starts.succ (rs : Array WriteRequest) (k : Nat) :
     Starts rs (k + 1) ↔ Starts rs k ∧ (0 < k → rs[k - 1]!.finish_write = false) ∧ Follows rs k ∧
@@ -396,29 +450,36 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
       cases rs[k]!.has_resource <;> simp
     · simp [Upload.accepts, hw]
   have hsize : (Bytes.ofByteArray rs[k]!.data.data).size = rs[k]!.data.data.size := rfl
-  have hadd : ∃ room, u.addRequest rs[k]! = if u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size then
-      { started := true, has_resource := rs[0]!.has_resource, resource := rs[0]!.resource
-        whole := true, finished := rs[k]!.finish_write
-        data := u.data ++ rs[k]!.data.data, room
-        hash := Sha256.advance u.hash (u.data ++ rs[k]!.data.data) u.data.size }
-      else { started := true, has_resource := rs[0]!.has_resource, resource := rs[0]!.resource
-             whole := false, finished := rs[k]!.finish_write } := by
+  have hadd (ha : u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size = true) :
+      ∃ room hash hashed, u.addRequest rs[k]! =
+        { started := true, has_resource := rs[0]!.has_resource, resource := rs[0]!.resource
+          whole := true, finished := rs[k]!.finish_write
+          data := u.data ++ rs[k]!.data.data, room, hash, hashed } ∧
+        (Hashed u.hash u.hashed u.data → Hashed hash hashed (u.data ++ rs[k]!.data.data)) := by
     simp only [Upload.addRequest, Upload.add, hres, hhas, hsize, data_add,
-      Bytes.toByteArray_ofByteArray]
-    exact ⟨_, rfl⟩
-  obtain ⟨room, hadd⟩ := hadd
+      Bytes.toByteArray_ofByteArray, ite_eq_left ha]
+    split
+    · next hp =>
+      unfold pieceSize at hp
+      refine ⟨_, _, _, rfl, fun hh => ?_⟩
+      have hh := hh.append rs[k]!.data.data
+      have := hh.blocks
+      exact hh.hashPiece (by omega) (by rw [ByteArray.size_append]; omega) (by omega)
+    · exact ⟨_, _, _, rfl, fun hh => hh.append _⟩
   by_cases ha : u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size = true
   · have hw : u.whole = true := by
       simp only [Upload.accepts, Bool.and_eq_true] at ha
       exact ha.1.1.1.1.1
     obtain ⟨hd1, hd2⟩ := h.data hw
-    rw [hadd, ite_eq_left ha]
+    obtain ⟨room, hash, hashed, hadd, hh⟩ := hadd ha
+    rw [hadd]
     exact ⟨by simp, fun _ => ⟨rfl, rfl⟩, by simp, by simp [hacc.mp ha], by simp,
-      fun _ => ⟨by rw [hd1]; rfl, by
-        rw [bytesAfter, ByteArray.data_append, Array.toList_append]
-        rw [← Array.toList_append, ← ByteArray.data_append, hd1]
-        exact Sha256.State.Of.advance hd2⟩⟩
-  · rw [hadd, ite_eq_right ha]
+      fun _ => ⟨by rw [hd1]; rfl, by rw [bytesAfter, ← hd1]; exact hh (hd1 ▸ hd2)⟩⟩
+  · have hadd : u.addRequest rs[k]! =
+        { started := true, has_resource := rs[0]!.has_resource, resource := rs[0]!.resource
+          whole := false, finished := rs[k]!.finish_write } := by
+      simp only [Upload.addRequest, Upload.add, hres, hhas, hsize, ite_eq_right ha]
+    rw [hadd]
     exact ⟨by simp, fun _ => ⟨rfl, rfl⟩, by simp, by simp [← hacc, ha], by simp, by simp⟩
 
 theorem Upload.after_all (rs : Array WriteRequest) :
@@ -540,11 +601,11 @@ theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (ho
       then some (bytesAfter rs rs.size) else none := by
     have hpos : 0 < rs.size := Nat.pos_of_ne_zero fun h => by simp [hu.unnamed h] at hh
     obtain ⟨hn1, hn2⟩ := hu.named hpos
-    simp only [Upload.done]
+    simp only [Upload.done, Upload.doneWith]
     by_cases hw : u.whole = true
     · obtain ⟨hd1, hd2⟩ := hu.data hw
-      have hhash : Sha256.finishAll u.hash (bytesAfter rs rs.size) =
-          sha256 (toBlob (bytesAfter rs rs.size)) := finishAll_toBlob hd2 (by omega)
+      have hhash : Sha256.finishAll (Sha256.advance u.hash.get (bytesAfter rs rs.size) u.hashed)
+          (bytesAfter rs rs.size) = sha256 (toBlob (bytesAfter rs rs.size)) := hd2.finish (by omega)
       rw [hw, hu.finished, hn2, hd1, hhash, ← hdig]
       by_cases hr : rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
       · have := write_is_whole_eq rs hok hn hs (by rw [hr, hdig])
@@ -593,7 +654,7 @@ theorem write_ok (s : Store) (h : s.Ok) (rs : Array WriteRequest) :
     rw [Std.HashMap.getElem?_insert] at hx
     split at hx
     · rw [← Option.some.inj hx]
-      simp only [Upload.done, Option.ite_none_right_eq_some, Bool.and_eq_true] at hdata
+      simp only [Upload.done, Upload.doneWith, Option.ite_none_right_eq_some, Bool.and_eq_true] at hdata
       obtain ⟨⟨⟨hw, -⟩, -⟩, he⟩ := hdata
       rw [← Option.some.inj he, (hu.data hw).1]
       by_cases hpos : 0 < rs.size
