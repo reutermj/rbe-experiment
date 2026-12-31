@@ -70,14 +70,14 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for their names.
     Proved: that the numbers stand for the same names, whatever names come and go (`Platform/Proofs.lean`).
     The rest is tested only.
+  - `Inputs.lean`, which inputs an action has: the answer is the model's, all of them are found, each after
+    the directory that it is in, and they are within limits (`Inputs/Proofs.lean`), if a `Directory` refers
+    to what we decode, which the model leaves open.
+  - `Outputs.lean`, what is stored of an action's outputs: the messages show what there was, and all that
+    they refer to is stored (`Outputs/Proofs.lean`), on a disk that does not change meanwhile.
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
     whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
     together.
-  - `Inputs.lean`, which inputs an action has: the answer is the model's, and all of them are found, in an
-    order in which they can be made (`Inputs/Proofs.lean`), if a `Directory` refers to what we decode, which
-    the model leaves open.
-  - `Outputs.lean`, what is stored of an action's outputs: the messages show what there was, and all that
-    they refer to is stored (`Outputs/Proofs.lean`), on a disk that does not change meanwhile.
   - Tested only, too: running actions (`Execution.lean`, `ExecutionMessages.lean`). `Executor.execute` takes
     the steps of the model's `Execute` in the same order, `Worker.perform` some of them: change both
     together. `Workers.lean` has other processes run them, over a protocol of our own that it describes.

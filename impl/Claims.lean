@@ -130,8 +130,8 @@ theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes)
   exact h
 
 /-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read`
-relies on: blobs come into the storage in no other way. `is` says whether the blob is there already.
--/
+relies on. The only other blobs that come into the storage are those of an action's outputs, for
+which `outputs_are_what_was_left` says it. `is` says whether the blob is there already. -/
 theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × Bytes))
     (data : ByteArray)
     (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done).2 =
@@ -307,16 +307,21 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 
 `Execution.inputs` walks all that is below an action's input root. `fits` says how large all of it
 may be: in the server that is `Size.fits`. `blob?` is what the storage has, which does not change
-meanwhile here. In the server it can, but each blob is looked up once for each time it is referred
-to, and what was found is not looked up again.
+meanwhile here. In the server it can, but each reference to a blob is looked up once, and what that
+finds is kept.
 
-Not proved: that `impl.Execution` makes the inputs on disk as they are found, in their order. And
-that `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties`
-assumes. -/
+Not proved:
+
+- That `impl.Execution` answers as `found` says, and makes the inputs on disk as they are found, in
+  their order. Two may have the same path, and then making the second one has to fail. That matters:
+  a link may point anywhere, and what is in a directory of the same name must not go there.
+- What happens if a lookup fails, other than that nothing is found. The walk ends then.
+- That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties`
+  assumes. -/
 
 /-- The walk ends as the model's `inputs_check` does: with all inputs, or with the same blob as the
 first one missing, or because the inputs are invalid. It may also find them too large, which the
-model does not know of: the next theorem says when. -/
+model does not know of: the next two theorems say when. -/
 theorem inputs_are_the_models (cas : blob_map) (blob? : Digest → Option ByteArray)
     (hcas : Execution.Ties cas blob?) (fits : Execution.Size → Bool) (root before : Digest)
     (old : uint32_t) :
@@ -330,61 +335,88 @@ theorem inputs_are_the_models (cas : blob_map) (blob? : Digest → Option ByteAr
       | some .tooLarge => True :=
   Execution.inputs_answer blob? fits root hcas before old
 
-/-- Inputs are too large only if what a walk without that limit finds does not fit. Its `size` is
-that of all it finds. -/
+/-- Inputs are too large only if what a walk without that limit finds does not fit. -/
 theorem only_large_inputs_are_too_large (blob? : Digest → Option ByteArray) (root : Digest)
     (h : (Execution.inputs (m := Id) blob? Execution.Size.fits root).refused = some .tooLarge) :
-    let all := Execution.inputs (m := Id) blob? (fun _ => true) root
-    all.size.fits = false ∧ all.size = all.inputs.foldl Execution.Size.add {} :=
-  ⟨Execution.inputs_too_large blob? root h, Execution.inputs_size blob? _ root⟩
+    (Execution.inputs (m := Id) blob? (fun _ => true) root).size.fits = false :=
+  Execution.inputs_too_large blob? root h
 
-/-- What is named as missing is. -/
-theorem missing_inputs_are_missing (blob? : Digest → Option ByteArray)
+/-- And all that are too large are refused. The `size` of what was found is that of all inputs, if
+none is missing, and else also counts files that are, as each was looked for. However the walk ends,
+it had no more inputs than fit, but for the last one. -/
+theorem inputs_fit (blob? : Digest → Option ByteArray) (root : Digest) :
+    let found := Execution.inputs (m := Id) blob? Execution.Size.fits root
+    (found.refused = none → found.size.fits = true) ∧
+      (found.missing = #[] → Execution.sizeOf found.inputs.toList = found.size) ∧
+      (Execution.sizeOf found.inputs.pop.toList).fits = true :=
+  let h := Execution.inputs_limits blob? root
+  ⟨h.fits, h.exact, h.last⟩
+
+/-- What is named as missing is, and the action needs it. No blob is named twice, and no more than
+`maxMissing` are. If the walk did not end early and named fewer, it named all. -/
+theorem missing_inputs_are_named (blob? : Digest → Option ByteArray)
     (fits : Execution.Size → Bool) (root : Digest) :
-    ∀ digest ∈ (Execution.inputs (m := Id) blob? fits root).missing, blob? digest = none :=
+    let found := Execution.inputs (m := Id) blob? fits root
+    (∀ digest ∈ found.missing, Execution.Needs blob? root digest ∧ blob? digest = none) ∧
+      found.missing.toList.Nodup ∧ found.missing.size ≤ Execution.maxMissing ∧
+      (found.refused = none → found.missing.size < Execution.maxMissing →
+        ∀ digest, Execution.Needs blob? root digest → blob? digest = none →
+          digest ∈ found.missing) :=
   Execution.inputs_missing blob? fits root
 
-/-- If nothing is wrong, the walk has found all that is below the root and nothing else, each file
-with its data. And each comes after the directory that it is in, and has a proper name there, so
-none is outside of the input root. -/
+/-- If nothing is wrong, the walk has listed all that is below the root, each file with its data, as
+often as it is there. So it has found what is below the root, and nothing else. And each comes after
+the directory that it is in. -/
 theorem all_inputs_are_found (blob? : Digest → Option ByteArray) (fits : Execution.Size → Bool)
     (root : Digest) :
     let found := Execution.inputs (m := Id) blob? fits root
     found.refused = none → found.missing = #[] →
-      (∀ input, input ∈ found.inputs ↔ Execution.IsBelow blob? "" root input) ∧
+      Execution.IsListing blob? [("", root)] found.inputs.toList ∧
+        (∀ input, input ∈ found.inputs ↔ Execution.IsBelow blob? "" root input) ∧
         Execution.InOrder found.inputs.toList :=
   Execution.inputs_all blob? fits root
 
 /-! ## Outputs of an action
 
-`Execution.storeOutputs` stores what an action left at the paths it names. Here that is a `Node` for
-each, which does not change meanwhile, and `room` says for which blobs the storage has room. `run`
-gives the answer, and all that is stored then.
+`Execution.storeOutputs` stores what an action left at the paths it names. Here each path stands for
+a `Node`, which does not change meanwhile, and `room` says for which blobs the storage has room.
+`runOutputs` gives the answer, and all that is stored then. `before` is what is known already: the
+exit code, and what the command wrote to its standard output and error.
 
-Not proved: that `impl.Execution` sees the files as they are, and that nothing that the action left
-running changes them. That a client decodes the messages to what we encoded. And that a directory
-that is there several times is in a `Tree` once, as it is, unless hashes collide. -/
+Not proved:
+
+- That `Blobs.disk` in `impl.Execution` says what there is on disk, and that nothing that the action
+  left running changes it. Looking at a file can fail, too, as can reading it, and if the name of
+  one or the target of a link is not UTF-8. The action has no result then.
+- That a client decodes the messages to what we encoded.
+- That what was stored is there still when the client asks: the storage may evict it.
+- That hashes do not collide. And that no two entries of a directory have the same name, which the
+  file system sees to. -/
 
 /-- If the outputs are stored, the result says what there was at each path, in their order: files
-and directories with the digest of a blob that is stored, and links with their targets. `Shows` and
-`IsTree` say what that is for a directory. -/
+and directories with the digest of a blob that was stored, and links with their targets. None of
+these blobs is too large. `Shows` and `IsTree` say what that is for a directory. -/
 theorem outputs_are_what_was_left (room : ByteArray → Bool)
     (left : List (String × Execution.Node)) (before outputs : Messages.Outputs)
     (stored stored' : Execution.Stored)
-    (h : Execution.run (Execution.storeOutputs (Execution.Node.disk room) left before) stored =
-      (.ok outputs, stored')) :
+    (h : Execution.runOutputs (Execution.storeOutputs (Execution.Node.disk room) left before)
+      stored = (.ok outputs, stored')) :
     Execution.ShowsOutputs stored' before outputs left :=
   Execution.storeOutputs_shows left before outputs stored stored' h
 
-/-- They are stored if there is room, and all that is there can be an output. -/
-theorem outputs_can_be_stored (room : ByteArray → Bool) (hroom : ∀ data, room data = true)
-    (left : List (String × Execution.Node)) (before : Messages.Outputs) (stored : Execution.Stored)
-    (h : ∀ output ∈ left,
-      output.2 = .nothing ∨ Execution.CanBeOutput Execution.maxDepth output.2) :
-    ∃ outputs stored',
-      Execution.run (Execution.storeOutputs (Execution.Node.disk room) left before) stored =
-        (.ok outputs, stored') :=
-  Execution.storeOutputs_ok hroom left before stored h
+/-- If they are not, the answer is an error, and that has a reason: something there cannot be an
+output, or there was no room for a blob that has to be stored for one, or that is too large. There
+may be 4096 directories in one another, more than fit into a path. -/
+theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
+    (left : List (String × Execution.Node)) (before : Messages.Outputs)
+    (stored stored' : Execution.Stored) (failure : Execution.Failure)
+    (h : Execution.runOutputs (Execution.storeOutputs (Execution.Node.disk room) left before)
+      stored = (.error failure, stored')) :
+    failure.1 ≠ RPC_OK ∧ ∃ output ∈ left, output.2 ≠ .nothing ∧
+      (¬Execution.CanBeOutput Execution.maxDepth output.2 ∨
+        ∃ data, Execution.IsBlobOf data output.2 ∧
+          (Execution.IsSmall data → room data = false)) :=
+  Execution.storeOutputs_error left before stored stored' failure h
 
 /-- `byName` has the same entries, sorted by name. -/
 theorem by_name_is_sorted (entries : List (String × Execution.Node)) :

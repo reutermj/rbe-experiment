@@ -23,7 +23,7 @@ def Input.path : Input → String
 
 /-- What there is of some inputs, each counted as often as it is referred to: a few blobs can stand for any number. -/
 structure Size where
-  /-- Files and links. -/
+  /-- Files and links. In a walk also files that are missing, as looking for them takes time, too. -/
   files : Nat := 0
   /-- What the files hold. -/
   bytes : Nat := 0
@@ -62,7 +62,7 @@ structure Found where
   /-- Blobs that are missing, the first one found first, and no more than `maxMissing`. If there are any, they are the
   answer. -/
   missing : Array Digest := #[]
-  /-- The same. -/
+  /-- `missing` as a set, to look them up. -/
   named : Std.HashSet Digest := ∅
   /-- Why the walk ended early, if it did. -/
   refused : Option Refusal := none
@@ -72,6 +72,11 @@ namespace Found
 def miss (f : Found) (d : Digest) : Found :=
   if f.missing.size ≥ maxMissing || (f.missing.size > 0 && f.named.contains d) then f
   else { f with missing := f.missing.push d, named := f.named.insert d }
+
+/-- `miss`, for a file. -/
+def missFile (fits : Size → Bool) (f : Found) (d : Digest) : Found :=
+  let size := { f.size with files := f.size.files + 1 }
+  { f.miss d with size, refused := if fits size then f.refused else some .tooLarge }
 
 def refuse (f : Found) (why : Refusal) : Found := { f with refused := some why }
 
@@ -97,7 +102,7 @@ def below (directory name : String) : String :=
   | (name, digest, executable) :: files, f => do
     if f.refused.isSome then return f
     match ← blob? digest with
-    | none => readFiles blob? fits path files (f.miss digest)
+    | none => readFiles blob? fits path files (f.missFile fits digest)
     | some data => readFiles blob? fits path files (f.add fits (.file (below path name) digest data executable))
 
 /-- Reads all that is below the directories in `stack`, the first one first and those in it right after it, so in the

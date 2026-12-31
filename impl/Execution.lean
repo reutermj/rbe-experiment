@@ -77,7 +77,7 @@ def Worker.new (directory : System.FilePath) : IO Worker := do
 /-! ## Inputs -/
 
 /-- All inputs below a root, or the blobs that are missing. -/
-def inputs? (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
+def inputsOrMissing (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
   let found ← (inputs blobs.get Size.fits root : IO Found)
   if !found.missing.isEmpty then return .error found.missing
   match found.refused with
@@ -213,7 +213,11 @@ private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat
 /-- The files of this machine, and the storage for them. -/
 private def Blobs.disk (blobs : Blobs) : Disk IO System.FilePath where
   look path := do
-    let .ok data ← path.symlinkMetadata.toBaseIO | return .nothing
+    let data ← match ← path.symlinkMetadata.toBaseIO with
+      | .ok data => pure data
+      -- The second one is for a path below something that is no directory.
+      | .error (.noFileOrDirectory ..) | .error (.inappropriateType ..) => return .nothing
+      | .error e => throw e
     match data.type with
     | .file => return .file data.byteSize (← Files.isExecutable path)
     | .symlink => return .symlink (← Files.readLink path)
@@ -307,7 +311,7 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
     if command.arguments.isEmpty then throw (RPC_INVALID_ARGUMENT, "a command without arguments")
     if !isBelow command.workingDirectory || !command.outputPaths.all isBelow then
       throw (RPC_INVALID_ARGUMENT, "a working directory or output path that is not below the input root")
-    let inputs ← match ← inputs? blobs action.inputRoot with
+    let inputs ← match ← inputsOrMissing blobs action.inputRoot with
       | .error digests => return { executed := missing digests }
       | .ok inputs => pure inputs
     let timeout := action.timeout.getD limit

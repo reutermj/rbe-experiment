@@ -51,42 +51,50 @@ variable {m : Type → Type} [Monad m] {π : Type} (disk : Disk m π)
 /-- What failed, with why. -/
 abbrev Failure := rpc_code × String
 
+/-- Stores a blob, unless it is one that a client could not have stored. -/
 @[inline] def store (data : ByteArray) : ExceptT Failure m Digest := do
+  if data.size.toUInt64 > MAX_CAS_BLOB_SIZE_BYTES.toUInt64 then
+    throw (RPC_RESOURCE_EXHAUSTED, "an output is larger than max_cas_blob_size_bytes")
   let digest := digestOf data
   if ← disk.put digest data then return digest
   else throw (RPC_RESOURCE_EXHAUSTED, "no memory for the outputs")
 
-@[inline] def storeFile (name : String) (place : π) (size : UInt64) : ExceptT Failure m Digest := do
+/-- Stores a file. `size` is how large it was: one that is too large is not read. `path` is for people, as below. -/
+@[inline] def storeFile (path : String) (place : π) (size : UInt64) : ExceptT Failure m Digest := do
   if size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64 then
-    throw (RPC_RESOURCE_EXHAUSTED, s!"the output '{name}' is larger than max_cas_blob_size_bytes")
+    throw (RPC_RESOURCE_EXHAUSTED, s!"the output '{path}' is larger than max_cas_blob_size_bytes")
   store disk (← disk.read place)
 
 /-- Sorted by name, as REAPI has directories. -/
 def byName (entries : List (String × π)) : List (String × π) := entries.mergeSort fun a b => a.1 ≤ b.1
 
-/-- Adds one entry of a directory to what is known of it. `storeBelow` is `storeDirectory`, for one in it. -/
-@[specialize] def addEntry (storeBelow : π → Children → ExceptT Failure m (Messages.Directory × Children)) :
+/-- The path of what is called `name` in the output `path`. -/
+def inOutput (path name : String) : String := s!"{path}/{name}"
+
+/-- Adds one entry of the directory `path` to what is known of it. `storeBelow` is `storeDirectory`, for one in it. -/
+@[specialize] def addEntry (path : String) (storeBelow : String → π → Children → ExceptT Failure m (Messages.Directory × Children)) :
     Messages.Directory × Children → String × π → ExceptT Failure m (Messages.Directory × Children) :=
   fun (out, children) (name, place) => do
     match ← disk.look place with
     | .file size executable =>
-      let digest ← storeFile disk name place size
+      let digest ← storeFile disk (inOutput path name) place size
       return ({ out with files := out.files.push (name, digest, executable) }, children)
     | .symlink target => return ({ out with symlinks := out.symlinks.push (name, target) }, children)
     | .directory =>
-      let (child, children) ← storeBelow place children
+      let (child, children) ← storeBelow (inOutput path name) place children
       let child := Messages.encodeDirectory child
       let digest := digestOf child
       return ({ out with directories := out.directories.push (name, digest) }, children.add digest child)
-    | .nothing => throw (RPC_INTERNAL, s!"the output '{name}' went away")
-    | .other => throw (RPC_INVALID_ARGUMENT, s!"the output '{name}' is no file, directory or link")
+    | .nothing => throw (RPC_INTERNAL, s!"the output '{inOutput path name}' went away, or its name is not UTF-8")
+    | .other => throw (RPC_INVALID_ARGUMENT, s!"the output '{inOutput path name}' is no file, directory or link")
 
 /-- Stores the files below a directory, and says what is in it. `depth` is how many directories there may be in one
 another. -/
-@[specialize] def storeDirectory : (depth : Nat) → π → Children → ExceptT Failure m (Messages.Directory × Children)
-  | 0, _, _ => throw (RPC_INVALID_ARGUMENT, "too many output directories in one another")
-  | depth + 1, place, children => do
-    (byName (← disk.entries place)).foldlM (addEntry disk (storeDirectory depth))
+@[specialize] def storeDirectory :
+    (depth : Nat) → (path : String) → π → Children → ExceptT Failure m (Messages.Directory × Children)
+  | 0, _, _, _ => throw (RPC_INVALID_ARGUMENT, "too many output directories in one another")
+  | depth + 1, path, place, children => do
+    (byName (← disk.entries place)).foldlM (addEntry disk path (storeDirectory depth))
       ({ files := #[], directories := #[], symlinks := #[] }, children)
 
 /-- Stores what is at the paths that an action names, as far as there is anything, and adds it to `out`. -/
@@ -100,7 +108,7 @@ another. -/
       return { out with files := out.files.push (path, digest, executable) }
     | .symlink target => return { out with symlinks := out.symlinks.push (path, target) }
     | .directory =>
-      let (root, children) ← storeDirectory disk maxDepth place {}
+      let (root, children) ← storeDirectory disk maxDepth path place {}
       let tree ← store disk (Messages.encodeTree (Messages.encodeDirectory root) children.all.reverse)
       return { out with directories := out.directories.push (path, tree) }
     | .other => throw (RPC_INVALID_ARGUMENT, s!"the output '{path}' is no file, directory or link")

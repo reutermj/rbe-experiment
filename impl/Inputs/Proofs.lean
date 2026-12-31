@@ -13,6 +13,8 @@ namespace Execution
 
 /-! ### What a walk keeps -/
 
+instance : LE Size := ⟨fun a b => a.files ≤ b.files ∧ a.bytes ≤ b.bytes ∧ a.names ≤ b.names⟩
+
 namespace Found
 variable (f : Found) (d : Digest)
 
@@ -36,6 +38,17 @@ theorem miss_mem {x : Digest} (h : x ∈ (f.miss d).missing) : x ∈ f.missing �
 @[simp] theorem miss_refused : (f.miss d).refused = f.refused := by unfold miss; split <;> rfl
 @[simp] theorem miss_inputs : (f.miss d).inputs = f.inputs := by unfold miss; split <;> rfl
 @[simp] theorem miss_size : (f.miss d).size = f.size := by unfold miss; split <;> rfl
+
+@[simp] theorem missFile_missing (fits : Size → Bool) : (f.missFile fits d).missing = (f.miss d).missing := rfl
+@[simp] theorem missFile_named (fits : Size → Bool) : (f.missFile fits d).named = (f.miss d).named := rfl
+@[simp] theorem missFile_inputs (fits : Size → Bool) : (f.missFile fits d).inputs = f.inputs := by simp [missFile]
+
+theorem miss_some : (f.miss d).missing ≠ #[] := by
+  intro h
+  unfold miss at h
+  split at h
+  · rename_i hc; simp [h, maxMissing] at hc
+  · simp at h
 
 @[simp] theorem addAll_missing (fits : Size → Bool) (g : α → Input) (l : List α) :
     (f.addAll fits g l).missing = f.missing := by
@@ -80,7 +93,7 @@ theorem files_nil (path : String) (f : Found) : files blob? fits path [] f = f :
 theorem files_cons (path name : String) (digest : Digest) (executable : Bool) (l : List (String × Digest × Bool))
     (f : Found) : files blob? fits path ((name, digest, executable) :: l) f =
       if f.refused.isSome then f else match blob? digest with
-      | none => files blob? fits path l (f.miss digest)
+      | none => files blob? fits path l (f.missFile fits digest)
       | some data => files blob? fits path l (f.add fits (.file (below path name) digest data executable)) := by
   show readFiles (m := Id) blob? fits path _ f = _
   rw [readFiles]
@@ -139,20 +152,25 @@ theorem walked_cons (left : Nat) (path : String) (digest : Digest) (stack : List
 /-! ### The files of a directory -/
 
 section
-variable {P : Found → Prop} (hadd : ∀ f i, P f → P (f.add fits i))
+variable {P : Found → Prop} (hadd : ∀ f i, f.refused = none → P f → P (f.add fits i))
+  (hfile : ∀ f d, blob? d = none → f.refused = none → P f → P (f.missFile fits d))
   (hmiss : ∀ f d, blob? d = none → P f → P (f.miss d))
 include hadd
 
 theorem addAll_keeps (g : α → Input) (l : List α) {f : Found} (h : P f) : P (f.addAll fits g l) := by
   induction l generalizing f with
   | nil => exact h
-  | cons a l ih => unfold Found.addAll; split; exact h; exact ih (hadd _ _ h)
+  | cons a l ih =>
+    unfold Found.addAll
+    split
+    · exact h
+    · rename_i hr; exact ih (hadd _ _ (by simpa using hr) h)
 
 theorem others_keeps (path : String) (directory : Messages.Directory) {f : Found} (h : P f) :
     P (others fits path directory f) :=
   addAll_keeps fits hadd _ _ (addAll_keeps fits hadd _ _ h)
 
-include hmiss
+include hfile
 
 theorem files_keeps (path : String) (l : List (String × Digest × Bool)) {f : Found} (h : P f) :
     P (files blob? fits path l f) := by
@@ -163,9 +181,12 @@ theorem files_keeps (path : String) (l : List (String × Digest × Bool)) {f : F
     rw [files_cons]
     split
     · exact h
-    · split
-      · rename_i hb; exact ih (hmiss _ _ hb h)
-      · exact ih (hadd _ _ h)
+    · rename_i hr
+      split
+      · rename_i hb; exact ih (hfile _ _ hb (by simpa using hr) h)
+      · exact ih (hadd _ _ (by simpa using hr) h)
+
+include hmiss
 
 /-- What holds of a walk at its start, if no step changes it, holds in the end. -/
 theorem walked_keeps (hrefuse : ∀ f why, why ≠ .tooLarge → P f → P (f.refuse why)) {left : Nat} {stack : List (String × Digest)}
@@ -184,7 +205,7 @@ theorem walked_keeps (hrefuse : ∀ f why, why ≠ .tooLarge → P f → P (f.re
       · split
         · exact hrefuse _ _ (by simp) h
         · rename_i directory _
-          have h1 := files_keeps blob? fits hadd hmiss path directory.files.toList h
+          have h1 := files_keeps blob? fits hadd hfile path directory.files.toList h
           simp only
           split
           · exact h1
@@ -199,12 +220,13 @@ end
 
 theorem files_first {path : String} {l : List (String × Digest × Bool)} {f : Found} {x : Digest}
     (h : f.missing[0]? = some x) : (files blob? fits path l f).missing[0]? = some x :=
-  files_keeps blob? fits (P := fun f => f.missing[0]? = some x) (fun _ _ h => h) (fun f d _ h => f.miss_first d h) path l h
+  files_keeps blob? fits (P := fun f => f.missing[0]? = some x) (fun _ _ _ h => h)
+    (fun f d _ _ h => f.miss_first d h) path l h
 
 theorem walked_first {left : Nat} {stack : List (String × Digest)} {f : Found} {x : Digest}
     (h : f.missing[0]? = some x) : (walked blob? fits left stack f).missing[0]? = some x :=
-  walked_keeps blob? fits (P := fun f => f.missing[0]? = some x) (fun _ _ h => h) (fun f d _ h => f.miss_first d h)
-    (fun _ _ _ h => h) h
+  walked_keeps blob? fits (P := fun f => f.missing[0]? = some x) (fun _ _ _ h => h)
+    (fun f d _ _ h => f.miss_first d h) (fun f d _ h => f.miss_first d h) (fun _ _ _ h => h) h
 
 /-- What comes of the files of a directory, if nothing was missing before: they are all there and found, or the first
 one that is not is named, or they are too large. -/
@@ -212,8 +234,8 @@ theorem files_cases (path : String) (l : List (String × Digest × Bool)) (f : F
     (hm : f.missing = #[]) :
     let r := files blob? fits path l f
     (r.refused = none ∧ r.missing = #[] ∧ (∀ a ∈ l, (blob? a.2.1).isSome) ∧
-      ∀ i, i ∈ r.inputs ↔ i ∈ f.inputs ∨ ∃ name digest executable data, (name, digest, executable) ∈ l ∧
-        blob? digest = some data ∧ i = .file (below path name) digest data executable) ∨
+      r.inputs.toList = f.inputs.toList ++ l.map fun (name, digest, executable) =>
+        .file (below path name) digest ((blob? digest).getD .empty) executable) ∨
     (∃ j, ∃ hj : j < l.length, r.missing[0]? = some l[j].2.1 ∧ blob? l[j].2.1 = none ∧
       ∀ k, ∀ hk : k < j, (blob? l[k].2.1).isSome) ∨
     (r.refused = some .tooLarge ∧ r.missing = #[]) := by
@@ -231,22 +253,11 @@ theorem files_cases (path : String) (l : List (String × Digest × Bool)) (f : F
       by_cases hf : fits (f.size.add (.file (below path name) digest data executable)) = true
       · rcases ih (f.add fits (.file (below path name) digest data executable)) (by simp [Found.add, hf, h]) hm with
           ⟨h1, h2, h3, h4⟩ | ⟨j, hj, h1, h2, h3⟩ | h1
-        · refine .inl ⟨h1, h2, ?_, fun i => ?_⟩
+        · refine .inl ⟨h1, h2, ?_, by rw [h4]; simp [Found.add, hb]⟩
           · intro a ha
             rcases List.mem_cons.mp ha with rfl | ha
             · simp [hb]
             · exact h3 a ha
-          · rw [h4]
-            simp only [Found.add, Array.mem_push, List.mem_cons, Prod.mk.injEq]
-            constructor
-            · rintro ((h | rfl) | ⟨n, d, e, b, h, h', rfl⟩)
-              · exact .inl h
-              · exact .inr ⟨_, _, _, _, .inl ⟨rfl, rfl, rfl⟩, hb, rfl⟩
-              · exact .inr ⟨_, _, _, _, .inr h, h', rfl⟩
-            · rintro (h | ⟨n, d, e, b, ⟨rfl, rfl, rfl⟩ | h, h', rfl⟩)
-              · exact .inl (.inl h)
-              · rw [hb] at h'; cases h'; exact .inl (.inr rfl)
-              · exact .inr ⟨_, _, _, _, h, h', rfl⟩
         · refine .inr (.inl ⟨j + 1, by simpa using hj, by simpa using h1, by simpa using h2, fun k hk => ?_⟩)
           cases k with
           | zero => simp [hb]
@@ -416,37 +427,23 @@ end
 section
 variable (blob? : Digest → Option ByteArray) (fits : Size → Bool)
 
-theorem files_append (path : String) (l : List (String × Digest × Bool)) (f : Found) :
-    ∃ own, (files blob? fits path l f).inputs.toList = f.inputs.toList ++ own ∧
-      ∀ i ∈ own, ∃ a ∈ l, i.path = below path a.1 := by
-  induction l generalizing f with
-  | nil => exact ⟨[], by simp [files_nil]⟩
-  | cons a l ih =>
-    obtain ⟨name, digest, executable⟩ := a
-    rw [files_cons]
-    split
-    · exact ⟨[], by simp⟩
-    · split
-      · obtain ⟨own, h, h'⟩ := ih (f.miss digest)
-        exact ⟨own, by simpa using h, fun i hi => (h' i hi).imp fun a h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩⟩
-      · rename_i data _
-        obtain ⟨own, h, h'⟩ := ih (f.add fits (.file (below path name) digest data executable))
-        refine ⟨.file (below path name) digest data executable :: own, by rw [h]; simp [Found.add], fun i hi => ?_⟩
-        rcases List.mem_cons.mp hi with rfl | hi
-        · exact ⟨_, List.mem_cons_self, rfl⟩
-        · exact (h' i hi).imp fun a h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩
-
-/-- Whether a path is that of something in a directory: names it has there, and no more. -/
-def Names (path : String) (directory : Messages.Directory) (p : String) : Prop :=
-  ∃ name, p = below path name ∧ ((∃ a ∈ directory.files, a.1 = name) ∨ (∃ a ∈ directory.symlinks, a.1 = name) ∨
-    ∃ a ∈ directory.directories, a.1 = name)
-
 /-- What is in a directory itself. -/
 def Direct (path : String) (directory : Messages.Directory) (i : Input) : Prop :=
   (∃ name digest executable data, (name, digest, executable) ∈ directory.files.toList ∧ blob? digest = some data ∧
     i = .file (below path name) digest data executable) ∨
   (∃ name target, (name, target) ∈ directory.symlinks ∧ i = .symlink (below path name) target) ∨
   ∃ name digest, (name, digest) ∈ directory.directories ∧ i = .directory (below path name)
+
+theorem mem_contents {path : String} {directory : Messages.Directory}
+    (h : ∀ file ∈ directory.files.toList, (blob? file.2.1).isSome) (i : Input) :
+    i ∈ contents blob? path directory ↔ Direct blob? path directory i := by
+  simp only [contents, List.mem_append, List.mem_map, Array.mem_toList_iff, Direct, Prod.exists, or_assoc]
+  refine or_congr ⟨?_, ?_⟩ (or_congr (by simp only [eq_comm (a := i)]) (by simp only [eq_comm (a := i)]))
+  · rintro ⟨n, d, e, hm, rfl⟩
+    obtain ⟨data, hd⟩ := Option.isSome_iff_exists.mp (h _ (Array.mem_toList_iff.mpr hm))
+    exact ⟨n, d, e, data, hm, hd, by simp only at hd; rw [hd]; rfl⟩
+  · rintro ⟨n, d, e, data, hm, hd, rfl⟩
+    exact ⟨n, d, e, hm, by rw [hd]; rfl⟩
 
 theorem isBelow_iff {path : String} {root : Digest} {data : ByteArray} {directory : Messages.Directory}
     (hb : blob? root = some data) (hx : Messages.decodeDirectory data = some directory) (i : Input) :
@@ -490,8 +487,8 @@ theorem walked_complete {left : Nat} {path : String} {digest : Digest} {stack : 
     ∃ data directory left' g, blob? digest = some data ∧ Messages.decodeDirectory data = some directory ∧
       g.refused = none ∧ g.missing = #[] ∧ left' + directory.directories.size = left ∧
       walked blob? fits left ((path, digest) :: stack) f = walked blob? fits left' (inside path directory ++ stack) g ∧
-      (∀ i, i ∈ g.inputs ↔ i ∈ f.inputs ∨ Direct blob? path directory i) ∧
-      ∃ own, g.inputs.toList = f.inputs.toList ++ own ∧ ∀ i ∈ own, Names path directory i.path := by
+      (∀ file ∈ directory.files.toList, (blob? file.2.1).isSome) ∧
+      g.inputs.toList = f.inputs.toList ++ contents blob? path directory := by
   rw [walked_cons] at h1 h2 ⊢
   cases hb : blob? digest with
   | none =>
@@ -530,23 +527,12 @@ theorem walked_complete {left : Nat} {path : String} {digest : Digest} {stack : 
                 (by simpa [others] using hx)
               simp [h2] at this
             have hi := others_inputs fits path directory _ h5
-            refine ⟨data, directory, left - directory.directories.size, _, rfl, hx, h5, by simpa [others] using h6,
-              by omega, rfl, fun i => ?_, ?_⟩
-            · rcases files_cases blob? fits path directory.files.toList f hr hm with
-                ⟨-, -, -, h7⟩ | ⟨j, hj, h7, -⟩ | ⟨h7, -⟩
-              · rw [← Array.mem_toList_iff, hi]
-                simp only [List.mem_append, Array.mem_toList_iff, h7, Direct, List.mem_map, Prod.exists, or_assoc]
-                simp only [eq_comm (a := i)]
-              · simp [h6] at h7
-              · simp [h7] at h3
-            · obtain ⟨own, ho, hown⟩ := files_append blob? fits path directory.files.toList f
-              refine ⟨_, by rw [hi, ho, List.append_assoc, List.append_assoc], fun i hi => ?_⟩
-              simp only [List.mem_append, List.mem_map] at hi
-              rcases hi with hi | ⟨a, ha, rfl⟩ | ⟨a, ha, rfl⟩
-              · obtain ⟨a, ha, h⟩ := hown i hi
-                exact ⟨a.1, h, .inl ⟨a, by simpa using ha, rfl⟩⟩
-              · exact ⟨a.1, rfl, .inr (.inl ⟨a, by simpa using ha, rfl⟩)⟩
-              · exact ⟨a.1, rfl, .inr (.inr ⟨a, by simpa using ha, rfl⟩)⟩
+            rcases files_cases blob? fits path directory.files.toList f hr hm with
+              ⟨-, -, h8, h7⟩ | ⟨j, hj, h7, -⟩ | ⟨h7, -⟩
+            · exact ⟨data, directory, left - directory.directories.size, _, rfl, hx, h5, by simpa [others] using h6,
+                by omega, rfl, h8, by rw [hi, h7]; simp [contents]⟩
+            · simp [h6] at h7
+            · simp [h7] at h3
 
 /-- If a walk ends with all inputs, it added all that is below the directories it was given. -/
 theorem walked_all {left : Nat} {stack : List (String × Digest)} {f : Found}
@@ -560,13 +546,32 @@ theorem walked_all {left : Nat} {stack : List (String × Digest)} {f : Found}
     | nil => simp [walked_nil]
     | cons a stack =>
       obtain ⟨path, digest⟩ := a
-      obtain ⟨data, directory, left', g, hb, hx, h3, h4, h5, h6, h7, -⟩ := walked_complete blob? fits hr hm h1 h2
+      obtain ⟨data, directory, left', g, hb, hx, h3, h4, h5, h6, h7, h8⟩ := walked_complete blob? fits hr hm h1 h2
       simp only [List.length_cons] at hk
       rw [h6] at h1 h2 ⊢
-      rw [ih _ (by simp [inside]; omega) h3 h4 h1 h2 rfl, h7]
+      rw [ih _ (by simp [inside]; omega) h3 h4 h1 h2 rfl, ← Array.mem_toList_iff, h8, List.mem_append,
+        mem_contents blob? h7, Array.mem_toList_iff]
       simp only [List.mem_append, List.mem_cons, or_and_right, exists_or, exists_eq_left]
       rw [isBelow_iff blob? hb hx]
       simp only [or_assoc]
+
+/-- And it added each as often as it is there, in the order of `IsListing`. -/
+theorem walked_listing {left : Nat} {stack : List (String × Digest)} {f : Found}
+    (hr : f.refused = none) (hm : f.missing = #[]) (h1 : (walked blob? fits left stack f).refused = none)
+    (h2 : (walked blob? fits left stack f).missing = #[]) :
+    ∃ l, (walked blob? fits left stack f).inputs.toList = f.inputs.toList ++ l ∧ IsListing blob? stack l := by
+  generalize hk : left + stack.length = k
+  induction k using Nat.strongRecOn generalizing left stack f with
+  | _ k ih =>
+    cases stack with
+    | nil => exact ⟨[], by simp [walked_nil], .done⟩
+    | cons a stack =>
+      obtain ⟨path, digest⟩ := a
+      obtain ⟨data, directory, left', g, hb, hx, h3, h4, h5, h6, h7, h8⟩ := walked_complete blob? fits hr hm h1 h2
+      simp only [List.length_cons] at hk
+      rw [h6] at h1 h2 ⊢
+      obtain ⟨l, h9, h10⟩ := ih _ (by simp [inside]; omega) h3 h4 h1 h2 rfl
+      exact ⟨_, by rw [h9, h8, List.append_assoc], .next (by simp [directory?, hb, hx]) (by simpa using h7) h10⟩
 
 /-! ### Each comes after its directory -/
 
@@ -620,11 +625,12 @@ theorem decoded_names {data : ByteArray} {directory : Messages.Directory}
     cases h; exact nameOf_isName hn
   · cases h; exact nameOf_isName hn
 
-theorem Names.isName {path p : String} {directory : Messages.Directory} {data : ByteArray}
-    (hx : Messages.decodeDirectory data = some directory) (h : Names path directory p) :
-    ∃ name, Messages.isName name = true ∧ p = below path name := by
+theorem contents_names {path : String} {directory : Messages.Directory} {data : ByteArray}
+    (hx : Messages.decodeDirectory data = some directory) {i : Input} (h : i ∈ contents blob? path directory) :
+    ∃ name, Messages.isName name = true ∧ i.path = below path name := by
   obtain ⟨h1, h2, h3⟩ := decoded_names hx
-  obtain ⟨name, rfl, ⟨a, ha, rfl⟩ | ⟨a, ha, rfl⟩ | ⟨a, ha, rfl⟩⟩ := h
+  simp only [contents, List.mem_append, List.mem_map, Array.mem_toList_iff] at h
+  rcases h with (⟨a, ha, rfl⟩ | ⟨a, ha, rfl⟩) | ⟨a, ha, rfl⟩
   · exact ⟨_, h1 a ha, rfl⟩
   · exact ⟨_, h3 a ha, rfl⟩
   · exact ⟨_, h2 a ha, rfl⟩
@@ -654,16 +660,18 @@ theorem walked_inOrder {left : Nat} {stack : List (String × Digest)} {f : Found
     | nil => rwa [walked_nil]
     | cons a stack =>
       obtain ⟨path, digest⟩ := a
-      obtain ⟨data, directory, left', g, hb, hx, h3, h4, h5, h6, h7, own, h8, h9⟩ :=
+      obtain ⟨data, directory, left', g, hb, hx, h3, h4, h5, h6, h7, h8⟩ :=
         walked_complete blob? fits hr hm h1 h2
       simp only [List.length_cons] at hk
       rw [h6] at h1 h2 ⊢
       refine ih _ (by simp [inside]; omega) h3 h4 h1 h2 ?_ (fun a ha => ?_) rfl
       · rw [h8]
-        exact ho.append path (hs _ List.mem_cons_self) fun i hi => (h9 i hi).isName hx
+        exact ho.append path (hs _ List.mem_cons_self) fun i hi => contents_names blob? hx hi
       · rcases List.mem_append.mp ha with ha | ha
         · obtain ⟨⟨n, d⟩, hn, rfl⟩ := List.mem_map.mp ha
-          exact .inr (Array.mem_toList_iff.mpr ((h7 _).mpr (.inr (.inr (.inr ⟨n, d, by simpa using hn, rfl⟩)))))
+          refine .inr ?_
+          rw [h8]
+          exact List.mem_append_right _ (List.mem_append_right _ (List.mem_map.mpr ⟨(n, d), hn, rfl⟩))
         · exact (hs a (List.mem_cons_of_mem _ ha)).imp id fun h => by rw [h8]; exact List.mem_append_left _ h
 
 /-! ### Limits -/
@@ -691,16 +699,24 @@ theorem addAll_same (g : α → Input) (l : List α) (f : Found) (h : f.refused 
       exact ih _ (by simp [Found.add, h])
     · refine .inr ⟨?_, f.size.add (g a), ?_, by simpa using hf⟩
       · cases l <;> simp [Found.addAll, Found.add, hf]
-      · exact addAll_keeps _ (P := fun x => f.size.add (g a) ≤ x.size) (fun _ i h => Size.le_add h i) g l (Size.le_refl _)
+      · exact addAll_keeps _ (P := fun x => f.size.add (g a) ≤ x.size) (fun _ i _ h => Size.le_add h i) g l (Size.le_refl _)
 
 theorem unlimited_addAll (g : α → Input) (l : List α) (f : Found) :
     (f.addAll (fun _ => true) g l).refused = f.refused :=
-  addAll_keeps _ (P := fun x => x.refused = f.refused) (fun _ _ h => by simpa [Found.add] using h) g l rfl
+  addAll_keeps _ (P := fun x => x.refused = f.refused) (fun _ _ _ h => by simpa [Found.add] using h) g l rfl
 
 theorem unlimited_files (path : String) (l : List (String × Digest × Bool)) (f : Found) :
     (files blob? (fun _ => true) path l f).refused = f.refused :=
-  files_keeps blob? _ (P := fun x => x.refused = f.refused) (fun _ _ h => by simpa [Found.add] using h)
-    (fun _ _ _ h => by simpa using h) path l rfl
+  files_keeps blob? _ (P := fun x => x.refused = f.refused) (fun _ _ _ h => by simpa [Found.add] using h)
+    (fun _ _ _ _ h => by simpa [Found.missFile] using h) path l rfl
+
+theorem Size.le_file {s t : Size} (h : s ≤ t) : s ≤ { t with files := t.files + 1 } :=
+  ⟨Nat.le_succ_of_le h.1, h.2.1, h.2.2⟩
+
+theorem files_grows (path : String) (l : List (String × Digest × Bool)) {f : Found} {s : Size} (h : s ≤ f.size) :
+    s ≤ (files blob? fits path l f).size :=
+  files_keeps blob? fits (P := fun x => s ≤ x.size) (fun _ i _ h => Size.le_add h i)
+    (fun _ _ _ _ h => Size.le_file h) path l h
 
 theorem files_same (path : String) (l : List (String × Digest × Bool)) (f : Found) (h : f.refused = none) :
     Same fits (files blob? fits path l f) (files blob? (fun _ => true) path l f) := by
@@ -710,7 +726,17 @@ theorem files_same (path : String) (l : List (String × Digest × Bool)) (f : Fo
     obtain ⟨name, digest, executable⟩ := a
     rw [files_cons, files_cons, ite_eq_right (by simp [h]), ite_eq_right (by simp [h])]
     cases blob? digest with
-    | none => exact ih _ (by simpa using h)
+    | none =>
+      simp only
+      by_cases hf : fits { f.size with files := f.size.files + 1 } = true
+      · have : f.missFile fits digest = f.missFile (fun _ => true) digest := by simp [Found.missFile, hf]
+        rw [this]
+        exact ih _ (by simp [Found.missFile, h])
+      · refine .inr ⟨?_, { f.size with files := f.size.files + 1 }, ?_, by simpa using hf⟩
+        · cases l with
+          | nil => simp [files_nil, Found.missFile, hf]
+          | cons => rw [files_cons]; simp [Found.missFile, hf]
+        · exact files_grows _ _ path l (Size.le_refl _)
     | some data =>
       simp only
       generalize Input.file (below path name) digest data executable = i
@@ -722,8 +748,7 @@ theorem files_same (path : String) (l : List (String × Digest × Bool)) (f : Fo
         · cases l with
           | nil => simp [files_nil, Found.add, hf]
           | cons => rw [files_cons]; simp [Found.add, hf]
-        · exact files_keeps _ _ (P := fun x => f.size.add i ≤ x.size) (fun _ i h => Size.le_add h i)
-            (fun _ _ _ h => by simpa using h) path l (Size.le_refl _)
+        · exact files_grows _ _ path l (Size.le_refl _)
 
 theorem others_same (path : String) (directory : Messages.Directory) (f : Found) (h : f.refused = none) :
     Same fits (others fits path directory f) (others (fun _ => true) path directory f) := by
@@ -735,12 +760,12 @@ theorem others_same (path : String) (directory : Messages.Directory) (f : Found)
   · refine .inr ⟨?_, s, ?_, h3⟩
     · generalize Found.addAll fits _ _ f = g at h1
       cases directory.directories.toList <;> simp [Found.addAll, h1]
-    · exact addAll_keeps _ (P := fun x => s ≤ x.size) (fun _ i h => Size.le_add h i) _ _ h2
+    · exact addAll_keeps _ (P := fun x => s ≤ x.size) (fun _ i _ h => Size.le_add h i) _ _ h2
 
 theorem walked_grows {left : Nat} {stack : List (String × Digest)} {f : Found} {s : Size} (h : s ≤ f.size) :
     s ≤ (walked blob? fits left stack f).size :=
-  walked_keeps blob? fits (P := fun x => s ≤ x.size) (fun _ i h => Size.le_add h i) (fun _ _ _ h => by simpa using h)
-    (fun _ _ _ h => h) h
+  walked_keeps blob? fits (P := fun x => s ≤ x.size) (fun _ i _ h => Size.le_add h i)
+    (fun _ _ _ _ h => Size.le_file h) (fun _ _ _ h => by simpa using h) (fun _ _ _ h => h) h
 
 theorem walked_same {left : Nat} {stack : List (String × Digest)} {f : Found} (h : f.refused = none) :
     Same fits (walked blob? fits left stack f) (walked blob? (fun _ => true) left stack f) := by
@@ -783,19 +808,8 @@ theorem walked_same {left : Nat} {stack : List (String × Digest)} {f : Found} (
             refine .inr ⟨h1, s, ?_, h3⟩
             split
             · exact h2
-            · exact walked_grows _ _ (addAll_keeps _ (P := fun x => s ≤ x.size) (fun _ i h => Size.le_add h i) _ _
-                (addAll_keeps _ (P := fun x => s ≤ x.size) (fun _ i h => Size.le_add h i) _ _ h2))
-
-theorem walked_size {left : Nat} {stack : List (String × Digest)} {f : Found}
-    (h : f.size = f.inputs.foldl Size.add {}) :
-    (walked blob? fits left stack f).size = (walked blob? fits left stack f).inputs.foldl Size.add {} :=
-  walked_keeps blob? fits (P := fun f => f.size = f.inputs.foldl Size.add {})
-    (fun f i h => by simp [Found.add, h]) (fun _ _ _ h => by simpa using h) (fun _ _ _ h => h) h
-
-theorem walked_missing {left : Nat} {stack : List (String × Digest)} {f : Found}
-    (h : ∀ d ∈ f.missing, blob? d = none) : ∀ d ∈ (walked blob? fits left stack f).missing, blob? d = none :=
-  walked_keeps blob? fits (P := fun f => ∀ d ∈ f.missing, blob? d = none) (fun _ _ h => h)
-    (fun f d hd h x hx => (f.miss_mem d hx).elim (h x) fun h => h ▸ hd) (fun _ _ _ h => h) h
+            · exact walked_grows _ _ (addAll_keeps _ (P := fun x => s ≤ x.size) (fun _ i _ h => Size.le_add h i) _ _
+                (addAll_keeps _ (P := fun x => s ≤ x.size) (fun _ i _ h => Size.le_add h i) _ _ h2))
 
 end
 
@@ -851,24 +865,313 @@ theorem inputs_too_large (h : (inputs (m := Id) blob? Size.fits root).refused = 
   rcases walked_same blob? Size.fits (left := 99999) (stack := [("", root)]) (f := {}) rfl with h1 | ⟨-, s, h2, h3⟩
   · have : (walked blob? (fun _ => true) 99999 [("", root)] {}).refused = some .tooLarge := h1 ▸ h
     exact absurd this (walked_keeps blob? _ (P := fun f => f.refused ≠ some .tooLarge)
-      (fun _ _ h => by simpa [Found.add] using h) (fun _ _ _ h => by simpa using h)
-      (fun _ why h _ => by simpa [Found.refuse] using h) (by simp))
+      (fun _ _ _ h => by simpa [Found.add] using h) (fun _ _ _ _ h => by simpa [Found.missFile] using h)
+      (fun _ _ _ h => by simpa using h) (fun _ why h _ => by simpa [Found.refuse] using h) (by simp))
   · exact not_fits_of_le h2 h3
 
 theorem inputs_all (h1 : (inputs (m := Id) blob? fits root).refused = none)
     (h2 : (inputs (m := Id) blob? fits root).missing = #[]) :
+    IsListing blob? [("", root)] (inputs (m := Id) blob? fits root).inputs.toList ∧
     (∀ i, i ∈ (inputs (m := Id) blob? fits root).inputs ↔ IsBelow blob? "" root i) ∧
       InOrder (inputs (m := Id) blob? fits root).inputs.toList := by
-  refine ⟨fun i => (walked_all blob? fits (left := 99999) (stack := [("", root)]) (f := {}) rfl rfl h1 h2 i).trans (by simp),
+  refine ⟨?_, fun i => (walked_all blob? fits (left := 99999) (stack := [("", root)]) (f := {}) rfl rfl h1 h2 i).trans (by simp),
     walked_inOrder blob? fits (left := 99999) (stack := [("", root)]) (f := {}) rfl rfl h1 h2 (fun n h => ?_) (by simp)⟩
-  simp at h
+  · obtain ⟨l, h3, h4⟩ := walked_listing blob? fits (left := 99999) (stack := [("", root)]) (f := {}) rfl rfl h1 h2
+    have : (inputs (m := Id) blob? fits root).inputs.toList = l := h3
+    exact this ▸ h4
+  · simp at h
 
-theorem inputs_size : (inputs (m := Id) blob? fits root).size =
-    (inputs (m := Id) blob? fits root).inputs.foldl Size.add {} :=
-  walked_size blob? fits (left := 99999) rfl
+/-! ### How much there may be -/
 
-theorem inputs_missing : ∀ d ∈ (inputs (m := Id) blob? fits root).missing, blob? d = none :=
-  walked_missing blob? fits (left := 99999) (f := {}) (by simp)
+theorem sizeOf_push (a : Array Input) (i : Input) : sizeOf (a.push i).toList = (sizeOf a.toList).add i := by
+  simp [sizeOf]
+
+theorem Size.add_le {s t : Size} (h : s ≤ t) (i : Input) : s.add i ≤ t.add i := by
+  obtain ⟨h1, h2, h3⟩ := h
+  cases i <;> exact ⟨by simp [Size.add]; omega, by simp [Size.add]; omega, by simp [Size.add]; omega⟩
+
+theorem fits_of_le {s t : Size} (h : s ≤ t) (ht : t.fits = true) : s.fits = true := by
+  cases hs : s.fits with
+  | true => rfl
+  | false => rw [not_fits_of_le h hs] at ht; cases ht
+
+/-- What a walk has at any time: it stopped as soon as something was too large. -/
+structure Limits (f : Found) : Prop where
+  counted : sizeOf f.inputs.toList ≤ f.size
+  exact : f.missing = #[] → sizeOf f.inputs.toList = f.size
+  fits : f.refused = none → f.size.fits = true
+  last : (sizeOf f.inputs.pop.toList).fits = true
+
+theorem inputs_limits : Limits (inputs (m := Id) blob? Size.fits root) := by
+  refine walked_keeps blob? Size.fits (P := Limits) (fun f i hr h => ?_) (fun f d _ hr h => ?_) (fun f d _ h => ?_)
+    (fun f why _ h => ⟨h.counted, h.exact, fun hn => by simp [Found.refuse] at hn, h.last⟩) (left := 99999) (stack := [("", root)]) (f := {})
+    ⟨Size.le_refl _, fun _ => rfl, fun _ => by decide, by decide⟩
+  · have hf := h.fits hr
+    refine ⟨?_, fun hm => ?_, fun hn => ?_, ?_⟩
+    · simp only [Found.add, sizeOf_push]; exact Size.add_le h.counted i
+    · simp only [Found.add, sizeOf_push]; rw [h.exact hm]
+    · refine Classical.byContradiction fun hc => ?_
+      simp only [Found.add] at hc hn
+      simp [hc] at hn
+    · simp only [Found.add, Array.pop_push]; exact fits_of_le h.counted hf
+  · refine ⟨by rw [Found.missFile_inputs]; exact Size.le_file h.counted, fun hm => absurd hm (f.miss_some d), fun hn => ?_, by simpa using h.last⟩
+    refine Classical.byContradiction fun hc => ?_
+    simp only [Found.missFile] at hc hn
+    simp [hc] at hn
+  · exact ⟨by simpa using h.counted, fun hm => absurd hm (f.miss_some d), by simpa using h.fits, by simpa using h.last⟩
+
+end
+
+/-! ### All that is missing is named -/
+
+/-- What `Found.named` is for. -/
+structure Named (f : Found) : Prop where
+  same : ∀ d, f.named.contains d = true ↔ d ∈ f.missing
+  once : f.missing.toList.Nodup
+  few : f.missing.size ≤ maxMissing
+
+theorem Named.start : Named {} := ⟨by simp, by simp, by simp [maxMissing]⟩
+
+theorem Named.miss {f : Found} (h : Named f) (d : Digest) : Named (f.miss d) := by
+  unfold Found.miss
+  split
+  · exact h
+  · rename_i hc
+    simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, not_or, not_and] at hc
+    have hd : d ∉ f.missing := fun hm => hc.2 (Array.size_pos_of_mem hm) ((h.same d).mpr hm)
+    refine ⟨fun x => ?_, ?_, ?_⟩
+    · simp only [Std.HashSet.contains_insert, Array.mem_push, Bool.or_eq_true, beq_iff_eq, h.same]
+      exact ⟨fun h => h.elim (fun h => .inr h.symm) .inl, fun h => h.elim .inr fun h => .inl h.symm⟩
+    · simp only [Array.toList_push]
+      exact List.nodup_append.mpr ⟨h.once, by simp, fun a ha b hb => by
+        simp only [List.mem_singleton] at hb
+        rintro rfl
+        exact hd (hb ▸ Array.mem_toList_iff.mp ha)⟩
+    · simp only [Array.size_push]; omega
+
+theorem Named.miss_has {f : Found} (h : Named f) (d : Digest) (hs : (f.miss d).missing.size < maxMissing) :
+    d ∈ (f.miss d).missing := by
+  unfold Found.miss at hs ⊢
+  split
+  · rename_i hc
+    rw [ite_eq_left hc] at hs
+    simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true] at hc
+    exact (h.same d).mp (hc.resolve_left (by omega)).2
+  · simp
+
+theorem miss_keeps (f : Found) (d : Digest) : f.missing.size ≤ (f.miss d).missing.size ∧
+    ∀ x ∈ f.missing, x ∈ (f.miss d).missing := by
+  unfold Found.miss
+  split
+  · exact ⟨Nat.le_refl _, fun _ h => h⟩
+  · exact ⟨by simp, fun x hx => by simp [hx]⟩
+
+/-- What a walk does not take back. -/
+def Kept (f g : Found) : Prop := f.missing.size ≤ g.missing.size ∧ ∀ x ∈ f.missing, x ∈ g.missing
+
+theorem Kept.miss {f g : Found} (h : Kept f g) (d : Digest) : Kept f (g.miss d) :=
+  ⟨Nat.le_trans h.1 (miss_keeps g d).1, fun x hx => (miss_keeps g d).2 x (h.2 x hx)⟩
+
+section
+variable (blob? : Digest → Option ByteArray) (fits : Size → Bool)
+
+theorem files_kept (path : String) (l : List (String × Digest × Bool)) (f : Found) :
+    Kept f (files blob? fits path l f) :=
+  files_keeps blob? fits (P := Kept f) (fun _ _ _ h => h) (fun _ d _ _ h => h.miss d) path l
+    ⟨Nat.le_refl _, fun _ h => h⟩
+
+theorem walked_kept (left : Nat) (stack : List (String × Digest)) (f : Found) :
+    Kept f (walked blob? fits left stack f) :=
+  walked_keeps blob? fits (P := Kept f) (fun _ _ _ h => h) (fun _ d _ _ h => h.miss d) (fun _ d _ h => h.miss d)
+    (fun _ _ _ h => h) ⟨Nat.le_refl _, fun _ h => h⟩
+
+theorem files_named (path : String) (l : List (String × Digest × Bool)) {f : Found} (h : Named f) :
+    Named (files blob? fits path l f) :=
+  files_keeps blob? fits (P := Named) (fun _ _ _ h => ⟨h.same, h.once, h.few⟩)
+    (fun _ d _ _ h => ⟨(h.miss d).same, (h.miss d).once, (h.miss d).few⟩) path l h
+
+theorem walked_named {left : Nat} {stack : List (String × Digest)} {f : Found} (h : Named f) :
+    Named (walked blob? fits left stack f) :=
+  walked_keeps blob? fits (P := Named) (fun _ _ _ h => ⟨h.same, h.once, h.few⟩)
+    (fun _ d _ _ h => ⟨(h.miss d).same, (h.miss d).once, (h.miss d).few⟩) (fun _ d _ h => h.miss d)
+    (fun _ _ _ h => ⟨h.same, h.once, h.few⟩) h
+
+theorem files_needed (path : String) (l : List (String × Digest × Bool)) (f : Found) :
+    ∀ x ∈ (files blob? fits path l f).missing, x ∈ f.missing ∨ ∃ a ∈ l, a.2.1 = x := by
+  induction l generalizing f with
+  | nil => exact fun x hx => .inl hx
+  | cons a l ih =>
+    obtain ⟨name, digest, executable⟩ := a
+    intro x hx
+    rw [files_cons] at hx
+    split at hx
+    · exact .inl hx
+    · split at hx
+      · rcases ih _ x hx with h | ⟨a, ha, h⟩
+        · rcases f.miss_mem digest h with h | rfl
+          · exact .inl h
+          · exact .inr ⟨_, List.mem_cons_self, rfl⟩
+        · exact .inr ⟨a, List.mem_cons_of_mem _ ha, h⟩
+      · rcases ih _ x hx with h | ⟨a, ha, h⟩
+        · exact .inl h
+        · exact .inr ⟨a, List.mem_cons_of_mem _ ha, h⟩
+
+theorem files_all_named (path : String) (l : List (String × Digest × Bool)) {f : Found} (h : Named f)
+    (hr : (files blob? fits path l f).refused = none) (hs : (files blob? fits path l f).missing.size < maxMissing) :
+    ∀ a ∈ l, blob? a.2.1 = none → a.2.1 ∈ (files blob? fits path l f).missing := by
+  induction l generalizing f with
+  | nil => simp
+  | cons a l ih =>
+    obtain ⟨name, digest, executable⟩ := a
+    rw [files_cons] at hr hs ⊢
+    split at hr
+    · rename_i hc; simp [hr] at hc
+    · rename_i hc
+      rw [ite_eq_right hc] at hs ⊢
+      intro a ha hb
+      cases hd : blob? digest with
+      | none =>
+        rw [hd] at hr hs
+        have hm := h.miss digest
+        have hn : Named (f.missFile fits digest) := ⟨hm.same, hm.once, hm.few⟩
+        rcases List.mem_cons.mp ha with rfl | ha
+        · have hk := files_kept blob? fits path l (f.missFile fits digest)
+          exact hk.2 _ (h.miss_has digest (Nat.lt_of_le_of_lt hk.1 hs))
+        · exact ih hn hr hs a ha hb
+      | some data =>
+        rw [hd] at hr hs
+        rcases List.mem_cons.mp ha with rfl | ha
+        · simp [hd] at hb
+        · exact ih (f := f.add fits _) ⟨h.same, h.once, h.few⟩ hr hs a ha hb
+
+theorem walked_needed (root : Digest) {left : Nat} {stack : List (String × Digest)} {f : Found}
+    (hf : ∀ x ∈ f.missing, Needs blob? root x) (hs : ∀ a ∈ stack, IsReached blob? root a.2) :
+    ∀ x ∈ (walked blob? fits left stack f).missing, Needs blob? root x := by
+  generalize hk : left + stack.length = k
+  induction k using Nat.strongRecOn generalizing left stack f with
+  | _ k ih =>
+    cases stack with
+    | nil => rwa [walked_nil]
+    | cons a stack =>
+      obtain ⟨path, digest⟩ := a
+      have hd : IsReached blob? root digest := hs _ List.mem_cons_self
+      have hs' : ∀ a ∈ stack, IsReached blob? root a.2 := fun a ha => hs a (List.mem_cons_of_mem _ ha)
+      rw [walked_cons]
+      simp only [List.length_cons] at hk
+      split
+      · exact ih _ (by omega) (fun x hx => (f.miss_mem digest hx).elim (hf x) fun h => h ▸ .inl hd) hs' rfl
+      · rename_i data hb
+        split
+        · exact hf
+        · rename_i directory hx
+          have hx : directory? blob? digest = some directory := by simp [directory?, hb, hx]
+          have h1 : ∀ x ∈ (files blob? fits path directory.files.toList f).missing, Needs blob? root x := fun x hm =>
+            (files_needed blob? fits path _ f x hm).elim (hf x) fun ⟨a, ha, h⟩ =>
+              .inr ⟨digest, directory, hd, hx, a, by simpa using ha, h⟩
+          simp only
+          split
+          · exact h1
+          · split
+            · exact h1
+            · split
+              · simpa [others] using h1
+              · refine ih _ (by simp [inside]; omega) (by simpa [others] using h1) (fun a ha => ?_) rfl
+                rcases List.mem_append.mp ha with ha | ha
+                · obtain ⟨⟨n, d⟩, hn, rfl⟩ := List.mem_map.mp ha
+                  exact .deeper hd hx (by simpa using hn)
+                · exact hs' a ha
+
+/-- What a directory needs: itself, its files, and what those in it need. -/
+theorem needs_cases {root x : Digest} (h : Needs blob? root x) : x = root ∨
+    ∃ directory, directory? blob? root = some directory ∧
+      ((∃ a ∈ directory.files, a.2.1 = x) ∨ ∃ a ∈ directory.directories, Needs blob? a.2 x) := by
+  have reached {d : Digest} (h : IsReached blob? root d) : d = root ∨
+      ∃ directory, directory? blob? root = some directory ∧ ∃ a ∈ directory.directories, IsReached blob? a.2 d := by
+    induction h with
+    | root => exact .inl rfl
+    | @deeper parent directory name digest _ h2 h3 ih =>
+      rcases ih with rfl | ⟨top, h4, a, ha, h5⟩
+      · exact .inr ⟨directory, h2, _, h3, .root⟩
+      · exact .inr ⟨top, h4, a, ha, .deeper h5 h2 h3⟩
+  rcases h with h | ⟨parent, directory, h, hd, hf⟩
+  · exact (reached h).imp id fun ⟨directory, h1, a, ha, h2⟩ => ⟨directory, h1, .inr ⟨a, ha, .inl h2⟩⟩
+  · rcases reached h with rfl | ⟨top, h1, a, ha, h2⟩
+    · exact .inr ⟨directory, hd, .inl hf⟩
+    · exact .inr ⟨top, h1, .inr ⟨a, ha, .inr ⟨parent, directory, h2, hd, hf⟩⟩⟩
+
+theorem walked_all_named {left : Nat} {stack : List (String × Digest)} {f : Found} (h : Named f)
+    (hr : (walked blob? fits left stack f).refused = none)
+    (hs : (walked blob? fits left stack f).missing.size < maxMissing) :
+    ∀ a ∈ stack, ∀ x, Needs blob? a.2 x → blob? x = none → x ∈ (walked blob? fits left stack f).missing := by
+  generalize hk : left + stack.length = k
+  induction k using Nat.strongRecOn generalizing left stack f with
+  | _ k ih =>
+    cases stack with
+    | nil => simp
+    | cons a stack =>
+      obtain ⟨path, digest⟩ := a
+      simp only [List.length_cons] at hk
+      rw [walked_cons] at hr hs ⊢
+      intro a ha x hn hx
+      cases hb : blob? digest with
+      | none =>
+        rw [hb] at hr hs
+        have hkept := walked_kept blob? fits left stack (f.miss digest)
+        rcases List.mem_cons.mp ha with rfl | ha
+        · rcases needs_cases blob? hn with rfl | ⟨directory, hd, -⟩
+          · exact hkept.2 _ (h.miss_has _ (Nat.lt_of_le_of_lt hkept.1 hs))
+          · simp [directory?, hb] at hd
+        · exact ih _ (by omega) (h.miss digest) hr hs rfl a ha x hn hx
+      | some data =>
+        rw [hb] at hr hs
+        cases hd : Messages.decodeDirectory data with
+        | none => simp [hd, Found.refuse] at hr
+        | some directory =>
+          simp only [hd] at hr hs ⊢
+          split at hr
+          · rename_i hc; simp [hr] at hc
+          · rename_i h1
+            rw [ite_eq_right h1] at hs ⊢
+            split at hr
+            · simp [Found.refuse] at hr
+            · rename_i h2
+              rw [ite_eq_right h2] at hs ⊢
+              split at hr
+              · rename_i hc; simp [hr] at hc
+              · rename_i h3
+                rw [ite_eq_right h3] at hs ⊢
+                have hg := files_named blob? fits path directory.files.toList h
+                have ho : Named (others fits path directory (files blob? fits path directory.files.toList f)) :=
+                  others_keeps fits (P := Named) (fun _ _ _ h => ⟨h.same, h.once, h.few⟩) path directory hg
+                have next := ih _ (by simp [inside]; omega) ho hr hs rfl
+                rcases List.mem_cons.mp ha with rfl | ha
+                · rcases needs_cases blob? hn with rfl | ⟨d', hd', hn⟩
+                  · simp [hb] at hx
+                  · have : directory? blob? digest = some directory := by simp [directory?, hb, hd]
+                    rw [this] at hd'; cases hd'
+                    rcases hn with ⟨a, ha, rfl⟩ | ⟨a, ha, hn⟩
+                    · have hkept := walked_kept blob? fits (left - directory.directories.size) (inside path directory ++ stack)
+                        (others fits path directory (files blob? fits path directory.files.toList f))
+                      have hsize := Nat.lt_of_le_of_lt hkept.1 hs
+                      refine hkept.2 _ ?_
+                      simp only [others, Found.addAll_missing] at hsize ⊢
+                      exact files_all_named blob? fits path _ h (by simpa using h1) hsize a (by simpa using ha) hx
+                    · exact next (below path a.1, a.2) (List.mem_append_left _ (List.mem_map.mpr ⟨a, by simpa using ha, rfl⟩))
+                        x hn hx
+                · exact next a (List.mem_append_right _ ha) x hn hx
+
+theorem inputs_missing (root : Digest) :
+    let r := inputs (m := Id) blob? fits root
+    (∀ d ∈ r.missing, Needs blob? root d ∧ blob? d = none) ∧ r.missing.toList.Nodup ∧ r.missing.size ≤ maxMissing ∧
+      (r.refused = none → r.missing.size < maxMissing → ∀ d, Needs blob? root d → blob? d = none → d ∈ r.missing) := by
+  have h1 := walked_named blob? fits (left := 99999) (stack := [("", root)]) Named.start
+  refine ⟨fun d hd => ⟨walked_needed blob? fits root (left := 99999) (stack := [("", root)]) (f := {}) (by simp)
+      (by simpa using .root) d hd, ?_⟩, h1.once, h1.few, fun hr hs => walked_all_named blob? fits (left := 99999)
+        (stack := [("", root)]) Named.start hr hs ("", root) (by simp)⟩
+  exact walked_keeps blob? fits (P := fun f => ∀ d ∈ f.missing, blob? d = none) (fun _ _ _ h => h)
+    (fun f d hd _ h x hx => (f.miss_mem d hx).elim (h x) fun h => h ▸ hd)
+    (fun f d hd h x hx => (f.miss_mem d hx).elim (h x) fun h => h ▸ hd) (fun _ _ _ h => h)
+    (left := 99999) (stack := [("", root)]) (f := {}) (by simp) d hd
 
 end
 

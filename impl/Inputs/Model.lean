@@ -52,13 +52,48 @@ inductive IsBelow (blob? : Digest → Option ByteArray) : String → Digest → 
     directory? blob? root = some directory → (name, digest) ∈ directory.directories →
     IsBelow blob? (below path name) digest input → IsBelow blob? path root input
 
+/-- What is in a directory itself, as inputs. A file that is missing would be here without data. -/
+def contents (blob? : Digest → Option ByteArray) (path : String) (directory : Messages.Directory) :
+    List Input :=
+  (directory.files.toList.map fun (name, digest, executable) =>
+      .file (below path name) digest ((blob? digest).getD .empty) executable) ++
+    (directory.symlinks.toList.map fun (name, target) => .symlink (below path name) target) ++
+    directory.directories.toList.map fun (name, _) => .directory (below path name)
+
+/-- `IsListing blob? directories inputs`: that `inputs` lists all that is below some directories, each
+given with its path, and as often as it is referred to: what is in the first one, then what is below
+those in it, and then what is below the others. -/
+inductive IsListing (blob? : Digest → Option ByteArray) :
+    List (String × Digest) → List Input → Prop where
+  | done : IsListing blob? [] []
+  | next {path digest others directory inputs} :
+    directory? blob? digest = some directory →
+    (∀ file ∈ directory.files, (blob? file.2.1).isSome) →
+    IsListing blob? ((directory.directories.toList.map fun (name, digest) =>
+      (below path name, digest)) ++ others) inputs →
+    IsListing blob? ((path, digest) :: others) (contents blob? path directory ++ inputs)
+
 /-- Each input has a proper name, and comes after the directory that it is in, or is in the input
-root. So all of them are below that, and can be made one after the other. -/
+root. So no path leads out of that, and all can be made one after the other, unless two of them have
+the same path. -/
 def InOrder (inputs : List Input) : Prop :=
   ∀ n, ∀ h : n < inputs.length, ∃ directory name, Messages.isName name = true ∧
     inputs[n].path = below directory name ∧
     (directory = "" ∨ .directory directory ∈ inputs.take n)
 
-instance : LE Size := ⟨fun a b => a.files ≤ b.files ∧ a.bytes ≤ b.bytes ∧ a.names ≤ b.names⟩
+/-- `IsReached blob? root directory`: that a walk from the directory `root` comes to `directory`. -/
+inductive IsReached (blob? : Digest → Option ByteArray) (root : Digest) : Digest → Prop where
+  | root : IsReached blob? root root
+  | deeper {parent directory name digest} :
+    IsReached blob? root parent → directory? blob? parent = some directory →
+    (name, digest) ∈ directory.directories → IsReached blob? root digest
+
+/-- Whether an action with this input root needs a blob: for a directory, or for a file in one. -/
+def Needs (blob? : Digest → Option ByteArray) (root digest : Digest) : Prop :=
+  IsReached blob? root digest ∨ ∃ parent directory, IsReached blob? root parent ∧
+    directory? blob? parent = some directory ∧ ∃ file ∈ directory.files, file.2.1 = digest
+
+/-- How large some inputs are. -/
+def sizeOf (inputs : List Input) : Size := inputs.foldl Size.add {}
 
 end Execution

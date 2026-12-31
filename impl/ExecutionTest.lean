@@ -131,6 +131,14 @@ def test : IO Unit := do
   let some root := decodeDirectory (repeated tree 1)[0]! | throw (.userError "a malformed root")
   check (root.directories.map (·.1) == #["other", "same"] && root.symlinks == #[("l", "nowhere")]) "the root is wrong"
 
+  -- One that cannot be looked at is not the same as none, and errors say where.
+  let hidden ← run { arguments := sh "mkdir -p p; echo a > p/a; chmod 0 p", outputs := ["p/a"] }
+  check (hidden.status == RPC_INTERNAL) s!"an output that cannot be seen is left out"
+  let none ← run { arguments := sh "echo a > f", outputs := ["f/a", "g/a"] }
+  check (none.status == RPC_OK) s!"nothing below a file is an error: {none.message}"
+  let pipe ← run { arguments := sh "mkdir -p d/s; mkfifo d/s/p", outputs := ["d"] }
+  check (pipe.status == RPC_INVALID_ARGUMENT && pipe.message == "the output 'd/s/p' is no file, directory or link") s!"stored a pipe: {pipe.message}"
+
   -- Failures are answered as they are, and not kept.
   for _ in [0:2] do
     let failed ← run { arguments := sh "echo why >&2; exit 3" }
@@ -151,6 +159,15 @@ def test : IO Unit := do
   -- The first one missing comes first.
   let ordered ← run { arguments := sh "true", root := { empty with files := (Array.range 50).map fun n => (s!"f{100 + n}", absent n, false) } }
   check (ordered.missing == (Array.range 50).map absent) "missing inputs are not named in order"
+  -- Those that are missing count, too: else looking for them could take minutes.
+  let lost ← store (encodeDirectory { empty with files := (Array.range 100).map fun n => (s!"{n}", absent n, false) })
+  let often ← store (encodeDirectory { empty with directories := (Array.range 100).map fun n => (s!"{n}", lost) })
+  let lookups ← IO.mkRef 0
+  let look (d : Digest) : IO (Option ByteArray) := do lookups.modify (· + 1); cache.blob? group d
+  let found ← inputs look (·.files ≤ 500) often
+  check (found.missing == (Array.range 100).map absent && found.refused matches some .tooLarge) "missing inputs do not count"
+  -- The root, six directories, and one file more than there may be.
+  check ((← lookups.get) == 1 + 6 + 501) s!"looked for {← lookups.get} missing inputs"
   -- A few blobs can stand for many long names.
   let long ← store (encodeDirectory { empty with symlinks := #[("l", String.ofList (List.replicate 4194304 'x'))] })
   let many ← run { arguments := sh "true", root := { empty with directories := (Array.range 70).map fun n => (s!"d{n}", long) } }
