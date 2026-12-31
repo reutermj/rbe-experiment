@@ -79,6 +79,11 @@ A proof that fails shows only that the proof depended on the code. To tell which
 - If the change answers an earlier finding, vary that finding: a larger number, another position. A fix
   that catches only the example reported does not count.
 - Each early `return true` has a witness, or a property without it, that gets past it.
+- Look for properties that say too much, as hard as for ones that say too little. For each, ask what a client would see, or
+  what would become unsafe, if it were false. If the answer is nothing, it is **too strong**: it pins tuning, an order inside,
+  or how the code happens to do it (STYLE.md, "Say what matters, and no more"). Report it as a finding, with the weaker
+  statement that would do. When you find a wrong version that passes, say what of it a client would see: if nothing, it is not
+  a finding.
 - Each changed module is in `tests/checks/Checks.lean`, in the imports and in `#check_api`, and each
   property's name starts with `prop_`.
 - Each Lean definition the C relies on means what its comment says.

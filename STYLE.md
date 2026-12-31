@@ -80,6 +80,12 @@ Then:
   evicted at once is tuning, so no property has it.
 - **Models are exact, properties are not.** A model gives one answer where REAPI allows many. That is no
   over-specification as long as no property requires that answer.
+- **Say what matters, and no more.** A property is for what a client can see, or what safety rests on: who runs, who is refused
+  and with which status, that nothing is forgotten or done twice, that memory has a limit. What is tuning or how it is done
+  inside stays free: how often something is looked at, which entry goes first at a limit, the order of a list that nobody reads
+  in order, the exact next number where being new is all that counts. A property that a reasonable rewrite of the code would
+  break, with no client the worse for it, is too strong. Closing a gap that a review found never means pinning all there is:
+  pin what would be seen.
 - **Pin helpers, not freedoms.** `#pins` proves that only one function satisfies the properties. That is
   the goal for a helper such as `semver_at_least`. For a call it would force us to specify what REAPI
   leaves open: use `upto` for that, and never add a requirement only to get a pin through.

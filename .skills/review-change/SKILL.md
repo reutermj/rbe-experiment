@@ -42,6 +42,10 @@ For each, say where it is made:
   - Is there a property for what is so after any history, and not only at first and for one more step? What the single steps
     take for granted of a state, such as that no action is there twice, has to be one.
   - For "just if", break each half on its own: once so that it happens too often, once so that it happens too seldom.
+  - Then look the other way: does a property say more than a client could see or safety needs? Times between looks, which
+    entry goes at a limit, an order that nobody reads, exact numbers where being new is enough: these are to stay free
+    (STYLE.md, "Say what matters, and no more"). A property that pins them is a finding, as one that says too little is. A
+    wrong version that passes is a finding only if a client would see the difference, or something would be unsafe.
 - **Tested**: there is a statement in `spec/tested/`, and a test that checks it of the real code. Then:
   - Would the test fail if the code were wrong? Break the code on purpose, run the test, and undo it. A test that has not been
     seen to fail is not a test of this.
