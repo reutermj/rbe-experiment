@@ -53,9 +53,9 @@ theorem toNat_small {m : machines} {k : Nat} (h : k < m.n.toNat) : k.toUInt32.to
   have e : k.toUInt32.toNat = k := by simp [Nat.toUInt32]; omega
   exact ⟨e, UInt32.lt_iff_toNat_lt.mpr (by rw [e]; exact h)⟩
 
-#property prop_ended_in_one_way by
+#property prop_a_machine_ended_in_one_way by
   intro e
-  simp only [prop_ended_in_one_way]
+  simp only [prop_a_machine_ended_in_one_way]
   by_cases h1 : e.status = RPC_OK <;> by_cases h2 : e.status = RPC_ABORTED <;> by_cases h3 : e.exit = 0 <;>
     simp_all [CStyle.CCond.isTrue, succeeded, failed, stopped, broke, ofC, Ended.succeeded, Ended.failed, Ended.stopped,
       Ended.broke, RPC_OK, RPC_ABORTED]

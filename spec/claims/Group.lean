@@ -314,7 +314,8 @@ bool witness_it_runs_on_two_machines(void) {
   return answers_with(h, done1, ANSWER_ALL) && told_count(h, done1) == 1 && !told_to_stop(and_then(h, done1));
 }
 
--- If it fails on one machine, the other is told to stop, and the answer waits for it.
+-- If it fails on one machine, the other is told to stop, and the answer waits for it. The answer is still what the machines made
+-- of it: `spec.claims.Combine` says that this is a failure.
 bool witness_a_failure_stops_the_other(void) {
   group_history h = { .count = 2 };
   group_event ready0 = { .kind = EVENT_READY, .rank = 0 };
@@ -327,7 +328,8 @@ bool witness_a_failure_stops_the_other(void) {
   return answers_with(h, failed1, ANSWER_ALL) && !tells_to_stop(h, failed1);
 }
 
--- A machine that goes before it has begun calls it off: it is told not to begin, and the client may ask again.
+-- A machine that goes before it has begun calls it off: it is told not to begin and to stop, and is taken back, which is three
+-- things. Once the machines have said that it did not run, the client may ask again.
 bool witness_a_lost_machine_calls_it_off(void) {
   group_history h = { .count = 2 };
   group_event ready0 = { .kind = EVENT_READY, .rank = 0 };

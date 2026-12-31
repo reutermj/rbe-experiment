@@ -73,7 +73,7 @@ def two_machines (first second : ended_on) : machines := { n := 2, ended := #[fi
 
 -- It succeeded with exit code 0, and failed with any other. It was stopped if that is its status, and broke with any other
 -- status that is not `RPC_OK`. So it did just one of these.
-bool prop_ended_in_one_way(ended_on e) {
+bool prop_a_machine_ended_in_one_way(ended_on e) {
   if (succeeded(e) != (e.status == RPC_OK && e.exit == 0)) return false;
   if (failed(e) != (e.status == RPC_OK && e.exit != 0)) return false;
   if (stopped(e) != (e.status == RPC_ABORTED)) return false;
@@ -162,6 +162,6 @@ bool witness_a_timeout_is_what_it_ended_with(void) {
 bool witness_both_the_same(void) {
   ended_on fine = { .status = RPC_OK };
   ended_on stopped = { .status = RPC_ABORTED };
-  if (!ended_with_exit(two_machines(fine, fine), 0)) return false;
+  if (!machines_valid(two_machines(fine, fine)) || !ended_with_exit(two_machines(fine, fine), 0)) return false;
   return ended_with_status_of(two_machines(stopped, stopped), 0);
 }
