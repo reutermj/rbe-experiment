@@ -21,11 +21,19 @@ structure Strikes.Entry where
   count : Nat
   /-- When a machine last went away under it. -/
   last : Nat
+deriving DecidableEq
 
 structure Strikes where
   /-- The newest first. -/
   entries : List Strikes.Entry := []
-deriving Inhabited
+deriving Inhabited, DecidableEq
+
+/-- How a run of an action ended, as far as this goes: the worker that ran it went away, as often as it is tried at all; or it was on
+several machines and one went away, after it had begun there or before; or anything else. -/
+inductive Strikes.Ended where
+  | workerWentTooOften
+  | machineWent (begun : Bool)
+  | otherwise
 
 namespace Strikes
 
@@ -37,6 +45,17 @@ def add (s : Strikes) (key : ByteArray) (count now : Nat) : Strikes :=
   let kept := s.entries.filter (·.fresh now)
   let before := ((kept.find? (·.key == key)).map (·.count)).getD 0
   { entries := ({ key, count := before + count, last := now } :: kept.filter (·.key != key)).take maxKept }
+
+/-- How many machines a run counts for: all that are allowed if the worker went as often as an action is tried, since each of those
+was one; one if a machine of several went once the action had begun, since it may be why; none if it had not begun. -/
+def counted : Ended → Nat
+  | .workerWentTooOften => most
+  | .machineWent true => 1
+  | _ => 0
+
+/-- A run of an action ended. Nothing changes unless it counts. -/
+def ended (s : Strikes) (key : ByteArray) (e : Ended) (now : Nat) : Strikes :=
+  if counted e = 0 then s else s.add key (counted e) now
 
 /-- Whether an action is not to run. -/
 def out (s : Strikes) (key : ByteArray) (now : Nat) : Bool :=

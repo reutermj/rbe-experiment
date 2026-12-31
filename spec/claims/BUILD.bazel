@@ -49,3 +49,38 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.lean"]),
+    visibility = ["//tests/checks:__pkg__"],
+)
+
+lean_module(
+    name = "Waiting",
+    src = "Waiting.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Waiting",
+    public_deps = [
+        "//spec/claims/Nodes:History",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/Pool:Steps",
+        "//spec/external/bazel:Execution",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Strikes",
+    src = "Strikes.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Strikes",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/Pool:Steps",
+        "//spec/external/bazel:Execution",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -16,7 +16,7 @@ def join (name : String) (location : String) : Story Unit := do
 
 /-- An action comes. Gives its number, and who gets which machines then. -/
 def arrive (count : Nat) (within : Option String := none) : Story (Nat × List (Nat × List String)) := do
-  let id ← modifyGet (·.arrive count within)
+  let id ← modifyGet (·.arrive count within 0)
   return (id, ← modifyGet (·.grant))
 
 def release (id : Nat) : Story (List (Nat × List String)) := do
@@ -71,6 +71,24 @@ def topology : Story Unit := do
   check (lost == some last) "the machine was the last one's"
   check (after.nodes.length == 15) "the machine that went is still there"
 
+/-- With one machine there, an action for two waits a second and gives up then. One for a single machine never does. -/
+def waiting : IO Unit := do
+  let s ← IO.ofExcept ((({} : State).join "a" []).mapError IO.userError)
+  let (two, s) := s.arrive 2 none 5000
+  let (one, s) := s.arrive 1 none 5000
+  check (!(s.look two 5999 1000).1) "it gave up before the time was over"
+  check (s.look two 6000 1000).1 "it did not give up when the time was over"
+  check (!(s.look one 6000 1000).1 && !(s.look one 600000 1000).1) "one for which there is a machine gave up"
+  let s := (s.look two 6000 1000).2
+  check (s.waiting.map (·.id) == [one]) "who gave up still waits, or the other does not"
+  -- Once the machine for it has come and gone, it has waited since then.
+  let (two, s) := s.arrive 2 none 7000
+  let s ← IO.ofExcept ((s.join "b" []).mapError IO.userError)
+  let s := (s.look two 9000 1000).2
+  let s := (s.lose "b").2
+  check (!(s.look two 9999 1000).1 && (s.look two 10000 1000).1) "not a second after the machine went"
+
 public def main : IO UInt32 := do
   topology.run' {}
+  waiting
   return 0

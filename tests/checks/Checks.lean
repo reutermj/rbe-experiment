@@ -127,6 +127,11 @@ import all spec.claims.Pool.History
 import all impl.proofs.Pool
 import all impl.Nodes
 import all spec.claims.Nodes.History
+import all impl.Strikes
+import all spec.claims.Strikes
+import all impl.proofs.spec.claims.Strikes
+import all spec.claims.Waiting
+import all impl.proofs.spec.claims.Waiting
 import all spec.claims.Combine
 import all impl.proofs.spec.claims.Combine
 import all spec.claims.Group
@@ -189,7 +194,8 @@ open CStyle.Ext.Api
   impl.proofs.spec.requirements.Placement, impl.Placement, impl.proofs.Placement,
   impl.proofs.Placement.Model, impl.Schedule, spec.claims.Schedule.History, impl.proofs.Schedule,
   impl.Platform, impl.proofs.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
-  impl.Nodes, spec.claims.Nodes.History, spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
+  impl.Nodes, spec.claims.Nodes.History, impl.Strikes, spec.claims.Strikes, impl.proofs.spec.claims.Strikes,
+  spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
@@ -201,7 +207,7 @@ open CStyle.Ext.Api
 
 -- gRPC's numbers.
 #check_pins spec.external.grpc.Status except
-  RPC_OK, RPC_INVALID_ARGUMENT, RPC_DEADLINE_EXCEEDED, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED,
+  RPC_OK, RPC_CANCELLED, RPC_UNKNOWN, RPC_INVALID_ARGUMENT, RPC_DEADLINE_EXCEEDED, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED,
   RPC_FAILED_PRECONDITION, RPC_ABORTED, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED, RPC_INTERNAL, RPC_UNAVAILABLE
 
 -- The exceptions, in this order:
@@ -224,6 +230,7 @@ open CStyle.Ext.Api
   CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, INPUTS_INVALID,
   MAX_INPUT_DIRECTORIES,
   MAX_TIMEOUT_SECONDS, MAX_LOST_WORKERS, RPC_INTERNAL, sha256,
+  RPC_CANCELLED, RPC_UNKNOWN, RPC_DEADLINE_EXCEEDED, RPC_ABORTED, RPC_UNAVAILABLE, RPC_RESOURCE_EXHAUSTED,
   digest_of, empty_blob, read_whole, write_names_blob, bazel_supported,
   bazel_client_of, cas_has,
   FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,

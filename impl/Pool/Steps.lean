@@ -4,6 +4,7 @@ public import Std.Data.TreeMap
 public import impl.Execution
 public import impl.Platform
 public import impl.Schedule
+public import impl.Strikes
 public import spec.model.cluster.Execution
 
 /-! What the actions and workers of one platform do, as steps from one `State` to the next. `impl.Pool` takes each with a lock held, and
@@ -91,7 +92,21 @@ def refused (status : rpc_code) (message : String) : Execution.Performed := { ex
 def abandoned : Execution.Performed := refused RPC_INTERNAL "nobody waits for this any more"
 
 def tooManyLost (lost : Nat) : Execution.Performed :=
-  refused RPC_INTERNAL s!"{lost} workers went away while they ran this"
+  { refused RPC_INTERNAL s!"{lost} workers went away while they ran this" with workersWent := true }
+
+/-- How a run on a single worker ended, as far as `impl.Strikes` goes. -/
+def endedWith (p : Execution.Performed) : Strikes.Ended := if p.workersWent then .workerWentTooOften else .otherwise
+
+/-- What an action is told that is not run, as machines went away under it too often, and one whose machines are not there. -/
+def notAgain : Execution.Performed :=
+  refused RPC_INTERNAL s!"not run: machines went away while they ran this action, {Strikes.most} times or more, the last less than \
+    {Strikes.window / 60000} minutes ago"
+
+def noMachines : Execution.Performed :=
+  refused RPC_UNAVAILABLE "there are not the machines that this asks for"
+
+def machineLost : Execution.Performed :=
+  refused RPC_UNAVAILABLE "a machine of this action went away, or it did not get all of its machines"
 
 def fitsNowhere : Execution.Performed :=
   refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do"

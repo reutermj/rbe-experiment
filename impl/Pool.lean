@@ -115,7 +115,7 @@ def maxAction : Nat := 16384
 
 /-- The platform without properties is always there: its actions may come before its workers. -/
 def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!)
-    (nodeWait : Nat := 60000) : IO Pool := do
+    (nodeWait : Nat := Nodes.usualWait) : IO Pool := do
   return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine, nodeWait
            strikes := ← Std.Mutex.new {} }
 
@@ -123,22 +123,18 @@ def new (combine : Array Execution.Performed → IO Execution.Performed := fun a
 private def keyOf (action : ByteArray) : ByteArray :=
   Messages.putDigest .empty { hash := Sha256.hash action, size_bytes := action.size.toInt64 }
 
-/-- Machines went away while they ran an action, which is known by its bytes. -/
-private def strike (p : Pool) (action : ByteArray) (count : Nat) : BaseIO Unit := do
-  let now ← IO.monoMsNow
-  p.strikes.atomically (modify (·.add (keyOf action) count now))
+/-- A run of an action ended, which is known by its bytes. `Strikes.ended` says what that counts for. -/
+private def ended (p : Pool) (action : ByteArray) (how : Strikes.Ended) : BaseIO Unit := do
+  let key := keyOf action
+  -- The clock is read with the lock, so that the times are in the order of the steps.
+  p.strikes.atomically do
+    let now ← IO.monoMsNow
+    modify (·.ended key how now)
 
 /-- Whether an action is not to run, as too many machines went away under it of late. -/
 private def struck (p : Pool) (action : ByteArray) : BaseIO Bool := do
-  let now ← IO.monoMsNow
-  p.strikes.atomically do return (← get).out (keyOf action) now
-
-def notAgain : Execution.Performed :=
-  refused RPC_INTERNAL s!"not run: {Strikes.most} machines or more went away while they ran this action in the last \
-    {Strikes.window / 60000} minutes"
-
-def noMachines : Execution.Performed :=
-  refused RPC_UNAVAILABLE "there are not the machines that this asks for"
+  let key := keyOf action
+  p.strikes.atomically do return (← get).out key (← IO.monoMsNow)
 
 instance : Inhabited (State Job (BaseIO Unit)) := ⟨{}⟩
 
@@ -184,16 +180,13 @@ private def Site.lost (s : Site) (name : String) (token : ByteArray) : BaseIO Un
     return gang
   if let some id := gang then s.drop id
 
-def machineLost : Execution.Performed :=
-  refused RPC_UNAVAILABLE "a machine of this action went away, or it did not get all of its machines"
-
 /-- Has an action run on several machines at once, each of which it has to itself. -/
 private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (action : ByteArray)
     (wanted : Platform.Wanted) (count : Nat) : IO Execution.Performed := do
   let granted ← IO.Promise.new
   let arrived : Except Execution.Performed Nat ← s.gangs.atomically do
     let g ← get
-    let (id, state) := g.state.arrive count wanted.nodesWithin
+    let (id, state) := g.state.arrive count wanted.nodesWithin (← IO.monoMsNow)
     if state.waiting.length > Nodes.maxWaiting then
       return .error (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines")
     set (← Gangs.grant { g with state, waiting := g.waiting.insert id granted })
@@ -208,18 +201,24 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     | some act => act .left
     | none => s.drop id
   -- If there are not the machines for it, they may come, or come back: it waits for that, but not for ever. If there are, and
-  -- others have them, it waits for those.
-  let mut since ← IO.monoMsNow
-  let mut tries := 0
+  -- others have them, it waits for those. `Nodes.State.look` says which it is, and here it is asked when `Nodes.lookDue` says.
+  -- Whether it has its machines costs nothing to ask, and is asked more often, so that it begins soon after.
+  let mut looked : Option Nat := none
   repeat
     if ← granted.isResolved then break
-    let now ← IO.monoMsNow
-    if ← s.gangs.atomically do return (← get).state.could { id, count, within := wanted.nodesWithin } then since := now
-    else if now ≥ since + p.nodeWait then
-      s.drop id
-      return noMachines
-    tries := tries + 1
-    IO.sleep (if tries < 100 then 10 else 250)
+    if Nodes.lookDue looked (← IO.monoMsNow) p.nodeWait then
+      -- The clock is read with the lock, so that the times are in the order of the steps.
+      let (now, givesUp) ← s.gangs.atomically do
+        let g ← get
+        let now ← IO.monoMsNow
+        let (givesUp, state) := g.state.look id now p.nodeWait
+        set { g with state }
+        return (now, givesUp)
+      looked := some now
+      if givesUp then
+        s.drop id
+        return noMachines
+    IO.sleep Nodes.nap.toUInt32
   let some (some names) ← IO.wait granted.result? | return abandoned
   -- A machine that has gone since is still one of those that it was given, and so it does not begin without it.
   let machines ← s.gangs.atomically do
@@ -275,8 +274,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   match verdict with
   | .nobody => return abandoned
   | .lost =>
-    -- If it had begun, it may be why a machine went.
-    if ← group.read (·.began == some true) then p.strike action 1
+    -- If it had begun, it may be why a machine went: `Strikes.counted`.
+    p.ended action (.machineWent (← group.read (·.began == some true)))
     -- The client may ask again, whatever kept the action from its machines: they may be others then.
     let mut why := none
     for (_, job) in ← jobs.get do
@@ -292,8 +291,9 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
       results := results.push performed
     p.combine results
 
-/-- Has a worker run an encoded action, and waits for that, however long it takes for one to have room, or to come at all: only a platform
-with properties that no worker ever had is refused. -/
+/-- Has a worker run an encoded action, and waits for that, however long it takes for one to have room. Refused are a platform with
+properties that no worker ever had, an action under which machines went away too often of late (`impl.Strikes`), and one for several
+machines that are not there after the time to wait for them (`Nodes.State.look`). -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
   if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
@@ -310,9 +310,8 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Executi
   -- At once if they have left since.
   caller.onLeaving (site.step fun s => ((), s.withdraw id))
   let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
-  -- It was run as often as that, and each time the worker went: it is not to be tried again soon.
-  if performed.executed.status == RPC_INTERNAL && performed.executed.message == (tooManyLost MAX_LOST_WORKERS.toNat).executed.message then
-    p.strike action Strikes.most
+  -- If it was run as often as it is tried, and each time the worker went, it is not to be tried again soon: `Strikes.counted`.
+  p.ended action (endedWith performed)
   return performed
 
 /-- A worker, for one of its lines. -/

@@ -249,7 +249,7 @@ def severalMachines : IO Unit := do
   y.finish { executed := { status := RPC_ABORTED } }
   check ((← status "a machine went later" running).1 == RPC_UNAVAILABLE) "another status once a machine went"
 
-  -- More than any ultraserver has is refused, and so is asking for devices too.
+  -- More than any ultraserver has is given up after the time to wait, and asking for devices too is refused.
   check ((← status "three in two" (← run p [("nodes", "3"), ("nodes-within", "ultra")])).1 == RPC_UNAVAILABLE)
     "three machines in an ultraserver of two"
   check ((← status "devices too" (← run p [("nodes", "2"), ("devices", "1 cpu")])).1 == RPC_INVALID_ARGUMENT)
@@ -350,6 +350,31 @@ def notAgainAndAgain : IO Unit := do
   check (code == RPC_INTERNAL && message.startsWith "not run") s!"it was run again: {code} {message}"
   discard <| pure w
 
+/-- A machine that goes before the action began there is no reason not to run the action: it cannot be why. -/
+def notStruckBeforeItBegins : IO Unit := do
+  let p ← Pool.new
+  let y ← machine p "y" ""
+  for i in [0:Strikes.most] do
+    let x ← machine p "x" "" s!"early{i}"
+    let t ← run p [("nodes", "2")]
+    discard <| take "the machine that will go" x
+    -- The other machine has not said that it is ready, and so it has not begun anywhere.
+    x.fail true
+    let onY ← take "the machine that stays" y
+    check (!(← onY.begin)) "it began though a machine had gone"
+    y.finish Pool.Steps.abandoned
+    check ((← status s!"a machine went early, time {i}" t).1 == RPC_UNAVAILABLE) "another status when a machine went early"
+  let x ← machine p "x" "" "early-last"
+  let t ← run p [("nodes", "2")]
+  let onX ← take "the new machine" x
+  let onY ← take "the machine that stayed" y
+  let beginsX ← begins onX
+  let beginsY ← begins onY
+  check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it was not run after machines went before it began"
+  x.finish { executed := { status := RPC_OK }, succeeded := true }
+  y.finish { executed := { status := RPC_OK }, succeeded := true }
+  check ((← status "after machines went early" t).1 == RPC_OK) "it failed after machines went before it began"
+
 /-- What the README has. -/
 def readme : IO Unit := do
   let p ← Pool.new
@@ -368,6 +393,7 @@ public def main : IO UInt32 := do
     severalMachines
     waitsForMachines
     notAgainAndAgain
+    notStruckBeforeItBegins
     readme
     IO.println "all as expected"
     -- Threads that still wait do not keep the process.

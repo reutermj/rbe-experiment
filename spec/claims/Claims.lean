@@ -879,9 +879,9 @@ theorem machines_go_to_the_oldest (s : State) (g : Gang) (waits : g ∈ s.grant.
 which they came. -/
 theorem none_that_waits_is_forgotten (s : State) :
     (∀ g ∈ s.waiting, g ∈ s.grant.2.waiting ∨ ∃ p ∈ s.grant.1, p.1 = g.id) ∧
-    ∀ count within, (s.arrive count within).2.waiting =
-      s.waiting ++ [{ id := (s.arrive count within).1, count, within }] :=
-  ⟨grant_keeps s, fun count within => (arrive_last s count within).1⟩
+    ∀ count within now, (s.arrive count within now).2.waiting =
+      s.waiting ++ [{ id := (s.arrive count within now).1, count, within, since := now }] :=
+  ⟨grant_keeps s, fun count within now => (arrive_last s count within now).1⟩
 
 /-- An action that is done has no machine any more, and the others have theirs. -/
 theorem done_gives_machines_back (s : State) (id : Nat) :

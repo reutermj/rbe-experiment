@@ -274,3 +274,8 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
 )
+
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//tests/checks:__pkg__"],
+)

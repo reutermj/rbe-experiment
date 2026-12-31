@@ -26,10 +26,12 @@ It checks, of whatever happens:
 | Name | Statement |
 |---|---|
 | `nodes-wait` | An action for which there are not the machines waits for them to come, and is `UNAVAILABLE` once it has waited `nodeWait` in vain: a minute, unless the test says less. |
-| `not-again` | Once three machines went away while they ran an action, it is not run any more, by any worker, and whoever asks is told so at once. Another action is. |
+| `not-again` | Once three machines went away while they ran an action, it is not run any more, by any worker, and whoever asks is told so at once. Another action is. Machines that went before the action had begun there do not count. |
 
 Shown to fail when the code is wrong: with an action that asks for one core of each of its machines and not for all,
-`pool-alone` fails at once, and with nobody told to stop, `group-stopped` does.
+`pool-alone` fails at once, and with nobody told to stop, `group-stopped` does. `nodes-wait` fails if giving up is ignored, and
+if the time to wait is none. `not-again` fails if nothing is counted, if what is known is not asked before a run, and if a
+machine that went before the action began there is counted too.
 
 Not checked here: that a line that is woken looks again, other than by the answers coming; what the commands themselves do,
 which is `process` in [NOT_PROVED.md](../NOT_PROVED.md); and workers on other hosts, which `//tests/e2e` has with Bazel.

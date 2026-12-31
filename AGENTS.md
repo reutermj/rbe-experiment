@@ -39,7 +39,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that
   `spec/claims/Claims.lean` refers to them. Where this file names a `B/Proofs.lean`, that is
   `impl/proofs/B.lean` now.
-- `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`),
+- `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
+  `Waiting.lean`, `Strikes.lean`),
   and beside them the definitions that only these statements need (`History.lean`,
   `Model.lean`), and the small functions that decide something and are read like a model (`Pool/Group.lean`,
   `Combine/Rules.lean`). The server in `impl/` imports these.
@@ -144,6 +145,17 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
 - Changing a property, or a model or helper a property uses, needs a review with the
   `review-properties` skill before the change is done.
 - Never weaken a property to get a proof through. If one turns out to be false, stop and say so.
+
+## Before a push
+
+- No change goes to `main` without a review by an agent that did not write it: the `review-change` skill, for every change,
+  whatever it touches, and `review-properties` as well where it has properties, models or claims. A change that touches no claim
+  is the one that most needs it: what is missing from it is the claim.
+- What a change decides is a function without threads, clock, files or sockets, with properties in `spec/claims/`. Code that takes
+  a lock, waits or reads the clock hands what it has to such a function and does what that says (`impl/Driver.lean`).
+- A new file of the server goes into `spec/COVERAGE.md`, or the build fails: proved, with its claims, or tested or unproved, with its
+  test.
+- What a change leaves unproved goes into `spec/NOT_PROVED.md`, with a name and what is to become of it.
 
 ## Building
 

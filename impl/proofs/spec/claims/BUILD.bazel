@@ -33,3 +33,36 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Waiting",
+    src = "Waiting.lean",
+    all_deps = [
+        "//impl:Nodes",
+        "//spec/claims:Waiting",
+        "//spec/claims/Nodes:History",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Waiting",
+    public_deps = [
+        "//spec/claims:Waiting",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Strikes",
+    src = "Strikes.lean",
+    all_deps = [
+        "//impl:Strikes",
+        "//spec/claims:Strikes",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Strikes",
+    public_deps = [
+        "//spec/claims:Strikes",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

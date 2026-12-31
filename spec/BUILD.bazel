@@ -1,0 +1,5 @@
+# What is not Lean, for the checks that read it.
+exports_files(
+    ["COVERAGE.md"],
+    visibility = ["//tests/checks:__pkg__"],
+)

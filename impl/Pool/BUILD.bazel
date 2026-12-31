@@ -12,6 +12,14 @@ lean_module(
         "//spec/model/cluster:Execution",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap",
+        "//impl:Strikes",
     ],
     visibility = ["//:__subpackages__"],
+)
+
+# For //tests/checks:coverage_test, which wants every file to be accounted for.
+filegroup(
+    name = "sources",
+    srcs = glob(["*.lean"]),
+    visibility = ["//tests/checks:__pkg__"],
 )

@@ -1,5 +1,5 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@rules_lean//lean:defs.bzl", "lean_module")
+load("@rules_lean//lean:defs.bzl", "lean_module", "lean_test")
 
 # `bazel test //...` fails when a check does.
 build_test(
@@ -147,10 +147,71 @@ lean_module(
         "//impl/proofs/spec/claims:Group",
         "//spec/claims:Combine",
         "//spec/claims:Group",
+        "//impl/proofs/spec/claims:Strikes",
+        "//impl/proofs/spec/claims:Waiting",
+        "//impl:Strikes",
+        "//spec/claims:Strikes",
+        "//spec/claims:Waiting",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = ["@cstyle_lean//:CStyle"],
+)
+
+# Fails if a file of the server is not in spec/COVERAGE.md.
+lean_test(
+    name = "coverage_test",
+    size = "small",
+    args = [
+        "$(rootpath //spec:COVERAGE.md)",
+        "$(rootpaths //impl:sources)",
+        "$(rootpaths //impl/Pool:sources)",
+        "$(rootpaths //impl/Sha256:sources)",
+        "$(rootpaths //impl/Storage:sources)",
+    ],
+    data = [
+        "//impl:BUILD.bazel",
+        "//impl:sources",
+        "//impl/Pool:sources",
+        "//impl/Sha256:sources",
+        "//impl/Storage:sources",
+        "//spec:COVERAGE.md",
+        "//spec/claims:sources",
+        "//spec/tested:sources",
+        "//tests/e2e:BUILD.bazel",
+    ],
+    main = ":CoverageTest",
+)
+
+# Fails unless the check complains of each thing that is wrong in bad_coverage.md.
+lean_test(
+    name = "coverage_fails_test",
+    size = "small",
+    args = [
+        "--expect=$(rootpath bad_coverage.expected)",
+        "$(rootpath bad_coverage.md)",
+        "impl/Strikes.lean",
+        "impl/Nodes.lean",
+        "impl/Pool.lean",
+    ],
+    data = [
+        "bad_coverage.expected",
+        "bad_coverage.md",
+        "//impl:BUILD.bazel",
+    ],
+    main = ":CoverageTest",
+)
+
+lean_module(
+    name = "CoverageTest",
+    src = "CoverageTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "tests.checks.CoverageTest",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.System.IO",
+    ],
+    visibility = ["//:__subpackages__"],
 )

@@ -89,8 +89,9 @@ bool prop_Execute_runs_only_with_all_inputs(action_map ac, blob_map cas, Execute
       && inputs_check<&cas>(action.input_root_digest, &missing, &count) == INPUTS_COMPLETE;
 }
 
--- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`: Bazel only tries again if an error names a missing blob, or has a
--- `RetryInfo`. Such an error comes without a result, and does not claim to be from the cache.
+-- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`, after which Bazel does not ask again
+-- (`bazel_asks_again_after` in `spec.external.bazel.Execution`): it uploads and tries again only if an error names a missing blob,
+-- or has a `RetryInfo`. Such an error comes without a result, and does not claim to be from the cache.
 bool prop_Execute_refuses_what_is_invalid(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome, uint32_t i) {
   bool ran = false;
