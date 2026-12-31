@@ -104,6 +104,9 @@ structure Job where
   action : ByteArray
   /-- How many workers have gone away while they had it. -/
   private lost : Nat := 0
+  private caller : Execution.Caller
+  /-- Whether a worker has it. Changed only with the queue's lock. -/
+  private taken : IO.Ref Bool
   private result : IO.Promise Execution.Performed
 
 /-- A worker that waits for an action. -/
@@ -125,37 +128,62 @@ structure Queue where
   private mk ::
   private waiting : Std.Mutex Waiting
 
-/-- The most actions that may wait. -/
+/-- The most actions that may wait, but for those that were with a worker already. -/
 def maxWaiting : Nat := 100000
 
 def Queue.new : IO Queue := return { waiting := ← Std.Mutex.new {} }
 
 /-- Has an action wait for its turn, or gives it to a worker that has none. Returns whether there is room. -/
-private def Queue.offer (q : Queue) (job : Job) : IO Bool :=
+private def Queue.offer (q : Queue) (job : Job) (always : Bool := false) : IO Bool :=
   q.waiting.atomically do
+    if (← get).count ≥ maxWaiting then
+      -- Those that nobody waits for any more are still there.
+      let mut jobs : Std.Queue Job := ∅
+      let mut count := 0
+      for job in (← get).jobs.toArray do
+        if !(← job.result.isResolved) then
+          jobs := jobs.enqueue job
+          count := count + 1
+      modify fun w => { w with jobs, count }
     let w ← get
+    job.taken.set false
     if let some worker := w.workers.back? then
       set { w with workers := w.workers.pop }
+      job.taken.set true
       worker.slot.set (some job)
       worker.waker.wake
       return true
-    if w.count ≥ maxWaiting then return false
+    if !always && w.count ≥ maxWaiting then return false
     set { w with jobs := w.jobs.enqueue job, count := w.count + 1 }
     return true
+
+private def abandoned : Execution.Performed :=
+  { executed := { status := RPC_INTERNAL, message := "nobody waits for this any more" } }
+
+/-- Has an action that no worker has yet not run at all. One that a worker has goes on: its result is cached, for
+the next who asks. -/
+private def Queue.withdraw (q : Queue) (job : Job) : BaseIO Unit :=
+  q.waiting.atomically do
+    if !(← job.taken.get) then job.result.resolve abandoned
 
 /-- Waits for an action for the worker at the other end of a connection. Fails if that goes away. -/
 private partial def Queue.take (q : Queue) (s : Socket) (waker : Waker) : IO Job := do
   let slot ← IO.mkRef none
   let (now, id) ← q.waiting.atomically do
-    let w ← get
-    if let some (job, jobs) := w.jobs.dequeue? then
+    while true do
+      let w ← get
+      let some (job, jobs) := w.jobs.dequeue? | break
       set { w with jobs, count := w.count - 1 }
+      if ← job.result.isResolved then continue
+      job.taken.set true
       return (some job, 0)
+    let w ← get
     set { w with workers := w.workers.push { id := w.next, slot, waker }, next := w.next + 1 }
     return (none, w.next)
   if let some job := now then return job
   repeat
-    let said ← s.wait waker
+    -- An error is taken for the worker's end, too: it must not stay in the list.
+    let said ← try s.wait waker catch _ => pure true
     let job ← q.waiting.atomically do
       let job ← slot.get
       -- Nothing is given to a worker once it is not there any more.
@@ -166,11 +194,12 @@ private partial def Queue.take (q : Queue) (s : Socket) (waker : Waker) : IO Job
   throw <| .userError "unreachable"
 
 /-- Has a worker run an action, and waits for that, however long it takes for one to have room. -/
-def Queue.run (q : Queue) (action : ByteArray) : IO Execution.Performed := do
-  let result ← IO.Promise.new
-  if !(← q.offer { action, result }) then
+def Queue.run (q : Queue) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
+  let job : Job := { action, caller, taken := ← IO.mkRef false, result := ← IO.Promise.new }
+  if !(← q.offer job) then
     return { executed := { status := RPC_RESOURCE_EXHAUSTED, message := "too many actions wait for a worker" } }
-  let some performed ← IO.wait result.result? | throw <| .userError "the action was dropped"
+  caller.onLeaving (q.withdraw job)
+  let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
   return performed
 
 /-- Gives a worker one action, and answers what it asks for until it is done. `began` is set once the
@@ -214,7 +243,8 @@ private def serveWorker (q : Queue) (cache : Cache) (s : Socket) (waker : Waker)
       let giveUp (status : rpc_code) (message : String) :=
         job.result.resolve { executed := { status, message } }
       if lost ≥ MAX_LOST_WORKERS.toNat then giveUp RPC_INTERNAL s!"{lost} workers went away while they ran this"
-      else if !(← q.offer { job with lost }) then giveUp RPC_RESOURCE_EXHAUSTED "too many actions wait for a worker"
+      else if ← job.caller.hasLeft then job.result.resolve abandoned
+      else discard <| q.offer { job with lost } (always := true)
       throw e
 
 /-- Takes workers in, for ever. One that has an action is taken for gone if it is silent for `patience`
@@ -290,6 +320,7 @@ private def remote (l : Line) (near : Cache) (group : Group) : Execution.Blobs :
 private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (near : Cache)
     (beat : Nat) : IO Unit := do
   let s ← Socket.connect address port
+  let caller ← Execution.Caller.new -- the server, which asks for what it has begun and no more
   let l : Line := { socket := s, state := ← Std.Mutex.new .idle }
   try
     l.send Frame.hello version
@@ -298,7 +329,7 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
       let (kind, action) ← receiveFrame s
       if kind != Frame.run then throw <| .userError s!"a frame of kind {kind}"
       l.turn .busy Frame.alive .empty
-      let performed ← try worker.perform (remote l near (← near.group)) action
+      let performed ← try worker.perform (remote l near (← near.group)) caller action
         -- Such as an output that cannot be read. If it is the connection, `done` fails too.
         catch e => pure { executed := { status := RPC_INTERNAL, message := toString e } }
       l.turn .idle Frame.done (encodeDone performed)

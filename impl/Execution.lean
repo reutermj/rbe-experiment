@@ -46,12 +46,27 @@ structure Worker where
   process has a copy of what we have open for a moment, and a file that anyone may still write to
   cannot be executed: "Text file busy". -/
   private starting : Std.SharedMutex Unit
+  /-- What its directories begin with, unlike those that another process left behind. -/
+  private name : String
   private count : IO.Ref Nat
+
+/-- Whoever asked for an action. If they have left, it need not begin any more. -/
+structure Caller where
+  private mk ::
+  private left : IO.Promise Unit
+
+def Caller.new : BaseIO Caller := return { left := ← IO.Promise.new }
+def Caller.leave (c : Caller) : BaseIO Unit := c.left.resolve ()
+def Caller.hasLeft (c : Caller) : BaseIO Bool := c.left.isResolved
+/-- Runs `act` when the caller leaves, if ever. -/
+def Caller.onLeaving (c : Caller) (act : BaseIO Unit) : BaseIO Unit :=
+  discard <| BaseIO.mapTask (fun left => if left.isSome then act else pure ()) c.left.result?
 
 /-- A worker for `slots` actions at once, in directories below `directory`. -/
 def Worker.new (directory : System.FilePath) (slots : Nat) : IO Worker := do
   IO.FS.createDirAll directory
-  return { directory := ← IO.FS.realPath directory, slots := ← Std.Semaphore.new slots
+  let name := (← IO.getRandomBytes 8).foldl (init := "rbe") fun s b => s!"{s}-{b}"
+  return { directory := ← IO.FS.realPath directory, name, slots := ← Std.Semaphore.new slots
            starting := ← Std.SharedMutex.new (), count := ← IO.mkRef 0 }
 
 /-! ## Inputs -/
@@ -171,15 +186,23 @@ private partial def waitUntil {cfg} (child : IO.Process.Child cfg) (logs : List 
   IO.sleep (min (min 10 (1 + (now - start) / 10)) (deadline - now)).toUInt32
   waitUntil child logs start deadline
 
-/-- For how long to wait for the last output of a process that has ended, in milliseconds. A process
-that left our group may still hold the pipe, for ever. -/
+/-- For how long nothing more may come from a process that has ended, in milliseconds, before we take what it
+wrote for complete. A process that left our group may still hold the pipe, for ever. -/
 private def lastOutput : Nat := 2000
 
-private partial def Log.finish (log : Log) (deadline : Nat) : IO ByteArray := do
-  if (← IO.hasFinished log.reader) || (← IO.monoMsNow) ≥ deadline then log.data.get
-  else
-    IO.sleep 1
-    log.finish deadline
+/-- For how long to wait in all, for one that goes on writing. -/
+private def allOutput : Nat := 60000
+
+/-- What was written, or `none` if there is no end to it. `size` is how much there was at `since`. -/
+private partial def Log.finish (log : Log) (deadline size since : Nat) : IO (Option ByteArray) := do
+  let finished ← IO.hasFinished log.reader
+  if ← log.tooLarge.get then return none
+  let now ← IO.monoMsNow
+  let current ← log.data.modifyGet fun d => (d.size, d)
+  if finished || (current == size && now ≥ since + lastOutput) then return some (← log.data.get)
+  if now ≥ deadline then return none
+  IO.sleep 1
+  if current == size then log.finish deadline size since else log.finish deadline current now
 
 /-- Runs a command to its end, or for at most `timeout` milliseconds. Then ends whatever it started
 and left running, unless that has left its process group. -/
@@ -194,9 +217,13 @@ private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat
   let stderr ← Log.start child.stderr
   let ended : Except IO.Error End ← (waitUntil child [stdout, stderr] start (start + timeout)).toBaseIO
   try child.kill catch _ => pure () -- which finds nobody, most of the time
-  let deadline := (← IO.monoMsNow) + lastOutput
+  let now ← IO.monoMsNow
+  let out ← stdout.finish (now + allOutput) 0 now
+  let err ← stderr.finish (now + allOutput) 0 now
   let ended ← (IO.ofExcept ended : IO End)
-  return (ended, ← stdout.finish deadline, ← stderr.finish deadline)
+  -- Also if it ended by itself: what is missing from its output must not look like success.
+  let (some out, some err) := (out, err) | return (.wroteTooMuch, .empty, .empty)
+  return (ended, out, err)
 
 /-! ## Outputs -/
 
@@ -296,7 +323,7 @@ private def Worker.withSlot (w : Worker) (act : Try α) : Try α := do
 /-- Gives an action a directory, which is gone afterwards. -/
 private def Worker.withDirectory (w : Worker) (act : System.FilePath → Try α) : Try α := do
   let n ← w.count.modifyGet fun n => (n, n + 1)
-  let directory := w.directory / s!"rbe-{← IO.Process.getPID}-{n}"
+  let directory := w.directory / s!"{w.name}-{n}"
   IO.FS.createDir directory
   try act directory
   finally
@@ -327,7 +354,7 @@ private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Mess
 
 /-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and
 the run. -/
-def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) : IO Performed := do
+def Worker.perform (w : Worker) (blobs : Blobs) (caller : Caller) (data : ByteArray) : IO Performed := do
   let result : Except (rpc_code × String) Performed ← ExceptT.run <| show Try Performed from do
     let action ← liftExcept (acceptedAction data)
     let some command ← blobs.get action.command | return { executed := missing #[action.command] }
@@ -338,6 +365,7 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) : IO Performe
       throw (RPC_INVALID_ARGUMENT, "a working directory or output path that is not below the input root")
     -- Inputs stay in memory while they are held here, evicted or not: so only for that many actions.
     w.withSlot do
+      if ← caller.hasLeft then throw (RPC_INTERNAL, "nobody waits for this any more")
       let inputs ← match ← inputs blobs action.inputRoot with
         | .error digests => return { executed := missing digests }
         | .ok inputs => pure inputs
@@ -358,19 +386,19 @@ structure Executor where
   private mk ::
   cache : Cache
   /-- Runs an encoded action, here or elsewhere. -/
-  private run : ByteArray → IO Performed
+  private run : Caller → ByteArray → IO Performed
   private count : IO.Ref Nat
 
-def Executor.new (cache : Cache) (run : ByteArray → IO Performed) : IO Executor :=
+def Executor.new (cache : Cache) (run : Caller → ByteArray → IO Performed) : IO Executor :=
   return { cache, run, count := ← IO.mkRef 0 }
 
 /-- One that runs actions on this machine, in this process's care. -/
 def Worker.executor (w : Worker) (cache : Cache) : IO Executor :=
-  Executor.new cache fun action => do w.perform (.ofCache cache (← cache.group)) action
+  Executor.new cache fun caller action => do w.perform (.ofCache cache (← cache.group)) caller action
 
 /-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and
 `execute_finish`, in the same order. -/
-def Executor.execute (e : Executor) (request : ExecuteRequest) : IO Messages.Executed := do
+def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest) : IO Messages.Executed := do
   let c := e.cache
   let group ← c.group
   let some data ← c.blob? group request.action_digest | return missing #[request.action_digest]
@@ -379,7 +407,7 @@ def Executor.execute (e : Executor) (request : ExecuteRequest) : IO Messages.Exe
     | .error (status, message) => return { status, message }
   if !request.skip_cache_lookup && !action.doNotCache then
     if let some result ← c.result? group request.action_digest then return { result, cached := true }
-  let performed ← e.run data
+  let performed ← e.run caller data
   -- If there is no memory to keep it, then the client still has it.
   if performed.succeeded && !action.doNotCache then
     discard <| c.put (resultKey request.action_digest) performed.executed.result
@@ -390,8 +418,9 @@ private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
     | return .now { status := invalidArgument "malformed or unsupported request" }
   let n ← e.count.modifyGet fun n => (n, n + 1)
   -- On a thread of its own, as it mostly waits, and there are few others for calls that do not.
-  return .later (← IO.asTask (prio := .dedicated) do
-    let done ← try e.execute request catch error => pure { status := RPC_INTERNAL, message := toString error }
+  let caller ← Caller.new
+  return .later (abandon := caller.leave) (← IO.asTask (prio := .dedicated) do
+    let done ← try e.execute caller request catch error => pure { status := RPC_INTERNAL, message := toString error }
     return .one (Messages.encodeOperation s!"operations/{n}" request.action_digest done))
 
 /-- The calls of a cache that runs actions, too. -/

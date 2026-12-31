@@ -60,6 +60,8 @@ structure Command where
 
 def decodeCommand (data : ByteArray) : Option Command := do
   let fs ← fields data
+  -- `output_files` and `output_directories` count only if `output_paths` are not there. We do not support them.
+  if (repeated fs 7).isEmpty && !((repeated fs 3).isEmpty && (repeated fs 4).isEmpty) then none
   let environment ← (repeated fs 2).mapM fun v => do
     let v ← fields v
     return (← String.fromUTF8? (lastBytes v 1), ← String.fromUTF8? (lastBytes v 2))

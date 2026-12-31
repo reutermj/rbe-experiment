@@ -41,10 +41,11 @@ deriving Inhabited
 
 def Reply.one (message : ByteArray) : Reply := { status := ok, messages := #[.ofByteArray (messageHeader message.size ++ message)] }
 
-/-- A reply, or a task that makes it, for one that takes long enough to be worth another thread. -/
+/-- A reply, or a task that makes it, for one that takes long enough to be worth another thread. `abandon` is
+run if nobody waits for that any more: the client gave up on the call, or went away. -/
 inductive Answer where
   | now (reply : Reply)
-  | later (reply : Task (Except IO.Error Reply))
+  | later (reply : Task (Except IO.Error Reply)) (abandon : BaseIO Unit := pure ())
 
 /-- What a call does with its request: `message` with each message, `finish` once it is complete.
 A call that `message` refuses ends there. -/
@@ -140,8 +141,12 @@ def maxPending : Nat := 100
 
 /-- A connection and its calls. -/
 structure Conn where
-  /-- Is run, on any thread, when a reply is there for `collect` to take. -/
+  /-- Is run, on any thread, when a reply is there for `collect` to take, or was abandoned: so perhaps after
+  the connection is closed. -/
   wake : BaseIO Unit
+  /-- What to run for each of `pending` if nobody waits for it any more. Not in `pending`, for whoever closes
+  the connection after an error, and has no `Conn` then. -/
+  abandoned : IO.Ref (Std.HashMap UInt32 (BaseIO Unit))
   http : Http2.Conn := .new
   calls : Std.HashMap UInt32 Call := ∅
   pending : Array Pending := #[]
@@ -180,12 +185,16 @@ def Conn.collect (c : Conn) : IO Conn := do
   for p in pending do
     if ← IO.hasFinished p.reply then
       IO.wait p.woken -- which comes right after
+      c.abandoned.modify (·.erase p.id)
       c := c.reply p.id (← IO.ofExcept p.reply.get)
     else left := left.push p
   return { c with pending := left }
 
-/-- Waits until no other thread will run `wake`. -/
-def Conn.settle (c : Conn) : BaseIO Unit := c.pending.forM (IO.wait ·.woken)
+/-- For a call that the client gave up on. Its reply is not waited for. -/
+private def Conn.abandon (c : Conn) (id : UInt32) : IO Conn := do
+  if let some abandon := (← c.abandoned.get)[id]? then abandon
+  c.abandoned.modify (·.erase id)
+  return { c with calls := c.calls.erase id, pending := c.pending.filter (·.id != id) }
 
 private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
   | .headers id headers => do
@@ -205,27 +214,28 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
     let some call := c.calls[id]? | return c
     match ← call.finish with
     | .now reply => return c.reply id reply
-    | .later reply =>
+    | .later reply abandon =>
+      c.abandoned.modify (·.insert id abandon)
       if h : c.pending.size ≥ maxPending then discard <| IO.wait (c.pending[0]'(by unfold maxPending at h; omega)).reply
       let c ← c.collect
       let woken ← wakeAfter reply c.wake
       return { c with calls := c.calls.erase id, pending := c.pending.push { id, reply, woken } }
-  | .reset id => return { c with calls := c.calls.erase id }
+  | .reset id => c.abandon id
 
 /-- Takes in bytes from the client, and says how many of them it is done with. The rest has to come
 again, followed by more. -/
 def Conn.receive (c : Conn) (service : Service) (input : ByteArray) : IO (Nat × Conn) := do
-  let { wake, http, calls, pending } := c
+  let { wake, abandoned, http, calls, pending } := c
   let (events, used, http) := http.receive input
-  let mut c : Conn := { wake, http, calls, pending }
+  let mut c : Conn := { wake, abandoned, http, calls, pending }
   for e in events do
     c ← c.event service e
   return (used, c)
 
 /-- Some bytes to send now, or none if there are none. -/
 def Conn.takeOutput (c : Conn) : ByteArray × Conn :=
-  let { wake, http, calls, pending } := c
+  let { wake, abandoned, http, calls, pending } := c
   let (output, http) := http.takeOutput
-  (output, { wake, http, calls, pending })
+  (output, { wake, abandoned, http, calls, pending })
 
 end Grpc

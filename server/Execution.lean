@@ -13,7 +13,10 @@ Not modelled yet:
   impose a timeout if the client does not specify one".
 - That a command which was stopped is answered with `DEADLINE_EXCEEDED`, which Bazel shows as a
   timeout.
-- How a missing blob is named, in a `Violation`: its `type` and `subject`. -/
+- How a missing blob is named, in a `Violation`: its `type` and `subject`.
+- That a call is refused with `RESOURCE_EXHAUSTED` if too many actions wait already.
+- Clients that give up on a call, or go away. An action that nobody waits for any more does not run
+  if it has not begun. If it has, it goes on, and its result is cached. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -48,8 +51,27 @@ bool prop_Execute_runs_what_is_complete(action_map ac, blob_map cas, ExecuteRequ
   return ran || inputs_check<&cas>(action.input_root_digest, &missing, &count) != INPUTS_COMPLETE;
 }
 
+-- Nothing runs without its action and its command. REAPI says that they MUST be in the CAS, which is
+-- up to the client. This is about one server and its CAS: in a cluster a worker's own copy of the
+-- command, or of an input, counts as there, as `model.cluster.Execution.Properties` says.
+bool prop_Execute_runs_only_what_is_there(action_map ac, blob_map cas, ExecuteRequest request,
+    const execution_outcome outcome) {
+  bool ran = false;
+  Execute<&ac, &cas>(request, outcome, &ran);
+  if (!ran) return true;
+  blob b = {};
+  if (read_whole<&cas>(request.action_digest, &b) != RPC_OK) return false;
+  action_message action = action_of(b);
+  if (!action.valid) return false;
+  blob c = {};
+  if (read_whole<&cas>(action.command_digest, &c) != RPC_OK) return false;
+  command_message command = command_of(c);
+  return command.valid;
+}
+
 -- Nothing runs before all of its inputs are there, and what ran names nothing that is missing.
 -- REAPI allows a server to begin sooner. With ours, a command that fails has not failed for that.
+-- About one server and its CAS, as above.
 bool prop_Execute_runs_only_with_all_inputs(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome) {
   bool ran = false;
@@ -62,6 +84,40 @@ bool prop_Execute_runs_only_with_all_inputs(action_map ac, blob_map cas, Execute
   uint32_t count = 0;
   return !response.has_missing
       && inputs_check<&cas>(action.input_root_digest, &missing, &count) == INPUTS_COMPLETE;
+}
+
+-- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`: Bazel does not try that
+-- again. An error comes without a result, and does not claim to be from the cache.
+bool prop_Execute_refuses_what_is_invalid(action_map ac, blob_map cas, ExecuteRequest request,
+    const execution_outcome outcome, uint32_t i) {
+  bool ran = false;
+  ExecuteResponse response = Execute<&ac, &cas>(request, outcome, &ran);
+  if (ran || response.status == RPC_OK) return true;
+  ActionResult nothing = {};
+  return !response.cached_result && results_agree_at(response.result, nothing, i)
+      && (response.status == RPC_INVALID_ARGUMENT || response.status == RPC_FAILED_PRECONDITION);
+}
+
+-- A timeout below 0 is refused. REAPI does not say what it would mean.
+bool prop_Execute_rejects_a_negative_timeout(action_map ac, blob_map cas, ExecuteRequest request,
+    const execution_outcome outcome) {
+  blob b = {};
+  read_whole<&cas>(request.action_digest, &b);
+  action_message action = action_of(b);
+  if (!action.has_timeout || action.timeout_seconds >= 0) return true;
+  bool ran = false;
+  return Execute<&ac, &cas>(request, outcome, &ran).status != RPC_OK && !ran;
+}
+
+-- An action is answered from the cache only if `GetActionResult` would have found its result, so
+-- not if an output of it is missing. REAPI lets a server be less strict here.
+bool prop_Execute_uses_only_what_the_cache_gives(action_map ac, blob_map cas, ExecuteRequest request,
+    const execution_outcome outcome) {
+  GetActionResultRequest lookup = { .action_digest = request.action_digest };
+  ActionResult cached = {};
+  rpc_code status = GetActionResult<&ac, &cas>(lookup, &cached);
+  bool ran = false;
+  return !Execute<&ac, &cas>(request, outcome, &ran).cached_result || status == RPC_OK;
 }
 
 -- Execute: "`FAILED_PRECONDITION`: One or more errors occurred in setting up the action requested,
@@ -165,12 +221,20 @@ bool prop_Execute_survives_two_workers(void) {
   and ignoring what a client asks for would be worse. Bazel sends none unless told to.
 - Commands without arguments, or with a working directory or outputs outside of the input root. They
   do not decode either.
+- `output_files` and `output_directories`, from before API 2.1: a command that has only these does
+  not decode. Bazel sends `output_paths` to a server of version 2.1 or later, as ours is.
 - More inputs than fit: `MAX_INPUT_DIRECTORIES`, beyond which `inputs_check` refuses, and in the
   implementation also a number of files and of bytes, which are not modelled. -/
 
--- Inputs may have 100,000 directories, each counted as often as it is referred to.
+-- Inputs may have 100,000 directories, each counted as often as it is referred to. But not any
+-- number: a small tree can refer to the same directory again and again.
 bool prop_inputs_may_have_many_directories(void) {
-  return MAX_INPUT_DIRECTORIES >= 100000;
+  return MAX_INPUT_DIRECTORIES >= 100000 && MAX_INPUT_DIRECTORIES <= 10000000;
+}
+
+-- An action may run for an hour, but not for more than a day: it keeps others from running.
+bool prop_actions_may_run_for_an_hour(void) {
+  return MAX_TIMEOUT_SECONDS >= 3600 && MAX_TIMEOUT_SECONDS <= 86400;
 }
 
 -- WaitExecution: "`NOT_FOUND`: The operation no longer exists due to any of a transient condition,

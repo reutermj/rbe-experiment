@@ -22,28 +22,14 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- Action, `command_digest`: "which MUST be present in the [ContentAddressableStorage]."
--- So nothing runs without its action and its command.
-bool prop_Execute_runs_only_what_is_there(action_map ac, blob_map cas, ExecuteRequest request,
-    const execution_outcome outcome) {
-  bool ran = false;
-  Execute<&ac, &cas>(request, outcome, &ran);
-  if (!ran) return true;
-  blob b = {};
-  if (read_whole<&cas>(request.action_digest, &b) != RPC_OK) return false;
-  action_message action = action_of(b);
-  if (!action.valid) return false;
-  blob c = {};
-  if (read_whole<&cas>(action.command_digest, &c) != RPC_OK) return false;
-  command_message command = command_of(c);
-  return command.valid;
-}
-
--- Action, `input_root_digest`: "The root directory, as well as every subdirectory and content blob
--- referred to, MUST be in the [ContentAddressableStorage]."
--- That is up to the client. A server may begin without all of them ("lazily loading data from the
--- Content Addressable Storage"), and never notice what the command does not open. So there is no
--- rule here: ours is `prop_Execute_runs_only_with_all_inputs` in `server.Execution`.
+-- Action, `command_digest`: "which MUST be present in the [ContentAddressableStorage]." And
+-- `input_root_digest`: "The root directory, as well as every subdirectory and content blob referred
+-- to, MUST be in the [ContentAddressableStorage]."
+-- That is up to the client. A server may have its own copy of what the CAS has evicted, or begin
+-- without all of the inputs ("lazily loading data from the Content Addressable Storage"), and never
+-- notice what the command does not open. So there is no rule here: ours are
+-- `prop_Execute_runs_only_what_is_there` and `prop_Execute_runs_only_with_all_inputs` in
+-- `server.Execution`.
 
 -- ExecuteRequest, `skip_cache_lookup`: "If true, the action will be executed even if its result is
 -- already present in the [ActionCache]." And Action, `do_not_cache`: "If true, then the `Action`'s
@@ -66,10 +52,12 @@ bool prop_Execute_says_whether_it_ran(action_map ac, blob_map cas, ExecuteReques
     const execution_outcome outcome) {
   bool ran = false;
   ExecuteResponse response = Execute<&ac, &cas>(request, outcome, &ran);
-  return response.status != RPC_OK || response.cached_result == !ran;
+  if (ran) return !response.cached_result;
+  return response.status != RPC_OK || response.cached_result;
 }
 
--- Then the result is the one that the cache had for the action. `i` as in `results_agree_at`.
+-- Then the result is the one that `GetActionResult` gives for the action, if it gives any: it may
+-- refuse a result that `Execute` can still use. `i` as in `results_agree_at`.
 bool prop_Execute_answers_with_what_was_cached(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome, uint32_t i) {
   GetActionResultRequest lookup = { .action_digest = request.action_digest };
@@ -77,8 +65,8 @@ bool prop_Execute_answers_with_what_was_cached(action_map ac, blob_map cas, Exec
   rpc_code status = GetActionResult<&ac, &cas>(lookup, &cached);
   bool ran = false;
   ExecuteResponse response = Execute<&ac, &cas>(request, outcome, &ran);
-  if (response.status != RPC_OK || !response.cached_result) return true;
-  return status == RPC_OK && results_agree_at(response.result, cached, i);
+  if (status != RPC_OK || response.status != RPC_OK || !response.cached_result) return true;
+  return results_agree_at(response.result, cached, i);
 }
 
 -- ExecuteResponse, `status`: "If the status code is other than `OK`, then the result MUST NOT be

@@ -9,7 +9,8 @@ import impl.Cache
 * Blobs over the limit are refused before their bytes come.
 * Several calls on one connection at once: a call which another thread answers does not have the others'
   uploads copied. Lean copies what several threads can reach before each change, so a task that holds on
-  to too much makes uploads take time quadratic in their size, with the same answers. -/
+  to too much makes uploads take time quadratic in their size, with the same answers.
+* A call that the client gives up on is abandoned, and no other. -/
 
 open Grpc Hpack
 
@@ -32,7 +33,7 @@ def pieceSize : Nat := 16000
 /-- How many ms an upload takes on a connection where a large `FindMissingBlobs` came first, or not. -/
 def upload (cache : Cache) (withLarge : Bool) (name : ByteArray) : IO Nat := do
   let woken ← IO.mkRef 0
-  let mut c : Grpc.Conn := { wake := woken.modify (· + 1) }
+  let mut c : Grpc.Conn := { abandoned := ← IO.mkRef ∅, wake := woken.modify (· + 1) }
   let give (c : Grpc.Conn) (bytes : ByteArray) : IO Grpc.Conn := do
     let (_, c) ← c.receive cache.service bytes
     let mut c := c
@@ -58,7 +59,7 @@ def upload (cache : Cache) (withLarge : Bool) (name : ByteArray) : IO Nat := do
     let m := if last then Messages.putNumber m 3 1 else m
     c ← give c (message 1 last (Messages.putBytes m 10 piece))
   let time := (← IO.monoMsNow) - start
-  c.settle
+  for p in c.pending do IO.wait p.woken
   c ← c.collect
   if !c.pending.isEmpty then throw (.userError "a reply did not come")
   -- The upload's own reply needs no other thread if its hashing has kept up.
@@ -74,6 +75,28 @@ def firstMessage (cache : Cache) (size : Nat) : IO (Except Status Unit) := do
 
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
+
+/-- Two calls that wait for something: the client resets the first, and gets an answer to the second. -/
+def abandoning : IO Unit := do
+  let replies ← IO.mkRef (#[] : Array (IO.Promise Reply))
+  let left ← IO.mkRef (#[] : Array Nat)
+  let service : Service := fun _ => some <| unary fun _ => do
+    let reply ← IO.Promise.new
+    let n := (← replies.get).size
+    replies.modify (·.push reply)
+    return .later (reply.result?.map fun r => .ok (r.getD { status := unimplemented "" })) (left.modify (·.push n))
+  let abandoned ← IO.mkRef ∅
+  let c : Grpc.Conn := { abandoned, wake := pure () }
+  let (_, c) ← c.receive service ("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toUTF8 ++ frame 4 0 0 .empty
+    ++ headers 1 "/x" ++ message 1 true .empty ++ headers 3 "/x" ++ message 3 true .empty)
+  check (c.pending.size == 2 && (← abandoned.get).size == 2) "the calls do not wait"
+  let (_, c) ← c.receive service (frame 3 0 1 (u32 8))
+  check ((← left.get) == #[0] && c.pending.size == 1) "the first call was not abandoned, or not alone"
+  if let some reply := (← replies.get)[1]? then reply.resolve (.one .empty)
+  for p in c.pending do IO.wait p.woken
+  let c ← c.collect
+  check (c.pending.isEmpty && (← abandoned.get).isEmpty) "there is something left"
+  check ((← left.get) == #[0]) "the second call was abandoned, too"
 
 def key (i : Nat) : index_key :=
   blobKey { hash := Sha256.hash (toString i).toUTF8, size_bytes := i.toInt64 }
@@ -115,6 +138,7 @@ def evictionAtOnce : IO Unit := do
   check (ledger == bytes && bytes ≤ limit) s!"{bytes} bytes, {ledger} in the ledger, {limit} allowed"
 
 public def main : IO UInt32 := do
+  abandoning
   let start ← IO.monoMsNow
   eviction
   let middle ← IO.monoMsNow

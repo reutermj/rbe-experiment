@@ -32,7 +32,7 @@ def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path)
   return { handler with finish := do
     match ← handler.finish with
     | .now reply => return .now (← line reply)
-    | .later reply => return .later (← IO.mapTask (fun r => do line (← IO.ofExcept r)) reply) }
+    | .later reply abandon => return .later (← IO.mapTask (fun r => do line (← IO.ofExcept r)) reply) abandon }
 
 /-- The most bytes to take from a connection at once. -/
 def readSize : USize := 262144
@@ -47,7 +47,10 @@ partial def sendOutput (client : Socket) (conn : Grpc.Conn) : IO Grpc.Conn := do
 /-- Serves one connection until either side closes it. -/
 def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
   let waker ← Waker.new
-  let mut conn : Grpc.Conn := { wake := waker.wake }
+  -- Nothing may use the waker once it is closed: the system gives its number to another connection.
+  let isOpen ← Std.Mutex.new true
+  let abandoned ← IO.mkRef ∅
+  let mut conn : Grpc.Conn := { abandoned, wake := isOpen.atomically do if ← get then waker.wake }
   try
     let mut input := ByteArray.empty -- our SETTINGS do not wait for the client
     repeat
@@ -64,8 +67,10 @@ def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
       if input.size == kept then break
     client.finish
   catch _ => pure () -- the client went away
-  conn.settle
-  try waker.close catch _ => pure ()
+  for (_, abandon) in ← abandoned.get do abandon
+  isOpen.atomically do
+    set false
+    try waker.close catch _ => pure ()
   try client.close catch _ => pure ()
 
 /-- `ADDRESS:PORT`, the address as four numbers with dots. -/

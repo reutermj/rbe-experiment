@@ -13,19 +13,6 @@ open CStyle.Ext.Api
 
 public section
 
-#property prop_Execute_runs_only_what_is_there by
-  intro ac cas q o
-  have h := (started ac cas q).runs
-  simp only [prop_Execute_runs_only_what_is_there, Execute_eq]
-  cases hs : (execute_start ac cas q false).2 with
-  | false => simp
-  | true =>
-    obtain ⟨h1, h2, h3, h4, -⟩ := h hs
-    simp only [commanded, requested] at h2 h3 h4
-    have h1 := (read_whole_ok_iff cas q.action_digest default).mpr h1
-    have h3 := (read_whole_ok_iff cas _ default).mpr h3
-    simp [h1, h2, h3, h4]
-
 #property prop_Execute_skips_the_cache_if_told_to by
   intro ac cas q o
   have h := (started ac cas q).cached
@@ -42,7 +29,7 @@ public section
   cases hs : (execute_start ac cas q false).2 with
   | false =>
     by_cases h1 : (execute_start ac cas q false).1.status = RPC_OK <;> simp_all
-  | true => simp; exact .inr rfl
+  | true => simp; rfl
 
 #property prop_Execute_answers_with_what_was_cached by
   intro ac cas q o i

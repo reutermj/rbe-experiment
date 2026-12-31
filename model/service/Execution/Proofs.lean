@@ -55,7 +55,7 @@ structure Started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) (s : E
     cas_has cas (requested cas q).command_digest = true ∧ (commanded cas q).valid = true ∧
     (inputs_check cas (requested cas q).input_root_digest default 0).1 = INPUTS_COMPLETE
   timeout : s.2 = true ∨ s.1.status = RPC_OK → (requested cas q).has_timeout = true →
-    (requested cas q).timeout_seconds ≤ MAX_TIMEOUT_SECONDS
+    0 ≤ (requested cas q).timeout_seconds ∧ (requested cas q).timeout_seconds ≤ MAX_TIMEOUT_SECONDS
   cached : s.1.cached_result = true →
     s.2 = false ∧ q.skip_cache_lookup = false ∧ (requested cas q).do_not_cache = false
   result : s.1.cached_result = true →

@@ -53,9 +53,11 @@ def test : IO Unit := do
     let command := if output.isEmpty then command else putBytes command 7 output.toUTF8
     let action := putBytes (putBytes .empty 1 (putDigest .empty (← store command))) 2 (putDigest .empty root)
     return { action_digest := ← store action, skip_cache_lookup := false }
-  let execute (script : String) (output : String := "") : IO (Task (Except IO.Error Executed)) := do
+  let executeFor (caller : Caller) (script : String) (output : String := "") : IO (Task (Except IO.Error Executed)) := do
     let r ← request script output
-    IO.asTask (prio := .dedicated) (executor.execute r)
+    IO.asTask (prio := .dedicated) (executor.execute caller r)
+  let execute (script : String) (output : String := "") : IO (Task (Except IO.Error Executed)) := do
+    executeFor (← Caller.new) script output
   let connect : IO Socket := do
     let s ← Socket.connect here port
     s.send (frame 1 Workers.version)
@@ -90,6 +92,17 @@ def test : IO Unit := do
   liar.send (frame 6 (putBytes .empty 3 (putNumber .empty 4 1)))
   check (!(← answer "the second failure" again).cached) "a failure was cached"
   liar.close
+
+  -- What nobody waits for any more is not given to a worker.
+  let mut left := #[]
+  for i in [0:3] do
+    let caller ← Caller.new
+    let t ← executeFor caller s!"echo unwanted {i}"
+    IO.sleep 50 -- in the queue by then
+    caller.leave
+    left := left.push t
+  for t in left do
+    check ((← answer "what nobody waits for" t).status == RPC_INTERNAL) "that has an answer"
 
   -- An action whose worker falls silent goes to the next one, and in the end to none.
   let unlucky ← execute "echo unlucky"

@@ -43,6 +43,19 @@ public section
       fun _ => q.action_digest) default).1 = RPC_OK <;>
     simp_all [read_whole_ok_iff, untimely_iff, digest_equal_eq]
 
+#property prop_Execute_runs_only_what_is_there by
+  intro ac cas q o
+  have h := (started ac cas q).runs
+  simp only [prop_Execute_runs_only_what_is_there, Execute_eq]
+  cases hs : (execute_start ac cas q false).2 with
+  | false => simp
+  | true =>
+    obtain ⟨h1, h2, h3, h4, -⟩ := h hs
+    simp only [commanded, requested] at h2 h3 h4
+    have h1 := (read_whole_ok_iff cas q.action_digest default).mpr h1
+    have h3 := (read_whole_ok_iff cas _ default).mpr h3
+    simp [h1, h2, h3, h4]
+
 #property prop_Execute_runs_only_with_all_inputs by
   intro ac cas q o
   have h := (started ac cas q).runs
@@ -83,6 +96,51 @@ public section
       fun _ => q.action_digest) default).1 = RPC_OK <;>
     simp_all [read_whole_ok_iff, untimely_iff, digest_equal_eq]
 
+#property prop_Execute_refuses_what_is_invalid by
+  intro ac cas q o i
+  have hr : (default : ExecuteResponse).result = default := rfl
+  have hc : (default : ExecuteResponse).cached_result = false := rfl
+  have hs : (default : ExecuteResponse).status = RPC_OK := rfl
+  have e := execute_start_eq ac cas q
+  simp only [execute_missing_eq, execute_refused_eq] at e
+  have h : (execute_start ac cas q false).2 = false → (execute_start ac cas q false).1.status ≠ RPC_OK →
+      (execute_start ac cas q false).1.cached_result = false ∧ (execute_start ac cas q false).1.result = default ∧
+      ((execute_start ac cas q false).1.status = RPC_INVALID_ARGUMENT ∨
+        (execute_start ac cas q false).1.status = RPC_FAILED_PRECONDITION) := by
+    rw [e]
+    repeat' split
+    all_goals simp [hr, hc, hs]
+  clear e
+  simp only [prop_Execute_refuses_what_is_invalid, Execute_eq]
+  cases hs : (execute_start ac cas q false).2 with
+  | true => simp
+  | false =>
+    by_cases h1 : (execute_start ac cas q false).1.status = RPC_OK
+    · simp [h1]
+    · obtain ⟨h2, h3, h4 | h4⟩ := h hs h1 <;> simp [h2, h3, h4, results_agree_self]
+
+#property prop_Execute_rejects_a_negative_timeout by
+  intro ac cas q o
+  have h := (started ac cas q).timeout
+  simp only [prop_Execute_rejects_a_negative_timeout, Execute_eq]
+  simp only [requested] at h ⊢
+  have hz : (⟨0⟩ : Int64) = 0 := rfl
+  cases hs : (execute_start ac cas q false).2 <;>
+    by_cases h1 : (execute_start ac cas q false).1.status = RPC_OK <;>
+    cases ht : (action_of (read_whole cas q.action_digest default).2).has_timeout <;>
+    by_cases hl : 0 ≤ (action_of (read_whole cas q.action_digest default).2).timeout_seconds <;>
+    simp_all
+  simp [Int64.not_le.mpr hl, h1]
+
+#property prop_Execute_uses_only_what_the_cache_gives by
+  intro ac cas q o
+  have h := (started ac cas q).result
+  simp only [prop_Execute_uses_only_what_the_cache_gives, Execute_eq, finish_eq]
+  have hd : (default : ExecuteResponse).cached_result = false := rfl
+  cases hs : (execute_start ac cas q false).2 with
+  | true => simp [hd]
+  | false => cases hc : (execute_start ac cas q false).1.cached_result <;> simp_all
+
 #property prop_Execute_caches_what_succeeded by
   intro ac cas q o later i
   simp only [prop_Execute_caches_what_succeeded, Execute_eq, finish_eq]
@@ -113,6 +171,8 @@ public section
       simp [hu, digest_equal_eq, hd, GetActionResult_other _ _ _ _ _ _ hd, results_agree_self]
 
 #property prop_inputs_may_have_many_directories by decide
+
+#property prop_actions_may_run_for_an_hour by decide
 
 #property prop_WaitExecution_knows_no_operation by decide
 

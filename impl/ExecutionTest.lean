@@ -19,6 +19,8 @@ structure Job where
   arguments : List String
   environment : List (String × String) := []
   outputs : List String := []
+  /-- As clients named them before API 2.1. -/
+  outputFiles : List String := []
   directory : String := ""
   root : Directory := { files := #[], directories := #[], symlinks := #[] }
   /-- In seconds. -/
@@ -46,6 +48,7 @@ public def main : IO UInt32 := do
     let command := j.environment.foldl (fun out (n, v) => putBytes out 2 (field (field .empty 1 n) 2 v)) command
     let command := field command 6 j.directory
     let command := j.outputs.foldl (field · 7 ·) command
+    let command := j.outputFiles.foldl (field · 3 ·) command
     let action := putBytes .empty 1 (putDigest .empty (← store command))
     let action := putBytes action 2 (putDigest .empty (← store (encodeDirectory j.root)))
     let action := match j.timeout with
@@ -55,7 +58,7 @@ public def main : IO UInt32 := do
     let action := if j.platform then putBytes action 10 (putBytes .empty 1 (field .empty 1 "x")) else action
     return { action_digest := ← store action, skip_cache_lookup := false }
   let execute (r : ExecuteRequest) : IO Executed := do
-    executor.execute r
+    executor.execute (← Caller.new) r
   let run (j : Job) : IO Executed := do execute (← request j)
   let sh (script : String) : List String := ["/bin/sh", "-c", script]
   -- The standard output, or error if `n` is 8, of a result.
@@ -137,6 +140,7 @@ public def main : IO UInt32 := do
     check ((← run { arguments := sh "true", outputs := [path] }).status == RPC_INVALID_ARGUMENT) s!"accepted the output {path}"
   for (name, job) in ([("no arguments", { arguments := [] }), ("a missing program", { arguments := ["/nonexistent"] }),
       ("a missing directory", { arguments := sh "true", directory := "nowhere" }),
+      ("output files of API 2.0", { arguments := sh "echo x > y", outputFiles := ["y"] }),
       ("a platform", { arguments := sh "true", platform := true }),
       ("a timeout of an hour and a nanosecond", { arguments := sh "true", timeout := some 3600, nanos := 1 }),
       ("a timeout of 2 hours", { arguments := sh "true", timeout := some 7200 })] : List (String × Job)) do
@@ -152,6 +156,16 @@ public def main : IO UInt32 := do
   check ((← IO.monoMsNow) - start < 20000) "that took too long"
   let loud ← run { arguments := sh "yes" }
   check (loud.status == RPC_RESOURCE_EXHAUSTED) "accepted any amount of output"
+  -- Nor is what fits kept for all of it, if the command is done before we notice.
+  let cut ← run { arguments := sh "head -c 67200000 /dev/zero; echo tail" }
+  check (cut.status == RPC_RESOURCE_EXHAUSTED) s!"output was cut off: {cut.status}"
+
+  -- An action whose caller has left does not begin.
+  let gone ← Caller.new
+  gone.leave
+  let mark := (System.FilePath.mk tmp / "ran").toString
+  let unwanted ← executor.execute gone (← request { arguments := sh s!"echo > {mark}" })
+  check (unwanted.status == RPC_INTERNAL && !(← System.FilePath.pathExists mark)) "ran for nobody"
 
   -- Many at once: a program that was only just written can be executed.
   let tasks ← (List.range 200).mapM fun i => IO.asTask (prio := .dedicated) do
