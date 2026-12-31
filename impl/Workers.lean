@@ -117,7 +117,9 @@ private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (be
       | none => Frames.send s Frame.no .empty
     else if kind == Frame.has then Frames.send s (if ← blobs.has (← digest data) then Frame.yes else Frame.no) .empty
     else if kind == Frame.put then
-      -- Hashed here, so that whatever a worker sends, no blob is stored under a wrong digest.
+      -- Checked and hashed here, so that whatever a worker sends, no blob is stored that is too large, or under a
+      -- wrong digest.
+      if data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat then throw <| .userError "a blob that is too large"
       let d : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
       Frames.send s (if ← blobs.put d data then Frame.yes else Frame.no) .empty
     else if kind == Frame.done then

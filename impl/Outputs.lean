@@ -92,7 +92,7 @@ def inOutput (path name : String) : String := if path.isEmpty then name else s!"
 another. -/
 @[specialize] def storeDirectory :
     (depth : Nat) → (path : String) → π → Children → ExceptT Failure m (Messages.Directory × Children)
-  | 0, _, _, _ => throw (RPC_INVALID_ARGUMENT, "too many output directories in one another")
+  | 0, path, _, _ => throw (RPC_INVALID_ARGUMENT, s!"too many output directories in one another: {path}")
   | depth + 1, path, place, children => do
     (byName (← disk.entries place)).foldlM (addEntry disk path (storeDirectory depth))
       ({ files := #[], directories := #[], symlinks := #[] }, children)

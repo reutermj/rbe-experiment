@@ -130,8 +130,8 @@ theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes)
   exact h
 
 /-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read`
-relies on. The only other blobs that come into the storage are those of actions, and
-`stored_outputs_are_not_too_large` says it for them. `is` says whether the blob is there already. -/
+relies on. The only other blobs that come into the storage are those of actions, for which there is
+`stored_outputs_are_not_too_large`. `is` says whether the blob is there already. -/
 theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × Bytes))
     (data : ByteArray)
     (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done).2 =
@@ -318,7 +318,7 @@ Not proved:
 - What happens if a lookup fails with an error: the walk ends then, and so does the action. Here a
   lookup finds a blob, or does not.
 - If some are missing: that files that are count towards the limit, too, so that the walk ends soon,
-  which has a test. And that `refused` has a reason then.
+  which has a test. And that `refused` has a reason then, unless it is `tooLarge`.
 - That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties`
   assumes. -/
 
@@ -392,6 +392,8 @@ Not proved:
   one or the target of a link is not UTF-8. The action has no result then.
 - That a client decodes the messages to what we encoded.
 - That what was stored is there still when the client asks: the storage may evict it.
+- That all blobs of an action go through `store`, also what the command wrote to its standard output
+  and error. And that the server checks the size again of what a worker on another host sends.
 - That hashes do not collide. And that no two entries of a directory have the same name, which the
   file system sees to. -/
 
@@ -408,7 +410,8 @@ theorem outputs_are_what_was_left (room : ByteArray → Bool)
 
 /-- If they are not, the answer is an error, and that has a reason: something there cannot be an
 output, or a blob that has to be stored for one is too large, or there was no room for it. There
-may be 4096 directories in one another, more than fit into a path. -/
+may be 4096 directories in one another, more than fit into a path. For a directory, the blob is a
+file in it or any `Tree` that `IsTree` allows for it. -/
 theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
     (left : List (String × Execution.Node)) (before : Messages.Outputs)
     (stored stored' : Execution.Stored) (failure : Execution.Failure)
@@ -420,8 +423,7 @@ theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
           (Execution.IsSmall data → room data = false)) :=
   Execution.storeOutputs_error left before stored stored' failure h
 
-/-- Nothing that is stored for an action is too large, whether it fails or not: all of it goes
-through this, also what the command wrote to its standard output and error. -/
+/-- No blob that `store` stores for an action is too large, whether it fails or not. -/
 theorem stored_outputs_are_not_too_large (room : ByteArray → Bool) (path : String)
     (data : ByteArray) (stored : Execution.Stored) :
     let after := (Execution.runOutputs (Execution.store (Execution.Node.disk room) path data)
