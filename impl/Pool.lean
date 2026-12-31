@@ -3,6 +3,7 @@ module
 public import impl.Pool.Steps
 public import impl.Driver
 public import impl.Nodes
+public import impl.Strikes
 public import spec.claims.Pool.Group
 public import Std.Data.HashMap
 public import Std.Sync.Mutex
@@ -97,6 +98,10 @@ structure _root_.Pool where
   private sites : Std.Mutex (Std.HashMap String Site)
   /-- One result of those of all machines of an action, in their order. -/
   private combine : Array Execution.Performed → IO Execution.Performed
+  /-- For how long an action waits for machines that are not there, in milliseconds. -/
+  private nodeWait : Nat
+  /-- The actions under which machines went away. -/
+  private strikes : Std.Mutex Strikes
 
 /-- The most platforms, and the longest key of one. -/
 def maxPlatforms : Nat := 1000
@@ -109,8 +114,31 @@ def maxToken : Nat := 64
 def maxAction : Nat := 16384
 
 /-- The platform without properties is always there: its actions may come before its workers. -/
-def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!) : IO Pool := do
-  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine }
+def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!)
+    (nodeWait : Nat := 60000) : IO Pool := do
+  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine, nodeWait
+           strikes := ← Std.Mutex.new {} }
+
+/-- What an action is known by: its hash. -/
+private def keyOf (action : ByteArray) : ByteArray :=
+  Messages.putDigest .empty { hash := Sha256.hash action, size_bytes := action.size.toInt64 }
+
+/-- Machines went away while they ran an action, which is known by its bytes. -/
+private def strike (p : Pool) (action : ByteArray) (count : Nat) : BaseIO Unit := do
+  let now ← IO.monoMsNow
+  p.strikes.atomically (modify (·.add (keyOf action) count now))
+
+/-- Whether an action is not to run, as too many machines went away under it of late. -/
+private def struck (p : Pool) (action : ByteArray) : BaseIO Bool := do
+  let now ← IO.monoMsNow
+  p.strikes.atomically do return (← get).out (keyOf action) now
+
+def notAgain : Execution.Performed :=
+  refused RPC_INTERNAL s!"not run: {Strikes.most} machines or more went away while they ran this action in the last \
+    {Strikes.window / 60000} minutes"
+
+def noMachines : Execution.Performed :=
+  refused RPC_UNAVAILABLE "there are not the machines that this asks for"
 
 instance : Inhabited (State Job (BaseIO Unit)) := ⟨{}⟩
 
@@ -166,8 +194,6 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   let arrived : Except Execution.Performed Nat ← s.gangs.atomically do
     let g ← get
     let (id, state) := g.state.arrive count wanted.nodesWithin
-    if !state.nodes.isEmpty && !state.could { id, count, within := wanted.nodesWithin } then
-      return .error fitsNowhere
     if state.waiting.length > Nodes.maxWaiting then
       return .error (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines")
     set (← Gangs.grant { g with state, waiting := g.waiting.insert id granted })
@@ -181,6 +207,19 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     match ← hears.get with
     | some act => act .left
     | none => s.drop id
+  -- If there are not the machines for it, they may come, or come back: it waits for that, but not for ever. If there are, and
+  -- others have them, it waits for those.
+  let mut since ← IO.monoMsNow
+  let mut tries := 0
+  repeat
+    if ← granted.isResolved then break
+    let now ← IO.monoMsNow
+    if ← s.gangs.atomically do return (← get).state.could { id, count, within := wanted.nodesWithin } then since := now
+    else if now ≥ since + p.nodeWait then
+      s.drop id
+      return noMachines
+    tries := tries + 1
+    IO.sleep (if tries < 100 then 10 else 250)
   let some (some names) ← IO.wait granted.result? | return abandoned
   -- A machine that has gone since is still one of those that it was given, and so it does not begin without it.
   let machines ← s.gangs.atomically do
@@ -236,6 +275,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   match verdict with
   | .nobody => return abandoned
   | .lost =>
+    -- If it had begun, it may be why a machine went.
+    if ← group.read (·.began == some true) then p.strike action 1
     -- The client may ask again, whatever kept the action from its machines: they may be others then.
     let mut why := none
     for (_, job) in ← jobs.get do
@@ -261,6 +302,7 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Executi
     | .error e => return refused RPC_INVALID_ARGUMENT e
   let some site ← p.sites.atomically do return (← get)[wanted.key]?
     | return refused RPC_UNAVAILABLE "no worker with these platform properties has come yet"
+  if ← p.struck action then return notAgain
   if let some count := wanted.nodes then return ← site.runOnNodes p caller action wanted count
   let job : Job := { action, result := ← IO.Promise.new }
   let left ← caller.hasLeft
@@ -268,6 +310,9 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Executi
   -- At once if they have left since.
   caller.onLeaving (site.step fun s => ((), s.withdraw id))
   let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
+  -- It was run as often as that, and each time the worker went: it is not to be tried again soon.
+  if performed.executed.status == RPC_INTERNAL && performed.executed.message == (tooManyLost MAX_LOST_WORKERS.toNat).executed.message then
+    p.strike action Strikes.most
   return performed
 
 /-- A worker, for one of its lines. -/

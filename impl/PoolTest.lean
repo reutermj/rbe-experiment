@@ -154,8 +154,8 @@ def names : IO Unit := do
   | .error _ => discard <| join p "a" "11 gpu, 1 board1(1 gpu)"
 
 /-- A machine that takes part in actions for several, with one line. -/
-def machine (p : Pool) (name location : String) : IO Pool.Line :=
-  p.join name.toUTF8 "" s!"2 cpu, 1 {Platform.nodeKind name}" (some { name, address := s!"{name}.example", location })
+def machine (p : Pool) (name location : String) (token : String := name) : IO Pool.Line :=
+  p.join token.toUTF8 "" s!"2 cpu, 1 {Platform.nodeKind name}" (some { name, address := s!"{name}.example", location })
 
 /-- Whether an action may begin, once that is known. -/
 def begins (work : Pool.Work) : IO (Task (Except IO.Error Bool)) := IO.asTask (prio := .dedicated) work.begin
@@ -167,7 +167,7 @@ def begun (what : String) (t : Task (Except IO.Error Bool)) : IO Bool := do
   throw (.userError s!"it neither begins nor is called off: {what}")
 
 def severalMachines : IO Unit := do
-  let p ← Pool.new
+  let p ← Pool.new (nodeWait := 200)
   let a ← machine p "a" "spine1/ultra1"
   let b ← machine p "b" "spine1/ultra1"
   let c ← machine p "c" "spine1/ultra2"
@@ -250,7 +250,7 @@ def severalMachines : IO Unit := do
   check ((← status "a machine went later" running).1 == RPC_UNAVAILABLE) "another status once a machine went"
 
   -- More than any ultraserver has is refused, and so is asking for devices too.
-  check ((← status "three in two" (← run p [("nodes", "3"), ("nodes-within", "ultra")])).1 == RPC_INVALID_ARGUMENT)
+  check ((← status "three in two" (← run p [("nodes", "3"), ("nodes-within", "ultra")])).1 == RPC_UNAVAILABLE)
     "three machines in an ultraserver of two"
   check ((← status "devices too" (← run p [("nodes", "2"), ("devices", "1 cpu")])).1 == RPC_INVALID_ARGUMENT)
     "devices of machines that it has to itself"
@@ -288,6 +288,68 @@ def severalMachines : IO Unit := do
   c.finish done
   check ((← status "two that are left" last).1 == RPC_OK) "it failed"
 
+/-- An action waits for machines that are not there yet, for a while. -/
+def waitsForMachines : IO Unit := do
+  let p ← Pool.new (nodeWait := 5000)
+  let x ← machine p "x" ""
+  let t ← run p [("nodes", "2")]
+  IO.sleep 300
+  check (!(← IO.hasFinished t)) "it did not wait for the second machine"
+  let y ← machine p "y" ""
+  let onX ← take "the first machine" x
+  let onY ← take "the machine that came" y
+  let beginsX ← begins onX
+  let beginsY ← begins onY
+  check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it did not begin once the machine had come"
+  x.finish { executed := { status := RPC_OK }, succeeded := true }
+  y.finish { executed := { status := RPC_OK }, succeeded := true }
+  check ((← status "two machines, one late" t).1 == RPC_OK) "it failed"
+  -- And no longer than that.
+  let q ← Pool.new (nodeWait := 100)
+  discard <| machine q "x" ""
+  let before ← IO.monoMsNow
+  check ((← status "a machine that never comes" (← run q [("nodes", "2")])).1 == RPC_UNAVAILABLE) "another status"
+  check ((← IO.monoMsNow) - before < 5000) "it waited too long"
+
+/-- An action under which machines go away is not run again and again. -/
+def notAgainAndAgain : IO Unit := do
+  let p ← Pool.new
+  let mut y ← machine p "y" ""
+  for i in [0:Strikes.most] do
+    let x ← machine p "x" "" s!"x{i}"
+    let t ← run p [("nodes", "2")]
+    let onX ← take "the machine that will go" x
+    let onY ← take "the other machine" y
+    let beginsX ← begins onX
+    let beginsY ← begins onY
+    check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it did not begin"
+    x.fail true
+    y.finish { executed := { status := RPC_ABORTED } }
+    check ((← status s!"a machine went, time {i}" t).1 == RPC_UNAVAILABLE) "another status when a machine went"
+  -- The fourth time it is not run: no machine gets it.
+  let x ← machine p "x" "" "x-last"
+  let (code, message) ← status "after three machines went" (← run p [("nodes", "2")])
+  check (code == RPC_INTERNAL && message.startsWith "not run") s!"it was run again: {code} {message}"
+  -- Another action is.
+  let other ← run p [("nodes", "1")]
+  let onY ← take "another action" y
+  check (← begun "y" (← begins onY)) "another action did not begin"
+  y.finish { executed := { status := RPC_OK }, succeeded := true }
+  check ((← status "another action" other).1 == RPC_OK) "another action failed"
+  discard <| pure x
+  -- One for a single worker, too: once three have gone under it, the next that asks is told so at once.
+  let q ← Pool.new
+  let t ← run q [("devices", "2 cpu")]
+  for i in [0:3] do
+    let w ← join q s!"w{i}" "2 cpu"
+    discard <| take s!"worker {i}" w
+    w.fail true
+  check ((← status "three workers went" t).1 == RPC_INTERNAL) "another status after three workers"
+  let w ← join q "w-last" "2 cpu"
+  let (code, message) ← status "after three workers went" (← run q [("devices", "2 cpu")])
+  check (code == RPC_INTERNAL && message.startsWith "not run") s!"it was run again: {code} {message}"
+  discard <| pure w
+
 /-- What the README has. -/
 def readme : IO Unit := do
   let p ← Pool.new
@@ -304,6 +366,8 @@ public def main : IO UInt32 := do
     limits
     names
     severalMachines
+    waitsForMachines
+    notAgainAndAgain
     readme
     IO.println "all as expected"
     -- Threads that still wait do not keep the process.

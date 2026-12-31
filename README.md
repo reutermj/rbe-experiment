@@ -189,9 +189,13 @@ exec_properties = {
   for all devices of a worker: behind what waited there before, and then overtaken only so often. Machines that are
   ready early wait for the others, with nothing to do.
 - It cannot ask for `devices` too. Up to 64 machines for one action, 400 on a platform, each in at most 8 places.
-- While no machine of a platform has a `--node`, such actions wait there.
+- If there are not the machines that an action asks for, it waits a minute for them to come, or to come back, and is `UNAVAILABLE`
+  if they have not by then.
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
+
+An action under which machines go away is not run again and again, however often a client asks, and Bazel asks several times:
+once three machines went away while they ran it, it fails at once for ten minutes, without being run.
 
 **There is no sandbox.** A command runs as the user who started the server or the worker, and can read and
 change all that they can. As there is no authentication either, a server that runs actions listens on

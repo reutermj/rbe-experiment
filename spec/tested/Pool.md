@@ -21,6 +21,13 @@ It checks, of whatever happens:
 | `pool-answers` | Whoever asks has an answer within twenty seconds, also if a machine went away or they left. | Each caller waits for its answer. |
 | `pool-nothing-left` | In the end, when no machine goes away any more, every core and every machine can be had again. | One more action for all three machines, and three for one core each, three times over. |
 
+`//impl:pool_test` ([impl/PoolTest.lean](../../impl/PoolTest.lean)) has these as stories, which are run once each:
+
+| Name | Statement |
+|---|---|
+| `nodes-wait` | An action for which there are not the machines waits for them to come, and is `UNAVAILABLE` once it has waited `nodeWait` in vain: a minute, unless the test says less. |
+| `not-again` | Once three machines went away while they ran an action, it is not run any more, by any worker, and whoever asks is told so at once. Another action is. |
+
 Shown to fail when the code is wrong: with an action that asks for one core of each of its machines and not for all,
 `pool-alone` fails at once, and with nobody told to stop, `group-stopped` does.
 

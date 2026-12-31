@@ -142,8 +142,8 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
   let status := performed.executed.status
   if ![RPC_OK, RPC_INTERNAL, RPC_UNAVAILABLE, RPC_ABORTED, RPC_INVALID_ARGUMENT].contains status then
     w.wrong s!"{what} was answered with status {status}: {performed.executed.message}"
-  -- More machines than there are at that time are refused, as are more cores than a worker has: but each has two.
-  if status == RPC_INVALID_ARGUMENT && asked.nodes == 0 then
+  -- More cores than a worker has would be refused, but each has two. More machines than there are is `RPC_UNAVAILABLE` after a while.
+  if status == RPC_INVALID_ARGUMENT then
     w.wrong s!"{what} was refused: {performed.executed.message}"
   if asked.nodes != 0 then
     let (began, calledOff, done) ← w.members.atomically do return (← get).getD id (0, 0, 0)
@@ -155,7 +155,7 @@ def round (seed rounds : Nat) : IO (Array String) := do
   IO.setRandSeed seed
   let w : World := {
     -- What the machines said, as one: `impl.Combine` is not what is tried here.
-    pool := ← Pool.new fun all => return {
+    pool := ← Pool.new (nodeWait := 50) fun all => return {
       executed := { status := ((all.map (·.executed.status)).find? (· != RPC_OK)).getD RPC_OK }
       succeeded := all.all (·.succeeded) }
     asked := ← Std.Mutex.new ∅, load := ← Std.Mutex.new ∅, members := ← Std.Mutex.new ∅, failedAt := ← Std.Mutex.new ∅
