@@ -12,6 +12,11 @@ namespace Files
 @[extern "rbe_files_symlink"] private opaque symlinkRaw (target path : @& String) : IO Unit
 @[extern "rbe_files_read_link"] private opaque readLinkRaw (path : @& String) : IO ByteArray
 @[extern "rbe_files_is_executable"] private opaque isExecutableRaw (path : @& String) : IO Bool
+@[extern "rbe_files_read_some"] private opaque readSomeRaw (file : @& IO.FS.Handle) (max : UInt32) : IO ByteArray
+
+/-- What there is to read, up to `max` bytes, as soon as there is any: `IO.FS.Handle.read` waits for all of them. Empty
+at the end. Nothing else may have read from the same handle. -/
+def readSome (file : IO.FS.Handle) (max : UInt32) : IO ByteArray := readSomeRaw file max
 
 /-- Makes a symbolic link at `path`, where nothing may be yet. -/
 def symlink (target : String) (path : System.FilePath) : IO Unit := symlinkRaw target path.toString

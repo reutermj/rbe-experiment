@@ -139,6 +139,9 @@ structure Pending where
 /-- The most replies in the making on other threads for one connection. -/
 def maxPending : Nat := 100
 
+/-- The most calls of one connection that its client gave up on, and whose reply is still being made. -/
+def maxAbandoned : Nat := 1000
+
 /-- A connection and its calls. -/
 structure Conn where
   /-- Is run, on any thread, when a reply is there for `collect` to take, or was abandoned: so perhaps after
@@ -150,6 +153,8 @@ structure Conn where
   http : Http2.Conn := .new
   calls : Std.HashMap UInt32 Call := ∅
   pending : Array Pending := #[]
+  /-- Those that the client gave up on, but for some that have ended since. -/
+  left : Array Pending := #[]
 
 private def responseHeaders : Array Header :=
   #[.ofStrings ":status" "200", .ofStrings "content-type" "application/grpc"]
@@ -194,7 +199,8 @@ def Conn.collect (c : Conn) : IO Conn := do
 private def Conn.abandon (c : Conn) (id : UInt32) : IO Conn := do
   if let some abandon := (← c.abandoned.get)[id]? then abandon
   c.abandoned.modify (·.erase id)
-  return { c with calls := c.calls.erase id, pending := c.pending.filter (·.id != id) }
+  let left ← (c.left ++ c.pending.filter (·.id == id)).filterM fun p => return !(← IO.hasFinished p.reply)
+  return { c with calls := c.calls.erase id, pending := c.pending.filter (·.id != id), left }
 
 private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
   | .headers id headers => do
@@ -212,6 +218,8 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
     | .error status => return c.reply id { status }
   | .finished id => do
     let some call := c.calls[id]? | return c
+    if c.left.size ≥ maxAbandoned && !(← c.left.anyM fun p => IO.hasFinished p.reply) then
+      return c.reply id { status := resourceExhausted "too many calls that were given up on still run" }
     match ← call.finish with
     | .now reply => return c.reply id reply
     | .later reply abandon =>
@@ -225,17 +233,17 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
 /-- Takes in bytes from the client, and says how many of them it is done with. The rest has to come
 again, followed by more. -/
 def Conn.receive (c : Conn) (service : Service) (input : ByteArray) : IO (Nat × Conn) := do
-  let { wake, abandoned, http, calls, pending } := c
+  let { wake, abandoned, http, calls, pending, left } := c
   let (events, used, http) := http.receive input
-  let mut c : Conn := { wake, abandoned, http, calls, pending }
+  let mut c : Conn := { wake, abandoned, http, calls, pending, left }
   for e in events do
     c ← c.event service e
   return (used, c)
 
 /-- Some bytes to send now, or none if there are none. -/
 def Conn.takeOutput (c : Conn) : ByteArray × Conn :=
-  let { wake, abandoned, http, calls, pending } := c
+  let { wake, abandoned, http, calls, pending, left } := c
   let (output, http) := http.takeOutput
-  (output, { wake, abandoned, http, calls, pending })
+  (output, { wake, abandoned, http, calls, pending, left })
 
 end Grpc

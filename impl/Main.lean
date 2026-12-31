@@ -48,7 +48,7 @@ partial def sendOutput (client : Socket) (conn : Grpc.Conn) : IO Grpc.Conn := do
 
 /-- Serves one connection until either side closes it. -/
 def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
-  let waker ← Waker.new
+  let waker ← try Waker.new catch e => do client.close; throw e
   -- Nothing may use the waker once it is closed: the system gives its number to another connection.
   let isOpen ← Std.Mutex.new true
   let abandoned ← IO.mkRef ∅

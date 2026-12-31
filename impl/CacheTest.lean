@@ -98,6 +98,15 @@ def abandoning : IO Unit := do
   check (c.pending.isEmpty && (← abandoned.get).isEmpty) "there is something left"
   check ((← left.get) == #[0]) "the second call was abandoned, too"
 
+  -- There is an end to how many a client can start and give up on while they run.
+  let mut c := c
+  for i in [0:maxAbandoned + 10] do
+    let id := 5 + 2 * i
+    let (_, next) ← c.receive service (headers id "/x" ++ message id true .empty)
+    let (_, next) ← next.receive service (frame 3 0 id (u32 8))
+    c := next.takeOutput.2
+  check ((← replies.get).size == 2 + maxAbandoned - 1) s!"{(← replies.get).size} calls run"
+
 def key (i : Nat) : index_key :=
   blobKey { hash := Sha256.hash (toString i).toUTF8, size_bytes := i.toInt64 }
 

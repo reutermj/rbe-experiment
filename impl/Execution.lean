@@ -48,7 +48,8 @@ structure Worker where
   private name : String
   private count : IO.Ref Nat
 
-/-- Whoever asked for an action. If they have left, it need not begin any more. -/
+/-- Whoever asked for an action. If they have left, it need not begin any more. Has to `leave` in the end, with an
+answer or without: what is to run then may hold on to all of the action. -/
 structure Caller where
   private mk ::
   private left : IO.Promise Unit
@@ -156,7 +157,7 @@ private structure Log where
 
 private partial def readLog (pipe : IO.FS.Handle) (data : IO.Ref ByteArray) (tooLarge : IO.Ref Bool) :
     IO Unit := do
-  let piece ← pipe.read 65536
+  let piece ← Files.readSome pipe 65536
   if piece.isEmpty then return
   if (← data.modifyGet fun d => (d.size, d)) + piece.size ≤ maxLog then data.modify (· ++ piece)
   else tooLarge.set true
@@ -172,6 +173,8 @@ private inductive End where
   | exited (code : UInt32)
   | timedOut
   | wroteTooMuch
+  /-- It ended, but something that it left running goes on writing to its output. -/
+  | neverQuiet
 
 /-- Waits for a process until `deadline`, in milliseconds. It looks after 1 ms, and then ever more
 rarely, so that it notices the end at most a tenth of the time or 10 ms late. -/
@@ -191,7 +194,7 @@ private def lastOutput : Nat := 2000
 /-- For how long to wait in all, for one that goes on writing. -/
 private def allOutput : Nat := 60000
 
-/-- What was written, or `none` if there is no end to it. `size` is how much there was at `since`. -/
+/-- What was written, or `none` if it is too much or there is no end to it. `size` is how much there was at `since`. -/
 private partial def Log.finish (log : Log) (deadline size since : Nat) : IO (Option ByteArray) := do
   let finished ← IO.hasFinished log.reader
   if ← log.tooLarge.get then return none
@@ -219,9 +222,13 @@ private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat
   let out ← stdout.finish (now + allOutput) 0 now
   let err ← stderr.finish (now + allOutput) 0 now
   let ended ← (IO.ofExcept ended : IO End)
+  match ended, out, err with
+  | _, some out, some err => return (ended, out, err)
+  | .timedOut, _, _ => return (.timedOut, out.getD .empty, err.getD .empty)
   -- Also if it ended by itself: what is missing from its output must not look like success.
-  let (some out, some err) := (out, err) | return (.wroteTooMuch, .empty, .empty)
-  return (ended, out, err)
+  | _, _, _ =>
+    let tooMuch ← [stdout, stderr].anyM (·.tooLarge.get)
+    return (if tooMuch then .wroteTooMuch else .neverQuiet, .empty, .empty)
 
 /-! ## Outputs -/
 
@@ -311,6 +318,7 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   let logs : Messages.Outputs := { stdout := ← log stdout, stderr := ← log stderr }
   match ended with
   | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog} bytes to its output")
+  | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")
   | .timedOut => return (none, logs)
   | .exited code => return (some (), ← storeOutputs blobs cwd command.outputPaths { logs with exitCode := code })
 
@@ -409,6 +417,7 @@ private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
   let caller ← Caller.new
   return .later (abandon := caller.leave) (← IO.asTask (prio := .dedicated) do
     let done ← try e.execute caller request catch error => pure { status := RPC_INTERNAL, message := toString error }
+    caller.leave
     return .one (Messages.encodeOperation s!"operations/{n}" request.action_digest done))
 
 /-- The calls of a cache that runs actions, too. -/

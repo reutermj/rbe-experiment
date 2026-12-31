@@ -22,7 +22,10 @@ Not modelled yet:
   All others have to be the properties of the worker that runs it, and the call ends with
   `UNAVAILABLE` until there was one. Which action goes first is in `impl.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run
-  if it has not begun. If it has, it goes on, and its result is cached. -/
+  if it has not begun. If it has, it goes on, and its result is cached,
+  unless it fails or its worker is lost.
+- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is
+  no memory for its outputs. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -92,8 +95,9 @@ bool prop_Execute_runs_only_with_all_inputs(action_map ac, blob_map cas, Execute
       && inputs_check<&cas>(action.input_root_digest, &missing, &count) == INPUTS_COMPLETE;
 }
 
--- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`: Bazel does not try that
--- again. An error comes without a result, and does not claim to be from the cache.
+-- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`: Bazel only tries again if
+-- an error names a missing blob, or has a `RetryInfo`. Such an error comes without a result, and does
+-- not claim to be from the cache.
 bool prop_Execute_refuses_what_is_invalid(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome, uint32_t i) {
   bool ran = false;

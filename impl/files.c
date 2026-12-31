@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <lean/lean.h>
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -32,6 +33,23 @@ lean_object *rbe_files_read_link(b_lean_obj_arg path) {
   if (size < 0) return failed();
   lean_object *bytes = lean_alloc_sarray(1, (size_t)size, (size_t)size);
   memcpy(lean_sarray_cptr(bytes), target, (size_t)size);
+  return lean_io_result_mk_ok(bytes);
+}
+
+lean_object *rbe_files_read_some(b_lean_obj_arg handle, uint32_t max) {
+  // A handle of Lean's is a FILE. Nothing else reads from this one, so its buffer is empty.
+  int fd = fileno((FILE *)lean_get_external_data(handle));
+  lean_object *bytes = lean_alloc_sarray(1, 0, max);
+  ssize_t size;
+  do size = read(fd, lean_sarray_cptr(bytes), max);
+  while (size < 0 && errno == EINTR);
+  if (size < 0) {
+    int error = errno; // which freeing memory may change
+    lean_dec(bytes);
+    errno = error;
+    return failed();
+  }
+  lean_sarray_set_size(bytes, (size_t)size);
   return lean_io_result_mk_ok(bytes);
 }
 

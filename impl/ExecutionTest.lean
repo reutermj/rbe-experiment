@@ -163,6 +163,9 @@ def test : IO Unit := do
   let loud ← run { arguments := sh "yes" }
   check (loud.status == RPC_RESOURCE_EXHAUSTED) "accepted any amount of output"
   -- Nor is what fits kept for all of it, if the command is done before we notice.
+  -- What a command wrote is there, even if something that it left running holds on to its output.
+  let held ← run { arguments := sh "echo hello; setsid sleep 30 & sleep 0.3" }
+  check (held.status == RPC_OK && (← log held) == "hello\n") s!"output was lost: {held.status}"
   let cut ← run { arguments := sh "head -c 67200000 /dev/zero; echo tail" }
   check (cut.status == RPC_RESOURCE_EXHAUSTED) s!"output was cut off: {cut.status}"
 
