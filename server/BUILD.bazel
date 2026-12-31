@@ -64,6 +64,7 @@ lean_module(
         "//reapi:ActionCache",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//model/cluster:Execution",
     ],
     visibility = ["//:__subpackages__"],
 )

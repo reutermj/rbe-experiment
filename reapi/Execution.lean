@@ -13,7 +13,8 @@ Not modelled yet:
   returned, that those are in the CAS by then, and that it is stopped after its timeout. The model
   has only how a command ended.
 - Inputs that are evicted between the check and the run.
-- The `Operation` that a response comes in: that it has no `error`, is `done`, and says `COMPLETED`.
+- The `Operation` that a response comes in: that it has no `error`, as errors go into the response's
+  `status`, is `done`, and says `COMPLETED`.
 - That calls for an action with `do_not_cache` are not merged into one run: calls do not overlap in
   the model. -/
 
@@ -31,46 +32,18 @@ bool prop_Execute_runs_only_what_is_there(action_map ac, blob_map cas, ExecuteRe
   blob b = {};
   if (read_whole<&cas>(request.action_digest, &b) != RPC_OK) return false;
   action_message action = action_of(b);
-  return action.valid && cas_has<&cas>(action.command_digest);
-}
-
--- The directory that a path leads to, from `root`: `path` has the position, in each directory, of
--- the next one. False if there is none.
-bool directory_below<const blob_map *cas>(Digest root, const uint32_t path[], uint32_t n,
-    Digest *found) {
-  Digest at = root;
-  for (uint32_t k = 0; k < n; k += 1) {
-    blob b = {};
-    if (read_whole<cas>(at, &b) != RPC_OK) return false;
-    directory_message directory = directory_of(b);
-    if (path[k] >= directory.n_directories) return false;
-    at = directory.directories[path[k]];
-  }
-  *found = at;
-  return true;
+  if (!action.valid) return false;
+  blob c = {};
+  if (read_whole<&cas>(action.command_digest, &c) != RPC_OK) return false;
+  command_message command = command_of(c);
+  return command.valid;
 }
 
 -- Action, `input_root_digest`: "The root directory, as well as every subdirectory and content blob
 -- referred to, MUST be in the [ContentAddressableStorage]."
--- So when an action ran, each directory that some `path` of `n` steps leads to is there, and so is
--- each file in it, any `i`. The root is the one after no steps. A server may begin without looking
--- ("lazily loading data from the Content Addressable Storage"), so this is about runs that ended
--- `OK`.
-bool prop_Execute_runs_only_with_all_inputs(action_map ac, blob_map cas, ExecuteRequest request,
-    const execution_outcome outcome, const uint32_t path[], uint32_t n, uint32_t i) {
-  bool ran = false;
-  ExecuteResponse response = Execute<&ac, &cas>(request, outcome, &ran);
-  if (!ran || response.status != RPC_OK) return true;
-  blob b = {};
-  read_whole<&cas>(request.action_digest, &b);
-  action_message action = action_of(b);
-  Digest found = {};
-  if (!directory_below<&cas>(action.input_root_digest, path, n, &found)) return true;
-  blob d = {};
-  if (read_whole<&cas>(found, &d) != RPC_OK) return false;
-  directory_message directory = directory_of(d);
-  return directory.valid && (i >= directory.n_files || cas_has<&cas>(directory.files[i]));
-}
+-- That is up to the client. A server may begin without all of them ("lazily loading data from the
+-- Content Addressable Storage"), and never notice what the command does not open. So there is no
+-- rule here: ours is `prop_Execute_runs_only_with_all_inputs` in `server.Execution`.
 
 -- ExecuteRequest, `skip_cache_lookup`: "If true, the action will be executed even if its result is
 -- already present in the [ActionCache]." And Action, `do_not_cache`: "If true, then the `Action`'s
@@ -110,36 +83,38 @@ bool prop_Execute_answers_with_what_was_cached(action_map ac, blob_map cas, Exec
 
 -- ExecuteResponse, `status`: "If the status code is other than `OK`, then the result MUST NOT be
 -- cached." And Action, `do_not_cache`, as above.
--- So what is found afterwards, for `any` action, was found before. The server may evict it.
+-- So what is found afterwards, for `any` action, was found before. The server may evict it. `later`
+-- is the store when it is asked for: outputs that were missing may be there by then.
 bool prop_Execute_does_not_cache_failures(action_map ac, blob_map cas, ExecuteRequest request,
-    const execution_outcome outcome, GetActionResultRequest any, uint32_t i) {
+    const execution_outcome outcome, blob_map later, GetActionResultRequest any, uint32_t i) {
   blob b = {};
   read_whole<&cas>(request.action_digest, &b);
   action_message action = action_of(b);
   ActionResult before = {};
-  rpc_code status = GetActionResult<&ac, &cas>(any, &before);
+  rpc_code status = GetActionResult<&ac, &later>(any, &before);
 
   bool ran = false;
   ExecuteResponse response = Execute<&ac, &cas>(request, outcome, &ran);
   if (response.status == RPC_OK && !action.do_not_cache) return true;
   ActionResult after = {};
-  if (GetActionResult<&ac, &cas>(any, &after) != RPC_OK) return true;
+  if (GetActionResult<&ac, &later>(any, &after) != RPC_OK) return true;
   return status == RPC_OK && results_agree_at(before, after, i);
 }
 
 -- ActionCache: "the action cache addresses the [ActionResult] by a digest of the encoded [Action]
 -- which produced them."
 -- So a run does not change what is found for any other action, but that the server may evict it.
+-- `later` as above.
 bool prop_Execute_leaves_other_actions(action_map ac, blob_map cas, ExecuteRequest request,
-    const execution_outcome outcome, GetActionResultRequest other, uint32_t i) {
+    const execution_outcome outcome, blob_map later, GetActionResultRequest other, uint32_t i) {
   if (digest_equal(request.action_digest, other.action_digest)) return true;
   ActionResult before = {};
-  rpc_code status = GetActionResult<&ac, &cas>(other, &before);
+  rpc_code status = GetActionResult<&ac, &later>(other, &before);
 
   bool ran = false;
   Execute<&ac, &cas>(request, outcome, &ran);
   ActionResult after = {};
-  if (GetActionResult<&ac, &cas>(other, &after) != RPC_OK) return true;
+  if (GetActionResult<&ac, &later>(other, &after) != RPC_OK) return true;
   return status == RPC_OK && results_agree_at(before, after, i);
 }
 

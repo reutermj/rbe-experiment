@@ -4,9 +4,10 @@ lean_module(
     name = "Proofs",
     src = "Proofs.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "reapi.Execution.Helpers.Proofs",
+    module = "server.Execution.Helpers.Proofs",
     public_deps = [
-        "//reapi/Execution:Helpers",
+        "//model/service/Execution:Proofs",
+        "//server/Execution:Helpers",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

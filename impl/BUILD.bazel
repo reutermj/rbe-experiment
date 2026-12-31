@@ -297,6 +297,13 @@ lean_test(
     target_compatible_with = ["@platforms//os:linux"],
 )
 
+lean_test(
+    name = "workers_test",
+    size = "small",
+    main = ":WorkersTest",
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
 lean_module(
     name = "Execution",
     src = "Execution.lean",
@@ -359,8 +366,19 @@ lean_module(
         ":Execution",
         ":Socket",
         "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Sync.Channel",
         "//model/cluster:Execution",
+        "@rules_lean//lean/stdlib:Init.Data.Queue",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
     ],
     visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "WorkersTest",
+    src = "WorkersTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.WorkersTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Workers"],
 )

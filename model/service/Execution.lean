@@ -27,7 +27,14 @@ typedef lean struct {
   bool do_not_cache;
 } action_message;
 
--- A blob holding a REAPI `Directory`: the digests of its files, and of the directories in it.
+-- A blob holding a REAPI `Command`. Not `valid` if it holds none, or one we do not support: see
+-- `server.Execution`. What it says is left out, as the model does not run it.
+typedef struct {
+  bool valid;
+} command_message;
+
+-- A blob holding a REAPI `Directory`: the digests of its files, and of the directories in it. Left
+-- out: names, symlinks, which files are executable, and other properties of files.
 typedef lean struct {
   bool valid;
   Digest files[];
@@ -40,7 +47,10 @@ typedef lean struct {
 function, so there is no action that a witness could show running. -/
 opaque action_of (b : blob) : action_message
 
-/-- The same for a `Directory`. -/
+/-- The same for a `Command`. -/
+opaque command_of (b : blob) : command_message
+
+/-- And for a `Directory`. -/
 opaque directory_of (b : blob) : directory_message
 
 -- The most directories an action's inputs may have, each counted as often as it is referred to. The
@@ -55,18 +65,21 @@ const int64_t MAX_TIMEOUT_SECONDS = 3600;
 
 enum inputs_status { INPUTS_COMPLETE, INPUTS_MISSING, INPUTS_INVALID };
 
--- Whether all that is below a directory can be read: it is walked, one directory at a time.
--- `missing` is the first digest found that cannot be. `count` is how many directories there are,
--- the root too, if all can be read.
+-- Whether all that is below a directory can be read: each directory is read, with those in it right
+-- after it, until one cannot be, or a file is missing: that is `missing` then. `count` is how many
+-- directories were found by then, read or not. If those are too many, the inputs are invalid.
 enum inputs_status inputs_check<const blob_map *cas>(Digest root, Digest *missing,
     uint32_t *count) {
-  Digest queue[] = malloc(sizeof(Digest) * MAX_INPUT_DIRECTORIES);
-  queue[0] = root;
-  uint32_t queued = 1;
-  for (uint32_t i = 0; i < queued; i += 1) {
+  -- The directories to read, the next one last.
+  Digest stack[] = malloc(sizeof(Digest) * MAX_INPUT_DIRECTORIES);
+  stack[0] = root;
+  *count = 1;
+  for (uint32_t i = 0; i < *count; i += 1) {
+    uint32_t left = *count - i - 1;
+    Digest at = stack[left];
     blob b = {};
-    if (read_whole<cas>(queue[i], &b) != RPC_OK) {
-      *missing = queue[i];
+    if (read_whole<cas>(at, &b) != RPC_OK) {
+      *missing = at;
       return INPUTS_MISSING;
     }
     directory_message directory = directory_of(b);
@@ -77,13 +90,15 @@ enum inputs_status inputs_check<const blob_map *cas>(Digest root, Digest *missin
         return INPUTS_MISSING;
       }
     }
-    if (directory.n_directories > MAX_INPUT_DIRECTORIES - queued) return INPUTS_INVALID;
-    for (uint32_t j = 0; j < directory.n_directories; j += 1) {
-      queue[queued] = directory.directories[j];
-      queued += 1;
+    if (directory.n_directories > MAX_INPUT_DIRECTORIES - *count) {
+      *count = MAX_INPUT_DIRECTORIES + 1;
+      return INPUTS_INVALID;
     }
+    for (uint32_t j = 0; j < directory.n_directories; j += 1) {
+      stack[left + j] = directory.directories[directory.n_directories - 1 - j];
+    }
+    *count += directory.n_directories;
   }
-  *count = queued;
   return INPUTS_COMPLETE;
 }
 
@@ -144,7 +159,12 @@ ExecuteResponse execute_start<const action_map *ac, const blob_map *cas>(Execute
     ExecuteResponse cached = { .cached_result = true };
     if (GetActionResult<ac, cas>(lookup, &cached.result) == RPC_OK) return cached;
   }
-  if (!cas_has<cas>(action.command_digest)) return execute_missing(action.command_digest);
+  blob c = {};
+  if (read_whole<cas>(action.command_digest, &c) != RPC_OK) {
+    return execute_missing(action.command_digest);
+  }
+  command_message command = command_of(c);
+  if (!command.valid) return execute_refused(RPC_INVALID_ARGUMENT);
   Digest missing = {};
   uint32_t count = 0;
   enum inputs_status inputs = inputs_check<cas>(action.input_root_digest, &missing, &count);

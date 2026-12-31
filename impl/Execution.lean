@@ -74,36 +74,40 @@ private def below (directory name : String) : String :=
   if directory.isEmpty then name else s!"{directory}/{name}"
 
 /-- All inputs below a root, read already, so that none can be evicted in between; or the blobs that
-are missing. The directories are walked as in the model's `inputs_check`. -/
+are missing. The directories are walked in the order of the model's `inputs_check`, and the first thing
+wrong decides, as there: but if that is a missing blob, others that are missing are named too, as far as
+the walk gets. -/
 def inputs (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
-  let mut queue := #[("", root)]
+  let mut stack := [("", root)]
+  let mut count := 1
   let mut found := #[]
   let mut missing : Std.HashSet Digest := ∅
   let mut files := 0
   let mut bytes := 0
-  let mut i := 0
-  while h : i < queue.size do
-    let (path, digest) := queue[i]
-    i := i + 1
+  repeat
+    let (path, digest) :: rest := stack | break
+    stack := rest
     let some data ← blobs.get digest | missing := missing.insert digest; continue
     let some directory := Messages.decodeDirectory data
-      | throw (RPC_INVALID_ARGUMENT, s!"the input directory '{path}' is malformed")
-    if directory.directories.size > MAX_INPUT_DIRECTORIES.toNat - queue.size then
-      throw (RPC_INVALID_ARGUMENT, "too many input directories")
+      | if !missing.isEmpty then break
+        throw (RPC_INVALID_ARGUMENT, s!"the input directory '{path}' is malformed")
     files := files + directory.files.size + directory.symlinks.size
-    if files > maxInputFiles then throw (RPC_INVALID_ARGUMENT, "too many input files")
     for (name, digest, executable) in directory.files do
       match ← blobs.get digest with
       | none => missing := missing.insert digest
       | some data =>
         bytes := bytes + data.size
-        if bytes > maxInputBytes then throw (RPC_INVALID_ARGUMENT, "too large inputs")
         found := found.push (.file (below path name) data executable)
+      if bytes > maxInputBytes || files > maxInputFiles then break
+    count := count + directory.directories.size
+    if count > MAX_INPUT_DIRECTORIES.toNat || files > maxInputFiles || bytes > maxInputBytes then
+      if !missing.isEmpty then break
+      throw (RPC_INVALID_ARGUMENT, "too many or too large inputs")
     for (name, target) in directory.symlinks do
       found := found.push (.symlink (below path name) target)
-    for (name, digest) in directory.directories do
+    for (name, _) in directory.directories do
       found := found.push (.directory (below path name))
-      queue := queue.push (below path name, digest)
+    stack := directory.directories.foldr (init := stack) fun (name, digest) stack => (below path name, digest) :: stack
   if missing.isEmpty then return .ok found
   return .error (missing.toArray.extract 0 maxMissing)
 

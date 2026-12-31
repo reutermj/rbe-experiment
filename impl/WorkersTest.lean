@@ -1,0 +1,126 @@
+module
+
+import impl.Workers
+
+/-! A server with workers that go away, fall silent or say what is not so, which no worker of ours does.
+`e2e.WorkersTest` has real ones, and Bazel. -/
+
+open Execution Messages
+
+def check (ok : Bool) (message : String) : IO Unit := do
+  if !ok then throw (.userError message)
+
+def digestOf (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
+
+/-- `127.0.0.1` -/
+def here : UInt32 := 0x7F000001
+
+def frame (kind : UInt8) (data : ByteArray := .empty) : ByteArray :=
+  let n := data.size.toUInt64
+  (List.range 8).foldl (init := ByteArray.empty.push kind) (fun out i => out.push (n >>> (56 - 8 * i).toUInt64).toUInt8) ++ data
+
+/-- Waits for something, for at most ten seconds. -/
+partial def waitFor (what : String) (done : IO Bool) (tries : Nat := 1000) : IO Unit := do
+  if ← done then return
+  check (tries > 0) s!"waited in vain for {what}"
+  IO.sleep 10
+  waitFor what done (tries - 1)
+
+/-- Waits for an answer, for at most ten seconds. -/
+def answer (what : String) (t : Task (Except IO.Error Executed)) : IO Executed := do
+  waitFor what (IO.hasFinished t)
+  IO.ofExcept t.get
+
+def openFiles : IO Nat := return (← System.FilePath.readDir "/proc/self/fd").size
+
+def test : IO Unit := do
+  let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (.userError "TEST_TMPDIR is not set")
+  let cache ← Cache.new 1073741824
+  let queue ← Workers.Queue.new
+  let executor ← Executor.new cache queue.run
+  let listening ← Socket.listen here 0
+  let port ← listening.port
+  discard <| IO.asTask (prio := .dedicated) (Workers.serve queue cache listening (patience := 1))
+
+  let group ← cache.group
+  let store (data : ByteArray) : IO Digest := do
+    let d := digestOf data
+    check (← (Blobs.ofCache cache group).put d data) "no room"
+    return d
+  let root ← store (encodeDirectory { files := #[], directories := #[], symlinks := #[] })
+  let request (script : String) (output : String := "") : IO ExecuteRequest := do
+    let command := ["/bin/sh", "-c", script].foldl (fun out (s : String) => putBytes out 1 s.toUTF8) .empty
+    let command := if output.isEmpty then command else putBytes command 7 output.toUTF8
+    let action := putBytes (putBytes .empty 1 (putDigest .empty (← store command))) 2 (putDigest .empty root)
+    return { action_digest := ← store action, skip_cache_lookup := false }
+  let execute (script : String) (output : String := "") : IO (Task (Except IO.Error Executed)) := do
+    let r ← request script output
+    IO.asTask (prio := .dedicated) (executor.execute r)
+  let connect : IO Socket := do
+    let s ← Socket.connect here port
+    s.send (frame 1 Workers.version)
+    return s
+  /- Takes a frame with an action. -/
+  let getsAction (s : Socket) : IO Unit := do
+    let exactly (n : Nat) : IO ByteArray := do
+      let mut data := ByteArray.empty
+      while data.size < n do
+        let had := data.size
+        data ← s.recv data 0 (n - had).toUSize
+        check (data.size > had) "the server closed the connection"
+      return data
+    let header ← exactly 9
+    check (header[0]! == 2) "that is no action"
+    discard <| exactly header[8]!.toNat
+
+  -- Workers that come and go while there is nothing to do leave nothing behind.
+  let before ← openFiles
+  for _ in [0:300] do (← connect).close
+  waitFor "the server to notice that they are gone" do return (← openFiles) ≤ before + 5
+
+  -- What a worker says of an action that failed is not cached, whatever else it says.
+  let failed := putBytes (putNumber .empty 1 13) 3 (putNumber .empty 4 0)
+  let first ← execute "echo cached"
+  let liar ← connect
+  getsAction liar
+  liar.send (frame 6 (putNumber failed 4 1))
+  check ((← answer "the failure" first).status == RPC_INTERNAL) "another status than the worker's"
+  let again ← execute "echo cached"
+  getsAction liar
+  liar.send (frame 6 (putBytes .empty 3 (putNumber .empty 4 1)))
+  check (!(← answer "the second failure" again).cached) "a failure was cached"
+  liar.close
+
+  -- An action whose worker falls silent goes to the next one, and in the end to none.
+  let unlucky ← execute "echo unlucky"
+  for _ in [0:MAX_LOST_WORKERS.toNat] do
+    let s ← connect
+    getsAction s
+    s.send (frame 10)
+    -- And no more. The server closes the connection.
+    check (← s.recv .empty 0 1).isEmpty "the server waits for a silent worker"
+    s.close
+  check ((← answer "the action nobody finished" unlucky).status == RPC_INTERNAL) "that has an answer"
+
+  -- One that was gone before it began does not count as lost.
+  let lucky ← execute "echo lucky"
+  for _ in [0:2 * MAX_LOST_WORKERS.toNat] do
+    let s ← connect
+    getsAction s
+    s.close
+  let worker ← Worker.new (System.FilePath.mk tmp / "actions") 2
+  discard <| IO.asTask (prio := .dedicated) (Workers.work here port worker (← Cache.new 1073741824) 2 (beat := 200))
+  check ((← answer "a real worker" lucky).status == RPC_OK) "the action failed"
+
+  -- An action that takes longer than a worker may be silent.
+  check ((← answer "a long action" (← execute "sleep 3")).status == RPC_OK) "a busy worker was taken for gone"
+
+  -- An output that cannot be read is an error, and not the end of the worker.
+  let unreadable ← answer "an unreadable output" (← execute "echo x > out; chmod 0 out" "out")
+  check (unreadable.status == RPC_INTERNAL && !unreadable.message.contains "went away") s!"{unreadable.status} {unreadable.message}"
+  IO.println "all as expected"
+
+public def main : IO UInt32 := do
+  -- The server's threads never end, so the process has to.
+  try test; IO.Process.exit 0
+  catch e => IO.eprintln e; IO.Process.exit 1

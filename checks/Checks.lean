@@ -32,12 +32,12 @@ import all model.service.Execution
 import all model.service.Execution.Proofs
 import all reapi.Execution
 import all reapi.Execution.Proofs
-import all reapi.Execution.Helpers
-import all reapi.Execution.Helpers.Proofs
 import all clients.bazel.Execution
 import all clients.bazel.Execution.Proofs
 import all server.Execution
 import all server.Execution.Proofs
+import all server.Execution.Helpers
+import all server.Execution.Helpers.Proofs
 import all model.cluster.Execution
 import all model.cluster.Execution.Properties
 import all model.cluster.Execution.Proofs
@@ -106,7 +106,7 @@ open CStyle.Ext.Api
   reapi.Cas.Helpers, reapi.Cas.Helpers.Proofs, model.service.Capabilities,
   model.service.ActionResult, model.service.ActionCache, model.service.ActionCache.Proofs,
   model.service.Execution, model.service.Execution.Proofs, reapi.Execution, reapi.Execution.Proofs,
-  reapi.Execution.Helpers, reapi.Execution.Helpers.Proofs, server.Execution,
+  server.Execution.Helpers, server.Execution.Helpers.Proofs, server.Execution,
   server.Execution.Proofs, clients.bazel.Execution, clients.bazel.Execution.Proofs,
   model.cluster.Execution, model.cluster.Execution.Properties, model.cluster.Execution.Proofs,
   reapi.Capabilities, reapi.Capabilities.Proofs, reapi.Capabilities.Helpers,
@@ -137,18 +137,19 @@ open CStyle.Ext.Api
 -- - Helpers that only put a call or a value together, whose C has to be read.
 -- - The calls, whose answers REAPI leaves open in part, and what only histories show.
 -- - What is still to be pinned: a wrong one may satisfy every property.
+-- `cluster_Execute` is all said by `Execute`, but for what `results_agree_at` leaves open.
 -- `cas_has` is part of `Read`, so `prop_cas_has_says_if_it_can_be_read` cannot pin it.
--- Nothing at all is known of `tree_of`, `action_of` and `directory_of`, which are `opaque`: this
--- does not list them.
+-- Nothing at all is known of `tree_of`, `action_of`, `command_of` and `directory_of`, which are
+-- `opaque`: this does not list them.
 #check_pins reapi.Cas, reapi.Cas.Helpers, model.cluster.Cas.Properties, reapi.Capabilities,
   reapi.ActionCache, clients.bazel.Capabilities, clients.bazel.ActionCache, server.Cas,
   reapi.Capabilities.Helpers, server.Capabilities, server.ActionCache,
-  server.ActionCache.Helpers, reapi.Execution, reapi.Execution.Helpers, server.Execution,
+  server.ActionCache.Helpers, reapi.Execution, server.Execution, server.Execution.Helpers,
   clients.bazel.Execution, model.cluster.Execution.Properties except
   RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE,
   RPC_UNIMPLEMENTED, DIGEST_FUNCTION_UNKNOWN, DIGEST_FUNCTION_SHA256,
   SYMLINK_ABSOLUTE_PATH_DISALLOWED, SYMLINK_ABSOLUTE_PATH_ALLOWED,
-  CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, MAX_INPUT_DIRECTORIES,
+  CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, INPUTS_INVALID, MAX_INPUT_DIRECTORIES,
   MAX_TIMEOUT_SECONDS, MAX_LOST_WORKERS, RPC_INTERNAL, sha256,
   digest_of, empty_blob, read_whole, write_names_blob, bazel_supported,
   bazel_client_of, cas_has,
@@ -156,7 +157,7 @@ open CStyle.Ext.Api
   GetActionResult, UpdateActionResult, ac_new, ac_evict, GetCapabilities,
   Execute, WaitExecution, cluster_Execute,
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
-  bazel_common_version, inputs_check
+  bazel_common_version
 
 -- Constants; then what is only pinned as far as one can see it in an index (`index_has`,
 -- `index_size` and `index_bytes`), and what the properties about eviction leave open: which of the

@@ -21,6 +21,7 @@ namespace Socket
 @[extern "rbe_socket_recv"]
 private opaque recvRaw (fd : UInt32) (buffer : ByteArray) (start max : USize) : IO ByteArray
 @[extern "rbe_socket_send"] private opaque sendRaw (fd : UInt32) (data : @& ByteArray) : IO Unit
+@[extern "rbe_socket_patience"] private opaque patienceRaw (fd seconds : UInt32) : IO Unit
 @[extern "rbe_socket_end"] private opaque endRaw (fd : UInt32) : IO Unit
 @[extern "rbe_socket_close"] private opaque closeRaw (fd : UInt32) : IO Unit
 
@@ -47,6 +48,9 @@ def recv (s : Socket) (buffer : ByteArray) (start max : USize) : IO ByteArray :=
 
 /-- Sends all of `data`. -/
 def send (s : Socket) (data : ByteArray) : IO Unit := sendRaw s.fd data
+
+/-- From now on, `recv` and `send` fail when nothing moves for that many seconds, or never for 0. -/
+def setPatience (s : Socket) (seconds : UInt32) : IO Unit := patienceRaw s.fd seconds
 
 /-- Tells the client that nothing more will be sent. -/
 def finish (s : Socket) : IO Unit := endRaw s.fd

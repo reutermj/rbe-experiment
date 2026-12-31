@@ -14,6 +14,7 @@
 #include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #ifndef MSG_NOSIGNAL
@@ -114,6 +115,14 @@ lean_object *rbe_socket_end(uint32_t fd) { return shutdown((int)fd, SHUT_WR) < 0
 lean_object *rbe_socket_close(uint32_t fd) { return close((int)fd) < 0 ? failed() : done(); }
 
 // The end to read from in the upper half, and the one to write to in the lower. Neither waits.
+lean_object *rbe_socket_patience(uint32_t fd, uint32_t seconds) {
+  struct timeval t = {.tv_sec = seconds};
+  if (setsockopt((int)fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t) < 0 ||
+      setsockopt((int)fd, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t) < 0)
+    return failed();
+  return done();
+}
+
 lean_object *rbe_waker_new(void) {
   int fds[2];
   if (pipe2(fds, O_CLOEXEC | O_NONBLOCK) < 0) return failed();

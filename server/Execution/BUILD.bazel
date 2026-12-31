@@ -16,6 +16,18 @@ lean_module(
         "//model/service/ActionCache:Proofs",
         "//model/service/Cas:Proofs",
         "//reapi/ActionCache:Proofs",
-        "@rules_lean//lean/stdlib:Std.Tactic.Do",
     ],
+)
+
+lean_module(
+    name = "Helpers",
+    src = "Helpers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "server.Execution.Helpers",
+    public_deps = [
+        "//server:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
 )

@@ -110,6 +110,12 @@ public def main : IO UInt32 := do
   let absent (n : Nat) : Digest := digestOf (toString n).toUTF8
   let missing ← run { arguments := sh "true", root := { empty with files := #[("a", absent 1, false), ("b", absent 2, false)] } }
   check (missing.status == RPC_FAILED_PRECONDITION && missing.missing.size == 2) "missing inputs are not named"
+  -- One that is missing before anything malformed is, too: the client can do something about it.
+  let bad ← store "not a directory".toUTF8
+  let after ← run { arguments := sh "true", root := { empty with directories := #[("a", absent 1), ("b", bad)] } }
+  check (after.status == RPC_FAILED_PRECONDITION && after.missing == #[absent 1]) "a missing directory is not named"
+  let before ← run { arguments := sh "true", root := { empty with directories := #[("a", bad), ("b", absent 1)] } }
+  check (before.status == RPC_INVALID_ARGUMENT) "accepted a malformed directory"
   let none ← execute { action_digest := absent 3, skip_cache_lookup := false }
   check (none.status == RPC_FAILED_PRECONDITION && none.missing == #[absent 3]) "a missing action is not named"
 

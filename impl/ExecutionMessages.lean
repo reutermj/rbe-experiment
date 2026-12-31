@@ -133,6 +133,9 @@ structure Outputs where
   stdout : Option Digest := none
   stderr : Option Digest := none
 
+/-- The exit code in an encoded `ActionResult`. -/
+def exitCode (result : ByteArray) : Option UInt32 := return (lastVarint (← fields result) 4).toUInt32
+
 /-- An `ActionResult`. -/
 def encodeActionResult (o : Outputs) : ByteArray := Id.run do
   let mut out := ByteArray.empty

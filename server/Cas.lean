@@ -119,8 +119,8 @@ bool prop_Read_succeeds_from_any_offset(blob_map cas, Digest d, int64_t offset) 
   return Read<&cas>(request, &response) == RPC_OK;
 }
 
--- A read that fails returns no data: `response` stays what it was. `i` is any byte of it. Bazel would
--- not notice the error once it has as many bytes as the digest says: `requestRead` in
+-- A read that fails returns no data: `response` stays what it was. `i` is any byte of it. Bazel
+-- would not notice the error once it has as many bytes as the digest says: `requestRead` in
 -- remote/GrpcCacheClient.java.
 bool prop_failed_Read_returns_nothing(blob_map cas, ReadRequest request, ReadResponse response,
     uint64_t i) {
