@@ -62,9 +62,9 @@ and this file is empty in the end.
 
 | Name | What is not proved | To do |
 |---|---|---|
-| `names-to-numbers` | `Asked.request` and `Platform.shapeOf` say what was asked for and what the worker has. | prove: against the text that they read, for which a meaning of the text is to be written down |
-| `device-names-order` | `Platform.deviceNames` has the names in the order of the devices in `shapeOf`. | prove |
-| `round-calls-find` | `round` calls `find` with the workers and holds that `one_part_goes_where_groups_stay_whole` is about. | prove |
+| `names-to-numbers` | `Asked.request` and `Platform.shapeOf` say what was asked for and what the worker has. | restructure: the functions that read the text are `partial`, of which Lean proves nothing. Then prove, against a meaning of the text that is to be written down |
+| `device-names-order` | `Platform.deviceNames` has the names in the order of the devices in `shapeOf`. | restructure, as `names-to-numbers`, then prove |
+| `round-calls-find` | `round` calls `find` with the workers and holds that `one_part_goes_where_groups_stay_whole` is about. | prove, once it is said which workers and holds a start in the middle of a round saw |
 | `groups-broken` | Which groups an action breaks if it has to break some, and what one of several parts breaks. | quality |
 | `fewest-busy` | What an action holds has the fewest busy devices that there could be. | quality |
 | `holds-overlap` | Two actions hold the same devices only if there are no others. | quality |
@@ -79,7 +79,7 @@ and this file is empty in the end.
 |---|---|---|
 | `nodes-shape` | `Nodes.shapeOf` has the places as the machines say them and is a valid shape, and `requestOf` asks for a place of the type that the action names. | prove |
 | `nodes-history` | An action has its machines until it is done, over many events: its number is no other's, a machine that is somebody's stays so until it is released, and one that went and came back is not given again before then. | prove, with the release that `impl.Pool` does when a machine goes as part of the step |
-| `nodes-whole-machine` | `impl.Pool` asks for the action on each machine with all of that machine's devices, so that nothing else runs there. | prove that `Asked.all` asks for all, with `names-to-numbers` |
+| `nodes-whole-machine` | `impl.Pool` asks for the action on each machine with all of that machine's devices, so that nothing else runs there. | restructure, as `names-to-numbers`, then prove that `Asked.all` asks for all. Tested meanwhile: `pool-alone` in [tested/Pool.md](tested/Pool.md) |
 | `nodes-stall` | An action that has its machines begins some time. It may not: while it waits for one machine it has the others, and eight older actions may hold devices there. | defect: its machines are to be held whatever others hold |
 | `nodes-least-busy` | The machines that an action gets have little else to do. | quality |
 | `group-driver` | `impl.Pool` takes each step of `Pool.Group` with a lock and does what the effects say. | restructure: the shared driver. Tested meanwhile: [tested/Pool.md](tested/Pool.md) |
