@@ -7,11 +7,9 @@ lean_module(
     module = "spec.claims.Claims",
     public_deps = [
         "//impl/proofs/Placement:Model",
-        "//impl/proofs/Pool:Group",
         "//impl/proofs/Storage:Groups",
         "//impl/proofs/asm:Sha256",
         "//impl/proofs:ActionCache",
-        "//impl/proofs:Combine",
         "//impl/proofs:Inputs",
         "//impl/proofs:Nodes",
         "//impl/proofs:Outputs",
@@ -20,6 +18,33 @@ lean_module(
         "//impl/proofs:Shards",
         "//impl/proofs:Shared",
         "//impl/proofs:Store",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Combine",
+    src = "Combine.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Combine",
+    public_deps = [
+        "//spec/claims/Combine:Rules",
+        "//spec/model/service:Rpc",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Group",
+    src = "Group.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Group",
+    public_deps = [
+        "//spec/claims/Pool:Group",
+        "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],

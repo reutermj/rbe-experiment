@@ -4,8 +4,6 @@ public import impl.proofs.asm.Sha256
 public import impl.proofs.ActionCache
 public import impl.proofs.Inputs
 public import impl.proofs.Nodes
-public import impl.proofs.Combine
-public import impl.proofs.Pool.Group
 public import impl.proofs.Outputs
 public import impl.proofs.Placement.Model
 public import impl.proofs.Pool
@@ -894,166 +892,11 @@ theorem done_gives_machines_back (s : State) (id : Nat) :
 
 end Nodes
 
-/-! ## One action on its machines
+/-! ## One action on its machines, and what it ended with
 
-Once an action has machines, it is one action for each of them to the queue of the platform, and `spec.claims.Pool.Group` says what follows
-from what happens to these. `Group.after count events` is the state after any events, and all effects that they had: a machine has the
-action and is `ready`, a machine has `said` what came of it, one is `lost`, or whoever asked has `left`. Ranks are the numbers of the
-machines, below `count`.
-
-The theorems about `after` say what never goes wrong, whatever happens. Those about `step` say what one event does, from any state: what it
-leaves in the state, when that has it begin, what the answer is, and just when it is called off.
-
-Not proved:
-
-- That `impl.Pool` takes each step with a lock and does what the effects say. They are done after the lock is given back, so those of two
-  steps may come in either order.
-- That the events are true: that `count` is the number of machines it was given, that a machine is `ready` when a line of its worker has the
-  action, that `lost` comes for each machine that goes, and that what a machine `said` is what came of the action there. It `failed` also if
-  it never got to run, such as for a missing blob.
-- That a machine which is told to begin runs the action, and one that is told to stop ends it; and that each machine says something in the
-  end, without which there is no answer.
-
-That has tests, also with Bazel. Few of them are about what happens once it has begun. -/
-
-section Group
-
-open Pool Pool.Group
-
-/-- It is told to begin, or not to, at most once. It begins only when each machine has it: as many as it has machines, each another one, and
-each has said that it is ready. -/
-theorem begins_on_all_machines_or_none (count : Nat) (events : List Group.Event) :
-    (begun (Group.after count events).2).length ≤ 1 ∧
-    (true ∈ begun (Group.after count events).2 →
-      (Group.after count events).1.ready.Nodup ∧ (Group.after count events).1.ready.length = count ∧
-      ∀ rank ∈ (Group.after count events).1.ready, rank < count ∧ .ready rank ∈ events) :=
-  begins_together count events
-
-/-- It has at most one answer, and has it just when every machine has said something: so nothing of it runs any more then, and it does not
-wait for ever once they have. -/
-theorem answered_once_all_machines_are_done (count : Nat) (events : List Group.Event)
-    (any : events ≠ []) :
-    (answers (Group.after count events).2).length ≤ 1 ∧
-    (answers (Group.after count events).2 ≠ [] ↔
-      ∀ rank < count, ∃ what, .said rank what ∈ events) :=
-  answers_once count events any
-
-/-- What an event leaves in the state, which the theorems below are about: no more and no less than it says. That a machine went, or whoever
-asked left, is known from then on. A machine is ready from when it says so, if nothing is decided yet, and no other becomes ready. What a
-machine says first is added, and nothing else. And it has begun just if it had, or is told to now, and likewise for that it does not begin.
-When `stop` and `withdraw` are told is said below, and that there is one answer above. -/
-theorem events_are_what_the_state_knows (s : Group.State) (e : Group.Event) :
-    ((s.step e).1.lost = true ↔ s.lost = true ∨ e = .lost) ∧
-    ((s.step e).1.left = true ↔ s.left = true ∨ e = .left) ∧
-    ((s.step e).1.ready = s.ready ∨ ∃ rank, e = .ready rank ∧ s.began = none ∧ rank < s.count ∧
-      rank ∉ s.ready ∧ (s.step e).1.ready = rank :: s.ready) ∧
-    (∀ rank, e = .ready rank → s.began = none → rank < s.count → rank ∉ s.ready →
-      (s.step e).1.ready = rank :: s.ready) ∧
-    ((s.step e).1.said = s.said ∨ ∃ rank what, e = .said rank what ∧ rank < s.count ∧
-      s.said.any (·.1 == rank) = false ∧ (s.step e).1.said = (rank, what) :: s.said) ∧
-    ((s.step e).1.began = some true ↔ s.began = some true ∨ .begin true ∈ (s.step e).2) ∧
-    ((s.step e).1.began = some false ↔ s.began = some false ∨ .begin false ∈ (s.step e).2) :=
-  records s e
-
-/-- It begins just when the last machine has it and nothing was decided before: so it does begin once all have it. -/
-theorem begins_once_all_machines_have_it (s : Group.State) (e : Group.Event) :
-    .begin true ∈ (s.step e).2 ↔ ∃ rank, e = .ready rank ∧ s.began = none ∧ rank < s.count ∧
-      rank ∉ s.ready ∧ s.ready.length + 1 = s.count :=
-  begin_when s e
-
-/-- It is answered just when the last machine has said something, with what `verdict` says then. -/
-theorem answered_with_the_verdict (s : Group.State) (e : Group.Event) (f : Final) :
-    .answer f ∈ (s.step e).2 ↔
-      s.final = none ∧ (s.take e).1.allSaid = true ∧ f = (s.take e).1.verdict :=
-  answer_when s e f
-
-/-- The answer is what the machines made of it just if it began, no machine went away, and none said that it did not run there. It is that
-nobody wants it just if it had not begun when whoever asked left. Else it is that the client may ask again. -/
-theorem what_the_verdict_is (s : Group.State) :
-    (s.verdict = .all ↔ s.began = some true ∧ s.lost = false ∧ ∀ p ∈ s.said, p.2 ≠ .unwanted) ∧
-    (s.verdict = .nobody ↔ s.began ≠ some true ∧ s.left = true) :=
-  verdict_right s
-
-/-- Just when it is called off. It is told not to begin if nothing was decided yet, and a machine went away, whoever asked left, or a
-machine says something already, which can only be that it will not run there. It is told to stop, once, for the same, or if a machine says
-anything but that it succeeded. And it is taken back from where it waits, once, for the same as it is told not to begin, also if it has been
-by then. Never else. -/
-theorem called_off_just_for_a_reason (s : Group.State) (e : Group.Event) :
-    (.begin false ∈ (s.step e).2 ↔
-      s.began = none ∧ (e = .lost ∨ e = .left ∨ First s e fun _ => True)) ∧
-    (.stop ∈ (s.step e).2 ↔ s.stopping = false ∧
-      (e = .lost ∨ e = .left ∨ First s e fun what => s.began ≠ some true ∨ what ≠ .succeeded)) ∧
-    (.withdraw ∈ (s.step e).2 ↔ s.withdrawn = false ∧
-      (e = .lost ∨ e = .left ∨ First s e fun _ => s.began ≠ some true)) :=
-  called_off_when s e
-
-/-- What a machine says first is what is known of it. Once the action has begun, anything but that it succeeded has the others stop, unless
-they were told to before. -/
-theorem a_failure_stops_the_others (s : Group.State) (rank : Nat) (what : Said)
-    (known : rank < s.count) (first : s.said.any (·.1 == rank) = false) :
-    (rank, what) ∈ (s.step (.said rank what)).1.said ∧
-      (s.began = some true → what ≠ .succeeded → s.stopping = false →
-        .stop ∈ (s.step (.said rank what)).2) :=
-  failed_stops s rank what known first
-
-/-- Its answer is what the machines made of it only if it began, on all of them, and ran to an end on each. -/
-theorem result_only_if_it_ran_on_all (count : Nat) (events : List Group.Event)
-    (h : Final.all ∈ answers (Group.after count events).2) :
-    true ∈ begun (Group.after count events).2 ∧
-      ∀ rank < count, .said rank .succeeded ∈ events ∨ .said rank .failed ∈ events :=
-  answer_right count events h
-
-/-- Once it has begun, it was told to stop if anything is known of a machine but that it succeeded there. If a machine goes, or whoever
-asked leaves, then it is told to stop, is taken back from where it waits, and has begun or is told not to. -/
-theorem stopped_when_it_cannot_go_on (count : Nat) (events : List Group.Event) :
-    (true ∈ begun (Group.after count events).2 →
-      (∃ p ∈ (Group.after count events).1.said, p.2 ≠ .succeeded) →
-      .stop ∈ (Group.after count events).2) ∧
-    ((.lost ∈ events ∨ .left ∈ events) → (begun (Group.after count events).2).length = 1 ∧
-      .stop ∈ (Group.after count events).2 ∧ .withdraw ∈ (Group.after count events).2) :=
-  stops_right count events
-
-end Group
-
-/-! ## What an action on several machines ended with
-
-`spec.claims.Combine.Rules` says what the action ended with, from how it ended on each machine. An `Ended` `succeeded` or `failed` with an
-exit code, was `stopped`, or `broke`: something else kept it from an exit code, such as a timeout.
-
-Not proved: that `impl.Combine` reads this from the results of the machines, and that the logs and what a test left are those of all
-machines. That has tests, also with Bazel. -/
-
-section Combine
-
-open Combine
-
-/-- It succeeded just if it did on every machine. So nothing else is cached. -/
-theorem succeeds_only_on_all_machines (all : List Ended) :
-    verdict all = .exited 0 ↔ ∀ e ∈ all, e.succeeded = true :=
-  succeeded_iff all
-
-/-- If it ends with the status of a machine, that is no success. That it was stopped is the status only if all others succeeded or were
-stopped too: what a machine failed with by itself is not hidden by another that was stopped for it. Any other status is that of the first
-machine that has one. -/
-theorem a_status_is_a_machines_own (all : List Ended) (machine : Nat)
-    (h : verdict all = .status machine) :
-    ∃ e, all[machine]? = some e ∧ e.status ≠ RPC_OK ∧
-      (e.stopped = true → ∀ x ∈ all, x.succeeded = true ∨ x.stopped = true) ∧
-      (e.stopped = false →
-        ∀ (i : Nat) (x : Ended), i < machine → all[i]? = some x → x.broke = false) :=
-  status_right all machine h
-
-/-- If it ends with an exit code, then nothing kept it from one on any machine. One that is not 0 is that of the first machine on which it
-failed. -/
-theorem an_exit_code_is_a_machines_own (all : List Ended) (code : UInt32)
-    (h : verdict all = .exited code) :
-    (∀ e ∈ all, e.broke = false) ∧
-      (code ≠ 0 → ∃ (machine : Nat) (e : Ended), all[machine]? = some e ∧ e.failed = true ∧
-        e.exit = code ∧
-        ∀ (i : Nat) (x : Ended), i < machine → all[i]? = some x → x.failed = false) :=
-  exited_right all code h
-
-end Combine
+`spec.claims.Group` has what is proved of when an action begins on its machines, is stopped, and has its answer, and
+`spec.claims.Combine` of what it ended with, from how it ended on each machine. They are written as properties in C, like those of
+`spec/requirements/`: each is a function that returns `true` for every argument. -/
 
 /-! ## Actions and workers
 

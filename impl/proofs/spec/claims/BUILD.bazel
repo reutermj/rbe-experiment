@@ -1,0 +1,35 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Combine",
+    src = "Combine.lean",
+    all_deps = [
+        "//spec/claims/Combine:Rules",
+        "//spec/claims:Combine",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Combine",
+    public_deps = [
+        "//impl/proofs:Combine",
+        "//spec/claims:Combine",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Group",
+    src = "Group.lean",
+    all_deps = [
+        "//spec/claims/Pool:Group",
+        "//spec/claims:Group",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Group",
+    public_deps = [
+        "//impl/proofs/Pool:Group",
+        "//spec/claims:Group",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

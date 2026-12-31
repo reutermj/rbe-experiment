@@ -626,4 +626,45 @@ theorem called_off_when (s : State) (e : Event) :
   | lost => simp only [State.take, callOff_mem]; simp
   | left => simp only [State.take, callOff_mem]; simp
 
+/-- That it was told to stop, and taken back, is known from then on, and not before. -/
+theorem flags (s : State) (e : Event) :
+    ((s.step e).1.stopping = true ↔ s.stopping = true ∨ .stop ∈ (s.step e).2) ∧
+    ((s.step e).1.withdrawn = true ↔ s.withdrawn = true ∨ .withdraw ∈ (s.step e).2) := by
+  have fs := finish_same (s.take e).1
+  have mem (x : Effect) (hx : ∀ f, x ≠ .answer f) : x ∈ (s.step e).2 ↔ x ∈ (s.take e).2 := by
+    rw [step_mem]
+    exact ⟨fun h => h.resolve_right fun h => hx _ ((finish_effects _ x).mp h).2.2, .inl⟩
+  have m1 := mem .stop (fun f h => nomatch h)
+  have m2 := mem .withdraw (fun f h => nomatch h)
+  simp only [State.step] at m1 m2 ⊢
+  rw [fs.2.2.2.2.1, fs.2.2.2.2.2, m1, m2]
+  cases e <;> simp only [State.take, State.callOff] <;> (repeat' split) <;>
+    (cases hs : s.stopping <;> cases hw : s.withdrawn <;> cases hb : s.began <;> simp_all)
+
+/-- The answer is known from when it is given. -/
+theorem final_then (s : State) (e : Event) (f : Final) :
+    (s.step e).1.final = some f ↔ s.final = some f ∨ .answer f ∈ (s.step e).2 := by
+  rw [answer_when]
+  obtain ⟨h1, -⟩ := take_no_answer s e
+  simp only [State.step, State.finish]
+  split
+  · next hc =>
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
+    rw [h1] at hc
+    simp [hc.1, hc.2, eq_comm]
+  · next hc =>
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, h1] at hc
+    rw [h1]
+    constructor
+    · exact .inl
+    · rintro (h | ⟨h2, h3, -⟩)
+      · exact h
+      · exact absurd ⟨h2, h3⟩ hc
+
+/-- The verdict and whether all have said something are of the state without the answer. -/
+theorem step_verdict (s : State) (e : Event) :
+    (s.step e).1.verdict = (s.take e).1.verdict ∧ (s.step e).1.allSaid = (s.take e).1.allSaid := by
+  simp only [State.step, State.finish]
+  split <;> simp [State.verdict, State.allSaid]
+
 end Pool.Group
