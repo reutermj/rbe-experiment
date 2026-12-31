@@ -478,6 +478,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+        ":Driver",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -673,4 +674,16 @@ lean_module(
         ":Pool",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
     ],
+)
+
+lean_module(
+    name = "Driver",
+    src = "Driver.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Driver",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+    ],
+    visibility = ["//:__subpackages__"],
 )

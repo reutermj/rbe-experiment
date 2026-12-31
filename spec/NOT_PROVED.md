@@ -22,7 +22,7 @@ and this file is empty in the end.
 | Name | What is not proved | To do |
 |---|---|---|
 | `cache-calls` | `impl.Cache` calls the proved functions, decodes requests, encodes replies and cuts blobs into the pieces that `Read` sends. | restructure: each call as a function of the request and the store, without the socket |
-| `cache-lock` | `Locked` takes each step of `Storage` under a lock, as `Storage.Steps` says. | restructure: the shared driver (see below) |
+| `cache-lock` | `Locked` takes each step of `Storage` under a lock, as `Storage.Steps` says. | test: the storage has a lock for each part and one for its ledger, and so no single step. With calls at random on threads, against the model |
 | `cache-overlap` | While calls overlap, the storage is some `cas` of the model's, and lookups give what one of them would. Only the limit on memory is proved then. | prove, with calls that overlap in the model first |
 | `cache-memory` | Memory for uploads in progress and for replies has a limit. | defect: uploads have none yet |
 | `cache-overhead` | An entry takes `Storage.overhead` bytes beside its data. | test: measured, as now, but in the test suite |
@@ -69,7 +69,7 @@ and this file is empty in the end.
 | `fewest-busy` | What an action holds has the fewest busy devices that there could be. | quality |
 | `holds-overlap` | Two actions hold the same devices only if there are no others. | quality |
 | `placement-fast` | Finding devices is fast. | test: the times, as now |
-| `pool-lock` | `Pool.Site.step` takes each step with the lock, does what is in `out`, and lets nobody in before. | restructure: the shared driver. Tested meanwhile: [tested/Pool.md](tested/Pool.md) |
+| `pool-lock` | `Pool.Site.step` takes each step with the lock, does what is in `out`, and lets nobody in before. | tested: it is `impl.Driver` now, the same for all that use it. [tested/Pool.md](tested/Pool.md) |
 | `pool-lines` | A line that is woken looks again, says when it is done, and a worker has as many lines as it can have actions. | tested, as far as it shows in the answers: [tested/Pool.md](tested/Pool.md) |
 | `runtime` | The lock, promises and wakers do what Lean and `socket.c` say. | assume |
 
@@ -82,7 +82,7 @@ and this file is empty in the end.
 | `nodes-whole-machine` | `impl.Pool` asks for the action on each machine with all of that machine's devices, so that nothing else runs there. | restructure, as `names-to-numbers`, then prove that `Asked.all` asks for all. Tested meanwhile: `pool-alone` in [tested/Pool.md](tested/Pool.md) |
 | `nodes-stall` | An action that has its machines begins some time. It may not: while it waits for one machine it has the others, and eight older actions may hold devices there. | defect: its machines are to be held whatever others hold |
 | `nodes-least-busy` | The machines that an action gets have little else to do. | quality |
-| `group-driver` | `impl.Pool` takes each step of `Pool.Group` with a lock and does what the effects say. | restructure: the shared driver. Tested meanwhile: [tested/Pool.md](tested/Pool.md) |
+| `group-driver` | `impl.Pool` takes each step of `Pool.Group` with a lock and does what the effects say. | tested: `impl.Driver`, as `pool-lock`. [tested/Pool.md](tested/Pool.md) |
 | `group-events` | The events are true: the count, that a machine is ready when a line has the action, that `lost` comes for each machine that goes, and what a machine said. | restructure: what came of an action as a function to `Said`, and prove that; test the rest |
 | `group-machines` | A machine that is told to begin runs the action, one that is told to stop ends it, and each says something in the end. | tested for lines in this process: [tested/Pool.md](tested/Pool.md). Still to test with `process` |
 | `combine-reads` | `impl.Combine` reads how the action ended from the results of the machines. | prove |
@@ -91,6 +91,7 @@ and this file is empty in the end.
 
 ## The shared driver
 
-`cache-lock`, `pool-lock` and `group-driver` say the same of three places: a step is taken with a
-lock, and what it says is to be done is done. There is to be one function for that, which all three
-use. It stays unproved, as it is about threads, and is tested once, for all of them.
+`pool-lock` and `group-driver` say the same of two places: a step is taken with a lock, and what it says is to be done is done before
+the next step. `impl.Driver` is the one function for that, about twenty lines, which both use. It stays unproved, as it is about
+threads, and is tested for both at once. The machines of a platform (`Gangs` in `impl.Pool`) and the input files that are kept
+(`impl.Shared`) have locks of their own still.

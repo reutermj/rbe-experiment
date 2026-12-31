@@ -69,6 +69,7 @@ structure State where
   /-- Whether a machine went away. -/
   lost : Bool := false
   final : Option Final := none
+deriving Inhabited
 
 /-- It cannot go on: it does not begin if it has not, and stops where it runs. -/
 def State.callOff (s : State) : State × List Effect :=

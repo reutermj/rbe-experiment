@@ -1,6 +1,7 @@
 module
 
 public import impl.Pool.Steps
+public import impl.Driver
 public import impl.Nodes
 public import spec.claims.Pool.Group
 public import Std.Data.HashMap
@@ -86,10 +87,10 @@ private structure Gangs where
 /-- The actions and workers of one platform. -/
 structure Site where
   private mk ::
-  private state : Std.Mutex (State Job (BaseIO Unit))
+  private state : Driver (State Job (BaseIO Unit))
   private gangs : Std.Mutex Gangs
 
-private def Site.new : BaseIO Site := return { state := ← Std.Mutex.new {}, gangs := ← Std.Mutex.new {} }
+private def Site.new : BaseIO Site := return { state := ← Driver.new {}, gangs := ← Std.Mutex.new {} }
 
 structure _root_.Pool where
   private mk ::
@@ -111,18 +112,19 @@ def maxAction : Nat := 16384
 def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!) : IO Pool := do
   return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine }
 
-/-- Takes a step, and does what is to be done after it. All of that with the lock: a line that is woken without it may be gone by then, and
-its waker be another's. -/
+instance : Inhabited (State Job (BaseIO Unit)) := ⟨{}⟩
+
+/-- Takes a step, and does what is to be done after it. All of that with the lock (`impl.Driver`): a line that is woken without it may
+be gone by then, and its waker be another's. -/
 private def Site.step (s : Site) (act : State Job (BaseIO Unit) → α × State Job (BaseIO Unit)) : BaseIO α :=
-  s.state.atomically do
-    let (a, state) := act (← modifyGet fun state => (state, {}))
-    let (effects, state) := state.flush
-    for effect in effects do
-      match effect with
+  s.state.step
+    (fun state =>
+      let (a, state) := act state
+      let (effects, state) := state.flush
+      (a, effects, state))
+    fun
       | .answer _ job performed => job.result.resolve performed
       | .wake line => line
-    set state
-    return a
 
 /-! ## Several machines -/
 
@@ -185,18 +187,16 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     let g ← get
     return names.map fun name => (name, g.machines[name]?)
   let nodes := " ".intercalate (machines.map fun (name, machine) => (machine.map (·.address)).getD name)
-  -- What is decided is in `spec.claims.Pool.Group`. Here, each event is a step with the lock, and then what it says is done.
-  let group ← Std.Mutex.new ({ count := names.length } : Group.State)
+  -- What is decided is in `Pool.Group`. Each event is a step with the lock, with what it says is to be done (`impl.Driver`).
+  let group ← Driver.new ({ count := names.length } : Group.State)
   let go : IO.Promise Bool ← IO.Promise.new
   let stop : IO.Promise Unit ← IO.Promise.new
   let final : IO.Promise Group.Final ← IO.Promise.new
   let jobs : IO.Ref (Array (Nat × Job)) ← IO.mkRef #[]
   let withdraw : BaseIO Unit := do
     for (number, _) in ← jobs.get do s.step fun state => ((), state.withdraw number)
-  let act (event : Group.Event) : BaseIO Unit := do
-    let effects ← group.atomically (modifyGet fun g => ((g.step event).2, (g.step event).1))
-    for effect in effects do
-      match effect with
+  let act (event : Group.Event) : BaseIO Unit :=
+    group.step (fun g => ((), (g.step event).2, (g.step event).1)) fun
       | .begin all => go.resolve all
       | .stop => stop.resolve ()
       | .withdraw => withdraw
@@ -223,7 +223,7 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
         | none => .unwanted
         | some r => if unwanted r then .unwanted else if r.succeeded then .succeeded else .failed
   -- If it was called off meanwhile, then for those that were there by then.
-  if ← group.atomically do return (← get).withdrawn then withdraw
+  if ← group.read (·.withdrawn) then withdraw
   if ← caller.hasLeft then act .left
   -- A machine that goes away from now on is heard of. One that is gone already, or was when it got them, is too.
   let has ← s.gangs.atomically do
