@@ -76,6 +76,12 @@ lean_test(
 )
 
 lean_test(
+    name = "pool_fuzz_test",
+    size = "medium",
+    main = ":PoolFuzzTest",
+)
+
+lean_test(
     name = "combine_test",
     size = "small",
     main = ":CombineTest",
@@ -654,4 +660,17 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Workers"],
+)
+
+lean_module(
+    name = "PoolFuzzTest",
+    src = "PoolFuzzTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.PoolFuzzTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Pool",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+    ],
 )
