@@ -150,6 +150,13 @@ def test : IO Unit := do
   check (after.status == RPC_FAILED_PRECONDITION && after.missing == #[absent 1]) "a missing directory is not named"
   let before ← run { arguments := sh "true", root := { empty with directories := #[("a", bad), ("b", absent 1)] } }
   check (before.status == RPC_INVALID_ARGUMENT) "accepted a malformed directory"
+  -- The first one missing comes first.
+  let ordered ← run { arguments := sh "true", root := { empty with files := (Array.range 50).map fun n => (s!"f{100 + n}", absent n, false) } }
+  check (ordered.missing == (Array.range 50).map absent) "missing inputs are not named in order"
+  -- A few blobs can stand for many long names.
+  let long ← store (encodeDirectory { empty with symlinks := #[("l", String.ofList (List.replicate 4194304 'x'))] })
+  let many ← run { arguments := sh "true", root := { empty with directories := (Array.range 70).map fun n => (s!"d{n}", long) } }
+  check (many.status == RPC_INVALID_ARGUMENT && many.message == "too many or too large inputs") s!"accepted long names: {many.message}"
   let none ← execute { action_digest := absent 3, skip_cache_lookup := false }
   check (none.status == RPC_FAILED_PRECONDITION && none.missing == #[absent 3]) "a missing action is not named"
 

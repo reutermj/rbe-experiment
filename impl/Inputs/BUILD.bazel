@@ -1,0 +1,29 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Model",
+    src = "Model.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Inputs.Model",
+    public_deps = [
+        "//impl:Inputs",
+        "//model/service:Execution",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Proofs",
+    src = "Proofs.lean",
+    all_deps = ["//impl:ExecutionMessages"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Inputs.Proofs",
+    public_deps = [
+        ":Model",
+        "//impl/Store:Proofs",
+        "//model/service/Execution:Proofs",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

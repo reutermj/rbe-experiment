@@ -2,6 +2,7 @@ module
 
 public import asm.Sha256.Proofs
 public import impl.ActionCache.Proofs
+public import impl.Inputs.Proofs
 public import impl.Placement.Model.Proofs
 public import impl.Pool.Proofs
 public import impl.Schedule.Proofs
@@ -42,8 +43,8 @@ What is not proved:
     `server.Uses` allows both.
 - That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer
   to, for one. HTTP/2, gRPC and the messages have tests alone.
-- Running actions, all of it: `impl.Execution` is tested, and follows the model's `Execute` by
-  hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no
+- Running actions, but for which inputs they have: `impl.Execution` is tested, and follows the
+  model's `Execute` by hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no
   sandbox.
 - That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
 - That finding devices for an action leaves whole groups whole where it could, and that it is
@@ -300,6 +301,58 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
   obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
   exact ⟨(Storage.put_run _ key data hfit _ h.home h.ledger h.within).ok,
     Storage.put_data _ key other data hfit _ h.home h.ledger h.within⟩
+
+/-! ## Inputs of an action
+
+`Execution.inputs` walks all that is below an action's input root. `fits` says how large all of it
+may be: in the server that is `Size.fits`. `blob?` is what the storage has, which does not change
+meanwhile here. In the server it can, but each blob is looked up once for each time it is referred
+to, and what was found is not looked up again.
+
+Not proved: that `impl.Execution` makes the inputs on disk as they are found, in their order. And
+that `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties`
+assumes. -/
+
+/-- The walk ends as the model's `inputs_check` does: with all inputs, or with the same blob as the
+first one missing, or because the inputs are invalid. It may also find them too large, which the
+model does not know of: the next theorem says when. -/
+theorem inputs_are_the_models (cas : blob_map) (blob? : Digest → Option ByteArray)
+    (hcas : Execution.Ties cas blob?) (fits : Execution.Size → Bool) (root before : Digest)
+    (old : uint32_t) :
+    let found := Execution.inputs (m := Id) blob? fits root
+    let model := inputs_check cas root before old
+    match found.missing[0]? with
+    | some digest => model.1 = INPUTS_MISSING ∧ model.2.1 = digest
+    | none => match found.refused with
+      | none => model.1 = INPUTS_COMPLETE
+      | some .malformed | some .tooMany => model.1 = INPUTS_INVALID
+      | some .tooLarge => True :=
+  Execution.inputs_answer blob? fits root hcas before old
+
+/-- Inputs are too large only if what a walk without that limit finds does not fit. Its `size` is
+that of all it finds. -/
+theorem only_large_inputs_are_too_large (blob? : Digest → Option ByteArray) (root : Digest)
+    (h : (Execution.inputs (m := Id) blob? Execution.Size.fits root).refused = some .tooLarge) :
+    let all := Execution.inputs (m := Id) blob? (fun _ => true) root
+    all.size.fits = false ∧ all.size = all.inputs.foldl Execution.Size.add {} :=
+  ⟨Execution.inputs_too_large blob? root h, Execution.inputs_size blob? _ root⟩
+
+/-- What is named as missing is. -/
+theorem missing_inputs_are_missing (blob? : Digest → Option ByteArray)
+    (fits : Execution.Size → Bool) (root : Digest) :
+    ∀ digest ∈ (Execution.inputs (m := Id) blob? fits root).missing, blob? digest = none :=
+  Execution.inputs_missing blob? fits root
+
+/-- If nothing is wrong, the walk has found all that is below the root and nothing else, each file
+with its data. And each comes after the directory that it is in, and has a proper name there, so
+none is outside of the input root. -/
+theorem all_inputs_are_found (blob? : Digest → Option ByteArray) (fits : Execution.Size → Bool)
+    (root : Digest) :
+    let found := Execution.inputs (m := Id) blob? fits root
+    found.refused = none → found.missing = #[] →
+      (∀ input, input ∈ found.inputs ↔ Execution.IsBelow blob? "" root input) ∧
+        Execution.InOrder found.inputs.toList :=
+  Execution.inputs_all blob? fits root
 
 /-! ## Input files that are kept
 

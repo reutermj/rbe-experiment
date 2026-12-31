@@ -236,7 +236,7 @@ bool prop_Execute_survives_two_workers(void) {
 - `output_files` and `output_directories`, from before API 2.1: a command that has only these does
   not decode. Bazel sends `output_paths` to a server of version 2.1 or later, as ours is.
 - More inputs than fit: `MAX_INPUT_DIRECTORIES`, beyond which `inputs_check` refuses, and in the
-  implementation also a number of files and of bytes, which are not modelled. -/
+  implementation also a number of files, of bytes, and of bytes in names, which are not modelled. -/
 
 -- Inputs may have 100,000 directories, each counted as often as it is referred to. But not any
 -- number: a small tree can refer to the same directory again and again.

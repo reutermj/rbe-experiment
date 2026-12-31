@@ -5,11 +5,12 @@ public import Std.Sync.SharedMutex
 public import impl.Cache
 public import impl.ExecutionMessages
 public import impl.Files
+public import impl.Inputs
 public import impl.Platform
 public import impl.Shared
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is
-`model.service.Execution`. Tested, not proved.
+`model.service.Execution`. Tested, not proved, but for what inputs an action has (`impl.Inputs`).
 
 **There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of
 the machine: whoever may call `Execute` may do all that the server's user may. So the server runs
@@ -74,60 +75,15 @@ def Worker.new (directory : System.FilePath) : IO Worker := do
 
 /-! ## Inputs -/
 
-/-- One thing to make, its path relative to the input root. What comes before it has its directory. -/
-inductive Input where
-  | directory (path : String)
-  | file (path : String) (digest : Digest) (data : ByteArray) (executable : Bool)
-  | symlink (path target : String)
-
-/-- The most files and links an action's inputs may have, and the most bytes, each counted as often as
-it is referred to: a few blobs can stand for any number of files. -/
-def maxInputFiles : Nat := 1000000
-def maxInputBytes : Nat := 17179869184
-
-/-- The most missing blobs to name in one answer, which a client has to accept as one message. -/
-def maxMissing : Nat := 10000
-
-private def below (directory name : String) : String :=
-  if directory.isEmpty then name else s!"{directory}/{name}"
-
-/-- All inputs below a root, read already, so that none can be evicted in between; or the blobs that
-are missing. The directories are walked in the order of the model's `inputs_check`, and the first thing
-wrong decides, as there: but if that is a missing blob, others that are missing are named too, as far as
-the walk gets. -/
-def inputs (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
-  let mut stack := [("", root)]
-  let mut count := 1
-  let mut found := #[]
-  let mut missing : Std.HashSet Digest := ∅
-  let mut files := 0
-  let mut bytes := 0
-  repeat
-    let (path, digest) :: rest := stack | break
-    stack := rest
-    let some data ← blobs.get digest | missing := missing.insert digest; continue
-    let some directory := Messages.decodeDirectory data
-      | if !missing.isEmpty then break
-        throw (RPC_INVALID_ARGUMENT, s!"the input directory '{path}' is malformed")
-    files := files + directory.files.size + directory.symlinks.size
-    for (name, digest, executable) in directory.files do
-      match ← blobs.get digest with
-      | none => missing := missing.insert digest
-      | some data =>
-        bytes := bytes + data.size
-        found := found.push (.file (below path name) digest data executable)
-      if bytes > maxInputBytes || files > maxInputFiles then break
-    count := count + directory.directories.size
-    if count > MAX_INPUT_DIRECTORIES.toNat || files > maxInputFiles || bytes > maxInputBytes then
-      if !missing.isEmpty then break
-      throw (RPC_INVALID_ARGUMENT, "too many or too large inputs")
-    for (name, target) in directory.symlinks do
-      found := found.push (.symlink (below path name) target)
-    for (name, _) in directory.directories do
-      found := found.push (.directory (below path name))
-    stack := directory.directories.foldr (init := stack) fun (name, digest) stack => (below path name, digest) :: stack
-  if missing.isEmpty then return .ok found
-  return .error (missing.toArray.extract 0 maxMissing)
+/-- All inputs below a root, or the blobs that are missing. -/
+def inputs? (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
+  let found ← (inputs blobs.get Size.fits root : IO Found)
+  if !found.missing.isEmpty then return .error found.missing
+  match found.refused with
+  | none => return .ok found.inputs
+  | some .malformed => throw (RPC_INVALID_ARGUMENT, "an input directory is malformed")
+  | some .tooMany => throw (RPC_INVALID_ARGUMENT, s!"more than {MAX_INPUT_DIRECTORIES} input directories")
+  | some .tooLarge => throw (RPC_INVALID_ARGUMENT, "too many or too large inputs")
 
 /-- Writes a new file. It is closed when this returns. -/
 @[noinline] private def writeNew (path : System.FilePath) (data : ByteArray) : IO Unit := do
@@ -389,7 +345,7 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
     if command.arguments.isEmpty then throw (RPC_INVALID_ARGUMENT, "a command without arguments")
     if !isBelow command.workingDirectory || !command.outputPaths.all isBelow then
       throw (RPC_INVALID_ARGUMENT, "a working directory or output path that is not below the input root")
-    let inputs ← match ← inputs blobs action.inputRoot with
+    let inputs ← match ← inputs? blobs action.inputRoot with
       | .error digests => return { executed := missing digests }
       | .ok inputs => pure inputs
     let timeout := action.timeout.getD limit

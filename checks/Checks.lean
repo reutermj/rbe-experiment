@@ -113,6 +113,9 @@ import all impl.Schedule.History
 import all impl.Schedule.Proofs
 import all impl.Shards
 import all impl.Shards.Proofs
+import all impl.Inputs
+import all impl.Inputs.Model
+import all impl.Inputs.Proofs
 import all impl.Shared
 import all impl.Shared.History
 import all impl.Shared.Proofs
@@ -163,7 +166,7 @@ open CStyle.Ext.Api
   impl.Placement.Model.Proofs, impl.Schedule, impl.Schedule.History, impl.Schedule.Proofs,
   impl.Platform, impl.Platform.Proofs, impl.Pool.Steps, impl.Pool.History, impl.Pool.Proofs,
   impl.Shards, impl.Shards.Proofs, impl.Shared, impl.Shared.History, impl.Shared.Proofs,
-  impl.Claims
+  impl.Inputs, impl.Inputs.Model, impl.Inputs.Proofs, impl.Claims
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
 -- properties say.

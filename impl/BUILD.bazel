@@ -295,6 +295,7 @@ lean_module(
         "//impl/Shared:Proofs",
         "//impl/Shards:Proofs",
         "//impl/Pool:Proofs",
+        "//impl/Inputs:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -340,6 +341,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
         ":Platform",
         ":Shared",
+        ":Inputs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -582,4 +584,18 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":ShardServer"],
+)
+
+lean_module(
+    name = "Inputs",
+    src = "Inputs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Inputs",
+    public_deps = [
+        ":ExecutionMessages",
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashSet",
+    ],
+    visibility = ["//:__subpackages__"],
 )
