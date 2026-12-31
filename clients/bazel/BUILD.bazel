@@ -1,0 +1,27 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "clients.bazel.ActionCache",
+    public_deps = [
+        "//model/service:ActionCache",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Capabilities",
+    src = "Capabilities.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "clients.bazel.Capabilities",
+    public_deps = [
+        "//model/service:Capabilities",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

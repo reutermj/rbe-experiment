@@ -107,6 +107,52 @@ theorem blob_equal_of (a b : blob) (hs : a.size = b.size)
     omega
   case vc8 => simp_all
 
+/-- Blobs found equal have the same size and bytes. -/
+theorem blob_equal_spec (a b : blob) : blob_equal a b = true →
+    a.size = b.size ∧ ∀ i : UInt64, i < a.size →
+      CArray.get a.data i.toNat = CArray.get b.data i.toNat := by
+  generalize h : blob_equal a b = r
+  apply Id.of_wp_run_eq h
+  mvcgen
+  invariants
+  | inv1 => fun s => ULift.up (a.size.toNat - s.2.toNat)
+  | inv2 => ⇓ r => match r with
+    | .inl s => ⌜s.1 = none ∧ ∀ i : UInt64, i < s.2 →
+        CArray.get a.data i.toNat = CArray.get b.data i.toNat⌝
+    | .inr s => ⌜s.1 = some false ∨ (s.1 = none ∧ ∀ i : UInt64, i < a.size →
+        CArray.get a.data i.toNat = CArray.get b.data i.toNat)⌝
+  all_goals (try simp only [WhileVariant.eval] at *)
+  case vc1 => simp
+  case vc2 => exact .inl trivial
+  case vc3 =>
+    rename_i s _ i _ hi _ he hinv
+    simp +zetaDelta only [decide_eq_true_eq] at hi
+    have hi' := UInt64.lt_iff_toNat_lt.mp hi
+    have hn := UInt64.toNat_lt a.size
+    have hsum : (s.2 + 1).toNat = s.2.toNat + 1 := by rw [UInt64.toNat_add]; simp; omega
+    refine ⟨_, rfl, ?_, trivial, fun j hj => ?_⟩
+    · have := hinv.1
+      simp +zetaDelta [hsum] at this ⊢
+      omega
+    · rcases lt_succ_u64 hi hj with h | h
+      · exact hinv.2.2 j h
+      · subst h
+        simpa +zetaDelta using he
+  case vc6 =>
+    rename_i hi hinv
+    simp +zetaDelta only [decide_eq_true_eq, UInt64.not_lt] at hi
+    exact .inr ⟨trivial, fun j hj => hinv.2.2 j (UInt64.lt_of_lt_of_le hj hi)⟩
+  case vc7 => exact ⟨trivial, fun j hj => absurd hj (by simp)⟩
+  case vc8 =>
+    rename_i hx hinv
+    rcases hinv with h1 | ⟨h1, -⟩ <;> rw [h1] at hx <;> simp at hx
+    simp [← hx]
+  case vc9 =>
+    rename_i hs _ hx hinv
+    rcases hinv with h1 | ⟨-, h2⟩
+    · simp [h1] at hx
+    · exact ⟨by simpa using hs, h2⟩
+
 theorem blob_equal_self (b : blob) : blob_equal b b = true :=
   blob_equal_of b b rfl fun _ _ => rfl
 
@@ -434,6 +480,8 @@ theorem Write_eq {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n
       if write_names_blob rs n = false then (RPC_INVALID_ARGUMENT, cas, out) else
       if (stored cas (CArray.get rs 0).resource).isSome then
         (RPC_OK, cas, out.modify_committed_size fun _ => (CArray.get rs 0).resource.size_bytes) else
+      if MAX_CAS_BLOB_SIZE_BYTES < (CArray.get rs 0).resource.size_bytes then
+        (RPC_INVALID_ARGUMENT, cas, out) else
       if write_is_whole rs n = true ∧ (CArray.get rs 0).resource = digest_of (write_data rs n) then
         (RPC_OK, blob_map_put cas (CArray.get rs 0).resource (write_data rs n),
           out.modify_committed_size fun _ => (CArray.get rs 0).resource.size_bytes)
@@ -442,10 +490,14 @@ theorem Write_eq {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n
   · simp [Write, h0]
   · by_cases h1 : (stored cas (CArray.get rs 0).resource).isSome = true
     · simp [Write, h0, h1, cas_has_eq]
-    · by_cases h2 : write_is_whole rs n = true <;>
-        by_cases h3 : (CArray.get rs 0).resource = digest_of (write_data rs n) <;>
-        simp [Write, h0, h1, h2, h3, cas_has_eq, digest_matches_eq] <;>
-        simp_all
+    · by_cases hm : MAX_CAS_BLOB_SIZE_BYTES < (CArray.get rs 0).resource.size_bytes
+      · simp [Write, h0, h1, hm, cas_has_eq]
+      · by_cases h3 : (CArray.get rs 0).resource = digest_of (write_data rs n)
+        · rw [h3] at h1 hm
+          by_cases h2 : write_is_whole rs n = true <;>
+            simp [Write, h0, h1, h2, h3, eq_false hm, cas_has_eq, digest_matches_eq]
+        · by_cases h2 : write_is_whole rs n = true <;>
+            simp [Write, h0, h1, h2, h3, eq_false hm, cas_has_eq, digest_matches_eq]
 
 theorem stored_put (cas : blob_map) (d x : Digest) (b : blob) (h : stored cas d = none) :
     stored (blob_map_put cas d b) x = if x = d then some b else stored cas x := by
@@ -924,7 +976,9 @@ theorem Write_store {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S)
   split
   · exact .inl rfl
   split
-  · rename_i h1 h2
+  · exact .inl rfl
+  split
+  · rename_i h1 _ h2
     refine .inr ⟨write_data rs n, ?_, by simp [← h2.2]⟩
     simpa [← h2.2] using h1
   · exact .inl rfl

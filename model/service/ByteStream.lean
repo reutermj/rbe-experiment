@@ -1,6 +1,7 @@
 module
 
 public import CStyle
+public import model.service.Capabilities
 public import model.service.Cas
 public import model.service.Rpc
 
@@ -87,6 +88,7 @@ export rpc_code Write<blob_map *cas>(const WriteRequest requests[], uint32_t n, 
     response->committed_size = d.size_bytes;
     return RPC_OK;
   }
+  if (d.size_bytes > MAX_CAS_BLOB_SIZE_BYTES) return RPC_INVALID_ARGUMENT;
   if (!write_is_whole(requests, n)) return RPC_INVALID_ARGUMENT;
   blob b = write_data(requests, n);
   if (!digest_matches(d, b)) return RPC_INVALID_ARGUMENT;

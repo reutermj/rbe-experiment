@@ -12,17 +12,36 @@ lean_module(
     visibility = ["//:__subpackages__"],
 )
 
-# Runs Bazel itself, which fetches the modules it is built with from the Bazel Central Registry.
+# These run Bazel itself, which fetches the modules it is built with from the Bazel Central Registry.
 lean_test(
-    name = "cache_test",
+    name = "bazel_9_cache_test",
     size = "medium",
     args = [
         "$(rootpath //impl:server)",
-        "$(rootpath @bazel_linux_x86_64//file)",
+        "$(rootpath @bazel_9_linux_x86_64//file)",
     ],
     data = [
         "//impl:server",
-        "@bazel_linux_x86_64//file",
+        "@bazel_9_linux_x86_64//file",
+    ],
+    main = ":CacheTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
+    name = "bazel_10_cache_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:server)",
+        "$(rootpath @bazel_10_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:server",
+        "@bazel_10_linux_x86_64//file",
     ],
     main = ":CacheTest",
     tags = ["requires-network"],

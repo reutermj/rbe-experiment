@@ -83,14 +83,33 @@ bool prop_failed_Write_changes_nothing(blob_map cas, const WriteRequest requests
   return read_whole<&cas>(x, &after) == status_before && blob_equal(before, after);
 }
 
+-- CacheCapabilities, `max_cas_blob_size_bytes`: "Servers SHOULD reject blob uploads over the
+-- `max_cas_blob_size_bytes` limit with response code `INVALID_ARGUMENT`"
+-- We take that as a MUST, for the limit that `GetCapabilities` gives, where 0 is none. Unless the blob
+-- is there already: see `prop_Write_of_a_present_blob_succeeds`.
+bool prop_Write_rejects_blobs_over_the_limit(blob_map cas, const WriteRequest requests[], uint32_t n) {
+  if (!write_names_blob(requests, n)) return true;
+  Digest d = requests[0].resource;
+  int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
+  if (limit == 0 || d.size_bytes <= limit) return true;
+  blob b = {};
+  if (read_whole<&cas>(d, &b) == RPC_OK) return true;
+
+  WriteResponse response = {};
+  return Write<&cas>(requests, n, &response) == RPC_INVALID_ARGUMENT;
+}
+
 -- WriteResponse: "The number of bytes that have been processed for the given resource."
--- A whole upload with the right digest succeeds, in however many pieces, and can be read back. REAPI
--- also lets a server refuse one when it is out of space; this model never is.
+-- A whole upload with the right digest, within the limit of `GetCapabilities`, succeeds, in however many
+-- pieces, and can be read back. REAPI also lets a server refuse one when it is out of space; this model
+-- never is.
 bool prop_Write_can_be_read(blob_map cas, const WriteRequest requests[], uint32_t n) {
   if (!write_is_whole(requests, n)) return true;
   Digest d = requests[0].resource;
   blob data = write_data(requests, n);
   if (!digest_matches(d, data)) return true;
+  int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
+  if (limit != 0 && d.size_bytes > limit) return true;
   blob b = {};
   if (read_whole<&cas>(d, &b) == RPC_OK) return true;
 
@@ -217,6 +236,22 @@ bool witness_uploads_in_pieces(void) {
   if (!write_is_whole(requests, 3)) return false;
   blob abc = write_data(requests, 3);
   return abc.size == 3 && abc.data[0] == 97 && abc.data[1] == 98 && abc.data[2] == 99;
+}
+
+-- Blobs are equal if they have the same size and bytes. `i` is any byte.
+bool prop_blob_equal_compares_every_byte(blob a, blob b, uint64_t i) {
+  if (!blob_equal(a, a)) return false;
+  if (!blob_equal(a, b)) return true;
+  return a.size == b.size && (i >= a.size || a.data[i] == b.data[i]);
+}
+
+-- An upload can be over the limit.
+bool witness_blobs_can_be_over_the_limit(void) {
+  WriteRequest requests[1] = {};
+  requests[0].has_resource = true;
+  requests[0].resource.size_bytes = 1099511627776;
+  int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
+  return write_names_blob(requests, 1) && limit != 0 && requests[0].resource.size_bytes > limit;
 }
 
 -- Only evictions of the blob itself end the promise of `prop_blobs_are_kept`.

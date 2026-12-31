@@ -6,18 +6,12 @@ public import impl.Messages
 public import impl.Store
 
 /-! The cache's calls, on one store in memory. `FindMissingBlobs`, `Read` and `Write` answer with the
-functions of `impl.Store`, which are proved to be the model's, also for a store in parts. The action cache has no model yet. -/
+functions of `impl.Store`, which are proved to be the model's, also for a store in parts. The action
+cache is not proved to be `model.service.ActionCache` yet. -/
 
 public section
 
 open Grpc
-
-namespace Cache
-
-/-- The largest blob we store. An upload is held in memory until it is complete. -/
-def maxBlobSize : Int64 := 1073741824
-
-end Cache
 
 /-- A value for each of many parts of the digests, with a lock of its own.
 
@@ -115,9 +109,11 @@ private def Cache.write (c : Cache) : IO Handler := do
   return {
     message := fun data => do
       let some (request, bytes) := Messages.decodeWrite data | return .error malformed.status
-      if request.resource.size_bytes > Cache.maxBlobSize then
-        return .error (resourceExhausted "blob too large")
       upload.modify (·.add request bytes)
+      -- What `Store.write` would answer in the end, but before the bytes fill our memory. The first
+      -- message names the blob, and none this large is there already.
+      if (← upload.modifyGet fun u => (u.resource.size_bytes, u)) > MAX_CAS_BLOB_SIZE_BYTES then
+        return .error (invalidArgument "the blob is larger than max_cas_blob_size_bytes")
       let (hash, hashed) ← upload.modifyGet fun u => ((u.hash, u.hashed), u)
       let (task, upTo) ← earlier.get
       if hashed ≥ upTo + maxUnhashed then
@@ -156,7 +152,7 @@ private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer 
 
 def Cache.service (c : Cache) : Service
   | "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities" =>
-    some (unary fun _ => return .now (.one Messages.serverCapabilities))
+    some (unary fun _ => return .now (.one (Messages.encodeCapabilities GetCapabilities)))
   | "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs" =>
     some (unary c.findMissingBlobs)
   | "/build.bazel.remote.execution.v2.ActionCache/GetActionResult" => some (unary c.getActionResult)

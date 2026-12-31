@@ -2,7 +2,7 @@ module
 
 import impl.Cache
 
-/-! Several calls on one connection at once: that a call which another thread answers does not have
+/-! That blobs over the limit are refused at once. And several calls on one connection at once: that a call which another thread answers does not have
 the others' uploads copied. Lean copies what several threads can reach before each change, so a task
 that holds on to too much makes uploads take time quadratic in their size, with the same answers. -/
 
@@ -60,7 +60,20 @@ def upload (cache : Cache) (withLarge : Bool) (name : ByteArray) : IO Nat := do
   if withLarge && (← woken.get) == 0 then throw (.userError "not woken for the reply")
   return time
 
+/-- How the server answers the first message of an upload that says it has `size` bytes. -/
+def firstMessage (cache : Cache) (size : Nat) : IO (Except Status Unit) := do
+  let some write := cache.service "/google.bytestream.ByteStream/Write" | throw (.userError "no Write")
+  let hex := String.fromUTF8! (Messages.pushHash .empty (default : Digest).hash)
+  let name := s!"uploads/x/blobs/{hex}/{size}".toUTF8
+  (← write).message (.ofByteArray (Messages.putBytes (Messages.putBytes .empty 1 name) 10 ⟨#[7]⟩))
+
 public def main : IO UInt32 := do
+  -- Before their bytes have come, and with the code REAPI gives.
+  let limit := MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
+  match ← firstMessage (← Cache.new) limit, ← firstMessage (← Cache.new) (limit + 1) with
+  | .ok (), .error { code := 3, .. } => pure ()
+  | _, _ => IO.eprintln "max_cas_blob_size_bytes is not the limit"; return 1
+
   let data : ByteArray := ⟨Array.replicate uploadSize 7⟩
   let d : Digest := { hash := Sha256.hash data, size_bytes := uploadSize.toInt64 }
   let hex := String.fromUTF8! (Messages.pushHash .empty d.hash)

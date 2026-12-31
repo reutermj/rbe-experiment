@@ -629,7 +629,10 @@ theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (ho
     rw [hdone hh, (hu.named hpos).2, has_eq, cas_has_eq]
     by_cases hst : (stored s.model rs[0]!.resource).isSome = true
     · simp [hh, hst]
-    · by_cases hc : write_is_whole rs rs.size.toUInt32 = true ∧
+    · by_cases hz : MAX_CAS_BLOB_SIZE_BYTES < rs[0]!.resource.size_bytes
+      · simp [hh, hst, hz, RPC_INVALID_ARGUMENT, RPC_OK]
+      simp only [ite_eq_right hz]
+      by_cases hc : write_is_whole rs rs.size.toUInt32 = true ∧
           rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
       · simp only [ite_eq_left hc]
         simp [hh, hst, model_insert]
@@ -643,6 +646,8 @@ theorem write_ok (s : Store) (h : s.Ok) (rs : Array WriteRequest) :
   have hu := Upload.after_all rs
   generalize rs.foldl Upload.addRequest {} = u at hu
   simp only [write]
+  split
+  · exact h
   split
   · exact h
   split
@@ -751,10 +756,16 @@ theorem whole_write_eq [DecidableEq ι] (rs : Array WriteRequest) (out : WriteRe
       split at h
       · next h3 =>
         simp only [Prod.mk.injEq] at h
-        rw [ite_eq_left h3, put _ _ h.2.1.symm, ← h.2.2, ← h.1]
+        rw [ite_eq_left h3, same _ h.2.1.symm, ← h.2.2, ← h.1]
       · next h3 =>
-        simp only [Prod.mk.injEq] at h
-        rw [ite_eq_right h3, same _ h.2.1.symm, ← h.2.2, ← h.1]
+        rw [ite_eq_right h3]
+        split at h
+        · next h4 =>
+          simp only [Prod.mk.injEq] at h
+          rw [ite_eq_left h4, put _ _ h.2.1.symm, ← h.2.2, ← h.1]
+        · next h4 =>
+          simp only [Prod.mk.injEq] at h
+          rw [ite_eq_right h4, same _ h.2.1.symm, ← h.2.2, ← h.1]
 
 end Parts
 

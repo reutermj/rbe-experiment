@@ -1,6 +1,7 @@
 module
 
 public import model.service.ByteStream
+public import model.service.Capabilities
 public import model.service.Cas
 public import model.wire.Protobuf
 public import impl.Bytes
@@ -320,14 +321,20 @@ def decodeUpdateActionResult (data : ByteArray) : Option (Digest × ByteArray) :
   if !servedHere fs 5 then none
   return (← decodeDigest (← submessage fs 2), ← submessage fs 3)
 
-/-- `ServerCapabilities`: a cache for SHA256 whose action cache takes updates and which allows
-symlinks to absolute paths, for REAPI 2.0 to 2.1. Bazel names outputs in the way of 2.1 only if we say
-so, and its actions' digests depend on that. -/
-def serverCapabilities : ByteArray :=
-  let update := putNumber .empty 1 1
-  let cache := putNumber (putBytes (putBytes .empty 1 (putVarint .empty 1)) 2 update) 5 2
-  let low := putNumber .empty 1 2
-  let high := putNumber low 2 1
-  putBytes (putBytes (putBytes .empty 1 cache) 4 low) 5 high
+private def encodeSemVer (v : SemVer) : ByteArray :=
+  putNumber (putNumber (putNumber .empty 1 v.major.toUInt32.toUInt64) 2 v.minor.toUInt32.toUInt64)
+    3 v.patch.toUInt32.toUInt64
+
+/-- `ServerCapabilities`. What it says is the model's `GetCapabilities`. -/
+def encodeCapabilities (c : ServerCapabilities) : ByteArray :=
+  let cache := c.cache_capabilities
+  let functions := (cache.digest_functions.extract 0 cache.n_digest_functions.toNat).foldl
+    (fun out f => putVarint out f.toUInt64) .empty
+  let update := putNumber .empty 1 (if cache.update_enabled then 1 else 0)
+  let out := putBytes (putBytes .empty 1 functions) 2 update
+  let out := putNumber out 5 cache.symlink_absolute_path_strategy.toUInt64
+  let out := putNumber out 8 cache.max_cas_blob_size_bytes.toUInt64
+  putBytes (putBytes (putBytes .empty 1 out) 4 (encodeSemVer c.low_api_version))
+    5 (encodeSemVer c.high_api_version)
 
 end Messages

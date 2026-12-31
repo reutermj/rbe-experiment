@@ -70,12 +70,16 @@ theorem cluster_Write_hold {S : Type} [CArray S WriteRequest] {shards : Array bl
   · by_cases h1 : (stored one (CArray.get rs 0).resource).isSome = true
     · simp [cluster_Write, Write_eq, hn, hs, h1]
       exact shards_hold_replace h (h.2 _) (fun _ _ => rfl) fun _ _ => rfl
-    · by_cases h2 : write_is_whole rs n = true ∧
+    · by_cases hz : MAX_CAS_BLOB_SIZE_BYTES < (CArray.get rs 0).resource.size_bytes
+      · simp [cluster_Write, Write_eq, hn, hs, h1, hz]
+        exact shards_hold_replace h (h.2 _) (fun _ _ => rfl) fun _ _ => rfl
+      by_cases h2 : write_is_whole rs n = true ∧
           (CArray.get rs 0).resource = digest_of (write_data rs n)
-      · simp [cluster_Write, Write_eq, hn, hs, h1, h2.1, ← h2.2]
+      · simp only [cluster_Write, Write_eq, eq_false hz]
+        simp [hn, hs, h1, h2.1, ← h2.2]
         exact shards_hold_replace h (by simp [blob_map_put])
           (fun x hx => by simp [blob_map_put, hx]) fun x hx => by simp [blob_map_put, hx]
-      · simp only [cluster_Write, Write_eq]
+      · simp only [cluster_Write, Write_eq, eq_false hz]
         simp [hn, hs, h1, h2]
         exact shards_hold_replace h (h.2 _) (fun _ _ => rfl) fun _ _ => rfl
 

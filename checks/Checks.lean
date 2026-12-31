@@ -20,6 +20,18 @@ import all model.cluster.Cas.Proofs
 import all model.cluster.Cas.Properties
 import all reapi.Cas
 import all reapi.Cas.Proofs
+import all model.service.Capabilities
+import all model.service.ActionResult
+import all model.service.ActionCache
+import all model.service.ActionCache.Proofs
+import all reapi.Capabilities
+import all reapi.Capabilities.Proofs
+import all reapi.ActionCache
+import all reapi.ActionCache.Proofs
+import all clients.bazel.Capabilities
+import all clients.bazel.Capabilities.Proofs
+import all clients.bazel.ActionCache
+import all clients.bazel.ActionCache.Proofs
 import all asm.X86
 import all asm.Sha256
 import all asm.Sha256.Call
@@ -50,7 +62,11 @@ open CStyle.Ext.Api
   protobuf.Encoding.Proofs, model.service.Sha256, model.service.Sha256.Proofs, model.service.Digest,
   model.service.BlobMap, model.service.Rpc, model.service.Cas, model.service.ByteStream,
   model.service.Cas.History, model.service.Cas.Proofs, model.cluster.Cas, model.cluster.Cas.Proofs,
-  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs, asm.X86, asm.Sha256, asm.Sha256.Call,
+  model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs, model.service.Capabilities,
+  model.service.ActionResult, model.service.ActionCache, model.service.ActionCache.Proofs,
+  reapi.Capabilities, reapi.Capabilities.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
+  clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs, clients.bazel.ActionCache,
+  clients.bazel.ActionCache.Proofs, asm.X86, asm.Sha256, asm.Sha256.Call,
   asm.Sha256.Proofs, impl.Bytes, impl.Bytes.Proofs, impl.Sha256.Blocks, impl.Sha256,
   impl.Sha256.Proofs, impl.Hex, impl.Hex.Proofs, impl.Messages, impl.Messages.Proofs, impl.Store,
   impl.Store.Proofs
@@ -60,11 +76,15 @@ open CStyle.Ext.Api
 #check_pins protobuf.Encoding except varint_fits, buffer_size
 
 -- Constants, whose values are gRPC's or free, and the spec of SHA-256. Then the functions that are
--- still to be pinned: a wrong one may satisfy every property.
-#check_pins reapi.Cas, model.cluster.Cas.Properties except
+-- still to be pinned: a wrong one may satisfy every property. Nothing at all is known of `tree_of`, an
+-- `opaque` that this does not list.
+#check_pins reapi.Cas, model.cluster.Cas.Properties, reapi.Capabilities, reapi.ActionCache,
+  clients.bazel.Capabilities, clients.bazel.ActionCache except
   RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_OUT_OF_RANGE, CAS_WRITE, CAS_EVICT, NUM_SHARDS,
   sha256,
   digest_of, digest_equal, digest_matches, blob_equal, digests_contain, empty_blob,
   write_names_blob, write_data, read_whole, cas_events_evict,
   FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
+  GetActionResult, UpdateActionResult, ac_new,
+  GetCapabilities, bazel_supported, bazel_client_of, bazel_common_version,
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run

@@ -22,6 +22,12 @@ def encode (d : Digest) : ByteArray := putDigest .empty d
 public def main : IO UInt32 := do
   let mut failed : UInt32 := 0
   let mut accepted := 0
+  -- SHA256; updates; absolute symlinks; blobs of up to 1 GiB; REAPI 2.0 to 2.1.
+  let capabilities : ByteArray := ⟨#[0x0a, 15, 0x0a, 1, 1, 0x12, 2, 8, 1, 0x28, 2, 0x40, 128, 128, 128, 128, 4,
+    0x22, 2, 8, 2, 0x2a, 4, 8, 2, 16, 1]⟩
+  if encodeCapabilities GetCapabilities != capabilities then
+    IO.eprintln s!"other capabilities: {encodeCapabilities GetCapabilities}"
+    failed := 1
   for i in [0:3000] do
     let d := digest i.toUInt64
     let e := encode d

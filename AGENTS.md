@@ -15,6 +15,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 ## Layout
 
 - `reapi/`: what the Remote Execution API requires, as properties.
+- `clients/bazel/`: what Bazel requires beyond REAPI, as properties that cite its source. They hold for
+  every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
+  releases the source was read. The `onboard-bazel-version` skill adds one.
 - `protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
 - `model/wire/`: decoding and encoding messages.
 - `model/service/`: the executable model of what clients see, one logical server.
@@ -35,13 +38,15 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
-    cache and locking (`Cache.lean`).
+    cache and locking (`Cache.lean`). The model has the action cache, but the server is not yet proved
+    to be it, and `tree_of` leaves open what a `Tree` refers to.
+  - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `socket.c`, which does what the comments in `Socket.lean` say. Each connection has a
     thread, which waits in its calls: Lean's own sockets pass every byte through one thread for all.
   - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with
     `Grpc.answering` or a `Task`, and `Waker` tells the connection's thread that a reply is there.
   - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
-- `e2e/`: tests that run Bazel against the server.
+- `e2e/`: tests that run Bazel against the server, one for each major version we support.
 
 ## Implementation
 
@@ -93,6 +98,18 @@ has to be right**: a property that says too little passes just as well as a good
 - Properties, models and the helpers they call are C. A Lean definition among them needs a reason,
   a comment saying what it means, and the same review as a property.
 
+### Surprises
+
+Whatever goes wrong with a real client, or turns out different than we thought, ends up in the spec, and
+not in a fix and a test alone. Decide where it belongs:
+
+- REAPI says it, and no property did: a property in `reapi/`.
+- Only the client's code says it: a property in `clients/`, citing that code.
+- The model cannot express it yet, such as how long blobs are kept: write the requirement down in the
+  module it will belong to, as `Not modelled yet`, with its source.
+- No proof can see it, such as a copy that costs time and changes no answer: a test, whose comment says
+  why it is only a test. Show that the test fails without the fix.
+
 Changing a property, or a model or helper a property uses, needs a review with the
 `review-properties` skill before the change is done. That includes a change made to get a proof
 through: never weaken a property for that. If a property turns out to be false, stop and say so.
@@ -102,7 +119,7 @@ through: never weaken a property for that. If a property turns out to be false, 
 - Prove properties with `#property`, witnesses with `#witness`, and that properties say enough with
   `#pins`, in a `Proofs.lean`.
 - No `sorry`, `axiom`, `native_decide` or `bv_decide`: `#check_api` rejects them.
-- Add every new module under `reapi/`, `protobuf/`, `model/` and `asm/`, except tests, and those of `impl/`
+- Add every new module under `reapi/`, `clients/`, `protobuf/`, `model/` and `asm/`, except tests, and those of `impl/`
   that are proved, to `checks/Checks.lean`, both to the imports and
   to `#check_api`. Nothing checks yet that none is missing.
 - Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand

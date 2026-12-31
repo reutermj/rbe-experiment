@@ -11,8 +11,9 @@ rest of the server is tested, and still to be proved.
 
 | Path | What it is |
 |---|---|
-| [reapi/Cas.lean](reapi/Cas.lean) | What the Remote Execution API requires: properties, each quoting the API's text |
-| [model/service/](model/service) | The CAS as clients see it: one store, and SHA-256 |
+| [reapi/](reapi) | What the Remote Execution API requires: properties, each quoting the API's text |
+| [clients/bazel/](clients/bazel) | What Bazel 9 and 10 require beyond that: properties, each citing Bazel's source |
+| [model/service/](model/service) | The server as clients see it: the CAS, the action cache, capabilities, and SHA-256 |
 | [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
 | [protobuf/](protobuf), [model/wire/](model/wire) | Protobuf's wire format: its properties, and the decoder and encoder |
 | [impl/](impl) | The server: the store and SHA-256, proved to match the model, then HTTP/2, gRPC and messages |
@@ -24,7 +25,9 @@ rest of the server is tested, and still to be proved.
 
 Start with [model/service/Cas.lean](model/service/Cas.lean), then
 [reapi/Cas.lean](reapi/Cas.lean), [model/cluster/Cas.lean](model/cluster/Cas.lean) and
-[model/cluster/Cas/Properties.lean](model/cluster/Cas/Properties.lean).
+[model/cluster/Cas/Properties.lean](model/cluster/Cas/Properties.lean). The action cache is in
+[model/service/ActionCache.lean](model/service/ActionCache.lean) and
+[reapi/ActionCache.lean](reapi/ActionCache.lean).
 
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and
@@ -35,10 +38,12 @@ Lean and can be skipped. [AGENTS.md](AGENTS.md) has the rules for changing any o
 
 - Calls that overlap, messages between hosts, and crashes: a call reaches its shard and returns at
   once.
-- Size limits, running out of space, compression, instance names, and digest functions other than
+- Which blobs are evicted, and when.
+- What a `Tree`, the listing of an output directory, refers to: the action cache's properties hold for
+  any way of decoding it.
+- Running out of space, compression, instance names, and digest functions other than
   SHA-256.
-- How each message is encoded, resource names, the action cache and capabilities, which the server
-  has all the same.
+- How each message is encoded, and resource names, which the server has all the same.
 - Execution, which the server does not have either.
 
 ## Building
@@ -66,4 +71,4 @@ bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 It is a remote cache, without remote execution. It keeps everything in memory until it stops, never
 evicts, and has no authentication. Its store and its SHA-256 are proved to do what the model does;
 the network and message layers and the action cache are only tested so far.
-`./bazel test //e2e:cache_test` has a real Bazel fill the cache and build from it.
+`./bazel test //e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.

@@ -33,6 +33,20 @@ public section
     | (simp [blob_equal_self]; done)
     | (rename_i h; exact absurd rfl h)
 
+/-- The limit that `GetCapabilities` gives. -/
+theorem limit_eq :
+    GetCapabilities.cache_capabilities.max_cas_blob_size_bytes = MAX_CAS_BLOB_SIZE_BYTES := rfl
+
+theorem limit_ne : ¬ MAX_CAS_BLOB_SIZE_BYTES = ⟨0⟩ := by decide
+
+#property prop_Write_rejects_blobs_over_the_limit by
+  intro cas S _ requests n
+  cases hs : stored cas (CArray.get requests 0).resource <;>
+    by_cases hn : write_names_blob requests n = true <;>
+    by_cases hz : (CArray.get requests 0).resource.size_bytes ≤ MAX_CAS_BLOB_SIZE_BYTES <;>
+    simp [prop_Write_rejects_blobs_over_the_limit, Write_eq, read_whole_eq, limit_eq, limit_ne, hs,
+      hn, hz, Int64.not_le.mp, RPC_OK, RPC_NOT_FOUND]
+
 #property prop_Write_can_be_read by
   intro cas S _ requests n
   cases hs : stored cas (CArray.get requests 0).resource with
@@ -45,7 +59,10 @@ public section
         have hp := stored_put cas _ (CArray.get requests 0).resource (write_data requests n) hs
         have hc : (CArray.get requests 0).resource.size_bytes =
           (write_data requests n).size.toInt64 := by rw [hd]; rfl
-        simp [prop_Write_can_be_read, Write_eq, read_whole_eq, digest_matches_eq, hs, hw, ← hd, hn,
+        by_cases hz : MAX_CAS_BLOB_SIZE_BYTES < (write_data requests n).size.toInt64
+        · simp [prop_Write_can_be_read, digest_matches_eq, hw, ← hd, hc, limit_eq, limit_ne, hz]
+        simp only [prop_Write_can_be_read, Write_eq, hc, eq_false hz, limit_eq, limit_ne]
+        simp [hz, read_whole_eq, digest_matches_eq, hs, hw, ← hd, hn,
           hp, hc, blob_equal_drop, RPC_OK, RPC_NOT_FOUND, CStyle.CCast.cast]
       · simp [prop_Write_can_be_read, digest_matches_eq, hw, hd]
     · simp [prop_Write_can_be_read, hw]
@@ -242,6 +259,18 @@ set_option maxRecDepth 100000 in
 #witness witness_one_byte_makes_a_difference
 
 set_option maxRecDepth 100000 in
+#property prop_blob_equal_compares_every_byte by
+  intro a b i
+  by_cases h : blob_equal a b = true
+  · obtain ⟨hs, hd⟩ := blob_equal_spec a b h
+    by_cases hi : i < a.size
+    · have hd := hd i hi
+      simp [prop_blob_equal_compares_every_byte, blob_equal_self, h, ← hs, UInt64.not_le.mpr hi, hd]
+    · simp [prop_blob_equal_compares_every_byte, blob_equal_self, h, ← hs, UInt64.not_lt.mp hi]
+  · simp [prop_blob_equal_compares_every_byte, blob_equal_self, h]
+
+#witness witness_blobs_can_be_over_the_limit
+
 #witness witness_uploads_in_pieces
 
 set_option maxRecDepth 100000 in

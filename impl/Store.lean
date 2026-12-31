@@ -142,6 +142,7 @@ def Upload.done (u : Upload) : Done := u.doneWith u.hash.get
 def write (s : Store) (u : Done) : rpc_code × Store :=
   if !u.has_resource then (RPC_INVALID_ARGUMENT, s)
   else if s.has u.resource then (RPC_OK, s)
+  else if MAX_CAS_BLOB_SIZE_BYTES < u.resource.size_bytes then (RPC_INVALID_ARGUMENT, s)
   else match u.data with
     | none => (RPC_INVALID_ARGUMENT, s)
     | some data => (RPC_OK, { s with blobs := s.blobs.insert u.resource data })

@@ -90,6 +90,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         ":Bytes",
         ":Hex",
+        "//model/service:Capabilities",
     ],
     visibility = ["//:__subpackages__"],
 )

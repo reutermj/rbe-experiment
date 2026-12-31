@@ -15,4 +15,4 @@ rev = "v4.37.0"
 
 [[lean_lib]]
 name = "RbeExperiment"
-globs = ["asm.+", "e2e.+", "impl.+", "model.+", "protobuf.+", "reapi.+", "checks.+"]
+globs = ["asm.+", "clients.+", "e2e.+", "impl.+", "model.+", "protobuf.+", "reapi.+", "checks.+"]
