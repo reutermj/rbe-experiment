@@ -60,6 +60,56 @@ theorem find_none (hs : shape_valid (shapeOf (nodes.map (·.location))) = true)
   rw [if_neg (by simp; omega)] at h
   exact place_none hs hr (Option.map_eq_none_iff.mp h) gets
 
+theorem zipIdx_count {α : Type} (l : List α) (k : Nat) (q : Nat → Bool) :
+    ((l.zipIdx k).filter fun p => q p.2).length = (List.range' k l.length).countP q := by
+  induction l generalizing k with
+  | nil => rfl
+  | cons x l ih =>
+    simp only [List.zipIdx_cons, List.length_cons, List.range'_succ, List.filter_cons, List.countP_cons]
+    split <;> simp_all
+
+/-- An action gets as many machines as it asks for. -/
+theorem find_count (hn : nodes.length < UInt32.size) (h : find nodes free g = some names) : names.length = g.count := by
+  obtain ⟨gets, ok, rfl⟩ := find_gives h
+  have hc : g.count ≤ nodes.length := by
+    simp only [find] at h
+    split at h
+    · cases h
+    · next hc => simp at hc; omega
+  have hd := shape_devices (nodes.map (·.location)) (by simpa using hn)
+  rw [ok_iff, takes_only_free_ones_iff, gives_iff] at ok
+  obtain ⟨h1, h2, -⟩ := ok
+  have hparts : (requestOf (nodes.map (·.location)) g.count g.within).n_parts.toNat = 1 := by simp [requestOf]
+  have hp := (part_gets_iff _ _ _ _).mp (h2 0 (by rw [hparts]; exact Nat.one_pos)) 0 (by simp [requestOf])
+  have hp := congrArg (·.toNat) hp
+  simp only [] at hp
+  rw [part_gets_eq, part_asks_eq] at hp
+  simp only [named, List.length_map]
+  have hz := zipIdx_count nodes 0 (fun i => gets[i]! != 0)
+  rw [← List.range_eq_range'] at hz
+  refine hz.trans ?_
+  have hsum : ((List.range (requestOf (nodes.map (·.location)) g.count g.within).parts[0]!.n_demands.toNat).map fun i =>
+      if (requestOf (nodes.map (·.location)) g.count g.within).parts[0]!.demands[i]!.kind =
+          (requestOf (nodes.map (·.location)) g.count g.within).parts[0]!.demands[0]!.kind
+        then (requestOf (nodes.map (·.location)) g.count g.within).parts[0]!.demands[i]!.count.toNat else 0).sum = g.count := by
+    have : g.count < UInt32.size := Nat.lt_of_le_of_lt hc hn
+    simp [requestOf, Nat.toUInt32, Nat.mod_eq_of_lt this]
+  rw [hsum, hd] at hp
+  rw [← hp]
+  simp only [List.length_map]
+  refine List.countP_congr fun d hd' => ?_
+  have hd' := List.mem_range.mp hd'
+  have hk : (shapeOf (nodes.map (·.location))).kinds[d]! = 1 := by simp [shapeOf, hd']
+  have hk1 : (requestOf (nodes.map (·.location)) g.count g.within).parts[0]!.demands[0]!.kind = 1 := by simp [requestOf]
+  simp only [hk, hk1, beq_self_eq_true, Bool.and_true, bne_iff_ne, ne_eq, beq_iff_eq]
+  constructor
+  · intro h0
+    have := (h1 d (by rw [hd]; simpa using hd') h0).2.1
+    rw [hparts] at this
+    have h3 : gets[d]!.toNat ≠ 0 := fun e => h0 (UInt32.toNat_inj.mp e)
+    exact UInt32.toNat_inj.mp (by simp; omega)
+  · intro e; rw [e]; decide
+
 /-! ## Giving machines -/
 
 theorem reserved_same (id : Nat) (names : List String) (n : Node) :
