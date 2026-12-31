@@ -139,8 +139,8 @@ private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) 
   repeat
     let work ← line.take waker.wake (s.wait waker)
     let began ← IO.mkRef false
-    try line.finish work (← serveJob s cache work began)
-    catch e => do line.fail work (← began.get); throw e
+    try line.finish (← serveJob s cache work began)
+    catch e => do line.fail (← began.get); throw e
 
 /-- Takes workers in, for ever. One that has an action is taken for gone if it is silent for `patience`
 seconds. -/

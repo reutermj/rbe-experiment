@@ -118,8 +118,8 @@ structure Shared where
 
 namespace Shared
 
-/-- Keeps files in `directory / "rbe-shared"`, or `none` if another process does, or it cannot. What one kept that has ended is removed.
-`remove` removes a directory. -/
+/-- Keeps files in `directory / "rbe-shared"`, or `none` if another process does, or it cannot. What one kept that has
+ended is removed. `remove` removes a directory. -/
 def new (directory : System.FilePath) (remove : System.FilePath → IO Unit) : IO (Option Shared) := do
   try
     let lock ← IO.FS.Handle.mk (directory / "rbe-shared.lock") .append
