@@ -13,7 +13,7 @@ def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path)
   return { handler with finish := do
     let reply ← handler.finish
     let method := (path.splitOn "/").getLast!
-    IO.eprintln s!"{method} {reply.status.code} {reply.messages.size}B {(← IO.monoMsNow) - start}ms"
+    IO.eprintln s!"{method} {reply.status.code} {reply.messages.foldl (· + ·.size) 0}B {(← IO.monoMsNow) - start}ms"
     return reply }
 
 /-- The most bytes to take from a connection at once. -/
@@ -25,12 +25,17 @@ def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
     let mut conn : Grpc.Conn := {}
     let mut input := ByteArray.empty -- our SETTINGS do not wait for the client
     repeat
-      let (output, next) ← conn.step service input
+      let (used, next) ← conn.receive service input
       conn := next
-      if output.size > 0 then client.send output
+      repeat
+        let (output, next) := conn.takeOutput
+        conn := next
+        if output.size == 0 then break
+        client.send output
       if conn.http.closed then break
-      input ← client.recv .empty 0 readSize
-      if input.size == 0 then break
+      let kept := input.size - used
+      input ← client.recv input used.toUSize readSize
+      if input.size == kept then break
     client.finish
   catch _ => pure () -- the client went away
   try client.close catch _ => pure ()

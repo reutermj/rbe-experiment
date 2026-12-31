@@ -28,24 +28,23 @@ def resourceExhausted (message : String) : Status := { code := 8, message }
 def invalidArgument (message : String) : Status := { code := RPC_INVALID_ARGUMENT, message }
 def unimplemented (message : String) : Status := { code := RPC_UNIMPLEMENTED, message }
 
-/-- Appends a message to a stream of them: a byte saying it is not compressed, its length, and it. -/
-def putMessage (out message : ByteArray) : ByteArray :=
-  let n := message.size
-  (out |>.push 0 |>.push (n / 16777216).toUInt8 |>.push (n / 65536).toUInt8
-    |>.push (n / 256).toUInt8 |>.push n.toUInt8) ++ message
+/-- What comes before a message of `n` bytes: a byte saying it is not compressed, and its length. -/
+def messageHeader (n : Nat) : ByteArray :=
+  ByteArray.empty |>.push 0 |>.push (n / 16777216).toUInt8 |>.push (n / 65536).toUInt8
+    |>.push (n / 256).toUInt8 |>.push n.toUInt8
 
 structure Reply where
   status : Status
-  /-- The messages, put together by `putMessage`. -/
-  messages : ByteArray := .empty
+  /-- The messages, each after its `messageHeader`, in parts of any size. -/
+  messages : Array Bytes := #[]
 deriving Inhabited
 
-def Reply.one (message : ByteArray) : Reply := { status := ok, messages := putMessage .empty message }
+def Reply.one (message : ByteArray) : Reply := { status := ok, messages := #[.ofByteArray (messageHeader message.size ++ message)] }
 
 /-- What a call does with its request: `message` with each message, `finish` once it is complete.
 A call that `message` refuses ends there. -/
 structure Handler where
-  message : ByteArray → IO (Except Status Unit)
+  message : Bytes → IO (Except Status Unit)
   finish : IO Reply
 
 /-- A call with one request message. -/
@@ -54,7 +53,7 @@ def unary (f : ByteArray → IO Reply) : IO Handler := do
   return {
     message := fun m => do
       if (← request.get).isSome then return .error (invalidArgument "more than one request message")
-      request.set (some m)
+      request.set (some m.toByteArray)
       return .ok ()
     finish := do
       let some m ← request.get | return { status := invalidArgument "no request message" }
@@ -66,22 +65,52 @@ abbrev Service := String → Option (IO Handler)
 /-- A call in progress. -/
 structure Call where
   handler : Handler
-  /-- What came of a message that is not complete yet. -/
+  /-- What came of a message that is not complete yet, and of its header. -/
   buffer : IO.Ref ByteArray
 
-private def Call.data (call : Call) (data : ByteArray) : IO (Except Status Unit) := do
-  let buffer := (← call.buffer.swap .empty) ++ data
+/-- The length in the header of a message, the first five of these bytes. -/
+private def messageLength (b : Bytes) : Except Status Nat := do
+  if b.get 0 != 0 then throw (unimplemented "compressed messages")
+  let n := (b.get 1).toNat * 16777216 + (b.get 2).toNat * 65536 + (b.get 3).toNat * 256 + (b.get 4).toNat
+  if n > maxMessageSize then throw (resourceExhausted "message too large")
+  return n
+
+/-- Takes in the next bytes of the request. A message that is all in `data` is not copied. -/
+private def Call.data (call : Call) (data : Bytes) : IO (Except Status Unit) := do
+  let mut buffer ← call.buffer.swap .empty
   let mut pos := 0
-  while pos + 5 ≤ buffer.size do
-    if buffer[pos]! != 0 then return .error (unimplemented "compressed messages")
-    let n := buffer[pos + 1]!.toNat * 16777216 + buffer[pos + 2]!.toNat * 65536
-      + buffer[pos + 3]!.toNat * 256 + buffer[pos + 4]!.toNat
-    if n > maxMessageSize then return .error (resourceExhausted "message too large")
-    if pos + 5 + n > buffer.size then break
-    if let .error e ← call.handler.message (buffer.extract (pos + 5) (pos + 5 + n)) then
-      return .error e
-    pos := pos + 5 + n
-  call.buffer.set (if pos == 0 then buffer else buffer.extract pos buffer.size)
+  while pos < data.size do
+    if buffer.size == 0 && pos + 5 ≤ data.size then
+      let n ← match messageLength (data.slice pos (pos + 5)) with
+        | .ok n => pure n
+        | .error e => return .error e
+      if pos + 5 + n ≤ data.size then
+        if let .error e ← call.handler.message (data.slice (pos + 5) (pos + 5 + n)) then return .error e
+        pos := pos + 5 + n
+      else
+        buffer := (data.slice pos data.size).appendTo (.emptyWithCapacity (min (5 + n) 65536))
+        pos := data.size
+    else if buffer.size < 5 then
+      let next := min data.size (pos + (5 - buffer.size))
+      buffer := (data.slice pos next).appendTo buffer
+      pos := next
+    else
+      let n ← match messageLength (.ofByteArray buffer) with
+        | .ok n => pure n
+        | .error e => return .error e
+      let next := min data.size (pos + (5 + n - buffer.size))
+      buffer := (data.slice pos next).appendTo buffer
+      pos := next
+    -- An empty message is complete with its header, and may be the last thing to come.
+    if buffer.size ≥ 5 then
+      match messageLength (.ofByteArray buffer) with
+      | .error e => return .error e
+      | .ok n =>
+        if buffer.size == 5 + n then
+          if let .error e ← call.handler.message ((Bytes.ofByteArray buffer).slice 5 (5 + n)) then
+            return .error e
+          buffer := .empty
+  call.buffer.set buffer
   return .ok ()
 
 private def Call.finish (call : Call) : IO Reply := do
@@ -103,7 +132,7 @@ private def Conn.reply (c : Conn) (id : UInt32) (r : Reply) : Conn :=
     else status.push (.ofStrings "grpc-message" r.status.message)
   let http := if r.status.code == RPC_OK then
       c.http.respond id (some responseHeaders) r.messages trailers
-    else c.http.respond id none .empty (responseHeaders ++ trailers)
+    else c.http.respond id none #[] (responseHeaders ++ trailers)
   { http, calls := c.calls.erase id }
 
 private def header (headers : Array Header) (name : String) : String :=
@@ -115,7 +144,7 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
   | .headers id headers => do
     if header headers ":method" != "POST"
         || !(header headers "content-type").startsWith "application/grpc" then
-      return { c with http := c.http.respond id none .empty #[.ofStrings ":status" "415"] }
+      return { c with http := c.http.respond id none #[] #[.ofStrings ":status" "415"] }
     let some handler := service (header headers ":path")
       | return c.reply id { status := unimplemented "unknown method" }
     let call := { handler := ← handler, buffer := ← IO.mkRef .empty }
@@ -130,15 +159,20 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
     return c.reply id (← call.finish)
   | .reset id => return { c with calls := c.calls.erase id }
 
-/-- Takes in bytes from the client, and gives those to send back. -/
-def Conn.step (c : Conn) (service : Service) (bytes : ByteArray) : IO (ByteArray × Conn) := do
+/-- Takes in bytes from the client, and says how many of them it is done with. The rest has to come
+again, followed by more. -/
+def Conn.receive (c : Conn) (service : Service) (input : ByteArray) : IO (Nat × Conn) := do
   let { http, calls } := c
-  let (events, http) := http.receive bytes
+  let (events, used, http) := http.receive input
   let mut c : Conn := { http, calls }
   for e in events do
     c ← c.event service e
+  return (used, c)
+
+/-- Some bytes to send now, or none if there are none. -/
+def Conn.takeOutput (c : Conn) : ByteArray × Conn :=
   let { http, calls } := c
   let (output, http) := http.takeOutput
-  return (output, { http, calls })
+  (output, { http, calls })
 
 end Grpc

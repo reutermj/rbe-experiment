@@ -80,22 +80,28 @@ private def Cache.read (c : Cache) (data : ByteArray) : IO Reply := do
   let blob ← c.get? request.resource
   let (code, blob) := Store.readFrom blob request
   if code != RPC_OK then return { status := { code } }
-  let mut messages := ByteArray.emptyWithCapacity (blob.size + 16 * (blob.size / readPiece + 1))
+  -- What comes before each piece, which stays where it is stored.
+  let header (n : Nat) : Bytes :=
+    let field := Messages.putVarint (ByteArray.empty.push 82) n.toUInt64 -- `data`, field 10
+    .ofByteArray (messageHeader (field.size + n) ++ field)
+  let whole := header readPiece
+  let mut messages := Array.emptyWithCapacity (2 * (blob.size / readPiece + 1))
   let mut pos := 0
   while pos < blob.size do
-    let next := min blob.size (pos + readPiece)
-    messages := putMessage messages (Messages.putBytes .empty 10 (blob.extract pos next))
-    pos := next
+    let piece := (Bytes.ofByteArray blob).slice pos (pos + readPiece)
+    messages := messages.push (if piece.size == readPiece then whole else header piece.size)
+    messages := messages.push piece
+    pos := pos + readPiece
   return { status := ok, messages }
 
 private def Cache.write (c : Cache) : IO Handler := do
   let upload ← IO.mkRef ({} : Store.Upload)
   return {
     message := fun data => do
-      let some request := Messages.decodeWrite data | return .error malformed.status
+      let some (request, bytes) := Messages.decodeWrite data | return .error malformed.status
       if request.resource.size_bytes > Cache.maxBlobSize then
         return .error (resourceExhausted "blob too large")
-      upload.modify (·.add request)
+      upload.modify (·.add request bytes)
       return .ok ()
     finish := do
       let upload := (← upload.swap {}).done

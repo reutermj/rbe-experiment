@@ -1,6 +1,7 @@
 module
 
 public import impl.Store
+public import impl.Bytes.Proofs
 public import impl.Sha256.Proofs
 public import model.service.Cas.Proofs
 import all model.service.Sha256
@@ -265,6 +266,33 @@ theorem findMissing_eq (s : Store) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
 /-- What the decoder ensures of each message: that its size is that of its data. -/
 def SizesOk (rs : Array WriteRequest) : Prop := ∀ r ∈ rs, r.data = toBlob r.data.data
 
+/-- `add`, for a message with its data in it, as the model has them. -/
+def Upload.addRequest (u : Upload) (r : WriteRequest) : Upload := u.add r (.ofByteArray r.data.data)
+
+theorem withRoom_eq (data : ByteArray) (room : Nat) : withRoom data room = data := by
+  rw [withRoom, ByteArray.copySlice_eq_append]
+  apply ByteArray.ext
+  simp [ByteArray.emptyWithCapacity]
+  exact Nat.zero_le _
+
+/-- The data `add` puts together, wherever there is room for it. -/
+theorem data_add (bytes : Bytes) (data : ByteArray) (enough : Prop) [Decidable enough] (room : Nat) :
+    bytes.appendTo (if enough then data else withRoom data room) = data ++ bytes.toByteArray := by
+  rw [withRoom_eq, ite_self, Bytes.appendTo_eq]
+
+/-- The server decodes a message `r` apart from its data, `bytes`: adding both is adding the message
+that has them. -/
+theorem Upload.add_eq (u : Upload) (r : WriteRequest) (bytes : Bytes) :
+    u.add r bytes = u.addRequest { r with data := toBlob bytes.toByteArray } := by
+  have h : (Bytes.ofByteArray bytes.toByteArray).size = bytes.size := by
+    rw [← Bytes.size_eq, Bytes.toByteArray_ofByteArray, Bytes.size_eq]
+  simp only [addRequest, add, accepts, data_add, toBlob, h, Bytes.toByteArray_ofByteArray]
+
+/-- The hash that `done` finishes is that of the bytes. -/
+theorem finishAll_toBlob {s : Sha256.State} {data : ByteArray} (h : s.Of data.data.toList)
+    (hs : data.size < 2 ^ 64) : Sha256.finishAll s data = sha256 (toBlob data) :=
+  Sha256.State.Of.finishAll_eq (b := toBlob data) h (toBlob_size _ hs)
+
 /-- The bytes of the first `k` messages. -/
 def bytesAfter (rs : Array WriteRequest) : Nat → ByteArray
   | 0 => .empty
@@ -345,7 +373,7 @@ theorem Starts.succ (rs : Array WriteRequest) (k : Nat) :
       · have := h4 (by omega)
         rwa [show k - 1 = i by omega] at this
 
-theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u.After rs k) : (u.add rs[k]!).After rs (k + 1) := by
+theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u.After rs k) : (u.addRequest rs[k]!).After rs (k + 1) := by
   have hres : (if u.started then u.resource else rs[k]!.resource) = rs[0]!.resource := by
     rw [h.started]
     by_cases h0 : 0 < k
@@ -356,7 +384,7 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
     by_cases h0 : 0 < k
     · simp [h0, (h.named h0).1]
     · simp [show k = 0 by omega]
-  have hacc : u.accepts rs[0]!.resource rs[k]! = true ↔ Starts rs (k + 1) := by
+  have hacc : u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size = true ↔ Starts rs (k + 1) := by
     rw [Starts.succ, ← h.whole]
     by_cases hw : u.whole = true
     · have hf : u.finished = false ↔ (0 < k → rs[k - 1]!.finish_write = false) := by
@@ -367,14 +395,19 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
         beq_iff_eq, true_and, and_assoc]
       cases rs[k]!.has_resource <;> simp
     · simp [Upload.accepts, hw]
-  have hadd : u.add rs[k]! = if u.accepts rs[0]!.resource rs[k]! then
+  have hsize : (Bytes.ofByteArray rs[k]!.data.data).size = rs[k]!.data.data.size := rfl
+  have hadd : ∃ room, u.addRequest rs[k]! = if u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size then
       { started := true, has_resource := rs[0]!.has_resource, resource := rs[0]!.resource
         whole := true, finished := rs[k]!.finish_write
-        data := u.data ++ rs[k]!.data.data, hash := u.hash.update rs[k]!.data.data }
+        data := u.data ++ rs[k]!.data.data, room
+        hash := Sha256.advance u.hash (u.data ++ rs[k]!.data.data) u.data.size }
       else { started := true, has_resource := rs[0]!.has_resource, resource := rs[0]!.resource
              whole := false, finished := rs[k]!.finish_write } := by
-    simp only [Upload.add, hres, hhas]
-  by_cases ha : u.accepts rs[0]!.resource rs[k]! = true
+    simp only [Upload.addRequest, Upload.add, hres, hhas, hsize, data_add,
+      Bytes.toByteArray_ofByteArray]
+    exact ⟨_, rfl⟩
+  obtain ⟨room, hadd⟩ := hadd
+  by_cases ha : u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size = true
   · have hw : u.whole = true := by
       simp only [Upload.accepts, Bool.and_eq_true] at ha
       exact ha.1.1.1.1.1
@@ -383,12 +416,13 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
     exact ⟨by simp, fun _ => ⟨rfl, rfl⟩, by simp, by simp [hacc.mp ha], by simp,
       fun _ => ⟨by rw [hd1]; rfl, by
         rw [bytesAfter, ByteArray.data_append, Array.toList_append]
-        exact hd2.update _⟩⟩
+        rw [← Array.toList_append, ← ByteArray.data_append, hd1]
+        exact Sha256.State.Of.advance hd2⟩⟩
   · rw [hadd, ite_eq_right ha]
     exact ⟨by simp, fun _ => ⟨rfl, rfl⟩, by simp, by simp [← hacc, ha], by simp, by simp⟩
 
 theorem Upload.after_all (rs : Array WriteRequest) :
-    (rs.foldl Upload.add {}).After rs rs.size := by
+    (rs.foldl Upload.addRequest {}).After rs rs.size := by
   refine Array.foldl_induction (motive := fun k (u : Upload) => u.After rs k) (.empty rs)
     fun i u h => ?_
   have := h.add
@@ -480,12 +514,12 @@ theorem model_insert (s : Store) (d : Digest) (data : ByteArray) :
 counts in 64 bits, so the messages may not hold more bytes than that, and in 32 bits how many. -/
 theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (hok : SizesOk rs)
     (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
-    let r := s.write (rs.foldl Upload.add {}).done
+    let r := s.write (rs.foldl Upload.addRequest {}).done
     Write s.model rs rs.size.toUInt32 out = (r.1, r.2.model,
       if r.1 = RPC_OK then out.modify_committed_size fun _ => rs[0]!.resource.size_bytes
       else out) := by
   have hu := Upload.after_all rs
-  generalize rs.foldl Upload.add {} = u at hu
+  generalize rs.foldl Upload.addRequest {} = u at hu
   have hnn : rs.size.toUInt32.toNat = rs.size := by simp; omega
   have h0 : CArray.get rs 0 = rs[0]! := rfl
   have hdata : write_data rs rs.size.toUInt32 = toBlob (bytesAfter rs rs.size) := by
@@ -509,8 +543,8 @@ theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (ho
     simp only [Upload.done]
     by_cases hw : u.whole = true
     · obtain ⟨hd1, hd2⟩ := hu.data hw
-      have hhash : u.hash.finish = sha256 (toBlob (bytesAfter rs rs.size)) :=
-        hd2.finish_eq (toBlob_size _ (by omega))
+      have hhash : Sha256.finishAll u.hash (bytesAfter rs rs.size) =
+          sha256 (toBlob (bytesAfter rs rs.size)) := finishAll_toBlob hd2 (by omega)
       rw [hw, hu.finished, hn2, hd1, hhash, ← hdig]
       by_cases hr : rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
       · have := write_is_whole_eq rs hok hn hs (by rw [hr, hdig])
@@ -544,9 +578,9 @@ theorem write_eq (s : Store) (rs : Array WriteRequest) (out : WriteResponse) (ho
 
 /-- A complete upload keeps the store's sizes within bounds, whatever its messages are. -/
 theorem write_ok (s : Store) (h : s.Ok) (rs : Array WriteRequest) :
-    (s.write (rs.foldl Upload.add {}).done).2.Ok := by
+    (s.write (rs.foldl Upload.addRequest {}).done).2.Ok := by
   have hu := Upload.after_all rs
-  generalize rs.foldl Upload.add {} = u at hu
+  generalize rs.foldl Upload.addRequest {} = u at hu
   simp only [write]
   split
   · exact h
@@ -615,7 +649,7 @@ theorem whole_read_eq (q : ReadRequest) (h : (stores (part q.resource)).Ok) (out
 theorem whole_write_eq [DecidableEq ι] (rs : Array WriteRequest) (out : WriteResponse)
     (hok : SizesOk rs) (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
     let i := part rs[0]!.resource
-    let r := (stores i).write (rs.foldl Upload.add {}).done
+    let r := (stores i).write (rs.foldl Upload.addRequest {}).done
     Write (whole part stores) rs rs.size.toUInt32 out =
       (r.1, whole part (fun j => if j = i then r.2 else stores j),
         if r.1 = RPC_OK then out.modify_committed_size fun _ => rs[0]!.resource.size_bytes

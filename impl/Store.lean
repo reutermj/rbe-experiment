@@ -1,12 +1,13 @@
 module
 
 public import Std.Data.HashMap
+public import impl.Bytes
 public import impl.Sha256
 public import model.service.ByteStream
 public import model.service.Cas
 
 /-! The store the server runs on: a hash table of blobs, read without copying them, and uploads
-hashed piece by piece as they come. `impl.Store.Proofs` proves that its calls answer, and change the
+hashed where they are kept, piece by piece as they come. `impl.Store.Proofs` proves that its calls answer, and change the
 store, as the model's do. -/
 
 @[expose] public section
@@ -62,22 +63,41 @@ structure Upload where
   /-- Whether the last message finished the upload. -/
   finished : Bool := false
   data : ByteArray := .empty
-  hash : Sha256.Stream := {}
+  /-- What the blocks of `data` compress to. -/
+  hash : Sha256.State := Sha256.initial
+  /-- How many bytes `data` has memory for. It is only a matter of speed. -/
+  room : Nat := 0
 deriving Inhabited
 
-/-- Whether `r` can come next, in an upload of `resource` that is whole so far. -/
-def Upload.accepts (u : Upload) (resource : Digest) (r : WriteRequest) : Bool :=
+/-- Whether `r`, with `size` bytes, can come next in an upload of `resource` that is whole so far. -/
+def Upload.accepts (u : Upload) (resource : Digest) (r : WriteRequest) (size : Nat) : Bool :=
   u.whole && !u.finished && (!r.has_resource || r.resource = resource)
     && r.write_offset.toUInt64 == u.data.size.toUInt64 && (0 : Int64) ≤ resource.size_bytes
-    && u.data.size + r.data.data.size ≤ resource.size_bytes.toUInt64.toNat
+    && u.data.size + size ≤ resource.size_bytes.toUInt64.toNat
 
-/-- Takes in the next message. -/
-def Upload.add (u : Upload) (r : WriteRequest) : Upload :=
+/-- The most memory to set aside for an upload before its bytes come. -/
+def firstRoom : Nat := 16777216
+
+/-- How much memory to set aside for `need` bytes of an upload that says it has `declared`. -/
+def roomFor (need declared : Nat) : Nat := max need (min declared (max (4 * need) firstRoom))
+
+/-- `data`, in memory that has room for `room` bytes. -/
+@[inline] def withRoom (data : ByteArray) (room : Nat) : ByteArray :=
+  data.copySlice 0 (.emptyWithCapacity room) 0 data.size
+
+/-- Takes in the next message: `r`, with `bytes` as its data in place of its own. -/
+def Upload.add (u : Upload) (r : WriteRequest) (bytes : Bytes) : Upload :=
   let has_resource := if u.started then u.has_resource else r.has_resource
   let resource := if u.started then u.resource else r.resource
-  if u.accepts resource r then
+  if u.accepts resource r bytes.size then
+    let old := u.data.size
+    let need := old + bytes.size
+    let hash := u.hash
+    let enough := need ≤ u.room
+    let room := if enough then u.room else roomFor need resource.size_bytes.toUInt64.toNat
+    let data := bytes.appendTo (if enough then u.data else withRoom u.data room)
     { started := true, has_resource, resource, whole := true, finished := r.finish_write
-      data := u.data ++ r.data.data, hash := u.hash.update r.data.data }
+      hash := Sha256.advance hash data old, data, room }
   else { started := true, has_resource, resource, whole := false, finished := r.finish_write }
 
 /-- A complete request: whether it names a blob, which one, and the bytes, if they are a whole
@@ -93,7 +113,7 @@ def Upload.done (u : Upload) : Done :=
   { has_resource := u.has_resource
     resource := u.resource
     data := if u.whole && u.finished
-        && u.resource = { hash := u.hash.finish, size_bytes := u.data.size.toUInt64.toInt64 }
+        && u.resource = { hash := Sha256.finishAll u.hash u.data, size_bytes := u.data.size.toUInt64.toInt64 }
       then some u.data else none }
 
 /-- Answers a complete request. On `RPC_OK`, the size committed is what the digest says. -/

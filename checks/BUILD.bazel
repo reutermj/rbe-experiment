@@ -33,6 +33,8 @@ lean_module(
         "//asm:Sha256",
         "//asm:X86",
         "//impl/Sha256:Blocks",
+        "//impl/Bytes:Proofs",
+        "//impl:Bytes",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "checks.Checks",

@@ -17,6 +17,7 @@ lean_module(
         "//impl:Store",
         "//model/service/Cas:Proofs",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/Bytes:Proofs",
     ],
     visibility = ["//:__subpackages__"],
     deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],

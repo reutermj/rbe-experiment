@@ -235,26 +235,28 @@ theorem blocksFast_eq (data : ByteArray) (hs : data.size < USize.size) (n : Nat)
       rw [USize.toNat_add, h64, Nat.mod_eq_of_lt (by unfold USize.size at hs; omega)]
     rw [blocksFast, ih, blocks, loadFast_eq, e]
 
-theorem Asm.blocksBytes_eq (data : ByteArray) (hs : data.size < USize.size) (h0 : data.size / 64 ≠ 0)
-    (s : State) :
-    Asm.decode (Asm.blocksBytes (Asm.encode s) data 0 (data.size / 64).toUSize) =
-      blocks data (data.size / 64) 0 s := by
-  have hn : (data.size / 64).toUSize.toNat = data.size / 64 :=
-    USize.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hs)
-  have hz : (data.size / 64).toUSize ≠ 0 := fun h => h0 (by rw [← hn, h]; rfl)
-  rw [Asm.blocksBytes, ite_eq_left ⟨rfl, hz, by rw [hn]; simp; omega⟩, Asm.decode_encode,
-    Asm.decode_encode, hn]
-  rfl
+theorem Asm.blocksBytes_eq (data : ByteArray) (hs : data.size < USize.size) (i n : Nat) (h0 : n ≠ 0)
+    (h : i + 64 * n ≤ data.size) (s : State) :
+    Asm.decode (Asm.blocksBytes (Asm.encode s) data i.toUSize n.toUSize) = blocks data n i s := by
+  have hn : n.toUSize.toNat = n := USize.toNat_ofNat_of_lt' (by omega)
+  have hi : i.toUSize.toNat = i := USize.toNat_ofNat_of_lt' (by omega)
+  have hz : n.toUSize ≠ 0 := fun h => h0 (by rw [← hn, h]; rfl)
+  rw [Asm.blocksBytes, ite_eq_left ⟨rfl, hz, by rw [hn, hi]; exact h⟩, Asm.decode_encode,
+    Asm.decode_encode, hn, hi]
+
+theorem blocksFrom_eq (data : ByteArray) (i n : Nat) (s : State) :
+    blocksFrom data i n s = listBlocks n (data.data.toList.drop i) s := by
+  unfold blocksFrom
+  split
+  · next h =>
+    split
+    · next h' => rw [Asm.blocksBytes_eq data h.1 i n h'.1 h.2, blocks_eq]
+    · rw [blocksFast_eq, blocks_eq, show i.toUSize.toNat = i from USize.toNat_ofNat_of_lt' (by omega)]
+  · rw [blocks_eq]
 
 theorem blocksAll_eq (data : ByteArray) (s : State) :
     blocksAll data s = listBlocks (data.size / 64) data.data.toList s := by
-  unfold blocksAll
-  split
-  · next hs =>
-    split
-    · next h => rw [Asm.blocksBytes_eq data hs h.1, blocks_eq]; simp
-    · rw [blocksFast_eq, blocks_eq]; simp
-  · rw [blocks_eq]; simp
+  rw [blocksAll, blocksFrom_eq, List.drop_zero]
 
 /-! ## Streams -/
 
@@ -278,6 +280,25 @@ theorem listBlocks_rest (l r : List UInt8) :
   rw [hlen]
   conv => rhs; rw [hsplit]
   rw [listBlocks_append _ _ _ _ _ (by simp; omega), listBlocks_take _ _ _ (by omega)]
+
+/-- That `s` is what the blocks of `l` compress to. -/
+def State.Of (s : State) (l : List UInt8) : Prop := s = listBlocks (l.length / 64) l initial
+
+theorem State.Of.empty : initial.Of [] := by
+  simp [State.Of, listBlocks]
+
+theorem State.Of.advance {s : State} {old new : ByteArray} (h : s.Of old.data.toList) :
+    (Sha256.advance s (old ++ new) old.size).Of (old ++ new).data.toList := by
+  have h1 : (old ++ new).data.toList = old.data.toList ++ new.data.toList := by
+    simp [ByteArray.data_append]
+  have h2 : (old ++ new).size = (old.data.toList ++ new.data.toList).length := by rw [← h1, size_eq]
+  have h3 : old.size = old.data.toList.length := rfl
+  have h4 : (old.data.toList.drop (64 * (old.data.toList.length / 64)) ++ new.data.toList).length / 64 =
+      (old.data.toList ++ new.data.toList).length / 64 - old.data.toList.length / 64 := by
+    simp only [List.length_append, List.length_drop]; omega
+  unfold State.Of at h ⊢
+  rw [Sha256.advance, blocksFrom_eq, h1, h2, h3, List.drop_append_of_le_length (by omega), ← h4, h]
+  exact listBlocks_rest _ _
 
 theorem Stream.Of.update {s : Stream} {l : List UInt8} (h : s.Of l) (data : ByteArray) :
     (s.update data).Of (l ++ data.data.toList) := by
@@ -354,6 +375,13 @@ theorem Stream.Of.finish_eq {s : Stream} {b : blob} (h : s.Of b.data.data.toList
   rw [h.finish]
   unfold sha256
   rw [blob_bytes_eq b hb]
+
+/-- The state after the blocks of `b`'s bytes gives `sha256 b`. -/
+theorem State.Of.finishAll_eq {s : State} {b : blob} (h : s.Of b.data.data.toList)
+    (hb : b.size.toNat = b.data.size) : finishAll s b.data = sha256 b := by
+  refine Stream.Of.finish_eq ⟨h, ?_, rfl⟩ hb
+  simp only [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop, size_eq]
+  rw [List.take_of_length_le (by simp)]
 
 theorem hash_eq (b : blob) (hb : b.size.toNat = b.data.size) : hash b.data = sha256 b :=
   Stream.Of.finish_eq (by simpa using Stream.Of.empty.update b.data) hb

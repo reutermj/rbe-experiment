@@ -1,11 +1,12 @@
 module
 
 public import Std.Data.TreeMap
+public import impl.Bytes
 public import impl.Hpack
 
 /-! The server side of an HTTP/2 connection (RFC 9113), without I/O: `receive` takes the bytes that
-came in and gives the events they amount to; `respond` queues a response; `takeOutput` gives the
-bytes to send. Tested, not proved. -/
+came in and gives the events they amount to; `respond` queues a response; `takeOutput` gives bytes
+to send, until there are none. Tested, not proved. -/
 
 public section
 
@@ -35,12 +36,14 @@ def receiveWindow : Nat := 1048576
 /-- How much of a window the client uses before we top it up. Small enough that the client never
 waits for it, large enough that we do not answer every frame. -/
 def windowStep : Nat := 262144
+/-- The most bytes of a response's body to give out at once. The other responses then get a turn. -/
+def outputStep : Nat := 131072
 /-- The largest a window may get (section 6.9.1). -/
 def maxWindow : Int := 2147483647
 
 inductive Event where
   | headers (id : UInt32) (headers : Array Header)
-  | data (id : UInt32) (data : ByteArray)
+  | data (id : UInt32) (data : Bytes)
   /-- The client sent all of the request. -/
   | finished (id : UInt32)
   /-- The client gave the request up. -/
@@ -54,13 +57,16 @@ structure Stream where
   received : Nat := 0
   sendWindow : Int
   /-- The response's body and trailers, once `respond` was called. -/
-  body : ByteArray := .empty
-  sent : Nat := 0
+  body : Array Bytes := #[]
+  /-- What was sent of it: so many of its parts, and so many bytes of the next. -/
+  sentParts : Nat := 0
+  sentBytes : Nat := 0
+  /-- How many bytes are still to be sent. -/
+  unsent : Nat := 0
   trailers : Option ByteArray := none
 deriving Inhabited
 
 structure Conn where
-  input : ByteArray := .empty
   prefaceSeen : Bool := false
   settingsSeen : Bool := false
   decoder : Hpack.Decoder := {}
@@ -152,13 +158,14 @@ private def headerBlock (id : UInt32) (endStream : Bool) (block : ByteArray) : M
     if endStream then finish id
 
 /-- Removes the padding of a DATA or HEADERS frame. -/
-private def unpad (flags : UInt8) (p : ByteArray) : M ByteArray := do
+private def unpad (flags : UInt8) (p : Bytes) : M Bytes := do
   if flags &&& 0x8 == 0 then return p
-  let some pad := p[0]? | throw .frameSizeError
-  if pad.toNat ≥ p.size then throw .protocolError
-  return p.extract 1 (p.size - pad.toNat)
+  if p.size == 0 then throw .frameSizeError
+  let pad := (p.get 0).toNat
+  if pad ≥ p.size then throw .protocolError
+  return p.slice 1 (p.size - pad)
 
-private def onData (flags : UInt8) (id : UInt32) (p : ByteArray) : M Unit := do
+private def onData (flags : UInt8) (id : UInt32) (p : Bytes) : M Unit := do
   if id == 0 || id > (← get).lastId then throw .protocolError
   let endStream := flags &&& 0x1 != 0
   let data ← unpad flags p
@@ -180,9 +187,9 @@ private def onData (flags : UInt8) (id : UInt32) (p : ByteArray) : M Unit := do
     if data.size > 0 then emit (.data id data)
     if endStream then finish id
 
-private def onHeaders (flags : UInt8) (id : UInt32) (p : ByteArray) : M Unit := do
+private def onHeaders (flags : UInt8) (id : UInt32) (payload : Bytes) : M Unit := do
   if id % 2 == 0 then throw .protocolError
-  let mut p ← unpad flags p
+  let mut p := (← unpad flags payload).toByteArray
   if flags &&& 0x20 != 0 then -- a priority, which we ignore
     if p.size < 5 then throw .frameSizeError
     p := p.extract 5 p.size
@@ -238,13 +245,15 @@ private def onWindowUpdate (id : UInt32) (p : ByteArray) : M Unit := do
     else modify fun c => { c with
       streams := c.streams.modify id fun s => { s with sendWindow := s.sendWindow + n } }
 
-private def onFrame (type flags : UInt8) (id : UInt32) (p : ByteArray) : M Unit := do
+private def onFrame (type flags : UInt8) (id : UInt32) (payload : Bytes) : M Unit := do
   -- Nothing may come between the frames of a header block.
   if (← get).block.isSome && type != 9 then throw .protocolError
   if !(← get).settingsSeen && type != 4 then throw .protocolError
+  if type == 0 then onData flags id payload
+  else if type == 1 then onHeaders flags id payload
+  else
+  let p := payload.toByteArray
   match type with
-  | 0 => onData flags id p
-  | 1 => onHeaders flags id p
   | 2 => if id == 0 then throw .protocolError -- PRIORITY, ignored
   | 3 =>
     if p.size != 4 then throw .frameSizeError
@@ -265,12 +274,11 @@ private def onFrame (type flags : UInt8) (id : UInt32) (p : ByteArray) : M Unit 
 
 private def preface : ByteArray := "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toUTF8
 
-private def frames (input : ByteArray) : M Unit := do
+/-- Handles the whole frames in `input`, and says where the rest starts. -/
+private def frames (input : ByteArray) : M Nat := do
   let mut pos := 0
   if !(← get).prefaceSeen then
-    if input.size < preface.size then
-      modify fun c => { c with input }
-      return
+    if input.size < preface.size then return 0
     if input.extract 0 preface.size != preface then throw .protocolError
     modify fun c => { c with prefaceSeen := true }
     pos := preface.size
@@ -280,55 +288,67 @@ private def frames (input : ByteArray) : M Unit := do
     let next := pos + 9 + length
     if next > input.size then break
     let id := getU32 input (pos + 5) &&& 0x7fffffff
-    onFrame input[pos + 3]! input[pos + 4]! id (input.extract (pos + 9) next)
+    onFrame input[pos + 3]! input[pos + 4]! id ((Bytes.ofByteArray input).slice (pos + 9) next)
     pos := next
-  modify fun c => { c with input := input.extract pos input.size }
+  return pos
 
-/-- Takes in bytes from the client. -/
-def Conn.receive (c : Conn) (bytes : ByteArray) : Array Event × Conn :=
-  if c.closed then (#[], c) else
-  let input := c.input ++ bytes
-  let c := match (frames input).run { c with input := .empty } with
-    | .ok _ c => c
+/-- Takes in bytes from the client, and says how many of them it is done with. The rest, less than a
+frame, has to come again, followed by more. -/
+def Conn.receive (c : Conn) (input : ByteArray) : Array Event × Nat × Conn :=
+  if c.closed then (#[], input.size, c) else
+  let (used, c) := match (frames input).run c with
+    | .ok used c => (used, c)
     | .error code c =>
       let payload := putU32 (putU32 .empty c.lastId) code.toUInt32
-      write (frame 7 0 0 payload) { c with closed := true }
-  (c.events, { c with events := #[] })
+      (input.size, write (frame 7 0 0 payload) { c with closed := true })
+  (c.events, used, { c with events := #[] })
 
 /-- Answers the request on `id`. The first headers go out at once, and the body and trailers as the
 client's windows allow. A response with no body and no `headers` of its own is `trailers` alone. -/
-def Conn.respond (c : Conn) (id : UInt32) (headers : Option (Array Header)) (body : ByteArray)
+def Conn.respond (c : Conn) (id : UInt32) (headers : Option (Array Header)) (body : Array Bytes)
     (trailers : Array Header) : Conn :=
   if !c.streams.contains id then c else
   let c := match headers with
     | some headers => write (frame 1 0x4 id (Hpack.encode headers)) c
     | none => c
   { c with streams := c.streams.modify id fun s =>
-      { s with body, trailers := some (Hpack.encode trailers) } }
+      { s with body, unsent := body.foldl (· + ·.size) 0, trailers := some (Hpack.encode trailers) } }
 
-/-- Adds as much of the response on `id` to the output as the windows allow. -/
+/-- Adds the next bytes of the response on `id` to the output, as many as the windows and
+`outputStep` allow. -/
 private def flushStream (c : Conn) (id : UInt32) (s : Stream) : Conn := Id.run do
   let some trailers := s.trailers | return c
-  let max := min c.peerMaxFrame maxFrameSize
+  let maxFrame := min c.peerMaxFrame maxFrameSize
   let mut out := c.output
   let mut c := { c with output := .empty }
-  let mut sent := s.sent
-  let mut window := s.sendWindow
-  while sent < s.body.size && window > 0 && c.sendWindow > 0 do
-    let n := min (min (s.body.size - sent) max) (min window c.sendWindow).toNat
+  let mut left := min (min s.unsent outputStep) (min s.sendWindow c.sendWindow).toNat
+  let sent := left
+  let mut part := s.sentParts
+  let mut pos := s.sentBytes
+  while left > 0 do
+    let mut n := min left maxFrame
+    left := left - n
     out := frameHeader out n 0 0 id
-    out := s.body.copySlice sent out out.size n false
-    sent := sent + n
-    window := window - n
-    c := { c with sendWindow := c.sendWindow - n }
-  if sent == s.body.size then
+    while n > 0 && part < s.body.size do
+      let bytes := s.body[part]!
+      let k := min n (bytes.size - pos)
+      out := (bytes.slice pos (pos + k)).appendTo out
+      n := n - k
+      pos := pos + k
+      if pos == bytes.size then
+        part := part + 1
+        pos := 0
+  c := { c with sendWindow := c.sendWindow - sent }
+  if sent == s.unsent then
     out := frame 1 0x5 id trailers out
     -- The client need not send the rest of its request.
     if s.receiving then out := rstStream id .noError out
     return { c with output := out, streams := c.streams.erase id }
-  return { c with output := out, streams := c.streams.insert id { s with sent, sendWindow := window } }
+  let s := { s with
+    sentParts := part, sentBytes := pos, unsent := s.unsent - sent, sendWindow := s.sendWindow - sent }
+  return { c with output := out, streams := c.streams.insert id s }
 
-/-- The bytes to send now. -/
+/-- Some bytes to send now, or none if there are none. -/
 def Conn.takeOutput (c : Conn) : ByteArray × Conn := Id.run do
   let mut c := c
   if !c.closed then

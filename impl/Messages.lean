@@ -3,6 +3,7 @@ module
 public import model.service.ByteStream
 public import model.service.Cas
 public import model.wire.Protobuf
+public import impl.Bytes
 
 /-! Decoding and encoding the messages of the calls we answer, on top of `model.wire.Protobuf`,
 which is proved. The messages themselves are only tested so far. -/
@@ -11,44 +12,62 @@ public section
 
 namespace Messages
 
-/-- A field and, for a length-delimited one, its bytes. -/
+/-- A field of a message, and where its bytes are if it is length-delimited. -/
 structure Field where
   number : UInt64
   wireType : UInt64
   value : UInt64
-  bytes : ByteArray
+  start : UInt64
+  size : UInt64
 deriving Inhabited
 
+/-- A message, taken apart. -/
+structure Fields where
+  data : Bytes
+  fields : Array Field
+
 /-- All fields of a message, or `none` if it is malformed. -/
-def fields (data : ByteArray) : Option (Array Field) := do
-  let n := data.size.toUInt64
+def fieldsOf (data : Bytes) : Option Fields := do
+  let n := data.stop.toUInt64
   let mut out := #[]
-  let mut pos : UInt64 := 0
+  let mut pos : UInt64 := data.start.toUInt64
   while pos < n do
-    let (ok, next, f) := field_decode data n pos default
+    let (ok, next, f) := field_decode data.buffer n pos default
     if !ok then none
-    let bytes := if f.wire_type == 2 then data.extract f.start.toNat (f.start + f.size).toNat
-      else .empty
-    out := out.push ⟨f.number, f.wire_type, f.value, bytes⟩
+    out := out.push ⟨f.number, f.wire_type, f.value, f.start, f.size⟩
     pos := next
-  return out
+  return ⟨data, out⟩
+
+def fields (data : ByteArray) : Option Fields := fieldsOf (.ofByteArray data)
+
+/-- The bytes of a length-delimited field. -/
+def Fields.bytes (fs : Fields) (f : Field) : Bytes :=
+  let i := f.start.toNat - fs.data.start
+  fs.data.slice i (i + f.size.toNat)
 
 /-- The occurrences of a length-delimited field. One of another wire type is an unknown field. -/
-def repeated (fs : Array Field) (number : UInt64) : Array ByteArray :=
-  fs.filterMap fun f => if f.number == number && f.wireType == 2 then some f.bytes else none
+def repeated (fs : Fields) (number : UInt64) : Array ByteArray :=
+  fs.fields.filterMap fun f =>
+    if f.number == number && f.wireType == 2 then some (fs.bytes f).toByteArray else none
+
+/-- `lastBytes`, without a copy. -/
+def lastPart (fs : Fields) (number : UInt64) : Bytes :=
+  match fs.fields.findRev? fun f => f.number == number && f.wireType == 2 with
+  | some f => fs.bytes f
+  | none => default
 
 /-- A string or bytes field: the last occurrence counts. -/
-def lastBytes (fs : Array Field) (number : UInt64) : ByteArray :=
-  (repeated fs number).back?.getD .empty
+def lastBytes (fs : Fields) (number : UInt64) : ByteArray :=
+  (lastPart fs number).toByteArray
 
 /-- A message field: several occurrences are merged, which joining their bytes does. -/
-def submessage (fs : Array Field) (number : UInt64) : Option ByteArray :=
+def submessage (fs : Fields) (number : UInt64) : Option ByteArray :=
   let all := repeated fs number
   if all.isEmpty then none else some (all.foldl (· ++ ·) .empty)
 
 /-- A number, boolean or enum: the last occurrence counts. -/
-def lastVarint (fs : Array Field) (number : UInt64) : UInt64 :=
-  match fs.findRev? fun f => f.number == number && f.wireType == 0 with
+def lastVarint (fs : Fields) (number : UInt64) : UInt64 :=
+  match fs.fields.findRev? fun f => f.number == number && f.wireType == 0 with
   | some f => f.value
   | none => 0
 
@@ -177,7 +196,7 @@ def parseWriteName (name : ByteArray) : Option Digest := do
 
 /-- Whether a request is for the instance and the digest function we serve: the empty name, and
 SHA256 (1), said or left out. -/
-def servedHere (fs : Array Field) (digestFunctionField : UInt64) : Bool :=
+def servedHere (fs : Fields) (digestFunctionField : UInt64) : Bool :=
   (lastBytes fs 1).isEmpty && lastVarint fs digestFunctionField ≤ 1
 
 /-- The digests of a `FindMissingBlobsRequest`, however its fields are encoded. -/
@@ -220,17 +239,17 @@ def decodeRead (data : ByteArray) : Option ReadRequest := do
     read_offset := (lastVarint fs 2).toInt64
     read_limit := (lastVarint fs 3).toInt64 }
 
-/-- `none` also when the resource name is set but names no blob. -/
-def decodeWrite (data : ByteArray) : Option WriteRequest := do
-  let fs ← fields data
+/-- A `WriteRequest`, and apart from it, its data. `none` also when the resource name is set but
+names no blob. -/
+def decodeWrite (data : Bytes) : Option (WriteRequest × Bytes) := do
+  let fs ← fieldsOf data
   let name := lastBytes fs 1
-  let bytes := lastBytes fs 10
-  return {
+  return ({
     has_resource := !name.isEmpty
     resource := ← if name.isEmpty then some default else parseWriteName name
     write_offset := (lastVarint fs 2).toInt64
     finish_write := lastVarint fs 3 != 0
-    data := { data := bytes, size := bytes.size.toUInt64 } }
+    data := default }, lastPart fs 10)
 
 /-- A `WriteResponse`. -/
 def encodeWrite (committed_size : Int64) : ByteArray :=

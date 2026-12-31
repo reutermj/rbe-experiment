@@ -19,9 +19,19 @@ def requestHeaders : Array Header := #[.ofStrings ":path" "/x", .ofStrings "a" "
 def block : ByteArray := encode requestHeaders
 def text (s : String) : ByteArray := s.toUTF8
 
+/-- All that is to be sent. -/
+partial def drain (c : Conn) (out : ByteArray := .empty) : ByteArray × Conn :=
+  let (more, c) := c.takeOutput
+  if more.size == 0 then (out, c) else drain c (out ++ more)
+
+/-- A connection that is given whole frames. -/
+def give (c : Conn) (bytes : ByteArray) : Array Event × Conn :=
+  let (events, _, c) := c.receive bytes
+  (events, c)
+
 def describe : Event → String
   | .headers id hs => s!"headers {id} {hs == requestHeaders}"
-  | .data id d => s!"data {id} {String.fromUTF8! d}"
+  | .data id d => s!"data {id} {String.fromUTF8! d.toByteArray}"
   | .finished id => s!"finished {id}"
   | .reset id => s!"reset {id}"
 
@@ -60,29 +70,36 @@ def tests : StateT UInt32 IO Unit := do
     let mut c := Conn.new
     let mut got := #[]
     let mut pos := 0
+    let mut input := ByteArray.empty
     while pos < request.size do
-      let (events, next) := c.receive (request.extract pos (pos + step))
+      input := input ++ request.extract pos (pos + step)
+      let (events, used, next) := c.receive input
+      input := input.extract used input.size
       c := next
       got := got ++ events.map describe
       pos := pos + step
     check s!"{step} bytes at a time" (got == want) (toString got)
-    let (output, _) := c.takeOutput
+    check "all of the input is used" (input.size == 0)
+    let (output, _) := drain c
     check "the answer to PING" ((parse output).contains (6, 1, 0, text "pingpong"))
     check "the answer to SETTINGS" ((parse output).contains (4, 1, 0, .empty))
 
   -- A body of 100000 bytes, a stream window of 40000 and a connection window of 65535.
   let body : ByteArray := ⟨Array.ofFn fun (i : Fin 100000) => (i.val * 31 / 7).toUInt8⟩
   let start := preface ++ settings 40000 ++ frame 1 0x5 1 block
-  let mut c := (Conn.new.receive start).2
-  c := c.respond 1 (some #[.ofStrings ":status" "200"]) body #[.ofStrings "grpc-status" "0"]
+  let mut c := (give .new start).2
+  let whole := Bytes.ofByteArray body
+  let parts := #[whole.slice 0 1, whole.slice 1 1, whole.slice 1 40000, whole.slice 40000 40010,
+    whole.slice 40010 100000]
+  c := c.respond 1 (some #[.ofStrings ":status" "200"]) parts #[.ofStrings "grpc-status" "0"]
   let mut got := ByteArray.empty
   let mut ended := false
   -- What each round gives the client's windows, and what should have come by then.
   for (stream, conn, total) in [(0, 0, 40000), (40000, 0, 65535), (0, 10000, 75535),
       (40000, 100000, 100000)] do
     let grant (id n : Nat) := if n == 0 then ByteArray.empty else frame 8 0 id (u32 n)
-    c := (c.receive (grant 1 stream ++ grant 0 conn)).2
-    let (output, next) := c.takeOutput
+    c := (give c (grant 1 stream ++ grant 0 conn)).2
+    let (output, next) := drain c
     c := next
     for (type, flags, id, p) in parse output do
       if type == 0 then
@@ -93,15 +110,15 @@ def tests : StateT UInt32 IO Unit := do
   check "the whole body, then trailers" (got == body && ended && c.streams.isEmpty)
 
   -- A long upload: we top the client's windows up long before they run out, but not at every frame.
-  let mut up := (Conn.new.receive (opened ++ frame 1 0x4 1 block)).2
-  up := up.takeOutput.2
+  let mut up := (give .new (opened ++ frame 1 0x4 1 block)).2
+  up := (drain up).2
   let mut windows : Int × Int := (receiveWindow, receiveWindow)
   let mut updates := 0
   for _ in [0:300] do
     let size := 16384
-    up := (up.receive (frame 0 0 1 ⟨Array.replicate size 7⟩)).2
+    up := (give up (frame 0 0 1 ⟨Array.replicate size 7⟩)).2
     windows := (windows.1 - size, windows.2 - size)
-    let (output, next) := up.takeOutput
+    let (output, next) := drain up
     up := next
     for (type, _, id, p) in parse output do
       check "only WINDOW_UPDATE" (type == 8 && p.size == 4)
@@ -123,14 +140,14 @@ def tests : StateT UInt32 IO Unit := do
       ("bad HPACK", opened ++ frame 1 0x5 1 ⟨#[0x80]⟩, 9),
       ("padding longer than the frame", opened ++ frame 1 0x4 1 block ++ frame 0 8 1 ⟨#[9, 0]⟩, 1),
       ("a window too large", opened ++ frame 8 0 0 (u32 2147483647), 3)] do
-    let (output, after) := (Conn.new.receive bytes).2.takeOutput
+    let (output, after) := (give .new bytes).2 |> drain
     check name (after.closed && goaway output == some code) s!"{goaway output}"
 
   -- One stream too many is refused, and the others go on.
   let mut many := opened
   for i in [0:maxStreams + 1] do many := many ++ frame 1 0x4 (2 * i + 1) block
-  let (events, after) := Conn.new.receive many
-  let (output, _) := after.takeOutput
+  let (events, after) := give .new many
+  let (output, _) := drain after
   check "too many streams" (!after.closed && events.size == maxStreams
     && (parse output).contains (3, 0, 2 * maxStreams + 1, u32 7))
 

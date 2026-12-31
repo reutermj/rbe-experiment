@@ -20,13 +20,17 @@ structure Stream where
   size : Nat := 0
 deriving Inhabited
 
-/-- Compresses all blocks of `data`, whatever its size, with the SHA instructions if there are any. -/
-def blocksAll (data : ByteArray) (s : State) : State :=
-  if hs : data.size < USize.size then
-    if data.size / 64 ≠ 0 ∧ Asm.hasInstructions () then
-      Asm.decode (Asm.blocksBytes (Asm.encode s) data 0 (data.size / 64).toUSize)
-    else blocksFast data hs (data.size / 64) 0 (by simp; omega) s
-  else blocks data (data.size / 64) 0 s
+/-- Compresses the `n` blocks of `data` from byte `i` on, with the SHA instructions if there are any. -/
+def blocksFrom (data : ByteArray) (i n : Nat) (s : State) : State :=
+  if h : data.size < USize.size ∧ i + 64 * n ≤ data.size then
+    if n ≠ 0 ∧ Asm.hasInstructions () then
+      Asm.decode (Asm.blocksBytes (Asm.encode s) data i.toUSize n.toUSize)
+    else blocksFast data h.1 n i.toUSize
+      (by rw [show i.toUSize.toNat = i from USize.toNat_ofNat_of_lt' (by omega)]; exact h.2) s
+  else blocks data n i s
+
+/-- Compresses all blocks of `data`. -/
+def blocksAll (data : ByteArray) (s : State) : State := blocksFrom data 0 (data.size / 64) s
 
 /-- Takes in more of the message. -/
 def Stream.update (s : Stream) (data : ByteArray) : Stream :=
@@ -54,5 +58,15 @@ def Stream.finish (s : Stream) : sha256_hash :=
 
 /-- The SHA-256 of `data`. -/
 def hash (data : ByteArray) : sha256_hash := (({} : Stream).update data).finish
+
+/-! Hashing bytes that are kept in one array as they come, which need not be copied for it. -/
+
+/-- What all blocks of `data` compress to, given what those of its first `old` bytes did. -/
+def advance (s : State) (data : ByteArray) (old : Nat) : State :=
+  blocksFrom data (64 * (old / 64)) (data.size / 64 - old / 64) s
+
+/-- The hash of `data`, given what its blocks compress to. -/
+def finishAll (s : State) (data : ByteArray) : sha256_hash :=
+  ({ state := s, rest := data.extract (64 * (data.size / 64)) data.size, size := data.size } : Stream).finish
 
 end Sha256

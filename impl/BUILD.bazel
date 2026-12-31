@@ -60,6 +60,7 @@ lean_module(
         ":Hpack",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap",
+        ":Bytes",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -87,6 +88,7 @@ lean_module(
         "//model/service:Cas",
         "//model/wire:Protobuf",
         "@rules_lean//lean/stdlib:Init",
+        ":Bytes",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -153,6 +155,7 @@ lean_module(
         "//model/service:Cas",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
+        ":Bytes",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -207,5 +210,14 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Init.System.IO",
     ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Bytes",
+    src = "Bytes.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Bytes",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
 )
