@@ -179,3 +179,27 @@ theorem toNat_small {m : machines} {k : Nat} (h : k < m.n.toNat) : k.toUInt32.to
         · simp [failed, hbefore _ hlt']
         · have : k.toUInt32 ≤ earlier := UInt32.le_iff_toNat_le.mpr (by rw [e1]; omega)
           simp [this]
+
+#property prop_it_ends_in_one_way by
+  intro m
+  simp only [prop_it_ends_in_one_way]
+  split
+  · rfl
+  · next hv =>
+    have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
+    cases hc : verdict (rules m) with
+    | status k =>
+      obtain ⟨e, he, -⟩ := status_right _ _ hc
+      have hlt : k < m.n.toNat := by
+        have := (List.getElem?_eq_some_iff.mp he).1
+        rwa [rules_length hv] at this
+      obtain ⟨e1, e2⟩ := toNat_small hlt
+      have hm : machine_whose_status_it_has m = k.toUInt32 := by simp [machine_whose_status_it_has, hc]
+      simp [CStyle.CCond.isTrue, hm, e2, ended_with_status_of, hc, e1]
+    | exited c =>
+      have hm : machine_whose_status_it_has m = m.n := by simp [machine_whose_status_it_has, hc]
+      simp [CStyle.CCond.isTrue, hm, ended_with_exit, exit_code_it_has, hc]
+
+#witness witness_a_failure_is_not_hidden
+#witness witness_a_timeout_is_what_it_ended_with
+#witness witness_both_the_same

@@ -58,6 +58,17 @@ def first_machine (m : machines) (which : Ended → Bool) : UInt32 :=
 def first_that_did_not_succeed (m : machines) : UInt32 := first_machine m (!·.succeeded)
 def first_that_failed (m : machines) : UInt32 := first_machine m (·.failed)
 
+/-- The machine whose status it ended with, or `n` if it ended with an exit code, and that exit code, or 0. -/
+def machine_whose_status_it_has (m : machines) : UInt32 := match verdict (rules m) with
+  | .status machine => machine.toUInt32
+  | .exited _ => m.n
+def exit_code_it_has (m : machines) : UInt32 := match verdict (rules m) with
+  | .exited code => code
+  | .status _ => 0
+
+/-- Two machines, for examples. -/
+def two_machines (first second : ended_on) : machines := { n := 2, ended := #[first, second] }
+
 /-! ## How it ended on a machine -/
 
 -- It succeeded with exit code 0, and failed with any other. It was stopped if that is its status, and broke with any other
@@ -71,6 +82,14 @@ bool prop_ended_in_one_way(ended_on e) {
 
 /-! ## How the action ended -/
 
+-- It ends with the status of one of its machines, or with an exit code: there is nothing else.
+bool prop_it_ends_in_one_way(machines m) {
+  if (!machines_valid(m)) return true;
+  uint32_t machine = machine_whose_status_it_has(m);
+  if (machine < m.n) return ended_with_status_of(m, machine);
+  return ended_with_exit(m, exit_code_it_has(m));
+}
+
 -- If it succeeded, it did on every machine. So nothing else is cached.
 bool prop_succeeds_only_on_all_machines(machines m, uint32_t machine) {
   if (!machines_valid(m) || machine >= m.n) return true;
@@ -78,7 +97,8 @@ bool prop_succeeds_only_on_all_machines(machines m, uint32_t machine) {
   return succeeded(m.ended[machine]);
 }
 
--- If it did not succeed, there is a machine on which it did not.
+-- If it did not succeed, there is a machine on which it did not. `first_that_did_not_succeed` is how "there is a machine" is
+-- written: the property says that it is one.
 bool prop_succeeds_if_it_did_on_all_machines(machines m) {
   if (!machines_valid(m) || ended_with_exit(m, 0)) return true;
   uint32_t machine = first_that_did_not_succeed(m);
@@ -118,4 +138,30 @@ bool prop_an_exit_code_is_the_first_failure(machines m, uint32_t code, uint32_t 
   uint32_t machine = first_that_failed(m);
   if (machine >= m.n || !failed(m.ended[machine]) || m.ended[machine].exit != code) return false;
   return earlier >= machine || !failed(m.ended[earlier]);
+}
+
+/-! ## Examples -/
+
+-- An exit code is not hidden by a machine that was stopped for it.
+bool witness_a_failure_is_not_hidden(void) {
+  ended_on stopped = { .status = RPC_ABORTED };
+  ended_on failed = { .status = RPC_OK, .exit = 3 };
+  machines m = two_machines(stopped, failed);
+  return machines_valid(m) && ended_with_exit(m, 3) && !ended_with_status_of(m, 0);
+}
+
+-- Nor is a timeout: it is what the action ended with.
+bool witness_a_timeout_is_what_it_ended_with(void) {
+  ended_on stopped = { .status = RPC_ABORTED };
+  ended_on late = { .status = RPC_DEADLINE_EXCEEDED };
+  machines m = two_machines(stopped, late);
+  return machines_valid(m) && ended_with_status_of(m, 1) && machine_whose_status_it_has(m) == 1;
+}
+
+-- If it succeeds on both, it succeeded, and if it was stopped on both, it was stopped.
+bool witness_both_the_same(void) {
+  ended_on fine = { .status = RPC_OK };
+  ended_on stopped = { .status = RPC_ABORTED };
+  if (!ended_with_exit(two_machines(fine, fine), 0)) return false;
+  return ended_with_status_of(two_machines(stopped, stopped), 0);
 }

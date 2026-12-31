@@ -83,7 +83,7 @@ and this file is empty in the end.
 | `nodes-stall` | An action that has its machines begins some time. It may not: while it waits for one machine it has the others, and eight older actions may hold devices there. | defect: its machines are to be held whatever others hold |
 | `nodes-least-busy` | The machines that an action gets have little else to do. | quality |
 | `group-driver` | `impl.Pool` takes each step of `Pool.Group` with a lock and does what the effects say. | tested: `impl.Driver`, as `pool-lock`. [tested/Pool.md](tested/Pool.md) |
-| `group-events` | The events are true: the count, that a machine is ready when a line has the action, that `lost` comes for each machine that goes, and what a machine said. | restructure: what came of an action as a function to `Said`, and prove that; test the rest |
+| `group-events` | The events are true: the count, that a machine is ready when a line has the action, that `lost` comes for each machine that goes, and what a machine said. A machine `failed` also if the action never got to run there, such as for a missing blob. | restructure: what came of an action as a function to `Said`, and prove that; test the rest |
 | `group-machines` | A machine that is told to begin runs the action, one that is told to stop ends it, and each says something in the end. | tested for lines in this process: [tested/Pool.md](tested/Pool.md). Still to test with `process` |
 | `combine-reads` | `impl.Combine` reads how the action ended from the results of the machines. | prove |
 | `combine-joins` | The logs and what a test left are those of all machines. | restructure: joining as a function of the blobs, and prove it |

@@ -39,7 +39,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that
   `spec/claims/Claims.lean` refers to them. Where this file names a `B/Proofs.lean`, that is
   `impl/proofs/B.lean` now.
-- `spec/claims/`: `Claims.lean`, and beside it the definitions that only its statements need (`History.lean`,
+- `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`),
+  and beside them the definitions that only these statements need (`History.lean`,
   `Model.lean`), and the small functions that decide something and are read like a model (`Pool/Group.lean`,
   `Combine/Rules.lean`). The server in `impl/` imports these.
 - Whatever people review is in `spec/`. Nothing in `impl/` needs a review of what it says, only that it has claims or

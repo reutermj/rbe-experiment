@@ -205,15 +205,33 @@ theorem count_eq (h : group_history) (n : Nat) (hn : n ≤ h.count.toNat) : (n.t
       · simp [CStyle.CCond.isTrue, ready_count, hr, hx]
 
 #property prop_begun_with_all_machines by
-  intro h
+  intro h rank
   simp only [prop_begun_with_all_machines]
   split
   · rfl
   · next hb =>
     have hb : has_begun h = true := by simpa [CStyle.CCond.isTrue] using hb
     obtain ⟨done, hi⟩ := state_inv h
-    have := hi.ready.2.2 ((begun_iff h).mp hb)
-    simp [ready_count, this, state_count]
+    have hl := hi.ready.2.2 ((begun_iff h).mp hb)
+    have h1 : ready_count h = h.count := by simp [ready_count, hl, state_count]
+    by_cases hr : rank < h.count
+    · have := all_of_them hi.ready.1 hi.ready.2.1 hl ((rank_iff h rank).mp hr)
+      simp [CStyle.CCond.isTrue, h1, (ready_iff h rank).mpr this]
+    · simp [CStyle.CCond.isTrue, h1, UInt32.not_lt.mp hr]
+
+#property prop_ready_stays by
+  intro h e rank
+  simp only [prop_ready_stays]
+  split
+  · rfl
+  · next hc =>
+    have hc : event_valid e = true ∧ is_ready h rank = true := by simpa [CStyle.CCond.isTrue] using hc
+    show is_ready (and_then h e) rank = true
+    rw [ready_iff, ready_then h e hc.1]
+    have := (ready_iff h rank).mp hc.2
+    split
+    · exact .tail _ this
+    · exact this
 
 theorem count_succ (h : group_history) (n : Nat) (hn : n ≤ h.count.toNat) :
     n.toUInt32 + 1 = h.count ↔ n + 1 = h.count.toNat := by
@@ -277,7 +295,7 @@ theorem has_said_iff (h : group_history) (rank : UInt32) :
     has_said h rank = false ↔ (stateOf h).said.any (·.1 == rank.toNat) = false := by simp [has_said]
 
 theorem said_iff (h : group_history) (rank : UInt32) (what : said_what) :
-    said h rank what = true ↔ (rank.toNat, Said.ofC what) ∈ (stateOf h).said := by simp [said]
+    said_that h rank what = true ↔ (rank.toNat, Said.ofC what) ∈ (stateOf h).said := by simp [said_that]
 
 theorem says_first_iff (h : group_history) (e : group_event) :
     says_first h e = true ↔ e.kind = EVENT_SAID ∧ e.rank < h.count ∧ has_said h e.rank = false := by
@@ -323,7 +341,7 @@ theorem what_valid {e : group_event} (hv : event_valid e = true) : e.what ≤ SA
     have hvw : event_valid e = true ∧ what ≤ SAID_UNWANTED := by simpa [CStyle.CCond.isTrue] using hv
     clear hv
     obtain ⟨hv, hw⟩ := hvw
-    have key : said (and_then h e) rank what = (said h rank what || (says_first h e && e.rank == rank && e.what == what)) := by
+    have key : said_that (and_then h e) rank what = (said_that h rank what || (says_first h e && e.rank == rank && e.what == what)) := by
       rw [Bool.eq_iff_iff]
       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, said_iff, state_then]
       obtain ⟨-, -, -, -, r5, -⟩ := records (stateOf h) (.ofC e)
@@ -495,9 +513,12 @@ theorem small {h : group_history} {n : Nat} (hn : n < h.count.toNat) : n.toUInt3
       refine Bool.eq_false_iff.mpr fun ha => ?_
       have := ((answer_when _ _ _).mp ((effect_iff h e _).mp ha)).1
       simp [was_answered, this] at hw
-    have l3 : answer_was h answer = true → was_answered h = true := by
-      intro ha; simp only [answer_was, beq_iff_eq] at ha; simp [was_answered, ha]
-    rw [l1]
+    have l3 : was_answered h = (answer_was h ANSWER_ALL || answer_was h ANSWER_NOBODY || answer_was h ANSWER_LOST) := by
+      simp only [was_answered, answer_was, Final.ofC, ANSWER_ALL, ANSWER_NOBODY, ANSWER_LOST]
+      cases hf : (stateOf h).final with
+      | none => rfl
+      | some f => cases f <;> decide
+    simp only [CStyle.CCond.isTrue, l1, ← l3]
     cases a1 : answer_was h answer <;> cases a2 : answers_with h e answer <;> cases a3 : was_answered h <;>
       simp_all [CStyle.CCond.isTrue]
 
@@ -541,7 +562,7 @@ theorem unwanted_is : Said.ofC SAID_UNWANTED = .unwanted := by decide
   · next hv =>
     have hv : verdict_is h ANSWER_ALL = true := by simpa [CStyle.CCond.isTrue] using hv
     obtain ⟨hb, hl, hu⟩ := (verdict_right _).1.mp (hall.mp hv)
-    have hs : said h rank SAID_UNWANTED = false := by
+    have hs : said_that h rank SAID_UNWANTED = false := by
       refine Bool.eq_false_iff.mpr fun hx => ?_
       have := (said_iff h rank SAID_UNWANTED).mp hx
       rw [unwanted_is] at this
@@ -565,8 +586,137 @@ theorem unwanted_is : Said.ofC SAID_UNWANTED = .unwanted := by decide
         have hq := List.mem_of_find?_eq_some hf
         have hw : q.2 = .unwanted := by simpa using List.find?_some hf
         have e1 := said_rank h hq
-        show said h (one_that_was_unwanted h) SAID_UNWANTED = true
+        show said_that h (one_that_was_unwanted h) SAID_UNWANTED = true
         rw [said_iff, unwanted_is]
         have e2 : one_that_was_unwanted h = q.1.toUInt32 := by simp [one_that_was_unwanted, hf]
         rw [e2, e1, ← hw]
         exact hq
+
+
+/-! ## At first, once, and after any history -/
+
+theorem state_first (count : UInt32) (h : group_history) (hc : h.count = count) (he : h.events = #[]) :
+    stateOf h = { count := count.toNat } := by
+  simp [stateOf, after, hc, he]
+
+#property prop_nothing_has_happened_at_first by
+  intro count rank
+  have key : ∀ h : group_history, h.count = count → h.events = #[] →
+      nothing_happened h = true ∧ undecided h = true ∧ told_to_stop h = false ∧ taken_back h = false ∧ knows_lost h = false ∧
+      knows_left h = false ∧ was_answered h = false ∧ ready_count h = 0 ∧ is_ready h rank = false ∧ has_said h rank = false := by
+    intro h hc he
+    have hs := state_first count h hc he
+    exact ⟨by rw [nothing_happened, he]; rfl, (undecided_iff h).mpr (by rw [hs]), by rw [told_to_stop, hs],
+      by rw [taken_back, hs], by rw [knows_lost, hs], by rw [knows_left, hs], by rw [was_answered, hs]; rfl,
+      by rw [ready_count, hs]; rfl, by rw [is_ready, hs]; rfl, by rw [has_said, hs]; rfl⟩
+  simp only [prop_nothing_has_happened_at_first]
+  obtain ⟨k1, k2, k3, k4, k5, k6, k7, k8, k9, k10⟩ :=
+    key ((default : group_history).modify_count fun _ => count) rfl rfl
+  simp [CStyle.CCond.isTrue, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10]
+
+#property prop_said_is_one_of_three by
+  intro h rank
+  simp only [prop_said_is_one_of_three]
+  have key : has_said h rank = (said_that h rank SAID_SUCCEEDED || said_that h rank SAID_FAILED || said_that h rank SAID_UNWANTED) := by
+    rw [Bool.eq_iff_iff]
+    simp only [has_said, Bool.or_eq_true, said_iff, List.any_eq_true, beq_iff_eq]
+    have e1 : Said.ofC SAID_SUCCEEDED = .succeeded := by decide
+    have e2 : Said.ofC SAID_FAILED = .failed := by decide
+    rw [e1, e2, unwanted_is]
+    constructor
+    · rintro ⟨⟨r, w⟩, hp, rfl⟩
+      cases w
+      · exact .inl (.inl hp)
+      · exact .inl (.inr hp)
+      · exact .inr hp
+    · rintro ((hp | hp) | hp) <;> exact ⟨_, hp, rfl⟩
+  simp [CStyle.CCond.isTrue, key]
+
+#property prop_each_thing_is_told_once by
+  intro h e
+  simp only [prop_each_thing_is_told_once]
+  split
+  · rfl
+  · have hlen := told_once (stateOf h) (.ofC e)
+    have a1 : Final.ofC ANSWER_ALL = .all := by decide
+    have a2 : Final.ofC ANSWER_NOBODY = .nobody := by decide
+    have a3 : Final.ofC ANSWER_LOST = .lost := by decide
+    have key : told_count h e = (if tells_to_begin h e then 1 else 0) + (if tells_not_to_begin h e then 1 else 0) +
+        (if tells_to_stop h e then 1 else 0) + (if takes_back h e then 1 else 0) +
+        (if (answers_with h e ANSWER_ALL || answers_with h e ANSWER_NOBODY || answers_with h e ANSWER_LOST) then 1 else 0) := by
+      simp only [told_count, tells_to_begin, tells_not_to_begin, tells_to_stop, takes_back, answers_with, a1, a2, a3, effectsOf,
+        hlen]
+      by_cases c1 : .begin true ∈ ((stateOf h).step (.ofC e)).2 <;>
+        by_cases c2 : .begin false ∈ ((stateOf h).step (.ofC e)).2 <;>
+        by_cases c3 : .stop ∈ ((stateOf h).step (.ofC e)).2 <;>
+        by_cases c4 : .withdraw ∈ ((stateOf h).step (.ofC e)).2 <;>
+        by_cases c5 : .answer .all ∈ ((stateOf h).step (.ofC e)).2 <;>
+        by_cases c6 : .answer .nobody ∈ ((stateOf h).step (.ofC e)).2 <;>
+        by_cases c7 : .answer .lost ∈ ((stateOf h).step (.ofC e)).2 <;>
+        simp [c1, c2, c3, c4, c5, c6, c7] <;> rfl
+    rw [key]
+    cases tells_to_begin h e <;> cases tells_not_to_begin h e <;> cases tells_to_stop h e <;> cases takes_back h e <;>
+      cases answers_with h e ANSWER_ALL <;> cases answers_with h e ANSWER_NOBODY <;> cases answers_with h e ANSWER_LOST <;> rfl
+
+#property prop_lost_or_left_calls_it_off by
+  intro h
+  simp only [prop_lost_or_left_calls_it_off]
+  split
+  · rfl
+  · next hc =>
+    have hc : knows_lost h = true ∨ knows_left h = true := by
+      cases a : knows_lost h <;> cases b : knows_left h <;> simp_all [CStyle.CCond.isTrue]
+    have hi := after_inv h.count.toNat (h.events.toList.map .ofC)
+    obtain ⟨l1, l2⟩ := lost_left_iff h.count.toNat (h.events.toList.map .ofC)
+    obtain ⟨hb, hs, hw⟩ := (stops_right h.count.toNat (h.events.toList.map .ofC)).2 (hc.imp l1.mp l2.mp)
+    have h1 : told_to_stop h = true := hi.stops.mp hs
+    have h2 : taken_back h = true := hi.withdraws.mp hw
+    have h3 : undecided h = false := by
+      refine Bool.eq_false_iff.mpr fun hu => ?_
+      have := (undecided_iff h).mp hu
+      rw [hi.begins] at hb
+      simp [stateOf] at this
+      simp [this] at hb
+    simp [CStyle.CCond.isTrue, h1, h2, h3]
+
+#property prop_answered_just_when_all_have_said by
+  intro h
+  simp only [prop_answered_just_when_all_have_said]
+  split
+  · rfl
+  · next hn =>
+    have hne : h.events.toList.map Event.ofC ≠ [] := by
+      intro e
+      have : h.events = #[] := by simpa using e
+      simp [CStyle.CCond.isTrue, nothing_happened, this] at hn
+    have hi := after_inv h.count.toNat (h.events.toList.map .ofC)
+    have ht := after_there h.count.toNat _ hne
+    have key : was_answered h = all_have_said h := by
+      rw [Bool.eq_iff_iff]; exact ⟨hi.time, ht⟩
+    simp [CStyle.CCond.isTrue, key]
+
+#property prop_a_result_means_it_ran_on_all by
+  intro h rank
+  simp only [prop_a_result_means_it_ran_on_all]
+  split
+  · rfl
+  · next hc =>
+    have hc : answer_was h ANSWER_ALL = true ∧ rank < h.count := by simpa [CStyle.CCond.isTrue] using hc
+    have hf : (stateOf h).final = some .all := by simpa [answer_was, Final.ofC, ANSWER_ALL] using hc.1
+    obtain ⟨done, hi⟩ := state_inv h
+    obtain ⟨hb, hu⟩ := hi.all hf
+    obtain ⟨p, hp, e⟩ := List.any_eq_true.mp (said_of_all (hi.time (by simp [hf])) ((rank_iff h rank).mp hc.2))
+    have e : p.1 = rank.toNat := by simpa using e
+    have e1 : Said.ofC SAID_SUCCEEDED = .succeeded := by decide
+    have e2 : Said.ofC SAID_FAILED = .failed := by decide
+    have hone : said_that h rank SAID_SUCCEEDED = true ∨ said_that h rank SAID_FAILED = true := by
+      rw [said_iff, said_iff, e1, e2, ← e]
+      cases hw : p.2 with
+      | succeeded => exact .inl (hw ▸ hp)
+      | failed => exact .inr (hw ▸ hp)
+      | unwanted => exact absurd hw (hu p hp)
+    rcases hone with h1 | h1 <;> simp [CStyle.CCond.isTrue, (begun_iff h).mpr hb, h1]
+
+#witness witness_it_runs_on_two_machines
+#witness witness_a_failure_stops_the_other
+#witness witness_a_lost_machine_calls_it_off

@@ -667,4 +667,93 @@ theorem step_verdict (s : State) (e : Event) :
   simp only [State.step, State.finish]
   split <;> simp [State.verdict, State.allSaid]
 
+theorem callOff_count (s : State) : s.callOff.2.length =
+    (if .begin true ∈ s.callOff.2 then 1 else 0) + (if .begin false ∈ s.callOff.2 then 1 else 0) +
+      (if .stop ∈ s.callOff.2 then 1 else 0) + (if .withdraw ∈ s.callOff.2 then 1 else 0) := by
+  cases hs : s.stopping <;> cases hw : s.withdrawn <;> cases hb : s.began <;> simp [State.callOff, hs, hw, hb]
+
+theorem take_count (s : State) (e : Event) : (s.take e).2.length =
+    (if .begin true ∈ (s.take e).2 then 1 else 0) + (if .begin false ∈ (s.take e).2 then 1 else 0) +
+      (if .stop ∈ (s.take e).2 then 1 else 0) + (if .withdraw ∈ (s.take e).2 then 1 else 0) := by
+  cases e with
+  | ready rank =>
+    simp only [State.take]
+    split
+    · simp
+    · split <;> simp
+  | said rank what =>
+    simp only [State.take]
+    split
+    · simp
+    · split
+      · exact callOff_count _
+      · split <;> simp
+  | lost => exact callOff_count _
+  | left => exact callOff_count _
+
+/-- Each thing is told once in a step: as many effects as there are kinds of them among these. -/
+theorem told_once (s : State) (e : Event) : (s.step e).2.length =
+    (if .begin true ∈ (s.step e).2 then 1 else 0) + (if .begin false ∈ (s.step e).2 then 1 else 0) +
+      (if .stop ∈ (s.step e).2 then 1 else 0) + (if .withdraw ∈ (s.step e).2 then 1 else 0) +
+      (if .answer .all ∈ (s.step e).2 ∨ .answer .nobody ∈ (s.step e).2 ∨ .answer .lost ∈ (s.step e).2 then 1 else 0) := by
+  have mem (x : Effect) (hx : ∀ f, x ≠ .answer f) : x ∈ (s.step e).2 ↔ x ∈ (s.take e).2 := by
+    rw [step_mem]
+    exact ⟨fun h => h.resolve_right fun h => hx _ ((finish_effects _ x).mp h).2.2, .inl⟩
+  have ans (f : Final) : .answer f ∈ (s.step e).2 ↔ .answer f ∈ (s.take e).1.finish.2 := by
+    rw [step_mem]
+    exact ⟨fun h => h.resolve_left ((take_no_answer s e).2 f), .inr⟩
+  simp only [mem (.begin true) (fun f h => nomatch h), mem (.begin false) (fun f h => nomatch h),
+    mem .stop (fun f h => nomatch h), mem .withdraw (fun f h => nomatch h), ans, ← take_count]
+  simp only [State.step, List.length_append, State.finish]
+  split
+  · cases (s.take e).1.verdict <;> simp
+  · simp
+
+/-- That a machine went, or whoever asked left, is known just if it happened. -/
+theorem lost_left_iff (count : Nat) (events : List Event) :
+    ((after count events).1.lost = true ↔ .lost ∈ events) ∧ ((after count events).1.left = true ↔ .left ∈ events) := by
+  have key : ∀ (s : State) (done : List Effect),
+      let r := events.foldl (init := (s, done)) fun (p : State × List Effect) e => ((p.1.step e).1, p.2 ++ (p.1.step e).2)
+      (r.1.lost = true ↔ s.lost = true ∨ .lost ∈ events) ∧ (r.1.left = true ↔ s.left = true ∨ .left ∈ events) := by
+    induction events with
+    | nil => intro s done; simp
+    | cons e events ih =>
+      intro s done
+      obtain ⟨h1, h2⟩ := ih (s.step e).1 (done ++ (s.step e).2)
+      obtain ⟨r1, r2, -⟩ := records s e
+      simp only [List.foldl_cons, List.mem_cons]
+      rw [h1, h2, r1, r2]
+      constructor
+      · constructor
+        · rintro ((h | h) | h)
+          · exact .inl h
+          · exact .inr (.inl h.symm)
+          · exact .inr (.inr h)
+        · rintro (h | h | h)
+          · exact .inl (.inl h)
+          · exact .inl (.inr h.symm)
+          · exact .inr h
+      · constructor
+        · rintro ((h | h) | h)
+          · exact .inl h
+          · exact .inr (.inl h.symm)
+          · exact .inr (.inr h)
+        · rintro (h | h | h)
+          · exact .inl (.inl h)
+          · exact .inl (.inr h.symm)
+          · exact .inr h
+  have := key { count } []
+  rw [← after_eq] at this
+  simpa using this
+
+/-- All of some different numbers below a count, if there are that many, are all numbers below it. -/
+theorem all_of_them {l : List Nat} {n : Nat} (hd : l.Nodup) (hb : ∀ x ∈ l, x < n) (hl : l.length = n) {r : Nat} (hr : r < n) :
+    r ∈ l := by
+  refine Decidable.byContradiction fun hm => ?_
+  have hsub : ∀ x ∈ l, x ∈ (List.range n).erase r := fun x hx =>
+    (List.mem_erase_of_ne (fun e => hm (by rw [← e]; exact hx))).mpr (List.mem_range.mpr (hb x hx))
+  have h1 := hd.length_le_of_subset hsub
+  rw [List.length_erase_of_mem (List.mem_range.mpr hr), List.length_range] at h1
+  omega
+
 end Pool.Group

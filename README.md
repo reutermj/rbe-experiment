@@ -50,7 +50,8 @@ argument. What needs review is the C: whether the properties say what the API's 
 whether the model leaves anything out. The proofs, all below `impl/proofs/`, are checked by Lean and can
 be skipped.
 
-[spec/claims/Claims.lean](spec/claims/Claims.lean) says what is proved of the server's own code, and what is not. Its
+[spec/claims/](spec/claims) says what is proved of the server's own code, as properties in C for the newer parts and as theorems in
+[Claims.lean](spec/claims/Claims.lean) for the others, and [spec/NOT_PROVED.md](spec/NOT_PROVED.md) what is not. Its
 statements need the same review. [STYLE.md](STYLE.md) says what belongs where and how much to require, and
 [AGENTS.md](AGENTS.md) how to work on it.
 

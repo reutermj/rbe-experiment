@@ -11,7 +11,8 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
 |---|---|---|
 | Properties: `prop_` and `witness_` functions | That they say what we require | People |
 | What properties call: models, helpers | That a wrong one would show | `#pins`, and people for the exceptions in `tests/checks/Checks.lean` |
-| What ties the server to the models: `spec/claims/Claims.lean` | The statements, above all what they assume | People |
+| What is proved of the server's code: `spec/claims/` | The statements, above all what they assume, and the functions that they call | People |
+| What tests check of it: `spec/tested/` | That it says what we want, and that the test checks it | People |
 | What proofs take for granted: `spec/assumptions/X86.lean`, C functions, `Cache.lean`'s `Steps` | That it describes the real thing | People, and tests |
 | Proofs: all of `impl/proofs/` | Nothing | Lean |
 | The server: the rest of `impl/` | That it runs, where no claim covers it | The claims, and tests |
@@ -181,7 +182,11 @@ Nobody has to read a proof, but somebody has to repair it.
 - A lemma that others build on has a comment saying what it states. Name it after that: `index_has_iff`.
 - Over about 60 lines, look for a lemma inside it. *(open)*
 - No warnings, and no option set without a comment that says why. *(open)*
-- What is proved of the server's code is stated in `spec/claims/Claims.lean`, in words that a reader can follow
+- What is proved of the server's code is stated in `spec/claims/`. New statements are properties in C, as in `spec/requirements/`,
+  in a file for each part (`Group.lean`, `Combine.lean`), with the functions that say what they ask of the Lean code above them:
+  one line each, named for what they say. A property says what is so at first, what one more event does, and what is so after
+  any history for that, and each kind has to be there: a wrong start, or a thing told twice, is not seen by the other two. The
+  older statements are theorems in `Claims.lean`, in words that a reader can follow
   from there alone. A theorem that matters and is not there does not count as shown.
 - A proof that takes gigabytes or minutes is a mistake in the proof, usually Lean's kernel computing
   with something large. Split it into lemmas about variables rather than give it more memory.
