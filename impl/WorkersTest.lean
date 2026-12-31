@@ -10,8 +10,6 @@ open Execution Messages
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
 
-def digestOf (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
-
 /-- `127.0.0.1` -/
 def here : UInt32 := 0x7F000001
 

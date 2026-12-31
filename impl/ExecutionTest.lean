@@ -10,8 +10,6 @@ open Execution Messages
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
 
-def digestOf (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
-
 def field (out : ByteArray) (number : UInt64) (s : String) : ByteArray := putBytes out number s.toUTF8
 
 /-- What to run, and with what. -/

@@ -45,7 +45,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
     proof. Keep them small, and check every instruction added against the manual.
 - `impl/`: the server, plain Lean. `Claims.lean` states what is proved of it, for people to review, and
-  `Storage/Threads.lean`, `ActionCache/Model.lean` and `Inputs/Model.lean` what those statements are written in.
+  `Storage/Threads.lean`, `ActionCache/Model.lean`, `Inputs/Model.lean` and `Outputs/Model.lean` what those statements are written in.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
     (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
     `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
@@ -76,6 +76,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Inputs.lean`, which inputs an action has: the answer is the model's, and all of them are found, in an
     order in which they can be made (`Inputs/Proofs.lean`), if a `Directory` refers to what we decode, which
     the model leaves open.
+  - `Outputs.lean`, what is stored of an action's outputs: the messages show what there was, and all that
+    they refer to is stored (`Outputs/Proofs.lean`), on a disk that does not change meanwhile.
   - Tested only, too: running actions (`Execution.lean`, `ExecutionMessages.lean`). `Executor.execute` takes
     the steps of the model's `Execute` in the same order, `Worker.perform` some of them: change both
     together. `Workers.lean` has other processes run them, over a protocol of our own that it describes.

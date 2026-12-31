@@ -3,6 +3,7 @@ module
 public import asm.Sha256.Proofs
 public import impl.ActionCache.Proofs
 public import impl.Inputs.Proofs
+public import impl.Outputs.Proofs
 public import impl.Placement.Model.Proofs
 public import impl.Pool.Proofs
 public import impl.Schedule.Proofs
@@ -43,9 +44,9 @@ What is not proved:
     `server.Uses` allows both.
 - That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer
   to, for one. HTTP/2, gRPC and the messages have tests alone.
-- Running actions, but for which inputs they have: `impl.Execution` is tested, and follows the
-  model's `Execute` by hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no
-  sandbox.
+- Running actions, but for which inputs they have and what is stored of their outputs:
+  `impl.Execution` is tested, and follows the model's `Execute` by hand. Nor is it proved that a
+  command is kept to its own directory, as it is not: there is no sandbox.
 - That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
 - That finding devices for an action leaves whole groups whole where it could, and that it is
   fast. That has a test. -/
@@ -353,6 +354,43 @@ theorem all_inputs_are_found (blob? : Digest → Option ByteArray) (fits : Execu
       (∀ input, input ∈ found.inputs ↔ Execution.IsBelow blob? "" root input) ∧
         Execution.InOrder found.inputs.toList :=
   Execution.inputs_all blob? fits root
+
+/-! ## Outputs of an action
+
+`Execution.storeOutputs` stores what an action left at the paths it names. Here that is a `Node` for
+each, which does not change meanwhile, and `room` says for which blobs the storage has room. `run`
+gives the answer, and all that is stored then.
+
+Not proved: that `impl.Execution` sees the files as they are, and that nothing that the action left
+running changes them. That a client decodes the messages to what we encoded. And that a directory
+that is there several times is in a `Tree` once, as it is, unless hashes collide. -/
+
+/-- If the outputs are stored, the result says what there was at each path, in their order: files
+and directories with the digest of a blob that is stored, and links with their targets. `Shows` and
+`IsTree` say what that is for a directory. -/
+theorem outputs_are_what_was_left (room : ByteArray → Bool)
+    (left : List (String × Execution.Node)) (before outputs : Messages.Outputs)
+    (stored stored' : Execution.Stored)
+    (h : Execution.run (Execution.storeOutputs (Execution.Node.disk room) left before) stored =
+      (.ok outputs, stored')) :
+    Execution.ShowsOutputs stored' before outputs left :=
+  Execution.storeOutputs_shows left before outputs stored stored' h
+
+/-- They are stored if there is room, and all that is there can be an output. -/
+theorem outputs_can_be_stored (room : ByteArray → Bool) (hroom : ∀ data, room data = true)
+    (left : List (String × Execution.Node)) (before : Messages.Outputs) (stored : Execution.Stored)
+    (h : ∀ output ∈ left,
+      output.2 = .nothing ∨ Execution.CanBeOutput Execution.maxDepth output.2) :
+    ∃ outputs stored',
+      Execution.run (Execution.storeOutputs (Execution.Node.disk room) left before) stored =
+        (.ok outputs, stored') :=
+  Execution.storeOutputs_ok hroom left before stored h
+
+/-- `byName` has the same entries, sorted by name. -/
+theorem by_name_is_sorted (entries : List (String × Execution.Node)) :
+    (Execution.byName entries).Perm entries ∧
+      (Execution.byName entries).Pairwise fun a b => a.1 ≤ b.1 :=
+  ⟨Execution.byName_perm entries, Execution.byName_sorted entries⟩
 
 /-! ## Input files that are kept
 

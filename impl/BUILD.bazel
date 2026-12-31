@@ -296,6 +296,7 @@ lean_module(
         "//impl/Shards:Proofs",
         "//impl/Pool:Proofs",
         "//impl/Inputs:Proofs",
+        "//impl/Outputs:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -337,11 +338,11 @@ lean_module(
         ":ExecutionMessages",
         ":Files",
         "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Std.Data.HashSet",
         "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
         ":Platform",
         ":Shared",
         ":Inputs",
+        ":Outputs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -596,6 +597,20 @@ lean_module(
         ":Store",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashSet",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Outputs",
+    src = "Outputs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Outputs",
+    public_deps = [
+        ":ExecutionMessages",
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
     ],
     visibility = ["//:__subpackages__"],
 )

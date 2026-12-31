@@ -1,16 +1,17 @@
 module
 
-public import Std.Data.HashSet
 public import Std.Sync.SharedMutex
 public import impl.Cache
 public import impl.ExecutionMessages
 public import impl.Files
 public import impl.Inputs
+public import impl.Outputs
 public import impl.Platform
 public import impl.Shared
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is
-`model.service.Execution`. Tested, not proved, but for what inputs an action has (`impl.Inputs`).
+`model.service.Execution`. Tested, not proved, but for which inputs an action has
+(`impl.Inputs`) and what is stored of its outputs (`impl.Outputs`).
 
 **There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of
 the machine: whoever may call `Execute` may do all that the server's user may. So the server runs
@@ -209,59 +210,18 @@ private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat
 
 /-! ## Outputs -/
 
-/-- Stores a blob. -/
-private def store (blobs : Blobs) (data : ByteArray) : Try Digest := do
-  let digest : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
-  if !(← blobs.put digest data) then throw (RPC_RESOURCE_EXHAUSTED, "no memory for the outputs")
-  return digest
-
-private def storeFile (blobs : Blobs) (path : System.FilePath) (size : UInt64) : Try Digest := do
-  if size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64 then
-    throw (RPC_RESOURCE_EXHAUSTED, s!"the output {path} is larger than max_cas_blob_size_bytes")
-  store blobs (← IO.FS.readBinFile path)
-
-/-- The directories below one, encoded, each after those in it, and once. -/
-private structure Children where
-  seen : Std.HashSet Digest := ∅
-  all : Array ByteArray := #[]
-
-/-- Stores the files below a directory, and encodes it. -/
-private partial def storeDirectory (blobs : Blobs) (path : System.FilePath) :
-    StateT Children Try ByteArray := do
-  let mut out : Messages.Directory := { files := #[], directories := #[], symlinks := #[] }
-  for entry in (← path.readDir).qsort (·.fileName < ·.fileName) do
-    let data ← entry.path.symlinkMetadata
+/-- The files of this machine, and the storage for them. -/
+private def Blobs.disk (blobs : Blobs) : Disk IO System.FilePath where
+  look path := do
+    let .ok data ← path.symlinkMetadata.toBaseIO | return .nothing
     match data.type with
-    | .file =>
-      let digest ← storeFile blobs entry.path data.byteSize
-      out := { out with files := out.files.push (entry.fileName, digest, ← Files.isExecutable entry.path) }
-    | .symlink => out := { out with symlinks := out.symlinks.push (entry.fileName, ← Files.readLink entry.path) }
-    | .dir =>
-      let child ← storeDirectory blobs entry.path
-      let digest : Digest := { hash := Sha256.hash child, size_bytes := child.size.toInt64 }
-      modify fun s => if s.seen.contains digest then s
-        else { seen := s.seen.insert digest, all := s.all.push child }
-      out := { out with directories := out.directories.push (entry.fileName, digest) }
-    | .other => throwThe (rpc_code × String) (RPC_INVALID_ARGUMENT, s!"the output {entry.path} is no file, directory or link")
-  return Messages.encodeDirectory out
-
-/-- Stores what is at the paths an action names, as far as there is anything. -/
-private def storeOutputs (blobs : Blobs) (directory : System.FilePath) (paths : Array String)
-    (out : Messages.Outputs) : Try Messages.Outputs := do
-  let mut out := out
-  for path in paths do
-    let full := if path.isEmpty then directory else directory / path
-    let .ok data ← (full.symlinkMetadata : IO _).toBaseIO | continue
-    match data.type with
-    | .file =>
-      out := { out with files := out.files.push (path, ← storeFile blobs full data.byteSize, ← Files.isExecutable full) }
-    | .symlink => out := { out with symlinks := out.symlinks.push (path, ← Files.readLink full) }
-    | .dir =>
-      let (root, children) ← (storeDirectory blobs full).run {}
-      let tree ← store blobs (Messages.encodeTree root children.all.reverse)
-      out := { out with directories := out.directories.push (path, tree) }
-    | .other => throw (RPC_INVALID_ARGUMENT, s!"the output {path} is no file, directory or link")
-  return out
+    | .file => return .file data.byteSize (← Files.isExecutable path)
+    | .symlink => return .symlink (← Files.readLink path)
+    | .dir => return .directory
+    | .other => return .other
+  read path := IO.FS.readBinFile path
+  entries path := return (← path.readDir).toList.map fun entry => (entry.fileName, entry.path)
+  put := blobs.put
 
 /-! ## The call -/
 
@@ -293,13 +253,15 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
     env := defaults tmp ++ (if devices.isEmpty then #[] else #[("RBE_DEVICES", some devices)])
       ++ command.environment.map fun (name, value) => (name, some value), inheritEnv := false }
   let log (data : ByteArray) : Try (Option Digest) := do
-    if data.isEmpty then return none else return some (← store blobs data)
+    if data.isEmpty then return none else return some (← store blobs.disk data)
   let logs : Messages.Outputs := { stdout := ← log stdout, stderr := ← log stderr }
   match ended with
   | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog} bytes to its output")
   | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")
   | .timedOut => return (none, logs)
-  | .exited code => return (some (), ← storeOutputs blobs cwd command.outputPaths { logs with exitCode := code })
+  | .exited code =>
+    let places := command.outputPaths.toList.map fun path => (path, if path.isEmpty then cwd else cwd / path)
+    return (some (), ← storeOutputs blobs.disk places { logs with exitCode := code })
 
 /-- Gives an action a directory, which is gone afterwards. -/
 private def Worker.withDirectory (w : Worker) (act : System.FilePath → Try α) : Try α := do
