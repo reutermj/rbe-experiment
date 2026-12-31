@@ -146,7 +146,8 @@ exec_properties = {
 }
 ```
 
-The command finds the names of its devices in `RBE_DEVICES`, such as `gpu2 gpu3;cpu0 cpu1 gpu0`. This only
+The command finds the names of its devices in `RBE_DEVICES`, such as `gpu2 gpu3;cpu0 cpu1 gpu0`. So a worker cannot
+have a kind of device whose name ends in a digit: `gpu1` and `gpu` might both have a `gpu10`. This only
 reserves them: nothing keeps a command from others. The oldest action that fits runs first. So small ones may overtake
 one that waits for much, but only 16 times. Then the workers that could run it are kept free for it.
 [impl/Platform.lean](impl/Platform.lean) has the syntax.

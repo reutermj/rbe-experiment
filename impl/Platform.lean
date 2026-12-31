@@ -12,6 +12,7 @@ A worker has devices of some kinds, and groups of some types:
     8 cpu, 2 quad(2 pair(2 gpu))
 
 A name with something in parentheses is a group with that in it. A number is how many there are of what follows it.
+The name of a kind of device does not end in a digit.
 
 An action asks for parts, each in one group of a type if it says so. What a part asks for is joined by `+`:
 
@@ -102,7 +103,10 @@ private partial def items : Reader (List Item) := do
       let inner ← items
       if !(← skip ")") then throw "a ) is missing"
       pure (.groups count name inner)
-    else pure (.devices count name)
+    else
+      -- Devices get numbers after their kind, and no two may have one name then.
+      if name.back.isDigit then throw s!"a kind of device cannot end in a digit: {short name}"
+      pure (.devices count name)
   if ← skip "," then return item :: (← items) else return [item]
 
 /-- How many groups and devices there are, together. -/
@@ -159,6 +163,12 @@ def shapeOf (all : List Item) : StateT Names (Except String) worker_shape :=
     { n_groups := 1, types := #[WHOLE_WORKER], parents := #[0], n_devices := 0, kinds := #[], homes := #[] }
   all.foldlM (init := empty) fun shape item => item.add 0 shape
 
+/-- The names of kinds and types in what a worker has. -/
+def Item.names : Item → List String
+  | .devices n kind => if n = 0 then [] else [kind]
+  | .groups n type items => if n = 0 then [] else type :: items.attach.flatMap fun ⟨item, _⟩ => item.names
+termination_by item => sizeOf item
+
 /-- The numbers of all names in a shape. -/
 def numbersOfShape (shape : worker_shape) : List UInt32 := shape.kinds.toList ++ shape.types.toList
 
@@ -205,6 +215,10 @@ def Asked.request (a : Asked) : StateT Names (Except String) device_request := d
       return ((Inhabited.default : device_demand).modify_kind fun _ => number).modify_count fun _ => n.toUInt32
     return ({ type := ← type p.type, n_demands := demands.length.toUInt32, demands := demands.toArray } : request_part)
   return { within := ← type a.within, n_parts := parts.length.toUInt32, parts := parts.toArray }
+
+/-- The names of kinds and types in what an action asks for. -/
+def Asked.names (a : Asked) : List String :=
+  a.parts.flatMap (fun p => (p.demands.filter (·.1 != 0)).map (·.2) ++ p.type.toList) ++ a.within.toList
 
 /-- The numbers of all names in a request. -/
 def numbersOfRequest (r : device_request) : List UInt32 :=
