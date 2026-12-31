@@ -5,11 +5,9 @@ lean_module(
     src = "CacheTest.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "e2e.CacheTest",
-    public_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Init.System.IO",
-    ],
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
+    deps = [":Bazel"],
 )
 
 # These run Bazel itself, which fetches the modules it is built with from the Bazel Central Registry.
@@ -49,4 +47,65 @@ lean_test(
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",
     ],
+)
+
+lean_test(
+    name = "bazel_9_execution_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:server)",
+        "$(rootpath @bazel_9_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:server",
+        "@bazel_9_linux_x86_64//file",
+    ],
+    main = ":ExecutionTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
+    name = "bazel_10_execution_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:server)",
+        "$(rootpath @bazel_10_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:server",
+        "@bazel_10_linux_x86_64//file",
+    ],
+    main = ":ExecutionTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_module(
+    name = "Bazel",
+    src = "Bazel.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "e2e.Bazel",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.System.IO",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["//impl:Files"],
+)
+
+lean_module(
+    name = "ExecutionTest",
+    src = "ExecutionTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "e2e.ExecutionTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Bazel"],
 )

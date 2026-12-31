@@ -23,6 +23,9 @@ What is not proved:
   measured.
 - That `asm/sha256.c` does what `asm.Sha256.Call` says.
 - For the action cache, everything but its storage.
+- Running actions, all of it: `impl.Execution` is tested, and follows the model's `Execute` by hand. Nor is
+  it proved that a command is kept to its own directory, as it is not: there is no sandbox.
+- That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
 - HTTP/2, gRPC and the messages have tests alone. -/
 
 public section

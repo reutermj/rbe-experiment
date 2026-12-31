@@ -334,7 +334,14 @@ def encodeCapabilities (c : ServerCapabilities) : ByteArray :=
   let out := putBytes (putBytes .empty 1 functions) 2 update
   let out := putNumber out 5 cache.symlink_absolute_path_strategy.toUInt64
   let out := putNumber out 8 cache.max_cas_blob_size_bytes.toUInt64
-  putBytes (putBytes (putBytes .empty 1 out) 4 (encodeSemVer c.low_api_version))
+  let out := putBytes .empty 1 out
+  let out := if !c.has_execution_capabilities then out else
+    let run := c.execution_capabilities
+    let functions := (run.digest_functions.extract 0 run.n_digest_functions.toNat).foldl
+      (fun out f => putVarint out f.toUInt64) .empty
+    let enabled := if run.exec_enabled then 1 else 0
+    putBytes out 2 (putBytes (putNumber (putNumber .empty 1 run.digest_function.toUInt64) 2 enabled) 5 functions)
+  putBytes (putBytes out 4 (encodeSemVer c.low_api_version))
     5 (encodeSemVer c.high_api_version)
 
 end Messages

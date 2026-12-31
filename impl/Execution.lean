@@ -1,0 +1,346 @@
+module
+
+public import Std.Data.HashSet
+public import Std.Sync.Semaphore
+public import Std.Sync.SharedMutex
+public import impl.Cache
+public import impl.ExecutionMessages
+public import impl.Files
+
+/-! `Execute`: runs actions on this machine, as the user the server runs as. The model is
+`model.service.Execution`. Tested, not proved.
+
+**There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of
+the machine: whoever may call `Execute` may do all that the server's user may. So the server runs
+actions only if told to, and then listens on this machine alone. -/
+
+public section
+
+open Grpc
+
+namespace Execution
+
+/-- What runs actions. -/
+structure Worker where
+  private mk ::
+  cache : Cache
+  /-- Where each action has its directory. -/
+  private directory : System.FilePath
+  /-- For how many actions there is room at once. -/
+  private slots : Std.Semaphore
+  /-- Shared while a file is written that can be executed, and held alone while a process starts. A new
+  process has a copy of what we have open for a moment, and a file that anyone may still write to
+  cannot be executed: "Text file busy". -/
+  private starting : Std.SharedMutex Unit
+  private count : IO.Ref Nat
+
+/-- A worker for `slots` actions at once, in directories below `directory`. -/
+def Worker.new (cache : Cache) (directory : System.FilePath) (slots : Nat) : IO Worker := do
+  IO.FS.createDirAll directory
+  return { cache, directory := ← IO.FS.realPath directory, slots := ← Std.Semaphore.new slots
+           starting := ← Std.SharedMutex.new (), count := ← IO.mkRef 0 }
+
+/-- What failed, with why. -/
+abbrev Try := ExceptT (rpc_code × String) IO
+
+/-! ## Inputs -/
+
+/-- One thing to make, its path relative to the input root. What comes before it has its directory. -/
+inductive Input where
+  | directory (path : String)
+  | file (path : String) (data : ByteArray) (executable : Bool)
+  | symlink (path target : String)
+
+/-- The most files and links an action's inputs may have, and the most bytes, each counted as often as
+it is referred to: a few blobs can stand for any number of files. -/
+def maxInputFiles : Nat := 1000000
+def maxInputBytes : Nat := 17179869184
+
+/-- The most missing blobs to name in one answer, which a client has to accept as one message. -/
+def maxMissing : Nat := 10000
+
+private def below (directory name : String) : String :=
+  if directory.isEmpty then name else s!"{directory}/{name}"
+
+/-- All inputs below a root, read already, so that none can be evicted in between; or the blobs that
+are missing. The directories are walked as in the model's `inputs_check`. -/
+def inputs (c : Cache) (group : Group) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
+  let mut queue := #[("", root)]
+  let mut found := #[]
+  let mut missing : Std.HashSet Digest := ∅
+  let mut files := 0
+  let mut bytes := 0
+  let mut i := 0
+  while h : i < queue.size do
+    let (path, digest) := queue[i]
+    i := i + 1
+    let some data ← c.blob? group digest | missing := missing.insert digest; continue
+    let some directory := Messages.decodeDirectory data
+      | throw (RPC_INVALID_ARGUMENT, s!"the input directory '{path}' is malformed")
+    if directory.directories.size > MAX_INPUT_DIRECTORIES.toNat - queue.size then
+      throw (RPC_INVALID_ARGUMENT, "too many input directories")
+    files := files + directory.files.size + directory.symlinks.size
+    if files > maxInputFiles then throw (RPC_INVALID_ARGUMENT, "too many input files")
+    for (name, digest, executable) in directory.files do
+      match ← c.blob? group digest with
+      | none => missing := missing.insert digest
+      | some data =>
+        bytes := bytes + data.size
+        if bytes > maxInputBytes then throw (RPC_INVALID_ARGUMENT, "too large inputs")
+        found := found.push (.file (below path name) data executable)
+    for (name, target) in directory.symlinks do
+      found := found.push (.symlink (below path name) target)
+    for (name, digest) in directory.directories do
+      found := found.push (.directory (below path name))
+      queue := queue.push (below path name, digest)
+  if missing.isEmpty then return .ok found
+  return .error (missing.toArray.extract 0 maxMissing)
+
+/-- Writes a new file. It is closed when this returns. -/
+@[noinline] private def writeNew (path : System.FilePath) (data : ByteArray) : IO Unit := do
+  let file ← IO.FS.Handle.mk path .writeNew
+  file.write data
+  file.flush
+
+/-- Makes an input below `root`. That fails if there is something already, a link for one: so nothing
+is made outside of `root`, whatever a client says. -/
+private def Worker.make (w : Worker) (root : System.FilePath) : Input → IO Unit
+  | .directory path => IO.FS.createDir (root / path)
+  | .symlink path target => Files.symlink target (root / path)
+  | .file path data executable => do
+    let path := root / path
+    let may : IO.AccessRight := { read := true, execution := executable }
+    if executable then w.starting.atomicallyRead do writeNew path data
+    else writeNew path data
+    IO.setAccessRights path { user := may, group := may, other := may }
+
+/-! ## The process -/
+
+/-- The most bytes a command may write to its standard output, and to its standard error. -/
+def maxLog : Nat := 67108864
+
+/-- What a process writes to a pipe. -/
+private structure Log where
+  data : IO.Ref ByteArray
+  tooLarge : IO.Ref Bool
+  /-- Ends once nobody can write to the pipe any more. -/
+  reader : Task (Except IO.Error Unit)
+
+private partial def readLog (pipe : IO.FS.Handle) (data : IO.Ref ByteArray) (tooLarge : IO.Ref Bool) :
+    IO Unit := do
+  let piece ← pipe.read 65536
+  if piece.isEmpty then return
+  if (← data.modifyGet fun d => (d.size, d)) + piece.size ≤ maxLog then data.modify (· ++ piece)
+  else tooLarge.set true
+  readLog pipe data tooLarge
+
+private def Log.start (pipe : IO.FS.Handle) : IO Log := do
+  let data ← IO.mkRef .empty
+  let tooLarge ← IO.mkRef false
+  return { data, tooLarge, reader := ← IO.asTask (prio := .dedicated) (readLog pipe data tooLarge) }
+
+/-- How a process ended. -/
+private inductive End where
+  | exited (code : UInt32)
+  | timedOut
+  | wroteTooMuch
+
+/-- Waits for a process until `deadline`, in milliseconds. It looks after 1 ms, and then ever more
+rarely, so that it notices the end at most a tenth of the time or 10 ms late. -/
+private partial def waitUntil {cfg} (child : IO.Process.Child cfg) (logs : List Log) (start deadline : Nat) :
+    IO End := do
+  if let some code ← child.tryWait then return .exited code
+  let now ← IO.monoMsNow
+  if now ≥ deadline then return .timedOut
+  if ← logs.anyM (·.tooLarge.get) then return .wroteTooMuch
+  IO.sleep (min (min 10 (1 + (now - start) / 10)) (deadline - now)).toUInt32
+  waitUntil child logs start deadline
+
+/-- For how long to wait for the last output of a process that has ended, in milliseconds. A process
+that left our group may still hold the pipe, for ever. -/
+private def lastOutput : Nat := 2000
+
+private partial def Log.finish (log : Log) (deadline : Nat) : IO ByteArray := do
+  if (← IO.hasFinished log.reader) || (← IO.monoMsNow) ≥ deadline then log.data.get
+  else
+    IO.sleep 1
+    log.finish deadline
+
+/-- Runs a command to its end, or for at most `timeout` milliseconds. Then ends whatever it started
+and left running, unless that has left its process group. -/
+private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat) :
+    Try (End × ByteArray × ByteArray) := do
+  let args := { args with stdin := .null, stdout := .piped, stderr := .piped, setsid := true }
+  let child ← match ← (w.starting.atomically (IO.Process.spawn args) : IO _).toBaseIO with
+    | .ok child => pure child
+    | .error e => throw (RPC_INVALID_ARGUMENT, s!"cannot run {args.cmd}: {e}")
+  let start ← IO.monoMsNow
+  let stdout ← Log.start child.stdout
+  let stderr ← Log.start child.stderr
+  let ended : Except IO.Error End ← (waitUntil child [stdout, stderr] start (start + timeout)).toBaseIO
+  try child.kill catch _ => pure () -- which finds nobody, most of the time
+  let deadline := (← IO.monoMsNow) + lastOutput
+  let ended ← (IO.ofExcept ended : IO End)
+  return (ended, ← stdout.finish deadline, ← stderr.finish deadline)
+
+/-! ## Outputs -/
+
+/-- Stores a blob. -/
+private def store (c : Cache) (group : Group) (data : ByteArray) : Try Digest := do
+  let digest : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
+  if !(← c.has group digest) then
+    if !(← c.put (blobKey digest) data) then throw (RPC_RESOURCE_EXHAUSTED, "no memory for the outputs")
+  return digest
+
+private def storeFile (c : Cache) (group : Group) (path : System.FilePath) (size : UInt64) : Try Digest := do
+  if size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64 then
+    throw (RPC_RESOURCE_EXHAUSTED, s!"the output {path} is larger than max_cas_blob_size_bytes")
+  store c group (← IO.FS.readBinFile path)
+
+/-- The directories below one, encoded, each after those in it, and once. -/
+private structure Children where
+  seen : Std.HashSet Digest := ∅
+  all : Array ByteArray := #[]
+
+/-- Stores the files below a directory, and encodes it. -/
+private partial def storeDirectory (c : Cache) (group : Group) (path : System.FilePath) :
+    StateT Children Try ByteArray := do
+  let mut out : Messages.Directory := { files := #[], directories := #[], symlinks := #[] }
+  for entry in (← path.readDir).qsort (·.fileName < ·.fileName) do
+    let data ← entry.path.symlinkMetadata
+    match data.type with
+    | .file =>
+      let digest ← storeFile c group entry.path data.byteSize
+      out := { out with files := out.files.push (entry.fileName, digest, ← Files.isExecutable entry.path) }
+    | .symlink => out := { out with symlinks := out.symlinks.push (entry.fileName, ← Files.readLink entry.path) }
+    | .dir =>
+      let child ← storeDirectory c group entry.path
+      let digest : Digest := { hash := Sha256.hash child, size_bytes := child.size.toInt64 }
+      modify fun s => if s.seen.contains digest then s
+        else { seen := s.seen.insert digest, all := s.all.push child }
+      out := { out with directories := out.directories.push (entry.fileName, digest) }
+    | .other => throwThe (rpc_code × String) (RPC_INVALID_ARGUMENT, s!"the output {entry.path} is no file, directory or link")
+  return Messages.encodeDirectory out
+
+/-- Stores what is at the paths an action names, as far as there is anything. -/
+private def storeOutputs (c : Cache) (group : Group) (directory : System.FilePath) (paths : Array String)
+    (out : Messages.Outputs) : Try Messages.Outputs := do
+  let mut out := out
+  for path in paths do
+    let full := if path.isEmpty then directory else directory / path
+    let .ok data ← (full.symlinkMetadata : IO _).toBaseIO | continue
+    match data.type with
+    | .file =>
+      out := { out with files := out.files.push (path, ← storeFile c group full data.byteSize, ← Files.isExecutable full) }
+    | .symlink => out := { out with symlinks := out.symlinks.push (path, ← Files.readLink full) }
+    | .dir =>
+      let (root, children) ← (storeDirectory c group full).run {}
+      let tree ← store c group (Messages.encodeTree root children.all.reverse)
+      out := { out with directories := out.directories.push (path, tree) }
+    | .other => throw (RPC_INVALID_ARGUMENT, s!"the output {path} is no file, directory or link")
+  return out
+
+/-! ## The call -/
+
+/-- Whether a path is relative and stays below where it starts. The empty one does. -/
+def isBelow (path : String) : Bool := path.isEmpty || (path.splitOn "/").all Messages.isName
+
+/-- Variables that a command has unless it sets them itself. -/
+private def defaults (tmp : System.FilePath) : Array (String × Option String) :=
+  #[("PATH", some "/usr/local/bin:/usr/bin:/bin"), ("TMPDIR", some tmp.toString)]
+
+/-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. -/
+private def Worker.runIn (w : Worker) (group : Group) (directory : System.FilePath) (command : Messages.Command)
+    (inputs : Array Input) (timeout : Nat) : Try (Option Unit × Messages.Outputs) := do
+  let root := directory / "root"
+  let tmp := directory / "tmp"
+  IO.FS.createDir root
+  IO.FS.createDir tmp
+  for input in inputs do
+    if let .error e ← (w.make root input).toBaseIO then
+      throw (RPC_INVALID_ARGUMENT, s!"cannot set up the inputs: {e}")
+  let cwd := if command.workingDirectory.isEmpty then root else root / command.workingDirectory
+  if !(← cwd.isDir) then throw (RPC_INVALID_ARGUMENT, "the working directory is not among the inputs")
+  for path in command.outputPaths do
+    if let some parent := (cwd / path).parent then IO.FS.createDirAll parent
+  let (ended, stdout, stderr) ← w.run (timeout := timeout) {
+    cmd := command.arguments[0]!, args := command.arguments.extract 1, cwd
+    env := defaults tmp ++ command.environment.map fun (name, value) => (name, some value), inheritEnv := false }
+  let log (data : ByteArray) : Try (Option Digest) := do
+    if data.isEmpty then return none else return some (← store w.cache group data)
+  let logs : Messages.Outputs := { stdout := ← log stdout, stderr := ← log stderr }
+  match ended with
+  | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog} bytes to its output")
+  | .timedOut => return (none, logs)
+  | .exited code => return (some (), ← storeOutputs w.cache group cwd command.outputPaths { logs with exitCode := code })
+
+/-- Does something once there is room for one more action. -/
+private def Worker.withSlot (w : Worker) (act : Try α) : Try α := do
+  discard <| IO.wait (← w.slots.acquire).result?
+  try act finally w.slots.release
+
+/-- Gives an action a directory, which is gone afterwards. -/
+private def Worker.withDirectory (w : Worker) (act : System.FilePath → Try α) : Try α := do
+  let n ← w.count.modifyGet fun n => (n, n + 1)
+  let directory := w.directory / s!"rbe-{← IO.Process.getPID}-{n}"
+  IO.FS.createDir directory
+  try act directory
+  finally
+    if let .error e ← (Files.removeTree directory).toBaseIO then
+      IO.eprintln s!"cannot remove {directory}: {e}"
+
+/-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and
+`execute_finish`, in the same order. -/
+def Worker.execute (w : Worker) (request : ExecuteRequest) : Try Messages.Executed := do
+  let c := w.cache
+  let group ← c.group
+  let missing (digests : Array Digest) : Messages.Executed :=
+    { status := RPC_FAILED_PRECONDITION, message := "blobs are missing", missing := digests }
+  let some action ← c.blob? group request.action_digest | return missing #[request.action_digest]
+  let some action := Messages.decodeAction action | throw (RPC_INVALID_ARGUMENT, "malformed action")
+  if action.hasPlatform then throw (RPC_INVALID_ARGUMENT, "platform properties are not supported")
+  let limit := MAX_TIMEOUT_SECONDS.toInt * 1000
+  let timeout := action.timeout.getD limit
+  if timeout < 0 || timeout > limit then
+    throw (RPC_INVALID_ARGUMENT, s!"the timeout is not between 0 and {MAX_TIMEOUT_SECONDS} seconds")
+  if !request.skip_cache_lookup && !action.doNotCache then
+    if let some result ← c.result? group request.action_digest then return { result, cached := true }
+  let some command ← c.blob? group action.command | return missing #[action.command]
+  let some command := Messages.decodeCommand command | throw (RPC_INVALID_ARGUMENT, "malformed command")
+  if command.hasPlatform then throw (RPC_INVALID_ARGUMENT, "platform properties are not supported")
+  if command.arguments.isEmpty then throw (RPC_INVALID_ARGUMENT, "a command without arguments")
+  if !isBelow command.workingDirectory || !command.outputPaths.all isBelow then
+    throw (RPC_INVALID_ARGUMENT, "a working directory or output path that is not below the input root")
+  -- Inputs stay in memory while they are held here, evicted or not: so only for that many actions.
+  w.withSlot do
+    let inputs ← match ← inputs c group action.inputRoot with
+      | .error digests => return missing digests
+      | .ok inputs => pure inputs
+    let (finished, outputs) ← w.withDirectory (w.runIn group · command inputs timeout.toNat)
+    let result := Messages.encodeActionResult outputs
+    if finished.isNone then
+      return { result, status := RPC_DEADLINE_EXCEEDED, message := s!"stopped after {timeout} ms" }
+    -- If there is no memory to keep it, then the client still has it.
+    if outputs.exitCode == 0 && !action.doNotCache then discard <| c.put (resultKey request.action_digest) result
+    return { result }
+
+private def Worker.answer (w : Worker) (data : ByteArray) : IO Answer := do
+  let some request := Messages.decodeExecute data
+    | return .now { status := invalidArgument "malformed or unsupported request" }
+  let n ← w.count.modifyGet fun n => (n, n + 1)
+  -- On a thread of its own, as it mostly waits, and there are few others for calls that do not.
+  return .later (← IO.asTask (prio := .dedicated) do
+    let done ← try w.execute request catch e => pure (.error (RPC_INTERNAL, toString e))
+    let done := match done with
+      | .ok done => done
+      | .error (status, message) => { status, message }
+    return .one (Messages.encodeOperation s!"operations/{n}" request.action_digest done))
+
+/-- The calls of a cache that runs actions, too. -/
+def Worker.service (w : Worker) : Service
+  | "/build.bazel.remote.execution.v2.Execution/Execute" => some (unary w.answer)
+  | "/build.bazel.remote.execution.v2.Execution/WaitExecution" =>
+    some (unary fun _ => return .now { status := { code := WaitExecution, message := "no such operation" } })
+  | path => w.cache.service (execution := true) path
+
+end Execution

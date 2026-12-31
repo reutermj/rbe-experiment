@@ -71,9 +71,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.Main",
     public_deps = [
-        ":Cache",
         "@rules_lean//lean/stdlib:Init",
         ":Socket",
+        ":Execution",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -207,6 +207,12 @@ lean_module(
 )
 
 cc_library(
+    name = "files_c",
+    srcs = ["files.c"],
+    deps = ["@rules_lean//lean:lean_h"],
+)
+
+cc_library(
     name = "socket_c",
     srcs = ["socket.c"],
     deps = ["@rules_lean//lean:lean_h"],
@@ -279,6 +285,66 @@ lean_module(
         "//impl/Storage/Model:Proofs",
         "//impl/Store:Proofs",
         "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_test(
+    name = "execution_test",
+    size = "small",
+    main = ":ExecutionTest",
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+lean_module(
+    name = "Execution",
+    src = "Execution.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Execution",
+    public_deps = [
+        ":Cache",
+        ":ExecutionMessages",
+        ":Files",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashSet",
+        "@rules_lean//lean/stdlib:Std.Sync.Semaphore",
+        "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ExecutionMessages",
+    src = "ExecutionMessages.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ExecutionMessages",
+    public_deps = [
+        ":Messages",
+        "//model/service:Execution",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ExecutionTest",
+    src = "ExecutionTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ExecutionTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Execution"],
+)
+
+lean_module(
+    name = "Files",
+    src = "Files.lean",
+    cc_deps = [":files_c"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Files",
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Init.System.IO",
     ],
     visibility = ["//:__subpackages__"],
 )

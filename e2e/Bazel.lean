@@ -1,0 +1,81 @@
+module
+
+public import Init.System.IO
+import impl.Files
+
+/-! Runs our server and Bazel for the end-to-end tests. -/
+
+public section
+
+def check (ok : Bool) (message : String) : IO Unit := do
+  if !ok then throw (.userError message)
+
+/-- A workspace, the server, and the Bazel to build with. -/
+structure Setup where
+  tmp : System.FilePath
+  bazel : String
+  /-- The server's, `grpc://…`. -/
+  address : String
+
+def Setup.workspace (s : Setup) : System.FilePath := s.tmp / "workspace"
+
+/-- What a run of Bazel came to. -/
+structure Ran where
+  exitCode : UInt32
+  /-- What it printed for people. -/
+  log : String
+  /-- And for programs. -/
+  out : String
+  /-- The outputs in `bazel-bin`, by path, if it built all there was to build. -/
+  outputs : Array (String × ByteArray)
+
+/-- Every file and link below `dir`, by path, with its contents, or what the link holds. -/
+private partial def files (dir : System.FilePath) (path : String := "") : IO (Array (String × ByteArray)) := do
+  let mut out := #[]
+  for entry in ← dir.readDir do
+    let path := s!"{path}/{entry.fileName}"
+    match (← entry.path.symlinkMetadata).type with
+    | .dir => out := out ++ (← files entry.path path)
+    | .symlink => out := out.push (path, (← Files.readLink entry.path).toUTF8)
+    | _ => out := out.push (path, ← IO.FS.readBinFile entry.path)
+  return if path.isEmpty then out.qsort (·.1 < ·.1) else out
+
+/-- Runs `bazel` with these arguments, a command and what follows it, and an output base called `name`,
+so that a new one knows nothing of earlier runs. -/
+def Setup.run (s : Setup) (name : String) (args : Array String) : IO Ran := do
+  let startup := #["--nohome_rc", "--nosystem_rc", "--noworkspace_rc",
+    s!"--output_user_root={s.tmp / "root"}", s!"--output_base={s.tmp / name}"]
+  let bazel (args : Array String) := IO.Process.output {
+    cmd := s.bazel, args := startup ++ args, cwd := s.workspace
+    env := #[("HOME", s.tmp.toString), ("BAZELISK_SKIP_WRAPPER", "1")] }
+  let result ← bazel (args ++ #["--symlink_prefix=/", "--color=no", "--curses=no", "--remote_download_all"])
+  -- Before anything can fail: a Bazel server left behind would outlive the test.
+  let bin ← bazel #["info", "bazel-bin"]
+  let outputs ← if result.exitCode == 0 then files bin.stdout.trimAscii.toString else pure #[]
+  discard <| bazel #["shutdown"]
+  -- Remote cache trouble is only a warning to Bazel.
+  check (!result.stderr.contains "Remote Cache:") s!"the {name} build had trouble:\n{result.stderr}"
+  return { exitCode := result.exitCode, log := result.stderr, out := result.stdout, outputs }
+
+/-- Runs `test` for `SERVER BAZEL`, with a workspace of these files, and a server that has some
+arguments more. -/
+def endToEnd (args : List String) (workspace : List (String × String))
+    (more : System.FilePath → Array String) (test : Setup → IO Unit) : IO UInt32 := do
+  let [server, bazel] := args | IO.eprintln "usage: SERVER BAZEL"; return 2
+  let bazel ← IO.FS.realPath bazel
+  let some tmp ← IO.getEnv "TEST_TMPDIR" | IO.eprintln "TEST_TMPDIR is not set"; return 2
+  let tmp : System.FilePath := tmp
+  IO.FS.createDirAll (tmp / "workspace")
+  for (name, text) in workspace do IO.FS.writeFile (tmp / "workspace" / name) text
+  let server ← IO.Process.spawn { cmd := server, args := #["--listen=127.0.0.1:0"] ++ more tmp, stdout := .piped }
+  try
+    let address := ((← server.stdout.getLine).trimAscii.toString.splitOn " ").getLast!
+    check (address.startsWith "grpc://") s!"no address from the server: {address}"
+    test { tmp, bazel := bazel.toString, address }
+    check ((← server.tryWait).isNone) "the server stopped"
+    return 0
+  catch e =>
+    IO.eprintln e
+    return 1
+  finally
+    try server.kill catch _ => pure ()

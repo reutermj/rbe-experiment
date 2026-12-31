@@ -4,8 +4,9 @@ An exploration of a remote build execution backend for Bazel, written spec first
 are in C syntax, through [cstyle-lean](https://github.com/reutermj/cstyle-lean), and everything
 builds with Bazel and [rules_lean](https://github.com/reutermj/rules_lean).
 
-So far there is a remote cache that Bazel can use. Its storage calls are specified and proved; the
-rest of the server is tested, and still to be proved.
+So far there is a remote cache that Bazel can use, and a first version of remote execution, on one
+machine and without a sandbox. The calls are specified. The cache's storage is proved; the rest of the
+server is tested, and still to be proved.
 
 ## Layout
 
@@ -13,7 +14,7 @@ rest of the server is tested, and still to be proved.
 |---|---|
 | [reapi/](reapi) | What the Remote Execution API requires: properties, each quoting the API's text |
 | [clients/bazel/](clients/bazel) | What Bazel 9 and 10 require beyond that: properties, each citing Bazel's source |
-| [model/service/](model/service) | The server as clients see it: the CAS, the action cache, capabilities, and SHA-256 |
+| [model/service/](model/service) | The server as clients see it: the CAS, the action cache, execution, capabilities, and SHA-256 |
 | [server/](server) | What we require ourselves: what REAPI leaves to a server, and what is evicted |
 | [model/storage/](model/storage) | What one server keeps in memory, and what it evicts |
 | [model/cluster/](model/cluster) | The CAS over several shards, and the proof that clients cannot tell it from one store |
@@ -33,6 +34,8 @@ Start with [model/service/Cas.lean](model/service/Cas.lean), then
 [reapi/ActionCache.lean](reapi/ActionCache.lean). What every correct server does is in `reapi/`, and what
 only ours promises in `server/`: [server/Cas.lean](server/Cas.lean),
 [server/ActionCache.lean](server/ActionCache.lean) and [server/Eviction.lean](server/Eviction.lean).
+Execution is in [model/service/Execution.lean](model/service/Execution.lean),
+[reapi/Execution.lean](reapi/Execution.lean) and [server/Execution.lean](server/Execution.lean).
 
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and
@@ -50,9 +53,10 @@ statements need the same review. [STYLE.md](STYLE.md) says what belongs where an
 - What a `Tree`, the listing of an output directory, refers to: the action cache's properties hold for
   any way of decoding it.
 - The memory that uploads in progress take, which has no limit yet.
+- Several machines that run actions, and queues: the server has neither.
 - Compression, instance names, and digest functions other than SHA-256.
 - How each message is encoded, and resource names, which the server has all the same.
-- Execution, which the server does not have either.
+- What running a command does: the model takes its outcome as given, and says what comes before and after.
 
 ## Building
 
@@ -76,7 +80,7 @@ bazel-bin/impl/server --log                       # listens on 127.0.0.1:8980
 bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 ```
 
-It is a remote cache, without remote execution. It keeps everything in memory, loses it when it stops, and
+It is a remote cache. It keeps everything in memory, loses it when it stops, and
 has no authentication. `--memory=GIB`, 4 by default, limits what it stores: once that is full, it evicts
 what was not used for longest. The process takes up to about a third more, and uploads in progress come on
 top. [server/Eviction.lean](server/Eviction.lean) specifies what is evicted.
@@ -85,3 +89,27 @@ Its store, its eviction and its SHA-256 are proved to do what the models do, and
 stay within the limit however its threads interleave. The network and message layers and the action cache
 are only tested so far.
 `./bazel test //e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.
+
+### Remote execution
+
+```sh
+bazel-bin/impl/server --execute=/var/tmp/actions --jobs=8
+bazel build //... --remote_executor=grpc://127.0.0.1:8980   # in another workspace
+```
+
+With `--execute`, the server also runs actions, up to `--jobs` at once, each in a directory of its own
+below the one given.
+
+**There is no sandbox.** A command runs as the user who started the server, and can read and change all
+that they can. As there is no authentication either, the server then listens on this machine alone, and
+refuses any other address.
+
+- An action sees its inputs, its environment and the machine's own tools. Nothing keeps it from
+  using files that it did not declare.
+- A command is stopped, with all it started, after its timeout: at most an hour. If the server is killed,
+  commands that run then are not stopped.
+- Actions that ask for platform properties are refused.
+- Only what succeeded is cached.
+
+[server/Execution.lean](server/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and
+10 run a workspace on it, too.

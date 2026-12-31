@@ -24,10 +24,6 @@ theorem got {ac : action_map} {cas : blob_map} {q : GetActionResultRequest} {x :
       simp [hr]
     · simp [RPC_OK, RPC_NOT_FOUND] at h
 
-theorem read_whole_ok_iff (cas : blob_map) (d : Digest) (x : blob) :
-    (read_whole cas d x).1 = RPC_OK ↔ cas_has cas d = true := by
-  rw [← read_whole_ok cas d x, beq_iff_eq]
-
 #property prop_GetActionResult_blobs_are_available by
   intro ac cas q i
   simp only [prop_GetActionResult_blobs_are_available]

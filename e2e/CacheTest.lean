@@ -1,6 +1,6 @@
 module
 
-public import Init.System.IO
+import e2e.Bazel
 
 /-! Bazel builds a workspace with our server as its remote cache, forgets everything it has, and
 builds it again. Every action writes a random number into its outputs, so outputs that are the same
@@ -42,60 +42,16 @@ outputs = rule(
 
 def actions : Nat := 55
 
-/-- Every file below `dir` with its contents, by path. -/
-partial def files (dir : System.FilePath) : IO (Array (String × ByteArray)) := do
-  let mut out := #[]
-  for path in ← dir.walkDir do
-    if !(← path.isDir) then out := out.push (path.toString, ← IO.FS.readBinFile path)
-  return out.qsort (·.1 < ·.1)
-
-def check (ok : Bool) (message : String) : IO Unit := do
-  if !ok then throw (.userError message)
-
-public def main (args : List String) : IO UInt32 := do
-  let [server, bazel] := args | IO.eprintln "usage: cache_test SERVER BAZEL"; return 2
-  let bazel ← IO.FS.realPath bazel
-  let some tmp ← IO.getEnv "TEST_TMPDIR" | IO.eprintln "TEST_TMPDIR is not set"; return 2
-  let tmp : System.FilePath := tmp
-  let dir := tmp / "workspace"
-  IO.FS.createDirAll dir
-  for (name, text) in workspace do IO.FS.writeFile (dir / name) text
-
-  let server ← IO.Process.spawn { cmd := server, args := #["--listen=127.0.0.1:0"], stdout := .piped }
-  try
-    let address := ((← server.stdout.getLine).trimAscii.toString.splitOn " ").getLast!
-    check (address.startsWith "grpc://") s!"no address from the server: {address}"
-
-    -- Builds with an output base of its own, and gives the outputs and what Bazel printed.
-    let build (name : String) : IO (Array (String × ByteArray) × String) := do
-      let startup := #["--nohome_rc", "--nosystem_rc", "--noworkspace_rc",
-        s!"--output_user_root={tmp / "root"}", s!"--output_base={tmp / name}"]
-      let run (args : Array String) := IO.Process.output {
-        cmd := bazel.toString, args := startup ++ args, cwd := dir
-        env := #[("HOME", tmp.toString), ("BAZELISK_SKIP_WRAPPER", "1")] }
-      let result ← run #["build", "//...", s!"--remote_cache={address}", "--spawn_strategy=local",
-        "--remote_download_all", "--symlink_prefix=/", "--color=no", "--curses=no"]
-      -- Before anything can fail: a Bazel server left behind would outlive the test.
-      let bin ← run #["info", "bazel-bin"]
-      let outputs ← if result.exitCode == 0 then files bin.stdout.trimAscii.toString else pure #[]
-      discard <| run #["shutdown"]
-      check (result.exitCode == 0) s!"the {name} build failed:\n{result.stderr}"
-      -- Remote cache trouble is only a warning to Bazel.
-      check (!result.stderr.contains "Remote Cache:") s!"the {name} build had trouble:\n{result.stderr}"
-      let outputs := outputs.map fun (path, bytes) => ((path.splitOn "/bin/").getLast!, bytes)
-      return (outputs, result.stderr)
-
-    let (first, log) ← build "first"
-    check (!log.contains "remote cache hit") s!"hits in an empty cache:\n{log}"
-    check (first.size ≥ 4 * actions) s!"only {first.size} outputs"
-    let (second, log) ← build "second"
-    check (log.contains s!"{actions} remote cache hit") s!"not every action was cached:\n{log}"
-    check (first == second) "the outputs differ"
-    check ((← server.tryWait).isNone) "the server stopped"
-    IO.println s!"{actions} actions cached, {second.size} outputs the same"
-    return 0
-  catch e =>
-    IO.eprintln e
-    return 1
-  finally
-    try server.kill catch _ => pure ()
+public def main (args : List String) : IO UInt32 :=
+  endToEnd args workspace (fun _ => #[]) fun s => do
+    let build (name : String) : IO Ran := do
+      let ran ← s.run name #["build", "//...", s!"--remote_cache={s.address}", "--spawn_strategy=local"]
+      check (ran.exitCode == 0) s!"the {name} build failed:\n{ran.log}"
+      return ran
+    let first ← build "first"
+    check (!first.log.contains "remote cache hit") s!"hits in an empty cache:\n{first.log}"
+    check (first.outputs.size ≥ 4 * actions) s!"only {first.outputs.size} outputs"
+    let second ← build "second"
+    check (second.log.contains s!"{actions} remote cache hit") s!"not every action was cached:\n{second.log}"
+    check (first.outputs == second.outputs) "the outputs differ"
+    IO.println s!"{actions} actions cached, {second.outputs.size} outputs the same"

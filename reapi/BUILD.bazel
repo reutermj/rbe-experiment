@@ -39,3 +39,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Execution",
+    src = "Execution.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "reapi.Execution",
+    public_deps = [
+        ":ActionCache",
+        "//model/service:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

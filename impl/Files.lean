@@ -1,0 +1,37 @@
+module
+
+public import Init.System.IO
+
+/-! What Lean's library cannot do with files, in C: `impl/files.c`. What it does is trusted, and is
+only what the comments here say. -/
+
+public section
+
+namespace Files
+
+@[extern "rbe_files_symlink"] private opaque symlinkRaw (target path : @& String) : IO Unit
+@[extern "rbe_files_read_link"] private opaque readLinkRaw (path : @& String) : IO ByteArray
+@[extern "rbe_files_is_executable"] private opaque isExecutableRaw (path : @& String) : IO Bool
+
+/-- Makes a symbolic link at `path`, where nothing may be yet. -/
+def symlink (target : String) (path : System.FilePath) : IO Unit := symlinkRaw target path.toString
+
+/-- What the symbolic link at `path` holds. An error if that is not UTF-8. -/
+def readLink (path : System.FilePath) : IO String := do
+  let some target := String.fromUTF8? (← readLinkRaw path.toString)
+    | throw <| .userError s!"the target of the link {path} is not UTF-8"
+  return target
+
+/-- Whether its owner may execute the file at `path`, which is not followed if it is a link. -/
+def isExecutable (path : System.FilePath) : IO Bool := isExecutableRaw path.toString
+
+/-- Removes a directory and all below it, also where its owner took away the right to. Links are not
+followed. -/
+partial def removeTree (path : System.FilePath) : IO Unit := do
+  IO.setAccessRights path { user := { read := true, write := true, execution := true } }
+  for entry in ← path.readDir do
+    if (← entry.path.symlinkMetadata).type == .dir then removeTree entry.path
+    else IO.FS.removeFile entry.path
+  IO.FS.removeDir path
+
+end Files

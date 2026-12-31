@@ -63,10 +63,10 @@ bool bazel_common_version(bazel_client client, ServerCapabilities server, SemVer
 -- ClientApiVersion.java, `checkServerSupportedVersions`: "The client supported API versions, %s to
 -- %s, is not supported by the server, %s to %s."
 -- Without a common version, Bazel does not use the cache.
-bool prop_bazel_shares_a_version(uint32_t major) {
+bool prop_bazel_shares_a_version(bool execution, uint32_t major) {
   if (!bazel_supported(major)) return true;
   SemVer version = {};
-  return bazel_common_version(bazel_client_of(major), GetCapabilities(), &version);
+  return bazel_common_version(bazel_client_of(major), GetCapabilities(execution), &version);
 }
 
 -- We support Bazel 9 and 10, and the properties here say something about both.
@@ -78,19 +78,19 @@ bool witness_bazel_9_and_10_are_supported(void) {
 -- the Command.output_paths and ActionResult.output_symlinks fields."
 -- With an older version, Bazel names an action's outputs in fields that REAPI has deprecated. The
 -- action then has another digest, so that nothing cached under the usual one is found.
-bool prop_bazel_uses_output_paths(uint32_t major) {
+bool prop_bazel_uses_output_paths(bool execution, uint32_t major) {
   if (!bazel_supported(major)) return true;
   bazel_client client = bazel_client_of(major);
   SemVer version = {};
-  if (!bazel_common_version(client, GetCapabilities(), &version)) return false;
+  if (!bazel_common_version(client, GetCapabilities(execution), &version)) return false;
   return semver_at_least(version, client.output_paths);
 }
 
 -- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "Cannot use hash function %s
 -- with remote cache."
 -- The hash function is SHA256 unless `--digest_function` says otherwise.
-bool prop_bazel_finds_its_digest_function(void) {
-  CacheCapabilities cache = GetCapabilities().cache_capabilities;
+bool prop_bazel_finds_its_digest_function(bool execution) {
+  CacheCapabilities cache = GetCapabilities(execution).cache_capabilities;
   for (uint32_t i = 0; i < cache.n_digest_functions; i += 1) {
     if (cache.digest_functions[i] == DIGEST_FUNCTION_SHA256) return true;
   }
@@ -100,16 +100,32 @@ bool prop_bazel_finds_its_digest_function(void) {
 -- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "--remote_upload_local_results
 -- is set, but the remote cache does not support uploading action results"
 -- It is set unless the user turns it off, so every build would warn, and leave the cache empty.
-bool prop_bazel_may_upload_results(void) {
-  return GetCapabilities().cache_capabilities.update_enabled;
+bool prop_bazel_may_upload_results(bool execution) {
+  return GetCapabilities(execution).cache_capabilities.update_enabled;
+}
+
+-- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "Remote execution is not
+-- supported by the remote server, or the current account is not authorized to use remote
+-- execution." And "Cannot use hash function %s with remote execution."
+-- So `--remote_executor` works with a server that was started for it.
+bool prop_bazel_may_execute(void) {
+  ServerCapabilities response = GetCapabilities(true);
+  if (!response.has_execution_capabilities) return false;
+  ExecutionCapabilities run = response.execution_capabilities;
+  if (!run.exec_enabled) return false;
+  if (run.n_digest_functions == 0) return run.digest_function == DIGEST_FUNCTION_SHA256;
+  for (uint32_t i = 0; i < run.n_digest_functions; i += 1) {
+    if (run.digest_functions[i] == DIGEST_FUNCTION_SHA256) return true;
+  }
+  return false;
 }
 
 -- UploadManifest.java, `checkAbsoluteSymlinkAllowed`: "Spawn output %s is an absolute symbolic link
 -- to %s, which is not allowed by the remote cache"
 -- Unless the strategy is `ALLOWED`, that fails the upload of a result with such a link that leads
 -- nowhere. Bazel uploads what the others lead to in their place.
-bool prop_bazel_may_upload_absolute_symlinks(void) {
-  uint32_t strategy = GetCapabilities().cache_capabilities.symlink_absolute_path_strategy;
+bool prop_bazel_may_upload_absolute_symlinks(bool execution) {
+  uint32_t strategy = GetCapabilities(execution).cache_capabilities.symlink_absolute_path_strategy;
   return strategy == SYMLINK_ABSOLUTE_PATH_ALLOWED;
 }
 

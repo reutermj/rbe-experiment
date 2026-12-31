@@ -67,7 +67,7 @@ def upload (cache : Cache) (withLarge : Bool) (name : ByteArray) : IO Nat := do
 
 /-- How the server answers the first message of an upload that says it has `size` bytes. -/
 def firstMessage (cache : Cache) (size : Nat) : IO (Except Status Unit) := do
-  let some write := cache.service "/google.bytestream.ByteStream/Write" | throw (.userError "no Write")
+  let some write := cache.service false "/google.bytestream.ByteStream/Write" | throw (.userError "no Write")
   let hex := String.fromUTF8! (Messages.pushHash .empty (default : Digest).hash)
   let name := s!"uploads/x/blobs/{hex}/{size}".toUTF8
   (← write).message (.ofByteArray (Messages.putBytes (Messages.putBytes .empty 1 name) 10 ⟨#[7]⟩))

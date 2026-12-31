@@ -17,11 +17,12 @@ public section
 -- with the right digest, within the limit of `GetCapabilities`, succeeds. That is for calls that
 -- come one after another. When they overlap, which is not modelled, others may keep taking the room
 -- that one makes, and our server then answers `RESOURCE_EXHAUSTED` too.
-bool prop_Write_succeeds(blob_map cas, const WriteRequest requests[], uint32_t n) {
+bool prop_Write_succeeds(bool execution, blob_map cas, const WriteRequest requests[],
+    uint32_t n) {
   if (!write_is_whole(requests, n)) return true;
   Digest d = requests[0].resource;
   if (!digest_matches(d, write_data(requests, n))) return true;
-  int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
+  int64_t limit = GetCapabilities(execution).cache_capabilities.max_cas_blob_size_bytes;
   if (limit != 0 && d.size_bytes > limit) return true;
 
   WriteResponse response = {};
@@ -32,11 +33,11 @@ bool prop_Write_succeeds(blob_map cas, const WriteRequest requests[], uint32_t n
 -- `max_cas_blob_size_bytes` limit with response code `INVALID_ARGUMENT`"
 -- We take that as a MUST, for the limit that `GetCapabilities` gives, where 0 is none. Unless the
 -- blob is there already: see `prop_Write_of_a_present_blob_succeeds`.
-bool prop_Write_rejects_blobs_over_the_limit(blob_map cas, const WriteRequest requests[],
-    uint32_t n) {
+bool prop_Write_rejects_blobs_over_the_limit(bool execution, blob_map cas,
+    const WriteRequest requests[], uint32_t n) {
   if (!write_names_blob(requests, n)) return true;
   Digest d = requests[0].resource;
-  int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
+  int64_t limit = GetCapabilities(execution).cache_capabilities.max_cas_blob_size_bytes;
   if (limit == 0 || d.size_bytes <= limit) return true;
   blob b = {};
   if (read_whole<&cas>(d, &b) == RPC_OK) return true;
@@ -50,7 +51,7 @@ bool witness_blobs_can_be_over_the_limit(void) {
   WriteRequest requests[1] = {};
   requests[0].has_resource = true;
   requests[0].resource.size_bytes = 1099511627776;
-  int64_t limit = GetCapabilities().cache_capabilities.max_cas_blob_size_bytes;
+  int64_t limit = GetCapabilities(false).cache_capabilities.max_cas_blob_size_bytes;
   return write_names_blob(requests, 1) && limit != 0 && requests[0].resource.size_bytes > limit;
 }
 

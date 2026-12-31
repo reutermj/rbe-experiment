@@ -1,0 +1,161 @@
+module
+
+import impl.Execution
+
+/-! Runs actions without a client: what a command gets and leaves, what is cached, and what the server
+answers to input that is wrong, missing or made to break out. -/
+
+open Execution Messages
+
+def check (ok : Bool) (message : String) : IO Unit := do
+  if !ok then throw (.userError message)
+
+def digestOf (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
+
+def field (out : ByteArray) (number : UInt64) (s : String) : ByteArray := putBytes out number s.toUTF8
+
+/-- What to run, and with what. -/
+structure Job where
+  arguments : List String
+  environment : List (String × String) := []
+  outputs : List String := []
+  directory : String := ""
+  root : Directory := { files := #[], directories := #[], symlinks := #[] }
+  /-- In seconds. -/
+  timeout : Option UInt64 := none
+  nanos : UInt64 := 0
+  doNotCache : Bool := false
+  platform : Bool := false
+
+public def main : IO UInt32 := do
+  let some tmp ← IO.getEnv "TEST_TMPDIR" | IO.eprintln "TEST_TMPDIR is not set"; return 2
+  let directory := System.FilePath.mk tmp / "actions"
+  let cache ← Cache.new 1073741824
+  let worker ← Worker.new cache directory 2
+  let group ← cache.group
+  let store (data : ByteArray) : IO Digest := do
+    let d := digestOf data
+    check (← cache.put (blobKey d) data) "no room"
+    return d
+  let read (d : Digest) : IO String := do
+    let some data ← cache.blob? group d | throw (.userError "a blob of a result is not there")
+    return String.fromUTF8! data
+  let request (j : Job) : IO ExecuteRequest := do
+    let command := j.arguments.foldl (field · 1 ·) .empty
+    let command := j.environment.foldl (fun out (n, v) => putBytes out 2 (field (field .empty 1 n) 2 v)) command
+    let command := field command 6 j.directory
+    let command := j.outputs.foldl (field · 7 ·) command
+    let action := putBytes .empty 1 (putDigest .empty (← store command))
+    let action := putBytes action 2 (putDigest .empty (← store (encodeDirectory j.root)))
+    let action := match j.timeout with
+      | some t => putBytes action 6 (putNumber (putNumber .empty 1 t) 2 j.nanos)
+      | none => action
+    let action := putNumber action 7 (if j.doNotCache then 1 else 0)
+    let action := if j.platform then putBytes action 10 (putBytes .empty 1 (field .empty 1 "x")) else action
+    return { action_digest := ← store action, skip_cache_lookup := false }
+  let execute (r : ExecuteRequest) : IO Executed := do
+    match ← worker.execute r with
+    | .ok e => return e
+    | .error (status, message) => return { status, message }
+  let run (j : Job) : IO Executed := do execute (← request j)
+  let sh (script : String) : List String := ["/bin/sh", "-c", script]
+  -- The standard output, or error if `n` is 8, of a result.
+  let log (e : Executed) (n : UInt64 := 6) : IO String := do
+    let some d := (do submessage (← fields e.result) n) | return ""
+    read (← (decodeDigest d).getDM (throw (.userError "a bad digest")))
+  let exit (e : Executed) : UInt64 := ((fields e.result).map (lastVarint · 4)).getD 99
+  let empty : Directory := { files := #[], directories := #[], symlinks := #[] }
+
+  -- A command gets its inputs, variables and directory, and no more.
+  let script ← store "#!/bin/sh\necho \"$1 $NAME $(cat data) $(cat link) $(basename \"$PWD\")\"\n".toUTF8
+  let data ← store "input".toUTF8
+  let sub ← store (encodeDirectory { empty with
+    files := #[("data", data, false), ("script", script, true)], symlinks := #[("link", "data")] })
+  let job : Job := { arguments := ["./script", "argument"], environment := [("NAME", "value")]
+                     directory := "sub", root := { empty with directories := #[("sub", sub)] } }
+  let first ← run job
+  check (first.status == RPC_OK && !first.cached) s!"did not run: {first.status} {first.message}"
+  check ((← log first) == "argument value input input sub\n") s!"unexpected output: {← log first}"
+  let second ← run job
+  check (second.cached && second.result == first.result) "not cached"
+  let skipped ← execute { ← request job with skip_cache_lookup := true }
+  check (!skipped.cached && skipped.result == first.result) "cached though told to skip that"
+  let environment ← run { arguments := ["/usr/bin/env"] }
+  let names := ((← log environment).splitOn "\n").filterMap fun l => if l.isEmpty then none else (l.splitOn "=").head?
+  check (names.all (["PATH", "TMPDIR", "PWD"].contains ·)) s!"more variables than expected: {names}"
+
+  -- Outputs: files, directories, links, and what is not there.
+  let outputs ← run { arguments := sh "echo x > a/b/file; chmod +x a/b/file; mkdir -p d/same d/other; echo y > d/same/f; echo y > d/other/f; ln -s nowhere d/l; ln -s f link; echo no > unnamed; echo e >&2"
+                      outputs := ["a/b/file", "d", "link", "none"] }
+  let some fs := fields outputs.result | throw (.userError "a malformed result")
+  check ((repeated fs 2).size == 1 && (repeated fs 3).size == 1 && (repeated fs 12).size == 1) "other outputs than named"
+  let some file := fields (repeated fs 2)[0]! | throw (.userError "a malformed file")
+  check (lastBytes file 1 == "a/b/file".toUTF8 && lastVarint file 4 == 1) "the file is not as it was"
+  check ((← log outputs 8) == "e\n") "no standard error"
+  let some tree := (do decodeDigest (← submessage (← fields (repeated fs 3)[0]!) 3)) | throw (.userError "no tree")
+  let some tree ← cache.blob? group tree | throw (.userError "the tree is not stored")
+  let some tree := fields tree | throw (.userError "a malformed tree")
+  -- `same` and `other` are the same directory, so it is there once.
+  check ((repeated tree 1).size == 1 && (repeated tree 2).size == 1) "the tree has other directories"
+  let some root := decodeDirectory (repeated tree 1)[0]! | throw (.userError "a malformed root")
+  check (root.directories.map (·.1) == #["other", "same"] && root.symlinks == #[("l", "nowhere")]) "the root is wrong"
+
+  -- Failures are answered as they are, and not kept.
+  for _ in [0:2] do
+    let failed ← run { arguments := sh "echo why >&2; exit 3" }
+    check (failed.status == RPC_OK && !failed.cached && exit failed == 3 && (← log failed 8) == "why\n") "a failure got lost"
+  let secret : Job := { arguments := sh "echo once", doNotCache := true }
+  for _ in [0:2] do check (!(← run secret).cached) "cached though told not to"
+
+  -- What is missing is named, all of it.
+  let absent (n : Nat) : Digest := digestOf (toString n).toUTF8
+  let missing ← run { arguments := sh "true", root := { empty with files := #[("a", absent 1, false), ("b", absent 2, false)] } }
+  check (missing.status == RPC_FAILED_PRECONDITION && missing.missing.size == 2) "missing inputs are not named"
+  let none ← execute { action_digest := absent 3, skip_cache_lookup := false }
+  check (none.status == RPC_FAILED_PRECONDITION && none.missing == #[absent 3]) "a missing action is not named"
+
+  -- Nothing is made outside of the action's directory.
+  let outside := System.FilePath.mk tmp / "outside"
+  IO.FS.createDir outside
+  let evil ← store (encodeDirectory { empty with files := #[("file", data, false)] })
+  let out := outside.toString
+  for (name, root) in [
+      ("a link and a directory of one name", { empty with symlinks := #[("d", out)], directories := #[("d", evil)] }),
+      ("a link and a file of one name", { empty with symlinks := #[("f", out ++ "/file")], files := #[("f", data, false)] }),
+      ("the name ..", { empty with directories := #[("..", evil)] }),
+      ("a name with a slash", { empty with files := #[("../../../outside/file", data, false)] }),
+      ("an empty name", { empty with files := #[("", data, false)] })] do
+    let e ← run { arguments := sh "true", root }
+    check (e.status == RPC_INVALID_ARGUMENT) s!"accepted {name}"
+  check (← outside.readDir).isEmpty "something was made outside"
+  for path in ["../x", "/x", "a//b", "a/../b", "a/"] do
+    check ((← run { arguments := sh "true", outputs := [path] }).status == RPC_INVALID_ARGUMENT) s!"accepted the output {path}"
+  for (name, job) in ([("no arguments", { arguments := [] }), ("a missing program", { arguments := ["/nonexistent"] }),
+      ("a missing directory", { arguments := sh "true", directory := "nowhere" }),
+      ("a platform", { arguments := sh "true", platform := true }),
+      ("a timeout of an hour and a nanosecond", { arguments := sh "true", timeout := some 3600, nanos := 1 }),
+      ("a timeout of 2 hours", { arguments := sh "true", timeout := some 7200 })] : List (String × Job)) do
+    check ((← run job).status == RPC_INVALID_ARGUMENT) s!"accepted {name}"
+
+  -- A command is stopped after its timeout, with all that it started, and what it wrote is there.
+  let start ← IO.monoMsNow
+  let late ← run { arguments := sh "echo begun; sleep 100 & sleep 100", timeout := some 1 }
+  check (late.status == RPC_DEADLINE_EXCEEDED && (← log late) == "begun\n") s!"no timeout: {late.status} {late.message}"
+  -- One that leaves something running is done when it ends itself.
+  let left ← run { arguments := sh "sleep 100 & echo left" }
+  check (left.status == RPC_OK && (← log left) == "left\n") "waited for what was left running"
+  check ((← IO.monoMsNow) - start < 20000) "that took too long"
+  let loud ← run { arguments := sh "yes" }
+  check (loud.status == RPC_RESOURCE_EXHAUSTED) "accepted any amount of output"
+
+  -- Many at once: a program that was only just written can be executed.
+  let tasks ← (List.range 200).mapM fun i => IO.asTask (prio := .dedicated) do
+    let e ← run { job with arguments := ["./script", toString i] }
+    check (e.status == RPC_OK && exit e == 0 && (← log e).startsWith s!"{i} ") s!"action {i}: {e.status} {e.message}"
+  for t in tasks do IO.ofExcept (← IO.wait t)
+
+  -- A directory that cannot be written to is removed all the same.
+  check (exit (← run { arguments := sh "mkdir -p a/b; touch a/b/c; chmod 0 a/b" }) == 0) "that failed"
+  check (← directory.readDir).isEmpty s!"left behind: {(← directory.readDir).map (·.fileName)}"
+  IO.println "all as expected"
+  return 0

@@ -20,6 +20,10 @@ theorem read_whole_ok (cas : blob_map) (d : Digest) (x : blob) :
   rw [read_whole_eq, cas_has_eq]
   cases stored cas d <;> simp [RPC_OK, RPC_NOT_FOUND]
 
+theorem read_whole_ok_iff (cas : blob_map) (d : Digest) (x : blob) :
+    (read_whole cas d x).1 = RPC_OK ↔ cas_has cas d = true := by
+  rw [← read_whole_ok cas d x, beq_iff_eq]
+
 /-- What comes before `n + 1`, unless that overflows. -/
 theorem lt_next {n : uint32_t} (hn : n ≠ 4294967295) :
     n < n + 1 ∧ ∀ i : uint32_t, i < n + 1 ↔ i < n ∨ i = n := by

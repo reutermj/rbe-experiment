@@ -1,11 +1,18 @@
 module
 
-public import impl.Cache
+public import impl.Execution
 public import impl.Socket
 
-/-! The cache server: `server [--listen=ADDRESS:PORT] [--memory=GIB] [--log]`. It holds everything in
-memory, evicts what was not used for longest once that is full, and has no authentication, so it
-listens on this machine alone unless told otherwise. -/
+/-! The server: `server [--listen=ADDRESS:PORT] [--memory=GIB] [--execute=DIRECTORY [--jobs=N]] [--log]`.
+It holds everything in memory, evicts what was not used for longest once that is full, and has no
+authentication, so it listens on this machine alone unless told otherwise.
+
+With `--execute` it runs actions, too, at most `N` at once, in directories that it makes and removes
+below that one. Anyone who can connect can then run commands as the user that the server runs as, so it
+refuses to listen anywhere but on this machine. Every other user of the machine can still connect. -/
+
+def usage : String :=
+  "usage: server [--listen=ADDRESS:PORT] [--memory=GIB] [--execute=DIRECTORY [--jobs=N]] [--log]"
 
 /-- Has each call write a line to standard error once it is answered. -/
 def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
@@ -72,6 +79,8 @@ public def main (args : List String) : IO UInt32 := do
   let mut listen := "127.0.0.1:8980"
   let mut memory := 4
   let mut log := false
+  let mut execute := none
+  let mut jobs := 8
   for arg in args do
     if arg == "--log" then log := true
     else if arg.startsWith "--listen=" then listen := (arg.drop 9).toString
@@ -79,13 +88,26 @@ public def main (args : List String) : IO UInt32 := do
       let some gib := (arg.drop 9).toString.toNat?.filter (· ≥ minMemory)
         | IO.eprintln s!"--memory is in GiB, and at least {minMemory}"; return 2
       memory := gib
+    else if arg.startsWith "--execute=" then execute := some (arg.drop 10).toString
+    else if arg.startsWith "--jobs=" then
+      let some n := (arg.drop 7).toString.toNat?.filter (· > 0)
+        | IO.eprintln "--jobs is at least 1"; return 2
+      jobs := n
     else
-      IO.eprintln s!"unknown argument {arg}; usage: server [--listen=ADDRESS:PORT] [--memory=GIB] [--log]"
+      IO.eprintln s!"unknown argument {arg}; {usage}"
       return 2
   let some (address, port) := parseListen listen
     | IO.eprintln s!"not an IPv4 address and port: {listen}"; return 2
   let cache ← Cache.new (memory * 1073741824)
-  let service := if log then logged cache.service else cache.service
+  let service ← match execute with
+    | none => pure cache.service
+    | some directory => do
+      if address >>> 24 != 127 then
+        IO.eprintln "with --execute, --listen has to be an address of this machine alone, such as 127.0.0.1:8980"
+        return 2
+      if directory.isEmpty then IO.eprintln "--execute needs a directory"; return 2
+      pure (← Execution.Worker.new cache directory jobs).service
+  let service := if log then logged service else service
   let server ← Socket.listen address port
   -- With port 0, the system chose one.
   IO.println s!"listening on grpc://{(listen.splitOn ":").head!}:{← server.port}"

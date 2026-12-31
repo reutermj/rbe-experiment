@@ -15,21 +15,24 @@ theorem bazel_supported_iff (major : uint32_t) :
   simp [bazel_supported]
 
 /-- A property that holds for each version we support, and says nothing of others, holds. -/
-theorem for_bazel {p : uint32_t → Bool} (h : ∀ major, bazel_supported major = false → p major = true)
-    (h9 : p 9 = true) (h10 : p 10 = true) (major : uint32_t) : p major = true := by
+theorem for_bazel {p : uint32_t → Bool} (h : ∀ major, bazel_supported major = false → p major =
+true)     (h9 : p 9 = true) (h10 : p 10 = true) (major : uint32_t) : p major = true := by
   by_cases hs : bazel_supported major = true
   · rcases (bazel_supported_iff major).mp hs with rfl | rfl <;> assumption
   · exact h major (by simpa using hs)
 
 #property prop_bazel_shares_a_version by
-  exact for_bazel (fun m h => by simp [prop_bazel_shares_a_version, h]) (by decide) (by decide)
+  intro e
+  cases e <;> exact for_bazel (fun m h => by simp [prop_bazel_shares_a_version, h]) (by decide) (by decide)
 
 #property prop_bazel_uses_output_paths by
-  exact for_bazel (fun m h => by simp [prop_bazel_uses_output_paths, h]) (by decide) (by decide)
+  intro e
+  cases e <;> exact for_bazel (fun m h => by simp [prop_bazel_uses_output_paths, h]) (by decide) (by decide)
 
-#property prop_bazel_finds_its_digest_function by c_eval
-#property prop_bazel_may_upload_results by decide
-#property prop_bazel_may_upload_absolute_symlinks by decide
+#property prop_bazel_finds_its_digest_function by intro e; cases e <;> c_eval
+#property prop_bazel_may_upload_results by intro e; cases e <;> decide
+#property prop_bazel_may_execute by c_eval
+#property prop_bazel_may_upload_absolute_symlinks by intro e; cases e <;> decide
 
 /-- `semver_at_least`, in whole numbers. -/
 theorem semver_iff (a b : SemVer) : semver_at_least a b = true ↔

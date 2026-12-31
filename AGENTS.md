@@ -7,7 +7,8 @@ which are C ([cstyle-lean](https://github.com/reutermj/cstyle-lean)); Lean check
 
 Only the calls Bazel makes, the way it makes them; Bazel's source decides. Anything else answers
 `UNIMPLEMENTED`, or is not modelled. The first goal is a remote cache Bazel can use:
-`FindMissingBlobs`, `ByteStream`'s `Read` and `Write`, the action cache and `GetCapabilities`. Bazel
+`FindMissingBlobs`, `ByteStream`'s `Read` and `Write`, the action cache and `GetCapabilities`. The second
+is `Execute`, on one machine: see `server/Execution.lean`. Bazel
 never calls `BatchReadBlobs` or `BatchUpdateBlobs`.
 
 Calls, messages and fields have REAPI's names, and so do the properties about them.
@@ -53,6 +54,11 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     (`Messages.lean`, whose fast paths a test compares with its general decoder), and the action
     cache (`Cache.lean`). The model has the action cache, but the server is not yet proved
     to be it, and `tree_of` leaves open what a `Tree` refers to.
+  - Tested only, too: running actions (`Execution.lean`, `ExecutionMessages.lean`). `Worker.execute` takes
+    the steps of the model's `Execute` in the same order: change both together. It runs whatever it is
+    sent, without a sandbox, so `Main.lean` allows it on a loopback address alone. Keep that until there
+    is a sandbox and authentication.
+  - Trusted: `files.c`, which does what the comments in `Files.lean` say.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as
     `Storage.lean` says. Keep it to that. And what an entry takes besides its data (`overhead`), which

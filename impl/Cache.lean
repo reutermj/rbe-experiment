@@ -83,10 +83,10 @@ private def Locked.get? (s : @& Locked) (g : Group) (key : index_key) : IO (Opti
   return data
 
 /-- The blob for a digest, if it can be read. The empty one always can. -/
-private def Locked.blob? (s : @& Locked) (g : Group) (d : Digest) : IO (Option ByteArray) :=
+def Locked.blob? (s : @& Locked) (g : Group) (d : Digest) : IO (Option ByteArray) :=
   if d = Store.emptyDigest then return some .empty else s.get? g (blobKey d)
 
-private def Locked.has (s : @& Locked) (g : Group) (d : Digest) : IO Bool := return (← s.blob? g d).isSome
+def Locked.has (s : @& Locked) (g : Group) (d : Digest) : IO Bool := return (← s.blob? g d).isSome
 
 abbrev Cache := Locked
 
@@ -175,6 +175,12 @@ private def Cache.complete (c : Cache) (group : Group) (blobs trees : Array Dige
     if !(← files.allM (c.has group)) then return false
   return true
 
+/-- The result of an action, still encoded, if there is one and all that it refers to can be read. -/
+def Cache.result? (c : Cache) (group : Group) (action : Digest) : IO (Option ByteArray) := do
+  let some result ← c.get? group (resultKey action) | return none
+  let some (blobs, trees) := Messages.actionResultBlobs result | return none
+  return if ← c.complete group blobs trees then some result else none
+
 private def Cache.getActionResult (c : Cache) (data : ByteArray) : IO Answer := do
   let some digest := Messages.decodeGetActionResult data | return .now malformed
   let notFound : Reply := { status := { code := RPC_NOT_FOUND } }
@@ -190,9 +196,10 @@ private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer 
   if !(← c.put (resultKey digest) result) then return full
   return .one result
 
-def Cache.service (c : Cache) : Service
+/-- The calls of the cache. `execution` is whether there are more, for `GetCapabilities` to say. -/
+def Cache.service (c : Cache) (execution : Bool := false) : Service
   | "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities" =>
-    some (unary fun _ => return .now (.one (Messages.encodeCapabilities GetCapabilities)))
+    some (unary fun _ => return .now (.one (Messages.encodeCapabilities (GetCapabilities execution))))
   | "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs" =>
     some (unary c.findMissingBlobs)
   | "/build.bazel.remote.execution.v2.ActionCache/GetActionResult" => some (unary c.getActionResult)

@@ -1,5 +1,9 @@
 // TCP sockets for impl/Socket.lean, which says what each function does. Lean's own (Std.Async.TCP)
 // pass every byte through one thread for all connections. Nothing here is proved.
+//
+// Everything is opened with CLOEXEC: the commands of actions must not get hold of connections.
+
+#define _GNU_SOURCE
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -21,7 +25,7 @@ static lean_object *failed(void) { return lean_io_result_mk_error(lean_decode_io
 static lean_object *done(void) { return lean_io_result_mk_ok(lean_box(0)); }
 
 lean_object *rbe_socket_listen(uint32_t address, uint16_t port) {
-  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0) return failed();
   int on = 1;
   struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(address)};
@@ -43,7 +47,7 @@ lean_object *rbe_socket_port(uint32_t fd) {
 
 lean_object *rbe_socket_accept(uint32_t fd) {
   int client;
-  do client = accept((int)fd, NULL, NULL);
+  do client = accept4((int)fd, NULL, NULL, SOCK_CLOEXEC);
   while (client < 0 && (errno == EINTR || errno == ECONNABORTED));
   if (client < 0) return failed();
   int on = 1;
@@ -98,13 +102,7 @@ lean_object *rbe_socket_close(uint32_t fd) { return close((int)fd) < 0 ? failed(
 // The end to read from in the upper half, and the one to write to in the lower. Neither waits.
 lean_object *rbe_waker_new(void) {
   int fds[2];
-  if (pipe(fds) < 0) return failed();
-  if (fcntl(fds[0], F_SETFL, O_NONBLOCK) < 0 || fcntl(fds[1], F_SETFL, O_NONBLOCK) < 0) {
-    lean_object *error = failed();
-    close(fds[0]);
-    close(fds[1]);
-    return error;
-  }
+  if (pipe2(fds, O_CLOEXEC | O_NONBLOCK) < 0) return failed();
   return lean_io_result_mk_ok(lean_box_uint64((uint64_t)(uint32_t)fds[0] << 32 | (uint32_t)fds[1]));
 }
 

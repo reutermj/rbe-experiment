@@ -28,6 +28,16 @@ import all model.service.Capabilities
 import all model.service.ActionResult
 import all model.service.ActionCache
 import all model.service.ActionCache.Proofs
+import all model.service.Execution
+import all model.service.Execution.Proofs
+import all reapi.Execution
+import all reapi.Execution.Proofs
+import all reapi.Execution.Helpers
+import all reapi.Execution.Helpers.Proofs
+import all clients.bazel.Execution
+import all clients.bazel.Execution.Proofs
+import all server.Execution
+import all server.Execution.Proofs
 import all reapi.Capabilities
 import all reapi.Capabilities.Proofs
 import all reapi.Capabilities.Helpers
@@ -92,6 +102,9 @@ open CStyle.Ext.Api
   model.cluster.Cas.Proofs, model.cluster.Cas.Properties, reapi.Cas, reapi.Cas.Proofs,
   reapi.Cas.Helpers, reapi.Cas.Helpers.Proofs, model.service.Capabilities,
   model.service.ActionResult, model.service.ActionCache, model.service.ActionCache.Proofs,
+  model.service.Execution, model.service.Execution.Proofs, reapi.Execution, reapi.Execution.Proofs,
+  reapi.Execution.Helpers, reapi.Execution.Helpers.Proofs, server.Execution,
+  server.Execution.Proofs, clients.bazel.Execution, clients.bazel.Execution.Proofs,
   reapi.Capabilities, reapi.Capabilities.Proofs, reapi.Capabilities.Helpers,
   reapi.Capabilities.Helpers.Proofs, reapi.ActionCache, reapi.ActionCache.Proofs,
   clients.bazel.Capabilities, clients.bazel.Capabilities.Proofs, clients.bazel.ActionCache,
@@ -111,8 +124,8 @@ open CStyle.Ext.Api
 
 -- gRPC's numbers.
 #check_pins grpc.Status except
-  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED, RPC_OUT_OF_RANGE,
-  RPC_UNIMPLEMENTED
+  RPC_OK, RPC_INVALID_ARGUMENT, RPC_DEADLINE_EXCEEDED, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED,
+  RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED, RPC_INTERNAL
 
 -- The exceptions, in this order:
 -- - Constants, whose numbers `grpc.Status` and `reapi.Capabilities` say, or that are free, and the
@@ -120,20 +133,26 @@ open CStyle.Ext.Api
 -- - Helpers that only put a call or a value together, whose C has to be read.
 -- - The calls, whose answers REAPI leaves open in part, and what only histories show.
 -- - What is still to be pinned: a wrong one may satisfy every property.
--- Nothing at all is known of `tree_of`, an `opaque` that this does not list.
+-- `cas_has` is part of `Read`, so `prop_cas_has_says_if_it_can_be_read` cannot pin it.
+-- Nothing at all is known of `tree_of`, `action_of` and `directory_of`, which are `opaque`: this
+-- does not list them.
 #check_pins reapi.Cas, reapi.Cas.Helpers, model.cluster.Cas.Properties, reapi.Capabilities,
   reapi.ActionCache, clients.bazel.Capabilities, clients.bazel.ActionCache, server.Cas,
   reapi.Capabilities.Helpers, server.Capabilities, server.ActionCache,
-  server.ActionCache.Helpers except
-  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED,
-  DIGEST_FUNCTION_SHA256, SYMLINK_ABSOLUTE_PATH_DISALLOWED, SYMLINK_ABSOLUTE_PATH_ALLOWED,
-  CAS_WRITE, CAS_EVICT, NUM_SHARDS, sha256,
+  server.ActionCache.Helpers, reapi.Execution, reapi.Execution.Helpers, server.Execution,
+  clients.bazel.Execution except
+  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE,
+  RPC_UNIMPLEMENTED, DIGEST_FUNCTION_UNKNOWN, DIGEST_FUNCTION_SHA256,
+  SYMLINK_ABSOLUTE_PATH_DISALLOWED, SYMLINK_ABSOLUTE_PATH_ALLOWED,
+  CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, MAX_INPUT_DIRECTORIES,
+  MAX_TIMEOUT_SECONDS, sha256,
   digest_of, empty_blob, read_whole, write_names_blob, bazel_supported,
-  bazel_client_of,
+  bazel_client_of, cas_has,
   FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
   GetActionResult, UpdateActionResult, ac_new, ac_evict, GetCapabilities,
+  Execute, WaitExecution,
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
-  bazel_common_version
+  bazel_common_version, inputs_check
 
 -- Constants; then what is only pinned as far as one can see it in an index (`index_has`,
 -- `index_size` and `index_bytes`), and what the properties about eviction leave open: which of the

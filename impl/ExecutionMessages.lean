@@ -1,0 +1,189 @@
+module
+
+public import impl.Messages
+public import model.service.Execution
+
+/-! Decoding and encoding the messages of `Execute`. Tested, not proved. -/
+
+public section
+
+namespace Messages
+
+/-- An `ExecuteRequest`: the action's digest, and whether not to look for a cached result. -/
+def decodeExecute (data : ByteArray) : Option ExecuteRequest := do
+  let fs ← fields data
+  if !servedHere fs 9 then none
+  return { action_digest := ← decodeDigest (← submessage fs 6), skip_cache_lookup := lastVarint fs 3 != 0 }
+
+/-- An `Action`, as far as we need it. -/
+structure Action where
+  command : Digest
+  inputRoot : Digest
+  /-- In milliseconds, and `none` if there is none. -/
+  timeout : Option Int
+  doNotCache : Bool
+  /-- Whether it asks for anything of the machine it runs on. -/
+  hasPlatform : Bool
+
+/-- A field of several strings. `none` if one is not UTF-8. -/
+def strings (fs : Fields) (number : UInt64) : Option (Array String) :=
+  (repeated fs number).mapM (String.fromUTF8? ·)
+
+/-- Whether a `Platform` is there, and has a property. -/
+private def hasProperties (fs : Fields) (number : UInt64) : Option Bool :=
+  match submessage fs number with
+  | none => some false
+  | some platform => do some !(repeated (← fields platform) 1).isEmpty
+
+def decodeAction (data : ByteArray) : Option Action := do
+  let fs ← fields data
+  let timeout ← match submessage fs 6 with
+    | none => some none
+    | some t => do
+      let t ← fields t
+      some <| some <| (lastVarint t 1).toInt64.toInt * 1000 - -(lastVarint t 2).toUInt32.toInt32.toInt / 1000000
+  return {
+    command := ← decodeDigest (← submessage fs 1)
+    inputRoot := ← decodeDigest (← submessage fs 2)
+    timeout
+    doNotCache := lastVarint fs 7 != 0
+    hasPlatform := ← hasProperties fs 10 }
+
+/-- A `Command`, as far as we need it. -/
+structure Command where
+  arguments : Array String
+  environment : Array (String × String)
+  outputPaths : Array String
+  workingDirectory : String
+  /-- As in the action: clients send it in both. -/
+  hasPlatform : Bool
+
+def decodeCommand (data : ByteArray) : Option Command := do
+  let fs ← fields data
+  let environment ← (repeated fs 2).mapM fun v => do
+    let v ← fields v
+    return (← String.fromUTF8? (lastBytes v 1), ← String.fromUTF8? (lastBytes v 2))
+  return {
+    arguments := ← strings fs 1
+    environment
+    outputPaths := ← strings fs 7
+    workingDirectory := ← String.fromUTF8? (lastBytes fs 6)
+    hasPlatform := ← hasProperties fs 5 }
+
+/-- A `Directory`: what is in it, by name. -/
+structure Directory where
+  /-- With whether each can be executed. -/
+  files : Array (String × Digest × Bool)
+  directories : Array (String × Digest)
+  /-- With what each link holds. -/
+  symlinks : Array (String × String)
+
+/-- Whether this can name something in a directory, and nothing outside of it. -/
+def isName (s : String) : Bool :=
+  !s.isEmpty && s != "." && s != ".." && !s.contains '/' && !s.contains '\x00'
+
+private def nameOf (fs : Fields) : Option String := do
+  let name ← String.fromUTF8? (lastBytes fs 1)
+  if isName name then some name else none
+
+def decodeDirectory (data : ByteArray) : Option Directory := do
+  let fs ← fields data
+  return {
+    files := ← (repeated fs 1).mapM fun f => do
+      let f ← fields f
+      return (← nameOf f, ← decodeDigest (← submessage f 2), lastVarint f 4 != 0)
+    directories := ← (repeated fs 2).mapM fun d => do
+      let d ← fields d
+      return (← nameOf d, ← decodeDigest (← submessage d 2))
+    symlinks := ← (repeated fs 3).mapM fun s => do
+      let s ← fields s
+      return (← nameOf s, ← String.fromUTF8? (lastBytes s 2)) }
+
+/-- A string or bytes field, which proto3 leaves out when it is empty. -/
+private def putNonempty (out : ByteArray) (number : UInt64) (bytes : ByteArray) : ByteArray :=
+  if bytes.isEmpty then out else putBytes out number bytes
+
+private def putString (out : ByteArray) (number : UInt64) (s : String) : ByteArray :=
+  putNonempty out number s.toUTF8
+
+private def putFlag (out : ByteArray) (number : UInt64) (b : Bool) : ByteArray :=
+  putNumber out number (if b then 1 else 0)
+
+/-- A `Directory`, each part already sorted by name. -/
+def encodeDirectory (d : Directory) : ByteArray :=
+  let out := d.files.foldl (init := .empty) fun out (name, digest, executable) =>
+    putBytes out 1 (putFlag (putBytes (putString .empty 1 name) 2 (putDigest .empty digest)) 4 executable)
+  let out := d.directories.foldl (init := out) fun out (name, digest) =>
+    putBytes out 2 (putBytes (putString .empty 1 name) 2 (putDigest .empty digest))
+  d.symlinks.foldl (init := out) fun out (name, target) =>
+    putBytes out 3 (putString (putString .empty 1 name) 2 target)
+
+/-- A `Tree` of encoded directories, the root first and each before those in it. -/
+def encodeTree (root : ByteArray) (children : Array ByteArray) : ByteArray :=
+  children.foldl (init := putBytes .empty 1 root) (putBytes · 2 ·)
+
+/-- What an action left. -/
+structure Outputs where
+  files : Array (String × Digest × Bool) := #[]
+  /-- With the digest of each one's `Tree`. -/
+  directories : Array (String × Digest) := #[]
+  symlinks : Array (String × String) := #[]
+  exitCode : UInt32 := 0
+  /-- `none` if nothing was written there. -/
+  stdout : Option Digest := none
+  stderr : Option Digest := none
+
+/-- An `ActionResult`. -/
+def encodeActionResult (o : Outputs) : ByteArray := Id.run do
+  let mut out := ByteArray.empty
+  for (path, digest, executable) in o.files do
+    out := putBytes out 2 (putFlag (putBytes (putString .empty 1 path) 2 (putDigest .empty digest)) 4 executable)
+  for (path, tree) in o.directories do
+    out := putBytes out 3 (putFlag (putBytes (putString .empty 1 path) 3 (putDigest .empty tree)) 4 true)
+  for (path, target) in o.symlinks do
+    out := putBytes out 12 (putString (putString .empty 1 path) 2 target)
+  -- An `int32` that is negative is sent as 64 bits.
+  out := putNumber out 4 o.exitCode.toInt32.toInt64.toUInt64
+  if let some digest := o.stdout then out := putBytes out 6 (putDigest .empty digest)
+  if let some digest := o.stderr then out := putBytes out 8 (putDigest .empty digest)
+  return out
+
+private def putAny (out : ByteArray) (number : UInt64) (type : String) (message : ByteArray) : ByteArray :=
+  putBytes out number (putNonempty (putString .empty 1 s!"type.googleapis.com/{type}") 2 message)
+
+/-- `blobs/{hash}/{size}`. -/
+def blobName (d : Digest) : String :=
+  s!"blobs/{(String.fromUTF8? (pushHash .empty d.hash)).getD ""}/{d.size_bytes.toUInt64}"
+
+/-- What an action is answered with. -/
+structure Executed where
+  /-- An `ActionResult`, or empty. -/
+  result : ByteArray := .empty
+  cached : Bool := false
+  status : rpc_code := RPC_OK
+  /-- Why it is not `RPC_OK`. -/
+  message : String := ""
+  /-- Blobs without which it cannot run. -/
+  missing : Array Digest := #[]
+
+/-- An `ExecuteResponse`. Its `status` names each missing blob as REAPI asks: a `PreconditionFailure`
+with a `Violation` for it, whose `type` is `MISSING`. -/
+def encodeExecuteResponse (e : Executed) : ByteArray :=
+  -- Bazel takes one without a result for a server gone wrong if the status is `OK`.
+  let out := if e.status == RPC_OK then putBytes .empty 1 e.result else putNonempty .empty 1 e.result
+  let out := putFlag out 2 e.cached
+  if e.status == RPC_OK then out else
+    let status := putString (putNumber .empty 1 e.status.toInt64.toUInt64) 2 e.message
+    let status := if e.missing.isEmpty then status else
+      putAny status 3 "google.rpc.PreconditionFailure" <| e.missing.foldl (init := .empty) fun out d =>
+        putBytes out 1 (putString (putString .empty 1 "MISSING") 2 (blobName d))
+    putBytes out 3 status
+
+/-- The `Operation` that an action is answered with, once it is done. -/
+def encodeOperation (name : String) (action : Digest) (e : Executed) : ByteArray :=
+  let metadata := putBytes (putNumber .empty 1 4) 2 (putDigest .empty action) -- the stage `COMPLETED`
+  let out := putString .empty 1 name
+  let out := putAny out 2 "build.bazel.remote.execution.v2.ExecuteOperationMetadata" metadata
+  putAny (putFlag out 3 true) 5 "build.bazel.remote.execution.v2.ExecuteResponse" (encodeExecuteResponse e)
+
+end Messages

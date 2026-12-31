@@ -11,13 +11,14 @@ open CStyle.Ext.Api
 public section
 
 /-- The limit that `GetCapabilities` gives. -/
-theorem limit_eq :
-    GetCapabilities.cache_capabilities.max_cas_blob_size_bytes = MAX_CAS_BLOB_SIZE_BYTES := rfl
+theorem limit_eq (e : Bool) :
+    (GetCapabilities e).cache_capabilities.max_cas_blob_size_bytes = MAX_CAS_BLOB_SIZE_BYTES := by
+  cases e <;> rfl
 
 theorem limit_ne : ¬ MAX_CAS_BLOB_SIZE_BYTES = ⟨0⟩ := by decide
 
 #property prop_Write_succeeds by
-  intro cas S _ requests n
+  intro e cas S _ requests n
   by_cases hw : write_is_whole requests n = true
   · have hn := (write_is_whole_ok requests n hw).1
     cases hs : stored cas (CArray.get requests 0).resource <;>
@@ -30,7 +31,7 @@ theorem limit_ne : ¬ MAX_CAS_BLOB_SIZE_BYTES = ⟨0⟩ := by decide
   · simp [prop_Write_succeeds, hw]
 
 #property prop_Write_rejects_blobs_over_the_limit by
-  intro cas S _ requests n
+  intro e cas S _ requests n
   cases hs : stored cas (CArray.get requests 0).resource <;>
     by_cases hn : write_names_blob requests n = true <;>
     by_cases hz : (CArray.get requests 0).resource.size_bytes ≤ MAX_CAS_BLOB_SIZE_BYTES <;>
