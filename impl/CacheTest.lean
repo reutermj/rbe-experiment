@@ -21,7 +21,7 @@ def headers (id : Nat) (path : String) : ByteArray := frame 1 0x4 id <| encode
 def message (id : Nat) (last : Bool) (m : ByteArray) : ByteArray :=
   frame 0 (if last then 1 else 0) id (messageHeader m.size ++ m)
 
-def uploadSize : Nat := 16000000
+def uploadSize : Nat := 64000000
 def pieceSize : Nat := 16000
 
 /-- How many ms an upload takes on a connection where a large `FindMissingBlobs` came first, or not. -/
@@ -72,8 +72,8 @@ public def main : IO UInt32 := do
     return 1
   let beside ← upload (← Cache.new) true name
   IO.println s!"{alone} ms alone, {beside} ms beside a large call"
-  -- Copying the blob with each message takes over a second.
-  if beside > 10 * alone + 200 then
+  -- Copying the blob with each message takes about ten times as long at this size.
+  if beside > 3 * alone + 200 then
     IO.eprintln "an upload beside a large call is far slower"
     return 1
   return 0
