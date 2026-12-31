@@ -12,6 +12,8 @@ namespace Files
 @[extern "rbe_files_symlink"] private opaque symlinkRaw (target path : @& String) : IO Unit
 @[extern "rbe_files_read_link"] private opaque readLinkRaw (path : @& String) : IO ByteArray
 @[extern "rbe_files_is_executable"] private opaque isExecutableRaw (path : @& String) : IO Bool
+@[extern "rbe_files_mode"] private opaque modeRaw (path : @& String) : IO UInt32
+@[extern "rbe_files_free"] private opaque freeRaw (path : @& String) : IO UInt64
 @[extern "rbe_files_read_some"] private opaque readSomeRaw (file : @& IO.FS.Handle) (max : UInt32) : IO ByteArray
 
 /-- What there is to read, up to `max` bytes, as soon as there is any: `IO.FS.Handle.read` waits for all of them. Empty
@@ -29,6 +31,12 @@ def readLink (path : System.FilePath) : IO String := do
 
 /-- Whether its owner may execute the file at `path`, which is not followed if it is a link. -/
 def isExecutable (path : System.FilePath) : IO Bool := isExecutableRaw path.toString
+
+/-- The permissions of the file at `path`, as numbers of `chmod`. A link is not followed. -/
+def mode (path : System.FilePath) : IO UInt32 := modeRaw path.toString
+
+/-- How many bytes may still be written where `path` is. -/
+def free (path : System.FilePath) : IO UInt64 := freeRaw path.toString
 
 /-- Removes a directory and all below it, also where its owner took away the right to. Links are not
 followed. -/

@@ -172,3 +172,54 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
 )
+
+lean_test(
+    name = "bazel_9_shards_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_9_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_9_linux_x86_64//file",
+    ],
+    main = ":ShardsTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
+    name = "bazel_10_shards_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_10_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_10_linux_x86_64//file",
+    ],
+    main = ":ShardsTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_module(
+    name = "ShardsTest",
+    src = "ShardsTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "e2e.ShardsTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Bazel",
+        ":Workspace",
+    ],
+)

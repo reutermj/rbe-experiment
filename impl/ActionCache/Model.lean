@@ -42,6 +42,20 @@ def recorded (blob? : Digest → Option ByteArray) (d : Digest) :
     StateM (List Digest) (Option ByteArray) :=
   modifyGet fun log => (blob? d, d :: log)
 
+/-- Whether all of some blobs are there, looked up one by one: `Locked.has`, in the server. -/
+def oneByOne (blob? : Digest → Option ByteArray) (digests : Array Digest) :
+    StateM (List Digest) Bool :=
+  digests.allM fun d => return (← recorded blob? d).isSome
+
+/-- `x` gives `b`, and looks up at least `all` if that is true. -/
+def Looks (x : StateM (List Digest) Bool) (b : Bool) (all : Digest → Prop) : Prop :=
+  ∀ log, ∃ log', x.run log = (b, log') ∧ (∀ d ∈ log, d ∈ log') ∧ (b = true → ∀ d, all d → d ∈ log')
+
+/-- `hasAll` says whether all of some blobs are there, and has looked all of them up if so. -/
+def AsksAll (blob? : Digest → Option ByteArray)
+    (hasAll : Array Digest → StateM (List Digest) Bool) : Prop :=
+  ∀ digests, Looks (hasAll digests) (digests.all fun d => (blob? d).isSome) (· ∈ digests)
+
 /-- Stores with `put`, and writes down what it was given, in order. -/
 def recordedPut (put : ByteArray → Bool) (result : ByteArray) : StateM (List ByteArray) Bool :=
   modifyGet fun log => (put result, log ++ [result])

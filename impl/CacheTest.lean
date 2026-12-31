@@ -179,7 +179,7 @@ public def main : IO UInt32 := do
   let name := s!"uploads/x/blobs/{hex}/{uploadSize}".toUTF8
   let cache ← Cache.new 4000000000
   let alone ← upload cache false name
-  if (← cache.use 0 (blobKey d)).1.isNone then
+  if !(← cache.has (← cache.group) d) then
     IO.eprintln "the upload was not stored"
     return 1
   let beside ← upload (← Cache.new 4000000000) true name

@@ -4,6 +4,7 @@ public import asm.Sha256.Proofs
 public import impl.ActionCache.Proofs
 public import impl.Placement.Model.Proofs
 public import impl.Schedule.Proofs
+public import impl.Shards.Proofs
 public import impl.Shared.Proofs
 public import impl.Storage.Groups.Proofs
 public import impl.Store.Proofs
@@ -146,21 +147,29 @@ far as the server decodes it. -/
 /-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs
 that it refers to were looked up, which uses them. `found` is what the server has for the action,
 encoded, and `r.2` what it looked up. `blob?` is what the storage has, which does not change
-meanwhile here: in the server, a blob can go after it was looked up. `hcas` also assumes that a tree
-refers to what we decode, as `tree_of` leaves that open. -/
+meanwhile here: in the server, a blob can go after it was looked up. `hcas` also assumes that a
+tree refers to what we decode, as `tree_of` leaves that open. `hasAll` is any way to look up
+several blobs: the next theorem is about the server's own storage, and
+`asking_shards_is_asking_one` about shards. -/
 theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
     (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)
+    (hasAll : Array Digest → StateM (List Digest) Bool) (hall : ActionCache.AsksAll blob? hasAll)
     (hac : ac.find q.action_digest = found.bind ActionCache.toModel)
     (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
       r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
-    let r := (ActionCache.get (ActionCache.recorded blob?) (ActionCache.find found)).run []
+    let r := (ActionCache.get (ActionCache.recorded blob?) hasAll (ActionCache.find found)).run []
     ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
       if r.1.1 = RPC_OK then
         ActionCache.toModel r.1.2 = some result ∧
           ∀ d, result_refers_to cas result d = true → d ∈ r.2
       else result = out :=
-  ActionCache.get_is_the_models hcas ac q out found hac hn
+  ActionCache.get_is_the_models hcas hall ac q out found hac hn
+
+/-- Looking them up one by one is such a way. -/
+theorem one_by_one_asks_all (blob? : Digest → Option ByteArray) :
+    ActionCache.AsksAll blob? (ActionCache.oneByOne blob?) :=
+  ActionCache.oneByOne_asks
 
 /-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and
 stores nothing then. Else it stores what it was sent, once and as it is, and answers as the model
@@ -186,6 +195,27 @@ theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : 
     cases ActionCache.toModel data <;> cases put data <;> simp [UpdateActionResult_eq]
   · intro result h
     simp +contextual [UpdateActionResult_eq, action_map_put, h]
+
+/-! ## Shards
+
+With `--shards`, the storage is spread over several hosts, each with a storage as below. Not proved:
+the messages between them (`impl.Frames`, `impl.Shards.find` and `impl.ShardServer`), and what
+clients see while a shard cannot be reached, which is `UNAVAILABLE`. -/
+
+/-- Asking each of `n` shards for the blobs that are in it, and putting together what they answer,
+gives for each digest what `has` says, in order. `has` is whether a digest's own shard has it, and
+so the answer is that of one store with all that the shards have. -/
+theorem asking_shards_is_asking_one (n : Nat) (hn : 0 < n) (digests : List Digest)
+    (has : Digest → Bool) :
+    Shards.merge n digests
+        ((Array.range n).map fun shard => (Shards.split n digests shard).map has) =
+      digests.map has :=
+  Shards.merge_split n hn digests has
+
+/-- For as many shards as `model.cluster.Cas` has, a digest is in the same one. -/
+theorem shards_are_the_models (d : Digest) :
+    Shards.shardOf NUM_SHARDS.toNat d = (shard_of d).toNat :=
+  Shards.shardOf_eq d
 
 /-! ## Memory and eviction
 
@@ -261,15 +291,35 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
   exact ⟨(Storage.put_run _ key data hfit _ h.home h.ledger h.within).ok,
     Storage.put_data _ key other data hfit _ h.home h.ledger h.within⟩
 
-/-- Input files that are kept for the next actions never take more than `maxBytes`, nor are there more
-than `maxFiles`, whatever was added, used and forgotten. Not proved: that `impl.Shared` removes the
-files that `State` no longer has. One that an action still has a link to takes its space until that
-action is done. -/
+/-! ## Input files that are kept
+
+`impl.Shared` keeps input files for the next actions. `after ops` is what it knows after any
+changes, each made under a lock. Not proved: that the files are as it knows them, for which it looks at their
+size, time and permissions, and that it removes those that it is told to. -/
+
+/-- All sizes together are never above `maxBytes`, nor are there more files than `maxFiles`. Files
+that have to be removed take their space until they are, and those that an action has a link to
+until that is done. -/
 theorem kept_inputs_stay_within_the_limits (ops : List Shared.Op) :
-    let s := ops.foldl Shared.Op.run {}
+    let s := Shared.after ops
     s.young.total + s.old.total ≤ Shared.maxBytes ∧
       s.young.files.size + s.old.files.size ≤ Shared.maxFiles :=
   Shared.within_the_limits ops
+
+/-- No file is left behind: what was kept or is to be added is kept after a change, or among those
+to be removed, which `run` gives. -/
+theorem kept_inputs_are_not_lost (ops : List Shared.Op) (op : Shared.Op) (k : Shared.Kept)
+    (h : op = .add k ∨ (Shared.after ops).Keeps k) :
+    (op.run (Shared.after ops)).2.Keeps k ∨ k ∈ (op.run (Shared.after ops)).1 :=
+  Shared.loses_none _ op k h
+
+/-- A file that is given out is one that was kept for this digest, and may be executed if asked
+for. -/
+theorem kept_inputs_are_what_was_asked_for (ops : List Shared.Op) (digest : Digest)
+    (executable : Bool) (k : Shared.Kept)
+    (h : ((Shared.after ops).use digest executable).1.1 = some k) :
+    k.digest = digest ∧ k.executable = executable :=
+  Shared.use_gives h
 
 /-! ## Devices for an action
 
@@ -326,9 +376,9 @@ theorem examples_of_devices :
     ok all pair #[1, 1, 1, 0] = false := by
   c_eval
 
-/-- Two cores, of kind 3, and two GPUs, of kind 7. A core and a GPU are not two cores, and not a core
-alone. What a part asks for of one kind adds up: 1 and 1 are 2. It may ask for 0 of a kind, but not
-for nothing. -/
+/-- Two cores, of kind 3, and two GPUs, of kind 7. A core and a GPU are not two cores, and not a
+core alone. What a part asks for of one kind adds up: 1 and 1 are 2. It may ask for 0 of a kind,
+but not for nothing. -/
 theorem examples_of_kinds :
     let demand (kind count : UInt32) :=
       ((default : device_demand).modify_kind fun _ => kind).modify_count fun _ => count
@@ -423,8 +473,8 @@ theorem nothing_waits_without_a_reason (events : List Event) (action : Nat) (req
   obtain ⟨_, hp⟩ := Option.isSome_iff_exists.mp ((Placement.place_spec hs hr).2 ⟨gets, ok⟩)
   exact waits_for_a_reason events h hw hp
 
-/-- What a start says of its worker is so: a device was free then if nothing had it that ran already, or
-started earlier in the same round. What started last is first in the list. -/
+/-- What a start says of its worker is so: a device was free then if nothing had it that ran
+already, or started earlier in the same round. What started last is first in the list. -/
 theorem starts_say_what_was_free (events : List Event) (s : Start) (later earlier : List Start)
     (hs : (after events).queue.start.2 = later ++ s :: earlier)
     (d : Nat) (hd : d < s.worker.shape.n_devices.toNat) :

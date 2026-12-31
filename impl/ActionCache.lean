@@ -22,33 +22,25 @@ def find (result : Option ByteArray) : Option (ByteArray × Messages.ResultBlobs
   let result ← result
   return (result, ← Messages.actionResultBlobs result)
 
-variable {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray))
-
-/-- Whether the blob can be read. `blob?` looks it up, which uses it. -/
-@[inline] def has (d : Digest) : m Bool := return (← blob? d).isSome
-
-@[inline] def hasIfSet : Option Digest → m Bool
-  | none => return true
-  | some d => has blob? d
+variable {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (hasAll : Array Digest → m Bool)
 
 /-- Whether the tree can be read, with every file in it. -/
 @[inline] def hasTree (d : Digest) : m Bool := do
   let some tree ← blob? d | return false
   let some files := Messages.treeFiles tree | return false
-  files.allM (has blob?)
+  hasAll files
 
-/-- Whether every blob that a result refers to can be read. REAPI has a server check that when it
+/-- Whether every blob that a result refers to can be read, all but those in trees at once: `blob?` and `hasAll` look
+blobs up, which uses them. REAPI has a server check that when it
 returns a result, as Bazel does not. -/
 @[specialize] def complete (blobs : Messages.ResultBlobs) : m Bool := do
-  if !(← blobs.files.allM (has blob?)) then return false
-  if !(← hasIfSet blob? blobs.stdout) then return false
-  if !(← hasIfSet blob? blobs.stderr) then return false
-  blobs.trees.allM (hasTree blob?)
+  if !(← hasAll (blobs.files ++ blobs.stdout.toArray ++ blobs.stderr.toArray)) then return false
+  blobs.trees.allM (hasTree blob? hasAll)
 
 /-- What `GetActionResult` answers with what was found: the result, on `RPC_OK`. -/
 @[specialize] def get (found : Option (ByteArray × Messages.ResultBlobs)) :
     m (rpc_code × ByteArray) := do
   let some (result, blobs) := found | return (RPC_NOT_FOUND, .empty)
-  if ← complete blob? blobs then return (RPC_OK, result) else return (RPC_NOT_FOUND, .empty)
+  if ← complete blob? hasAll blobs then return (RPC_OK, result) else return (RPC_NOT_FOUND, .empty)
 
 end ActionCache

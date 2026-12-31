@@ -3,7 +3,7 @@ module
 public import impl.Shared
 public import Std.Data.TreeMap.Lemmas
 
-/-! What `impl.Shared` keeps stays within its limits. -/
+/-! What `impl.Shared` keeps stays within its limits, and what it does not keep any more it says to remove. -/
 
 @[expose] public section
 
@@ -14,11 +14,20 @@ inductive Op where
   | add (k : Kept)
   | use (digest : Digest) (executable : Bool)
   | forget (k : Kept)
+  | shrink
 
-def Op.run (s : State) : Op → State
-  | add k => (s.add k).2
-  | use digest executable => (s.use digest executable).2
+/-- Gives the files to remove, too. -/
+def Op.run (s : State) : Op → List Kept × State
+  | add k => s.add k
+  | use digest executable => let ((_, gone), s) := s.use digest executable; (gone, s)
   | forget k => s.forget k
+  | shrink => s.shrink
+
+/-- What came of some of them, one after the other. -/
+def after (ops : List Op) : State := ops.foldl (fun s op => (op.run s).2) {}
+
+/-- Whether a file is kept. -/
+def State.Keeps (s : State) (k : Kept) : Prop := k ∈ s.young.all ∨ k ∈ s.old.all
 
 def sizes (l : List (UInt64 × Kept)) : Nat := (l.map (·.2.size)).sum
 
@@ -97,7 +106,15 @@ theorem State.Good.insert {s : State} (h : s.Good) {key : UInt64} (k : Kept) (hk
     · rename_i hr; exact ⟨good_empty.insert (by simp) hr, h.1⟩
     · exact h
 
-theorem good_run {s : State} (h : s.Good) (op : Op) : (op.run s).Good := by
+theorem Generation.Good.without {g : Generation} (h : g.Good) (k : Kept) : (g.without k).2.Good := by
+  simp only [Generation.without]
+  split
+  · exact h
+  · split
+    · exact h.erase _
+    · exact h
+
+theorem good_run {s : State} (h : s.Good) (op : Op) : (op.run s).2.Good := by
   cases op with
   | add k =>
     simp only [Op.run, State.add]
@@ -115,25 +132,129 @@ theorem good_run {s : State} (h : s.Good) (op : Op) : (op.run s).Good := by
       split
       · exact h
       · exact State.Good.insert (s := { s with old := s.old.erase _ }) ⟨h.1, h.2.erase _⟩ _ hy
-  | forget k =>
-    simp only [Op.run, State.forget]
-    constructor
-    · simp only; split
-      · exact h.1.erase _
-      · exact h.1
-    · simp only; split
-      · exact h.2.erase _
-      · exact h.2
+  | forget k => exact ⟨h.1.without k, h.2.without k⟩
+  | shrink => exact ⟨good_empty, h.1⟩
 
-theorem within_the_limits (ops : List Op) : let s := ops.foldl Op.run {}
-    s.young.total + s.old.total ≤ maxBytes ∧ s.young.files.size + s.old.files.size ≤ maxFiles := by
-  have : ∀ (ops : List Op) (s : State), s.Good → (ops.foldl Op.run s).Good := by
+theorem good_after (ops : List Op) : (after ops).Good := by
+  have : ∀ (ops : List Op) (s : State), s.Good → (ops.foldl (fun s op => (op.run s).2) s).Good := by
     intro ops
     induction ops with
     | nil => exact fun _ h => h
     | cons op ops ih => exact fun s h => ih _ (good_run h op)
-  obtain ⟨⟨h1, h2, h3⟩, h4, h5, h6⟩ := this ops {} ⟨good_empty, good_empty⟩
+  exact this ops {} ⟨good_empty, good_empty⟩
+
+theorem within_the_limits (ops : List Op) :
+    (after ops).young.total + (after ops).old.total ≤ maxBytes ∧
+      (after ops).young.files.size + (after ops).old.files.size ≤ maxFiles := by
+  obtain ⟨⟨h1, h2, h3⟩, h4, h5, h6⟩ := good_after ops
   simp only [maxBytes, maxFiles] at *
   omega
+
+/-! ## No file is left behind -/
+
+theorem mem_all {g : Generation} {k : Kept} : k ∈ g.all ↔ ∃ key : UInt64, g.files[key]? = some k := by
+  rw [Generation.all, List.mem_map]
+  constructor
+  · rintro ⟨⟨a, b⟩, h, rfl⟩; exact ⟨a, Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp h⟩
+  · rintro ⟨a, h⟩; exact ⟨(a, k), Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr h, rfl⟩
+
+theorem mem_insert {g : Generation} {key : UInt64} (new : Kept) (h : g.files[key]? = none) {k : Kept} :
+    k ∈ (g.insert key new).all ↔ k = new ∨ k ∈ g.all := by
+  simp only [mem_all, Generation.insert, Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq]
+  constructor
+  · rintro ⟨a, ha⟩
+    split at ha
+    · exact .inl (Option.some.inj ha).symm
+    · exact .inr ⟨a, ha⟩
+  · rintro (rfl | ⟨a, ha⟩)
+    · exact ⟨key, by simp⟩
+    · refine ⟨a, ?_⟩
+      rw [ite_eq_right (by rintro rfl; simp [h] at ha)]; exact ha
+
+theorem mem_erase {g : Generation} {key : UInt64} {there k : Kept} (h : g.files[key]? = some there)
+    (hk : k ∈ g.all) : k = there ∨ k ∈ (g.erase key).all := by
+  simp only [mem_all, Generation.erase, h, Std.TreeMap.getElem?_erase, Std.LawfulEqCmp.compare_eq_iff_eq] at hk ⊢
+  obtain ⟨a, ha⟩ := hk
+  by_cases he : key = a
+  · subst he; exact .inl (Option.some.inj (ha.symm.trans h))
+  · exact .inr ⟨a, by simp [he, ha]⟩
+
+theorem insert_loses_none {s : State} {key : UInt64} (new : Kept) (h : s.young.files[key]? = none) {k : Kept}
+    (hk : k = new ∨ s.Keeps k) : (s.insert key new).2.Keeps k ∨ k ∈ (s.insert key new).1 := by
+  unfold State.insert
+  split
+  · simp only [State.Keeps, mem_insert new h, List.not_mem_nil, or_false] at hk ⊢
+    rcases hk with hk | hk | hk
+    · exact .inl (.inl hk)
+    · exact .inl (.inr hk)
+    · exact .inr hk
+  · split
+    · simp only [State.Keeps, mem_insert (g := {}) (key := key) new (by simp)] at hk ⊢
+      rcases hk with hk | hk | hk
+      · exact .inl (.inl (.inl hk))
+      · exact .inl (.inr hk)
+      · exact .inr hk
+    · simp only [List.mem_singleton]
+      exact hk.symm
+
+theorem without_loses_none {g : Generation} (x : Kept) {k : Kept} (hk : k ∈ g.all) :
+    k ∈ (g.without x).2.all ∨ k ∈ (g.without x).1 := by
+  simp only [Generation.without]
+  split
+  · exact .inl hk
+  · rename_i there h
+    split
+    · rcases mem_erase h hk with rfl | hk
+      · exact .inr (by simp)
+      · exact .inl hk
+    · exact .inl hk
+
+theorem loses_none (s : State) (op : Op) (k : Kept) (hk : op = .add k ∨ s.Keeps k) :
+    (op.run s).2.Keeps k ∨ k ∈ (op.run s).1 := by
+  cases op with
+  | add new =>
+    have hk : k = new ∨ s.Keeps k := hk.imp_left fun h => by cases h; rfl
+    simp only [Op.run, State.add]
+    split
+    · simpa using hk.symm
+    · rename_i hc
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Std.TreeMap.contains_eq_isSome_getElem?,
+        Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at hc
+      exact insert_loses_none new hc.1 hk
+  | use d e =>
+    have hk : s.Keeps k := hk.resolve_left (by simp)
+    simp only [Op.run, State.use]
+    split
+    · exact .inl hk
+    · rename_i hy
+      split
+      · exact .inl hk
+      · rename_i there ho
+        refine insert_loses_none (s := { s with old := s.old.erase _ }) there hy ?_
+        rcases hk with hk | hk
+        · exact .inr (.inl hk)
+        · exact (mem_erase ho hk).imp_right .inr
+  | forget x =>
+    have hk : s.Keeps k := hk.resolve_left (by simp)
+    simp only [Op.run, State.forget, State.Keeps, List.mem_append]
+    rcases hk with hk | hk
+    · rcases without_loses_none x hk with h | h <;> simp [h]
+    · rcases without_loses_none x hk with h | h <;> simp [h]
+  | shrink =>
+    have hk : s.Keeps k := hk.resolve_left (by simp)
+    exact hk.symm.symm.imp .inr id
+
+theorem use_gives {s : State} {digest : Digest} {executable : Bool} {k : Kept}
+    (h : (s.use digest executable).1.1 = some k) : k.digest = digest ∧ k.executable = executable := by
+  simp only [State.use] at h
+  split at h
+  · split at h
+    · rename_i hs; cases h; simpa using hs
+    · cases h
+  · split at h
+    · cases h
+    · split at h
+      · rename_i hs; cases h; simpa using hs
+      · cases h
 
 end Shared

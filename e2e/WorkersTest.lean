@@ -17,7 +17,7 @@ partial def waitFor (what : String) (done : IO Bool) (tries : Nat := 6000) : IO 
   waitFor what done (tries - 1)
 
 public def main (args : List String) : IO UInt32 :=
-  endToEnd args workspace (fun _ => #["--workers=127.0.0.1:0"]) fun s => do
+  endToEnd args workspace (fun _ _ => return #["--workers=127.0.0.1:0"]) fun s => do
     let address := ((← s.line).trimAscii.toString.splitOn " ").getLast!
     let worker (name : String) (has : Array String := #["--jobs=2"]) := IO.Process.spawn {
       cmd := s.rbe, args := #["worker", s!"--server={address}", s!"--directory={s.tmp / name}"] ++ has }

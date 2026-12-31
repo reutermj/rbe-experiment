@@ -1,5 +1,6 @@
 module
 
+public import impl.Frames
 public import impl.Pool
 public import impl.Socket
 public import model.cluster.Execution
@@ -21,14 +22,13 @@ namespace Workers
 
 /-! ## Frames
 
-Both ends send frames: a byte that says what it is, the length of the rest in eight bytes, the
-highest first, and the rest. The worker says `hello`, and then waits for `run`, without a word. While
-it has an action, it sends one of `get`, `has` and `put`, any number of times, each answered before the
+Both ends send `impl.Frames`. The worker says `hello`, is told of the `shards`, and then waits for `run`, without a
+word. If there are shards, it asks those for blobs, and gives them the outputs. If not, then while it has an action, it sends one of `get`, `has` and `put`, any number of times, each answered before the
 next, and in the end `done`. From when it gets the action until then, it also says `alive`, which has no
 answer, at once and every few seconds. -/
 
 /-- The first frame, so that a worker of another version is refused. Change it with the protocol. -/
-def version : ByteArray := "rbe-worker 3".toUTF8
+def version : ByteArray := "rbe-worker 4".toUTF8
 
 /-- `encodeHello`. -/
 def Frame.hello : UInt8 := 1
@@ -46,36 +46,14 @@ def Frame.blob : UInt8 := 7
 def Frame.yes : UInt8 := 8
 def Frame.no : UInt8 := 9
 def Frame.alive : UInt8 := 10
+/-- `Shards.names`, or nothing if the server has the storage itself. -/
+def Frame.shards : UInt8 := 11
 
 /-- How often a worker says that it is alive, in milliseconds. -/
 def beat : Nat := 5000
 
 /-- How long the server waits to hear from a worker that has an action, in seconds. -/
 def patience : Nat := 30
-
-/-- The longest frame: a blob. The rest of them are far shorter. -/
-def maxFrame : Nat := MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
-
-private def sendFrame (s : Socket) (kind : UInt8) (data : ByteArray) : IO Unit := do
-  let n := data.size.toUInt64
-  s.send <| (List.range 8).foldl (init := ByteArray.empty.push kind) fun out i =>
-    out.push (n >>> (56 - 8 * i).toUInt64).toUInt8
-  if !data.isEmpty then s.send data
-
-/-- The next `n` bytes. The memory for them grows as they come, not as the other end says. -/
-private def exactly (s : Socket) (n : Nat) : IO ByteArray := do
-  let mut data := ByteArray.empty
-  while data.size < n do
-    let had := data.size
-    data ← s.recv data 0 (min (n - had) (max 65536 had)).toUSize
-    if data.size == had then throw <| .userError "the connection ended"
-  return data
-
-private def receiveFrame (s : Socket) : IO (UInt8 × ByteArray) := do
-  let header ← exactly s 9
-  let n := (header.extract 1 9).foldl (init := 0) fun n b => n * 256 + b.toNat
-  if n > maxFrame then throw <| .userError "a frame that is too long"
-  return (header.get! 0, ← exactly s n)
 
 /-- What a worker says on each of its connections. -/
 structure Hello where
@@ -124,24 +102,24 @@ private def decodeDone (data : ByteArray) : Option Execution.Performed := do
 worker has said anything: before that, it may have been gone already, and the action is not why. -/
 private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (began : IO.Ref Bool) :
     IO Execution.Performed := do
-  sendFrame s Frame.run (Messages.putBytes (Messages.putBytes .empty 1 work.job.action) 2 work.devices.toUTF8)
+  Frames.send s Frame.run (Messages.putBytes (Messages.putBytes .empty 1 work.job.action) 2 work.devices.toUTF8)
   let blobs := Execution.Blobs.ofCache cache (← cache.group)
   let digest (data : ByteArray) : IO Digest := do
     let some d := Messages.decodeDigest data | throw <| .userError "a malformed digest"
     return d
   repeat
-    let (kind, data) ← receiveFrame s
+    let (kind, data) ← Frames.receive s
     began.set true
     if kind == Frame.alive then continue
     else if kind == Frame.get then
       match ← blobs.get (← digest data) with
-      | some data => sendFrame s Frame.blob data
-      | none => sendFrame s Frame.no .empty
-    else if kind == Frame.has then sendFrame s (if ← blobs.has (← digest data) then Frame.yes else Frame.no) .empty
+      | some data => Frames.send s Frame.blob data
+      | none => Frames.send s Frame.no .empty
+    else if kind == Frame.has then Frames.send s (if ← blobs.has (← digest data) then Frame.yes else Frame.no) .empty
     else if kind == Frame.put then
       -- Hashed here, so that whatever a worker sends, no blob is stored under a wrong digest.
       let d : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
-      sendFrame s (if ← blobs.put d data then Frame.yes else Frame.no) .empty
+      Frames.send s (if ← blobs.put d data then Frame.yes else Frame.no) .empty
     else if kind == Frame.done then
       let some performed := decodeDone data | throw <| .userError "a malformed result"
       return performed
@@ -150,9 +128,13 @@ private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (be
 
 /-- Gives the worker at the other end of a connection one action after the other, until it goes. -/
 private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) : IO Unit := do
-  let (kind, data) ← receiveFrame s
+  let (kind, data) ← Frames.receive s
   let some hello := if kind == Frame.hello then decodeHello data else none
     | throw <| .userError "a worker of another version"
+  let names := match cache with
+    | .here _ => ""
+    | .shards s => s.names
+  Frames.send s Frame.shards names.toUTF8
   let line ← p.join hello.token hello.key hello.has
   repeat
     let work ← line.take waker.wake (s.wait waker)
@@ -191,13 +173,13 @@ private structure Line where
   state : Std.Mutex State
 
 private def Line.send (l : Line) (kind : UInt8) (data : ByteArray) : IO Unit :=
-  l.state.atomically do sendFrame l.socket kind data
+  l.state.atomically do Frames.send l.socket kind data
 
 /-- Sends a frame after which the worker is idle or not. -/
 private def Line.turn (l : Line) (state : State) (kind : UInt8) (data : ByteArray) : IO Unit :=
   l.state.atomically do
     set state
-    sendFrame l.socket kind data
+    Frames.send l.socket kind data
 
 /-- Says every now and then that the worker is there, while it has an action. -/
 private partial def Line.keepAlive (l : Line) (beat : Nat) : IO Unit := do
@@ -206,26 +188,33 @@ private partial def Line.keepAlive (l : Line) (beat : Nat) : IO Unit := do
     match ← get with
     | .gone => return false
     | .idle => return true
-    | .busy => sendFrame l.socket Frame.alive .empty; return true
+    | .busy => Frames.send l.socket Frame.alive .empty; return true
   if on then l.keepAlive beat
 
-/-- The server's blobs. What was needed once is kept in `near`, for the next actions. -/
-private def remote (l : Line) (near : Cache) (group : Group) : Execution.Blobs :=
+/-- The blobs of the shards, or of the server if there are none. What was needed once is kept in `near`, for the next
+actions. -/
+private def remote (l : Line) (near : Cache) (group : Group) (shards : Option Cache) : Execution.Blobs :=
   let ask (kind : UInt8) (data : ByteArray) : IO (Option ByteArray) := do
     l.send kind data
-    let (kind, data) ← receiveFrame l.socket
+    let (kind, data) ← Frames.receive l.socket
     if kind == Frame.no then return none
     if kind != Frame.yes && kind != Frame.blob then throw <| .userError s!"a frame of kind {kind}"
     return some data
   let encoded (d : Digest) := Messages.putDigest .empty d
+  let far : Execution.Blobs := match shards with
+    | some shards => .ofCache shards group
+    | none => {
+      get := fun d => ask Frame.get (encoded d)
+      has := fun d => return (← ask Frame.has (encoded d)).isSome
+      put := fun _ data => return (← ask Frame.put data).isSome }
   { get := fun d => do
       if let some data ← near.blob? group d then return some data
-      let some data ← ask Frame.get (encoded d) | return none
+      let some data ← far.get d | return none
       discard <| near.put (blobKey d) data
       return some data
-    has := fun d => return (← ask Frame.has (encoded d)).isSome
+    has := far.has
     put := fun d data => do
-      if !(← ask Frame.put data).isSome then return false
+      if !(← far.put d data) then return false
       discard <| near.put (blobKey d) data
       return true }
 
@@ -248,9 +237,19 @@ private def Session.finish (s : Session) : IO Bool := do
       if (← get) == .idle then try l.socket.abort catch _ => pure ()
   return true
 
+/-- The shards that a server names. `known` has the ones of the last time, with the connections to them. -/
+private def shardsOf (known : IO.Ref (Option Shards)) (names : ByteArray) : IO (Option Cache) := do
+  let some names := String.fromUTF8? names | throw <| .userError "malformed names of shards"
+  if names.isEmpty then return none
+  if let some s ← known.get then if s.names == names then return some (.shards s)
+  let some addresses := Shards.readNames names | throw <| .userError s!"these are no shards: {names}"
+  let s ← Shards.new names addresses
+  known.set (some s)
+  return some (.shards s)
+
 /-- Runs actions for the server at an address, one at a time, until the session is over. -/
 private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Worker) (session : Session)
-    (near : Cache) (beat : Nat) : IO Unit := do
+    (near : Cache) (known : IO.Ref (Option Shards)) (beat : Nat) : IO Unit := do
   let s ← Socket.connect address port
   let l : Line := { socket := s, state := ← Std.Mutex.new .idle }
   try
@@ -258,16 +257,19 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
     if ← session.isOver then return
     l.send Frame.hello (encodeHello session.hello)
     discard <| IO.asTask (prio := .dedicated) (l.keepAlive beat)
+    let (kind, names) ← Frames.receive s
+    if kind != Frame.shards then throw <| .userError s!"a frame of kind {kind}"
+    let shards ← shardsOf known names
     repeat
       if ← session.isOver then return
-      let (kind, data) ← receiveFrame s
+      let (kind, data) ← Frames.receive s
       if kind != Frame.run then throw <| .userError s!"a frame of kind {kind}"
       let some (action, devices) := (do
           let fs ← Messages.fields data
           return (Messages.lastBytes fs 1, ← String.fromUTF8? (Messages.lastBytes fs 2)))
         | throw <| .userError "a malformed action"
       l.turn .busy Frame.alive .empty
-      let performed ← try worker.perform (remote l near (← near.group)) action devices
+      let performed ← try worker.perform (remote l near (← near.group) shards) action devices
         -- Such as an output that cannot be read. If it is the connection, `done` fails too.
         catch e => pure { executed := { status := RPC_INTERNAL, message := toString e } }
       l.turn .idle Frame.done (encodeDone performed)
@@ -280,11 +282,12 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
 def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has : String) (near : Cache)
     (beat : Nat := beat) : IO Unit := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
+  let known ← IO.mkRef none
   repeat
     let session : Session :=
       { hello := { token := ← IO.getRandomBytes 16, key, has }, lines := ← Std.Mutex.new (some []) }
     let threads ← (Platform.deviceNames items).toList.mapM fun _ => IO.asTask (prio := .dedicated) do
-      let ended ← (workOnce address port worker session near beat).toBaseIO
+      let ended ← (workOnce address port worker session near known beat).toBaseIO
       -- The others fail as this one did, or because of it.
       if ← session.finish then
         if let .error e := ended then IO.eprintln s!"no connection to the server: {e}"

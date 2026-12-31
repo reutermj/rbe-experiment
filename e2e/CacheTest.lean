@@ -43,7 +43,7 @@ outputs = rule(
 def actions : Nat := 55
 
 public def main (args : List String) : IO UInt32 :=
-  endToEnd args workspace (fun _ => #[]) fun s => do
+  endToEnd args workspace (fun _ _ => return #[]) fun s => do
     let build (name : String) : IO Ran := do
       let ran ← s.run name #["build", "//...", s!"--remote_cache={s.address}", "--spawn_strategy=local"]
       check (ran.exitCode == 0) s!"the {name} build failed:\n{ran.log}"

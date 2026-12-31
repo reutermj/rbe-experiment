@@ -13,6 +13,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
         ":Storage",
         ":ActionCache",
+        ":Shards",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -76,6 +77,7 @@ lean_module(
         ":Socket",
         ":Execution",
         ":Workers",
+        ":ShardServer",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -291,6 +293,7 @@ lean_module(
         "//impl/ActionCache:Proofs",
         "//impl/Storage/Groups:Proofs",
         "//impl/Shared:Proofs",
+        "//impl/Shards:Proofs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -387,6 +390,7 @@ lean_module(
         "//model/cluster:Execution",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
         ":Pool",
+        ":Frames",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -520,6 +524,64 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+        ":Files",
     ],
     visibility = ["//:__subpackages__"],
+)
+
+lean_test(
+    name = "shards_test",
+    size = "small",
+    main = ":ShardsTest",
+)
+
+lean_module(
+    name = "Frames",
+    src = "Frames.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Frames",
+    public_deps = [
+        ":Messages",
+        ":Socket",
+        "//model/storage:Index",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ShardServer",
+    src = "ShardServer.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ShardServer",
+    public_deps = [
+        ":Cache",
+        ":Shards",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Shards",
+    src = "Shards.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Shards",
+    public_deps = [
+        ":Frames",
+        ":Store",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ShardsTest",
+    src = "ShardsTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ShardsTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":ShardServer"],
 )

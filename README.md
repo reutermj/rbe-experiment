@@ -92,6 +92,20 @@ what it stores to stay within the limit however its threads interleave. The netw
 layers, and what puts the parts together, are only tested so far.
 `./bazel test //e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.
 
+### Storage on several hosts
+
+```sh
+bazel-bin/impl/rbe shard --listen=127.0.0.1:9001 --memory=16
+bazel-bin/impl/rbe shard --listen=127.0.0.1:9002 --memory=16
+bazel-bin/impl/rbe server --shards=127.0.0.1:9001,127.0.0.1:9002
+```
+
+The server then stores nothing itself. A digest decides which shard has a blob or a result, by its place in the
+list, so the list has to stay as it is. Workers ask the shards for blobs directly. Each shard evicts on its own. A
+cached result is given out only if all its blobs are there, on whichever shards, when the server asks. A shard that
+comes back is empty, and what it had is made again. While one cannot be reached, calls that need it answer
+`UNAVAILABLE`. For now shards have to be on the machine of the server, as nothing checks who connects to them.
+
 ### Remote execution
 
 ```sh
@@ -109,7 +123,7 @@ bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/two --job
 ```
 
 Workers can come and go. An action whose worker goes away is run by another, and fails once three have
-gone while they had it. While there is no worker, actions wait. All blobs stay on the server, and a worker
+gone while they had it. While there is no worker, actions wait. All blobs are on the server or its shards, and a worker
 keeps what it fetched, up to its own `--memory`.
 
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
@@ -141,6 +155,9 @@ one that waits for much, but only 16 times. Then the workers that could run it a
 change all that they can. As there is no authentication either, a server that runs actions listens on
 this machine alone, for workers too, and refuses any other address.
 
+- Input files stay in `rbe-shared` below the directory given, up to 8 GiB and never more than is free, and other
+  actions get hard links to them. They are read-only, but a command can change that, and then what it
+  writes is what others see that have the file at that time. A file that was changed is not given out again.
 - An action sees its inputs, its environment and the machine's own tools. Nothing keeps it from
   using files that it did not declare.
 - A command is stopped, with all it started, after its timeout: at most an hour. If the server or

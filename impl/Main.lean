@@ -1,6 +1,7 @@
 module
 
 public import impl.Execution
+public import impl.ShardServer
 public import impl.Socket
 public import impl.Workers
 
@@ -11,14 +12,19 @@ has no authentication, so it listens on this machine alone unless told otherwise
 if it has `--execute`, itself, or `--workers`, on the workers that connect there.
 
 `rbe worker` runs actions for a server, at most `--jobs` at once, in directories that it makes and
-removes below `--directory`.
+removes below `--directory`. Input files stay there for the next actions, in `rbe-shared`: up to 8 GiB, and never
+more than is free.
+
+`rbe shard` keeps blobs and results in memory for a server with `--shards`, which then has none itself. The server
+can be given any number of them, always in the same order.
 
 Anyone who can connect to a server that runs actions can run commands as the user that they run as, so
-such a server and its workers refuse any address that is not of this machine. Every other user of the
+such a server and its workers refuse any address that is not of this machine, as do shards. Every other user of the
 machine can still connect. -/
 
 def usage : String :=
-  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
+  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB | --shards=ADDRESS:PORT,...] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
+       rbe shard --listen=ADDRESS:PORT [--memory=GIB]
        rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
 MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...]
 DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'"
@@ -75,17 +81,6 @@ def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
     try waker.close catch _ => pure ()
   try client.close catch _ => pure ()
 
-/-- `ADDRESS:PORT`, the address as four numbers with dots. -/
-def parseListen (s : String) : Option (UInt32 × UInt16) := do
-  let [address, port] := s.splitOn ":" | none
-  let port ← port.toNat?
-  if port ≥ 65536 then none
-  let bytes ← (address.splitOn ".").mapM fun part => do
-    let n ← part.toNat?
-    if n < 256 then some n.toUInt32 else none
-  let [a, b, c, d] := bytes | none
-  return (a <<< 24 ||| b <<< 16 ||| c <<< 8 ||| d, port.toUInt16)
-
 /-- The least memory to give the cache, in GiB: it has to fit any blob that we accept. -/
 def minMemory : Nat := MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat / 1073741824 + 1
 
@@ -108,7 +103,7 @@ def number (args : List (String × String)) (name : String) (least default : Nat
     | none => throw s!"{name} is a number, and at least {least}"
 
 def addressOf (name value : String) (thisMachine : Bool) : Parse (UInt32 × UInt16) := do
-  let some (address, port) := parseListen value | throw s!"{name} is an IPv4 address and a port: {value}"
+  let some (address, port) := Shards.readAddress value | throw s!"{name} is an IPv4 address and a port: {value}"
   if thisMachine && address >>> 24 != 127 then
     throw s!"{name} has to be an address of this machine alone where actions run, such as 127.0.0.1:8980"
   return (address, port)
@@ -153,9 +148,14 @@ def server (args : List (String × String)) : Parse (IO Unit) := do
   let (address, port) ← addressOf "--listen" listen (execute.isSome || workers.isSome)
   let forWorkers ← workers.mapM (addressOf "--workers" · true)
   let memory ← memoryOf args
+  let shards ← (args.lookup "--shards").mapM fun names => do
+    if (args.lookup "--memory").isSome then throw "--memory is for the shards to have, and not for a server with --shards"
+    return (names, ← (names.splitOn ",").mapM (addressOf "--shards" · true))
   let (key, devices) ← machine args
   return do
-    let cache ← Cache.new memory
+    let cache ← match shards with
+      | none => Cache.new memory
+      | some (names, addresses) => Cache.shards <$> Shards.new names addresses
     let pool ← Pool.new
     if let some directory := execute then
       pool.work (← Execution.Worker.new directory) (return .ofCache cache (← cache.group)) key devices
@@ -170,6 +170,15 @@ def server (args : List (String × String)) : Parse (IO Unit) := do
       discard <| IO.asTask (prio := .dedicated) (Workers.serve pool cache listening)
     acceptAll listening service
 
+def shard (args : List (String × String)) : Parse (IO Unit) := do
+  let some listen := args.lookup "--listen" | throw "--listen is missing"
+  let (address, port) ← addressOf "--listen" listen true
+  let memory ← memoryOf args
+  return do
+    let listening ← Socket.listen address port
+    announce "a shard at " listen listening
+    ShardServer.serve (← Locked.new memory) listening
+
 def worker (args : List (String × String)) : Parse (IO Unit) := do
   let some server := args.lookup "--server" | throw "--server is missing"
   let some directory := (args.lookup "--directory").filter (!·.isEmpty) | throw "--directory is missing"
@@ -181,7 +190,8 @@ def worker (args : List (String × String)) : Parse (IO Unit) := do
 public def main (args : List String) : IO UInt32 := do
   let role := match args with
     | "server" :: args => (parseArguments ["--listen", "--memory", "--execute", "--jobs", "--devices", "--platform",
-        "--workers", "--log"] args).map server
+        "--workers", "--shards", "--log"] args).map server
+    | "shard" :: args => (parseArguments ["--listen", "--memory"] args).map shard
     | "worker" :: args => (parseArguments ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory"] args).map worker
     | _ => none
   match role with

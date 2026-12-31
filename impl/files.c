@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 static lean_object *failed(void) { return lean_io_result_mk_error(lean_decode_io_error(errno, NULL)); }
@@ -57,4 +58,16 @@ lean_object *rbe_files_is_executable(b_lean_obj_arg path) {
   struct stat s;
   if (lstat(lean_string_cstr(path), &s) < 0) return failed();
   return lean_io_result_mk_ok(lean_box((s.st_mode & S_IXUSR) != 0));
+}
+
+lean_object *rbe_files_mode(b_lean_obj_arg path) {
+  struct stat s;
+  if (lstat(lean_string_cstr(path), &s) < 0) return failed();
+  return lean_io_result_mk_ok(lean_box_uint32(s.st_mode & 07777));
+}
+
+lean_object *rbe_files_free(b_lean_obj_arg path) {
+  struct statvfs s;
+  if (statvfs(lean_string_cstr(path), &s) < 0) return failed();
+  return lean_io_result_mk_ok(lean_box_uint64((uint64_t)s.f_bavail * s.f_frsize));
 }

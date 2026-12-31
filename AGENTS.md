@@ -30,7 +30,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   see it, and `model/service/` lets a server evict anything. `Server.lean` has both: the calls, on a store
   with a limit.
 - `model/cluster/`: the same calls over several hosts, proved to look like the one server: the CAS in
-  shards, which the server does not have yet, and `Execute` on workers, which it has.
+  shards, as with `--shards`, and `Execute` on workers.
 - `model/service/Sha256/Spec.lean`: SHA-256, copied from
   [cslib-frontier](https://github.com/cslib-community/cslib-frontier) so that nothing else has to load
   Mathlib, which cslib-frontier uses. `Sha256/Standard.lean` proves the copy equal to the original, and
@@ -74,9 +74,15 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     Change `version` in it with the protocol. It runs whatever it is
     sent, without a sandbox, so `Main.lean` allows it on a loopback address alone. Keep that until there
     is a sandbox and authentication.
+  - `Shards.lean`, the storage on several hosts, and `ShardServer.lean`, the other end, which has the same
+    storage as a server alone. They speak a protocol of our own, in the frames of `Frames.lean`: change
+    `version` in `Shards.lean` with it. Proved: that asking each shard for its part and putting the answers
+    together is asking one store (`Shards/Proofs.lean`). The rest is tested only. A shard believes who sends
+    it a result, so it keeps to this machine too. The server has nothing in memory that a shard may evict:
+    it asks for all blobs of a cached result before it gives that out.
   - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
-    one can harm others that run at the same time, until there is a sandbox. Proved: that what is kept stays
-    within its limits (`Shared/Proofs.lean`). The rest is tested only.
+    one can harm others that have it at that time, until there is a sandbox. Proved: that what is kept stays
+    within its limits, and that all else is said to be removed (`Shared/Proofs.lean`). The rest is tested only.
   - Trusted: `files.c`, which does what the comments in `Files.lean` say.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as

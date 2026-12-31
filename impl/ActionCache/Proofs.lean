@@ -12,10 +12,6 @@ a result that it gives. -/
 
 namespace ActionCache
 
-/-- `x` gives `b`, and looks up at least `all` if that is true. -/
-def Looks (x : StateM (List Digest) Bool) (b : Bool) (all : Digest → Prop) : Prop :=
-  ∀ log, ∃ log', x.run log = (b, log') ∧ (∀ d ∈ log, d ∈ log') ∧ (b = true → ∀ d, all d → d ∈ log')
-
 theorem Looks.weaken {x b p q} (h : Looks x b p) (hq : ∀ d, q d → p d) : Looks x b q := fun log => by
   obtain ⟨l, h1, h2, h3⟩ := h log
   exact ⟨l, h1, h2, fun hb d hd => h3 hb d (hq d hd)⟩
@@ -56,14 +52,12 @@ theorem Looks.all {f : Digest → StateM (List Digest) Bool} {p : Digest → Boo
 section
 variable {cas : blob_map} {blob? : Digest → Option ByteArray}
 
-theorem looks_has (d : Digest) : Looks (has (recorded blob?) d) (blob? d).isSome (· = d) := fun log =>
-  ⟨d :: log, rfl, fun _ h => List.mem_cons_of_mem _ h, fun _ _ hx => hx ▸ List.mem_cons_self⟩
+theorem oneByOne_asks : AsksAll blob? (oneByOne blob?) := fun ds =>
+  (Looks.all (f := fun d => do return (← recorded blob? d).isSome) (p := fun d => (blob? d).isSome) (need := fun d x => x = d)
+    (fun d log => ⟨d :: log, rfl, fun _ h => List.mem_cons_of_mem _ h, fun _ _ hx => hx ▸ List.mem_cons_self⟩) ds).weaken
+    fun x hx => ⟨x, hx, rfl⟩
 
-theorem looks_hasIfSet (d : Option Digest) :
-    Looks (hasIfSet (recorded blob?) d) (d.all fun d => (blob? d).isSome) fun x => d = some x := by
-  cases d with
-  | none => exact Looks.pure true (by simp)
-  | some d => exact (looks_has d).weaken fun x hx => (Option.some.inj hx).symm
+variable {hasAll : Array Digest → StateM (List Digest) Bool} (hall : AsksAll blob? hasAll)
 
 /-- Whether the tree is there with all its files. -/
 def treeThere (blob? : Digest → Option ByteArray) (d : Digest) : Bool :=
@@ -71,11 +65,12 @@ def treeThere (blob? : Digest → Option ByteArray) (d : Digest) : Bool :=
   | none => false
   | some files => files.all fun d => (blob? d).isSome
 
-theorem looks_hasTree (d : Digest) : Looks (hasTree (recorded blob?) d) (treeThere blob? d) fun x =>
+include hall in
+theorem looks_hasTree (d : Digest) : Looks (hasTree (recorded blob?) hasAll d) (treeThere blob? d) fun x =>
     x = d ∨ ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files := by
-  have h : ∀ log, (hasTree (recorded blob?) d).run log = (match (blob? d).bind Messages.treeFiles with
+  have h : ∀ log, (hasTree (recorded blob?) hasAll d).run log = (match (blob? d).bind Messages.treeFiles with
       | none => (false, d :: log)
-      | some files => (files.allM (has (recorded blob?))).run (d :: log)) := by
+      | some files => (hasAll files).run (d :: log)) := by
     intro log
     have hr : (recorded blob? d).run log = (blob? d, d :: log) := rfl
     simp only [hasTree, StateT.run_bind, hr]
@@ -91,22 +86,32 @@ theorem looks_hasTree (d : Digest) : Looks (hasTree (recorded blob?) d) (treeThe
   cases (blob? d).bind Messages.treeFiles with
   | none => exact ⟨_, rfl, fun _ h => List.mem_cons_of_mem _ h, by simp⟩
   | some files =>
-    obtain ⟨l, h1, h2, h3⟩ := Looks.all (looks_has (blob? := blob?)) files (d :: log)
+    obtain ⟨l, h1, h2, h3⟩ := hall files (d :: log)
     refine ⟨l, h1, fun x hx => h2 x (List.mem_cons_of_mem _ hx), fun hb x hx => ?_⟩
     rcases hx with rfl | ⟨fs, hf, hx⟩
     · exact h2 _ List.mem_cons_self
-    · exact h3 hb x ⟨x, Option.some.inj hf ▸ hx, rfl⟩
+    · exact h3 hb x (Option.some.inj hf ▸ hx)
 
 /-- Whether all that a result refers to is there. -/
 def allThere (blob? : Digest → Option ByteArray) (r : Messages.ResultBlobs) : Bool :=
   r.files.all (fun d => (blob? d).isSome) && (r.stdout.all (fun d => (blob? d).isSome) &&
     (r.stderr.all (fun d => (blob? d).isSome) && r.trees.all (treeThere blob?)))
 
-theorem looks_complete (r : Messages.ResultBlobs) : Looks (complete (recorded blob?) r) (allThere blob? r) fun x =>
-    x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x ∨ ∃ d ∈ r.trees, x = d ∨
-      ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files :=
-  ((Looks.all looks_has r.files).and ((looks_hasIfSet r.stdout).and ((looks_hasIfSet r.stderr).and
-    (Looks.all looks_hasTree r.trees)))).weaken fun x hx => hx.imp_left fun h => ⟨x, h, rfl⟩
+include hall in
+theorem looks_complete (r : Messages.ResultBlobs) :
+    Looks (complete (recorded blob?) hasAll r) (allThere blob? r) fun x =>
+      x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x ∨ ∃ d ∈ r.trees, x = d ∨
+        ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files := by
+  have h := ((hall (r.files ++ r.stdout.toArray ++ r.stderr.toArray)).and
+    (Looks.all (looks_hasTree hall) r.trees)).weaken (q := fun x =>
+      x ∈ r.files ∨ r.stdout = some x ∨ r.stderr = some x ∨ ∃ d ∈ r.trees, x = d ∨
+        ∃ files, (blob? d).bind Messages.treeFiles = some files ∧ x ∈ files) fun x hx => by
+    simpa [or_assoc] using hx
+  have he : allThere blob? r = ((r.files ++ r.stdout.toArray ++ r.stderr.toArray).all (fun d => (blob? d).isSome) &&
+      r.trees.all (treeThere blob?)) := by
+    obtain ⟨files, stdout, stderr, trees⟩ := r
+    cases stdout <;> cases stderr <;> simp [allThere, Bool.and_assoc]
+  rw [he]; exact h
 
 end
 
@@ -221,11 +226,11 @@ theorem Ties.refers {data : ByteArray} {r : Messages.ResultBlobs} {result : Acti
         exact ⟨files, rfl, (contain_mem files (h.files t data files hb hx) d).mp hd⟩
 
 /-- `GetActionResult` answers as the model, and if it gives a result, it has looked up all that this refers to. -/
-theorem get_is_the_models (ac : action_map) (q : GetActionResultRequest) (out : ActionResult)
+theorem get_is_the_models {hasAll : Array Digest → StateM (List Digest) Bool} (hall : AsksAll blob? hasAll) (ac : action_map) (q : GetActionResultRequest) (out : ActionResult)
     (found : Option ByteArray) (hac : ac.find q.action_digest = found.bind toModel)
     (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
       r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
-    let r := (get (recorded blob?) (find found)).run []
+    let r := (get (recorded blob?) hasAll (find found)).run []
     ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
       if r.1.1 = RPC_OK then toModel r.1.2 = some result ∧ ∀ d, result_refers_to cas result d = true → d ∈ r.2
       else result = out := by
@@ -244,8 +249,8 @@ theorem get_is_the_models (ac : action_map) (q : GetActionResultRequest) (out : 
       obtain ⟨n1, n2⟩ := hn data r rfl hr
       have h1 : find (some data) = some (data, r) := by simp [find, hr]
       obtain ⟨result, h2⟩ : ∃ result, toModel data = some result := by simp [toModel, hr]
-      obtain ⟨log, l1, -, l3⟩ := looks_complete (blob? := blob?) r []
-      have h3 : (get (recorded blob?) (some (data, r))).run [] =
+      obtain ⟨log, l1, -, l3⟩ := looks_complete hall r []
+      have h3 : (get (recorded blob?) hasAll (some (data, r))).run [] =
           (if allThere blob? r then (RPC_OK, data) else (RPC_NOT_FOUND, .empty), log) := by
         simp only [get, StateT.run_bind, l1]
         cases allThere blob? r <;> rfl

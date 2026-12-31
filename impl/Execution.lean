@@ -147,8 +147,16 @@ private def Worker.make (w : Worker) (root : System.FilePath) : Input → IO Uni
     let path := root / path
     if let some shared := w.shared then if ← shared.link digest executable path then return
     let may : IO.AccessRight := { read := true, execution := executable }
-    if executable then w.starting.atomicallyRead do writeNew path data
-    else writeNew path data
+    let write : IO Unit := if executable then w.starting.atomicallyRead do writeNew path data else writeNew path data
+    match ← write.toBaseIO, w.shared with
+    | .ok (), _ => pure ()
+    | .error e, none => throw e
+    | .error e, some shared =>
+      -- Perhaps there is no space, and what is kept for others takes it. If there was something at `path`, that stays.
+      if e matches .alreadyExists .. then throw e
+      shared.clear
+      IO.FS.removeFile path
+      write
     IO.setAccessRights path { user := may, group := may, other := may }
     if let some shared := w.shared then
       -- The action has its file, whether others can have it or not.
@@ -311,6 +319,7 @@ private def defaults (tmp : System.FilePath) : Array (String × Option String) :
 /-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. -/
 private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePath) (command : Messages.Command)
     (inputs : Array Input) (timeout : Nat) (devices : String) : Try (Option Unit × Messages.Outputs) := do
+  if let some shared := w.shared then shared.makeRoom
   let root := directory / "root"
   let tmp := directory / "tmp"
   IO.FS.createDir root

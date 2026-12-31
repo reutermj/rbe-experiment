@@ -8,7 +8,7 @@ import e2e.Workspace
 Run as `execution_test SERVER BAZEL`. -/
 
 public def main (args : List String) : IO UInt32 :=
-  endToEnd args workspace (fun tmp => #[s!"--execute={tmp / "actions"}"]) fun s => do
+  endToEnd args workspace (fun tmp _ => return #[s!"--execute={tmp / "actions"}"]) fun s => do
     let bazel (name command : String) (args : Array String) : IO Ran :=
       s.run name (#[command, s!"--remote_executor={s.address}", "--spawn_strategy=remote", "--genrule_strategy=remote",
         "--noremote_local_fallback"] ++ args)

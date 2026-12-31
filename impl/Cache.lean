@@ -4,9 +4,10 @@ public import Std.Sync.Mutex
 public import impl.ActionCache
 public import impl.Grpc
 public import impl.Messages
+public import impl.Shards
 public import impl.Storage
 
-/-! The cache's calls, on one store in memory. `FindMissingBlobs`, `Read` and `Write` answer with
+/-! The cache's calls, on one store in memory, or on several in `impl.Shards`. `FindMissingBlobs`, `Read` and `Write` answer with
 the functions of `impl.Store`, and the action cache with those of `impl.ActionCache`, which are
 proved to be the model's. -/
 
@@ -77,7 +78,7 @@ abbrev Group := IO.Ref UInt64
 
 def Locked.group (s : Locked) : IO Group := do IO.mkRef (← s.newest)
 
-private def Locked.get? (s : @& Locked) (g : Group) (key : index_key) : IO (Option ByteArray) := do
+def Locked.get? (s : @& Locked) (g : Group) (key : index_key) : IO (Option ByteArray) := do
   let group ← g.get
   let (data, now) ← s.use group key
   if now != group then g.set now
@@ -89,10 +90,63 @@ def Locked.blob? (s : @& Locked) (g : Group) (d : Digest) : IO (Option ByteArray
 
 def Locked.has (s : @& Locked) (g : Group) (d : Digest) : IO Bool := return (← s.blob? g d).isSome
 
-abbrev Cache := Locked
+/-- Where blobs and results are. -/
+inductive Cache where
+  | here (storage : Locked)
+  | shards (shards : Shards)
+
+namespace Cache
 
 /-- A cache whose blobs and action results take at most `limit` bytes. -/
-def Cache.new (limit : Nat) : IO Cache := Locked.new limit
+def new (limit : Nat) : IO Cache := return .here (← Locked.new limit)
+
+/-- Whether its calls wait for other hosts. -/
+def waits : Cache → Bool
+  | here _ => false
+  | shards _ => true
+
+/-- With shards, each has groups of its own, and starts from its newest at each request. -/
+def group : @& Cache → IO Group
+  | here s => s.group
+  | shards _ => IO.mkRef 0
+
+private def get? (c : @& Cache) (g : Group) (key : index_key) : IO (Option ByteArray) :=
+  match c with
+  | here s => s.get? g key
+  | shards s => s.get? key
+
+/-- The blob for a digest, if it can be read. The empty one always can. -/
+def blob? (c : @& Cache) (g : Group) (d : Digest) : IO (Option ByteArray) :=
+  match c with
+  | here s => s.blob? g d
+  | shards s => if d = Store.emptyDigest then return some .empty else s.get? (blobKey d)
+
+/-- For each digest, whether its blob can be read. -/
+def present (s : Shards) (digests : Array Digest) : IO (List Bool) := do
+  let found ← s.find (digests.toList.filter (· != Store.emptyDigest))
+  return go digests.toList found
+where
+  go : List Digest → List Bool → List Bool
+    | [], _ => []
+    | d :: ds, found => if d = Store.emptyDigest then true :: go ds found else found.headD false :: go ds found.tail
+
+def has (c : @& Cache) (g : Group) (d : Digest) : IO Bool :=
+  match c with
+  | here s => s.has g d
+  | shards s => return (← present s #[d]).all id
+
+/-- Whether all of these blobs can be read. -/
+def hasAll (c : @& Cache) (g : Group) (digests : Array Digest) : IO Bool :=
+  match c with
+  | here s => digests.allM (s.has g)
+  | shards s => return (← present s digests).all id
+
+def put (c : Cache) (key : index_key) (data : ByteArray) : IO Bool :=
+  match c with
+  | here s => s.put key data
+  | shards s => s.put key data
+
+end Cache
 
 private def malformed : Reply := { status := invalidArgument "malformed or unsupported request" }
 
@@ -104,7 +158,21 @@ several µs of work, and this many bytes take more. -/
 private def largeSize : Nat := 4096
 private def largeHash : Nat := 32768
 
-private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := answering (data.size ≥ largeSize) fun _ => do
+/-- `answering`, but if the cache waits for others, then on a thread that is there for that alone. If they fail, the
+client may try again. -/
+private def Cache.answering (c : Cache) (large : Bool) (reply : Unit → IO Reply) : IO Answer :=
+  if c.waits then return .later (← IO.asTask (prio := .dedicated) (orUnavailable (reply ())))
+  else Grpc.answering large reply
+where
+  orUnavailable (reply : IO Reply) : IO Reply := try reply catch e =>
+    IO.eprintln s!"no answer from the storage: {e}"
+    return { status := { code := RPC_UNAVAILABLE, message := "no answer from the storage" } }
+
+private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := c.answering (data.size ≥ largeSize) fun _ => do
+  if let .shards s := c then
+    let some digests := Messages.decodeFindMissingBlobs data | return malformed
+    let there ← present s digests
+    return .one (Messages.encodeDigests ((digests.toList.zip there).filterMap fun (d, is) => if is then none else some d).toArray)
   let group ← c.group
   if let some request := Messages.decodeUsualFindMissingBlobs data then
     return .one (← Messages.copyDigests data request fun d => return !(← c.has group d))
@@ -114,7 +182,7 @@ private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer :=
 /-- The bytes of a blob in each message of a `Read`. -/
 private def readPiece : Nat := 65536
 
-private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := answering false fun _ => do
+private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := c.answering false fun _ => do
   let some request := Messages.decodeRead data | return malformed
   let blob ← c.blob? (← c.group) request.resource
   let (code, blob) := Store.readFrom blob request
@@ -162,25 +230,30 @@ private def Cache.write (c : Cache) : IO Handler := do
       return .ok ()
     finish := do
       let upload ← upload.swap {}
+      if c.waits then return ← c.answering true fun _ => do answer upload.done
       if (← IO.hasFinished upload.hash) && upload.data.size < upload.hashed + largeHash then
         return .now (← answer upload.done)
       return .later (← IO.mapTask (answer <| upload.doneWith ·) upload.hash) }
 
 /-- The result of an action, still encoded, if there is one and all that it refers to can be read. -/
 def Cache.result? (c : Cache) (group : Group) (action : Digest) : IO (Option ByteArray) := do
-  let (code, result) ← ActionCache.get (c.blob? group) (ActionCache.find (← c.get? group (resultKey action)))
+  let (code, result) ← ActionCache.get (c.blob? group) (c.hasAll group) (ActionCache.find (← c.get? group (resultKey action)))
   return if code == RPC_OK then some result else none
 
 private def Cache.getActionResult (c : Cache) (data : ByteArray) : IO Answer := do
   let some digest := Messages.decodeGetActionResult data | return .now malformed
+  if c.waits then return ← c.answering true fun _ => do
+    match ← c.result? (← c.group) digest with
+    | some result => return .one result
+    | none => return { status := { code := RPC_NOT_FOUND } }
   let group ← c.group
   let found := ActionCache.find (← c.get? group (resultKey digest))
   let large := found.any fun (result, blobs) => result.size ≥ largeSize || !blobs.trees.isEmpty
-  answering large fun _ => do
-    let (code, result) ← ActionCache.get (c.blob? group) found
+  Grpc.answering large fun _ => do
+    let (code, result) ← ActionCache.get (c.blob? group) (c.hasAll group) found
     return if code == RPC_OK then .one result else { status := { code } }
 
-private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer := answering false fun _ => do
+private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer := c.answering false fun _ => do
   let some (digest, result) := Messages.decodeUpdateActionResult data | return malformed
   let code ← ActionCache.update (c.put (resultKey digest)) result
   return if code == RPC_OK then .one result

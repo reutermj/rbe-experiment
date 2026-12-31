@@ -102,6 +102,10 @@ def test : IO Unit := do
   check ((← log changed) == "changed!\n") s!"that is another file: {← log changed}"
   let after ← same s!"cat a b program; {links}" held
   check ((← log after) == "the samethe samethe same3 444\n3 444\n2 555\n") s!"changed for others: {← log after}"
+  -- Nor is one whose permissions it changed, even if nothing else.
+  discard <| same "chmod 755 a; chmod 600 program" held
+  let again ← same links held
+  check ((← log again) == "3 444\n3 444\n2 555\n") s!"other permissions than before: {← log again}"
   -- A second one in the same directory does without.
   let second ← Worker.new directory
   let alone ← second.perform (.ofCache cache group)
@@ -217,7 +221,7 @@ def test : IO Unit := do
 
   -- A directory that cannot be written to is removed all the same.
   check (exit (← run { arguments := sh "mkdir -p a/b; touch a/b/c; chmod 0 a/b" }) == 0) "that failed"
-  let left := ((← directory.readDir).map (·.fileName)).filter fun n => n != "shared" && n != "shared.lock"
+  let left := ((← directory.readDir).map (·.fileName)).filter fun n => !n.startsWith "rbe-shared"
   check left.isEmpty s!"left behind: {left}"
   IO.println "all as expected"
 

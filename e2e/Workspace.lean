@@ -107,4 +107,4 @@ def actions : Nat := 82
 
 /-- How many actions have a directory below this one now. The others there are for inputs that are kept. -/
 def actionsIn (directory : System.FilePath) : IO Nat :=
-  return (← directory.readDir).filter (fun e => !e.fileName.startsWith "shared") |>.size
+  return (← directory.readDir).filter (fun e => !e.fileName.startsWith "rbe-shared") |>.size

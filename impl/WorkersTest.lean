@@ -62,6 +62,9 @@ def test : IO Unit := do
   let connect : IO Socket := do
     let s ← Socket.connect here port
     s.send (frame 1 (Workers.encodeHello { token := ← IO.getRandomBytes 16, key := "", has := "1 cpu" }))
+    let mut said := ByteArray.empty
+    while said.size < 9 do said ← s.recv said 0 (9 - said.size).toUSize
+    check (said == frame 11) "the server names shards, or says something else"
     return s
   /- Takes a frame with an action. -/
   let getsAction (s : Socket) : IO Unit := do
@@ -140,6 +143,8 @@ def test : IO Unit := do
   let two ← other.accept
   let token ← hello one
   check (token == (← hello two)) "two tokens"
+  one.send (frame 11)
+  two.send (frame 11)
   one.send (frame 2 (putBytes .empty 1 "malformed, which it still has to answer".toUTF8))
   let next ← IO.asTask (prio := .dedicated) do
     let s ← other.accept

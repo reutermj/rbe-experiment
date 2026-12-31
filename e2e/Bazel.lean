@@ -61,9 +61,9 @@ def Setup.run (s : Setup) (name : String) (args : Array String) : IO Ran := do
   return { exitCode := result.exitCode, log := result.stderr, out := result.stdout, outputs }
 
 /-- Runs `test` for `SERVER BAZEL`, with a workspace of these files, and a server that has some
-arguments more. -/
+arguments more, which may start other programs with ours first. -/
 def endToEnd (args : List String) (workspace : List (String × String))
-    (more : System.FilePath → Array String) (test : Setup → IO Unit) : IO UInt32 := do
+    (more : (tmp : System.FilePath) → (rbe : String) → IO (Array String)) (test : Setup → IO Unit) : IO UInt32 := do
   let [server, bazel] := args | IO.eprintln "usage: SERVER BAZEL"; return 2
   let bazel ← IO.FS.realPath bazel
   let some tmp ← IO.getEnv "TEST_TMPDIR" | IO.eprintln "TEST_TMPDIR is not set"; return 2
@@ -71,7 +71,8 @@ def endToEnd (args : List String) (workspace : List (String × String))
   IO.FS.createDirAll (tmp / "workspace")
   for (name, text) in workspace do IO.FS.writeFile (tmp / "workspace" / name) text
   let rbe := server
-  let server ← IO.Process.spawn { cmd := rbe, args := #["server", "--listen=127.0.0.1:0"] ++ more tmp, stdout := .piped }
+  let args ← more tmp rbe
+  let server ← IO.Process.spawn { cmd := rbe, args := #["server", "--listen=127.0.0.1:0"] ++ args, stdout := .piped }
   try
     let address := ((← server.stdout.getLine).trimAscii.toString.splitOn " ").getLast!
     check (address.startsWith "grpc://") s!"no address from the server: {address}"
