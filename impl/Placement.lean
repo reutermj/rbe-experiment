@@ -4,10 +4,9 @@ public import spec.model.service.Placement
 
 /-! Finds devices for a request, if there are any that do: `spec.requirements.Placement` says which do.
 
-What is left in a group once some parts have their devices there depends on which parts, and not on
-which devices. So for every group, from the inner ones to the outer, it is enough to know which sets of
-parts fit into it. There are few parts, so there are few sets. Once every part has a group, the parts of
-inner groups get their devices first, and then any device that is left in its group does for a part. -/
+What is left in a group once some parts have their devices there depends on which parts, and not on which devices. So for every group, from
+the inner ones to the outer, it is enough to know which sets of parts fit into it. There are few parts, so there are few sets. Once every
+part has a group, the parts of inner groups get their devices first, and then any device that is left in its group does for a part. -/
 
 public section
 
@@ -37,8 +36,7 @@ def Problem.around (p : Problem) (group : Nat) : List Nat :=
 termination_by group
 decreasing_by omega
 
-/-- For every group, how many of the devices are in it, directly or not. `arounds` has the groups that
-each device is in. -/
+/-- For every group, how many of the devices are in it, directly or not. `arounds` has the groups that each device is in. -/
 def Problem.count (p : Problem) (arounds : Array (List Nat)) (which : Nat → Bool) : Array Nat :=
   (List.range p.devices).foldl (init := Array.replicate p.groups 0) fun counts d =>
     if which d then arounds[d]!.foldl (init := counts) fun counts g => counts.modify g (· + 1) else counts
@@ -53,8 +51,8 @@ def setOf (which : Nat → Bool) : Nat → Parts
 
 /-- How to have a set of parts in a group. -/
 structure Choice where
-  /-- 0 if they do not fit, or 1 more than how many groups this breaks that were free as a whole, or nearly: if the
-  parts placed at a group itself have to take from whole ones in it, that counts as breaking one of these, even if more. -/
+  /-- 0 if they do not fit, or 1 more than how many groups this breaks that were free as a whole, or nearly: if the parts placed at a group
+  itself have to take from whole ones in it, that counts as breaking one of these, even if more. -/
   cost : Nat := 0
   /-- Parts, and the group that each has its devices in. -/
   places : List (Nat × Nat) := []
@@ -117,8 +115,7 @@ def Sets.beside (s : Sets) (a b : Table) : Table :=
       if x == 0 then 0 else x + y - 1
     if cost == 0 then {} else { cost, places := (b.of inB).places ++ (a.of (set ^^^ inB)).places }
 
-/-- Some parts in a group, given how they fit in its inner groups. Those `among` a set may be spread over
-all of the group. -/
+/-- Some parts in a group, given how they fit in its inner groups. Those `among` a set may be spread over all of the group. -/
 def Sets.fit (s : Sets) (group : Nat) (among : Parts) (inner : Table) (set : Parts) : Choice :=
   if !s.limits.all fun (needs, has) => needs[set]! ≤ has[group]! then {} else
   let (here, cost) := cheapest s.subsets[set]! fun t =>
@@ -129,8 +126,8 @@ def Sets.fit (s : Sets) (group : Nat) (among : Parts) (inner : Table) (set : Par
     cost := if set != 0 && s.taken[group]! == 0 then cost + 1 else cost
     places := ((List.range s.parts).filter here.testBit).map (·, group) ++ (inner.of (set ^^^ here)).places }
 
-/-- Goes through the groups below `g`, from inner to outer, for the best way to have all parts together.
-`inner` has for each group what fits into its inner groups that it has gone through. -/
+/-- Goes through the groups below `g`, from inner to outer, for the best way to have all parts together. `inner` has for each group what
+fits into its inner groups that it has gone through. -/
 def Problem.search (p : Problem) (s : Sets) : (g : Nat) → (inner : Array Table) → (best : Choice) → Choice
   | 0, _, best => best
   | g + 1, inner, best =>
@@ -160,9 +157,9 @@ structure Want where
     | none => some d
     | some b => if better d b then some d else best
 
-/-- Gives a device for each want. Of those that do, it takes one that is in the fewest groups that are still
-whole, as it breaks them. If that leaves several, then one whose groups have the fewest left, the innermost
-group first. `sizes` has how many devices are in each group, and `left` how many of them are left. -/
+/-- Gives a device for each want. Of those that do, it takes one that is in the fewest groups that are still whole, as it breaks them. If
+that leaves several, then one whose groups have the fewest left, the innermost group first. `sizes` has how many devices are in each group,
+and `left` how many of them are left. -/
 def Problem.give (p : Problem) (arounds : Array (List Nat)) (sizes : Array Nat) :
     (wants : List Want) → (left : Array Nat) → (out : Array UInt32) → Array UInt32
   | [], _, out => out
@@ -207,13 +204,13 @@ def Problem.new (shape : worker_shape) (free : Array Bool) (request : device_req
     (List.range request.parts[i]!.n_demands.toNat).map fun j => request.parts[i]!.demands[j]!.kind).eraseDups
   asks i k := (part_asks request.parts[i]! k).toNat
 
-/-- Devices that do for a request, or `none` if there are none: `given` in `spec.requirements.Placement`. Also `none` for
-a request that is not valid, which it does not tell apart: ask `request_valid` first. -/
+/-- Devices that do for a request, or `none` if there are none: `given` in `spec.requirements.Placement`. Also `none` for a request that is
+not valid, which it does not tell apart: ask `request_valid` first. -/
 def place (shape : worker_shape) (free : Array Bool) (request : device_request) : Option (Array UInt32) :=
   if !request_valid request || !shape_valid shape then none else (Problem.new shape free request).solve
 
-/-- Whether an action that gets these devices leaves all groups whole that were: `placement_breaks_none` in
-`spec.requirements.Placement`. A device is in no whole group just if the one that it is in directly is not whole. -/
+/-- Whether an action that gets these devices leaves all groups whole that were: `placement_breaks_none` in `spec.requirements.Placement`. A
+device is in no whole group just if the one that it is in directly is not whole. -/
 def leavesWhole (shape : worker_shape) (free : Array Bool) (request : device_request) (gets : Array UInt32) : Bool :=
   let p := Problem.new shape free request
   let taken := p.count ((Array.range p.devices).map fun d => p.around (p.home d)) fun d => !p.free d

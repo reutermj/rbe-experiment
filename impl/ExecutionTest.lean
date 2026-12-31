@@ -2,8 +2,8 @@ module
 
 import impl.Pool
 
-/-! Runs actions without a client: what a command gets and leaves, what is cached, and what the server
-answers to input that is wrong, missing or made to break out. -/
+/-! Runs actions without a client: what a command gets and leaves, what is cached, and what the server answers to input that is wrong,
+missing or made to break out. -/
 
 open Execution Messages
 

@@ -9,32 +9,25 @@ public import spec.external.reapi.ActionCache
 
 Not modelled yet:
 
-- That an action without a timeout is stopped too, after `MAX_TIMEOUT_SECONDS`: "The server SHOULD
-  impose a timeout if the client does not specify one".
-- That a command which was stopped is answered with `DEADLINE_EXCEEDED`, which Bazel shows as a
-  timeout.
+- That an action without a timeout is stopped too, after `MAX_TIMEOUT_SECONDS`: "The server SHOULD impose a timeout if the client does not
+  specify one".
+- That a command which was stopped is answered with `DEADLINE_EXCEEDED`, which Bazel shows as a timeout.
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
-- That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many
-  that ask for different devices.
-- Platform properties. `devices` and `within` are what an action needs, by
-  `spec.requirements.Placement`: it is refused with `INVALID_ARGUMENT` if no worker that is there
-  has that, even with nothing else to do. If no worker is there at all, it waits until one comes,
-  however long that takes. All others have to be the properties of the worker that runs it, and the
-  call ends with `UNAVAILABLE` until there was one. Which action goes first is in
-  `spec.claims.Claims`.
-- Clients that give up on a call, or go away. An action that nobody waits for any more does not run
-  if it has not begun. If it has, it goes on, and its result is cached,
-  unless it fails or its worker is lost.
-- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there
-  is no memory for its outputs. -/
+- That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many that ask for different devices.
+- Platform properties. `devices` and `within` are what an action needs, by `spec.requirements.Placement`: it is refused with
+  `INVALID_ARGUMENT` if no worker that is there has that, even with nothing else to do. If no worker is there at all, it waits until one
+  comes, however long that takes. All others have to be the properties of the worker that runs it, and the call ends with `UNAVAILABLE`
+  until there was one. Which action goes first is in `spec.claims.Claims`.
+- Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
+  on, and its result is cached, unless it fails or its worker is lost.
+- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is no memory for its outputs. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- An action is answered with what is cached for it, if that may be used. If not, it runs, if all it
--- needs is there and its timeout is one we allow. REAPI lets a server refuse any call, but Bazel
--- fails a build then.
+-- An action is answered with what is cached for it, if that may be used. If not, it runs, if all it needs is there and its timeout is one
+-- we allow. REAPI lets a server refuse any call, but Bazel fails a build then.
 bool prop_Execute_runs_what_is_complete(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome) {
   blob b = {};
@@ -61,9 +54,9 @@ bool prop_Execute_runs_what_is_complete(action_map ac, blob_map cas, ExecuteRequ
   return ran || inputs_check<&cas>(action.input_root_digest, &missing, &count) != INPUTS_COMPLETE;
 }
 
--- Nothing runs without its action and its command. REAPI says that they MUST be in the CAS, which
--- is up to the client. This is about one server and its CAS: in a cluster a worker's own copy of
--- the command, or of an input, counts as there, as `spec.model.cluster.Execution.Properties` says.
+-- Nothing runs without its action and its command. REAPI says that they MUST be in the CAS, which is up to the client. This is about one
+-- server and its CAS: in a cluster a worker's own copy of the command, or of an input, counts as there, as
+-- `spec.model.cluster.Execution.Properties` says.
 bool prop_Execute_runs_only_what_is_there(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome) {
   bool ran = false;
@@ -96,9 +89,8 @@ bool prop_Execute_runs_only_with_all_inputs(action_map ac, blob_map cas, Execute
       && inputs_check<&cas>(action.input_root_digest, &missing, &count) == INPUTS_COMPLETE;
 }
 
--- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`: Bazel only tries again if
--- an error names a missing blob, or has a `RetryInfo`. Such an error comes without a result, and does
--- not claim to be from the cache.
+-- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`: Bazel only tries again if an error names a missing blob, or has a
+-- `RetryInfo`. Such an error comes without a result, and does not claim to be from the cache.
 bool prop_Execute_refuses_what_is_invalid(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome, uint32_t i) {
   bool ran = false;
@@ -120,8 +112,8 @@ bool prop_Execute_rejects_a_negative_timeout(action_map ac, blob_map cas, Execut
   return Execute<&ac, &cas>(request, outcome, &ran).status != RPC_OK && !ran;
 }
 
--- An action is answered from the cache only if `GetActionResult` would have found its result, so
--- not if an output of it is missing. REAPI lets a server be less strict here.
+-- An action is answered from the cache only if `GetActionResult` would have found its result, so not if an output of it is missing. REAPI
+-- lets a server be less strict here.
 bool prop_Execute_uses_only_what_the_cache_gives(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome) {
   GetActionResultRequest lookup = { .action_digest = request.action_digest };
@@ -131,13 +123,11 @@ bool prop_Execute_uses_only_what_the_cache_gives(action_map ac, blob_map cas, Ex
   return !Execute<&ac, &cas>(request, outcome, &ran).cached_result || status == RPC_OK;
 }
 
--- Execute: "`FAILED_PRECONDITION`: One or more errors occurred in setting up the action requested,
--- such as a missing input or command". And "for each requested blob not present in the CAS, there
--- is a `Violation` with a `type` of `MISSING`", which the server SHOULD send.
+-- Execute: "`FAILED_PRECONDITION`: One or more errors occurred in setting up the action requested, such as a missing input or command". And
+-- "for each requested blob not present in the CAS, there is a `Violation` with a `type` of `MISSING`", which the server SHOULD send.
 -- We take a weaker form: we name one blob that is missing, if one keeps the action from running:
--- the action, its command, or one of its inputs, as `spec.requirements.Execution.Helpers` says of
--- `inputs_check`. Bazel uploads all inputs again then: `exec` in remote/RemoteSpawnRunner.java. It
--- does so only if one is named: `resultClassifier` in remote/ExecuteRetrier.java.
+-- the action, its command, or one of its inputs, as `spec.requirements.Execution.Helpers` says of `inputs_check`. Bazel uploads all inputs
+-- again then: `exec` in remote/RemoteSpawnRunner.java. It does so only if one is named: `resultClassifier` in remote/ExecuteRetrier.java.
 bool prop_Execute_names_a_missing_blob(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome) {
   bool ran = false;
@@ -171,11 +161,11 @@ bool prop_Execute_names_a_missing_blob(action_map ac, blob_map cas, ExecuteReque
   return response.has_missing && digest_equal(response.missing, missing);
 }
 
--- A result is cached if the command succeeded, exit code 0, and only then. REAPI lets a server
--- cache failures too. Bazel runs an action again rather than take a failure from the cache: `exec`
--- in remote/RemoteSpawnRunner.java. `later` and `i` as in `spec.external.reapi.Execution`.
--- If there is no memory to keep a result, the client has it, but it is not found later. The model
--- always has room: see `spec.requirements.Eviction`.
+-- A result is cached if the command succeeded, exit code 0, and only then. REAPI lets a server cache failures too. Bazel runs an action
+-- again rather than take a failure from the cache: `exec` in remote/RemoteSpawnRunner.java. `later` and `i` as in
+-- `spec.external.reapi.Execution`.
+-- If there is no memory to keep a result, the client has it, but it is not found later. The model always has room: see
+-- `spec.requirements.Eviction`.
 bool prop_Execute_caches_what_succeeded(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome, blob_map later, uint32_t i) {
   blob b = {};
@@ -196,8 +186,7 @@ bool prop_Execute_caches_what_succeeded(action_map ac, blob_map cas, ExecuteRequ
   return found == RPC_OK && results_agree_at(after, outcome.result, i);
 }
 
--- A run has no effect at all on what is found for any other action, as in
--- `prop_UpdateActionResult_changes_no_other_action`.
+-- A run has no effect at all on what is found for any other action, as in `prop_UpdateActionResult_changes_no_other_action`.
 bool prop_Execute_changes_no_other_action(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome, blob_map later, GetActionResultRequest other, uint32_t i) {
   if (digest_equal(request.action_digest, other.action_digest)) return true;
@@ -220,27 +209,25 @@ bool prop_Execute_returns_the_outcome(action_map ac, blob_map cas, ExecuteReques
   return response.status == outcome.status && results_agree_at(response.result, outcome.result, i);
 }
 
--- One or two lost workers are not the end of an action, though it may be why they went: another
--- gets it. But not one after the other for ever.
+-- One or two lost workers are not the end of an action, though it may be why they went: another gets it. But not one after the other for
+-- ever.
 bool prop_Execute_survives_two_workers(void) {
   return MAX_LOST_WORKERS > 2 && MAX_LOST_WORKERS <= 10;
 }
 
 /-! ## What we do not support
 
-- Platform properties of a command alone, as clients sent them before API 2.2: it does not decode,
-  as ignoring what a client asks for would be worse. Bazel sends them in the action, too. Nor does
-  an action whose `devices` or `within` make no sense, or one of more than 16 KiB, or with more than
-  100 properties or 10,000 bytes of them: without its command, an action has little else in it.
-- Commands without arguments, or with a working directory or outputs outside of the input root. They
-  do not decode either.
-- `output_files` and `output_directories`, from before API 2.1: a command that has only these does
-  not decode. Bazel sends `output_paths` to a server of version 2.1 or later, as ours is.
-- More inputs than fit: `MAX_INPUT_DIRECTORIES`, beyond which `inputs_check` refuses, and in the
-  implementation also a number of files, of bytes, and of bytes in names, which are not modelled. -/
+- Platform properties of a command alone, as clients sent them before API 2.2: it does not decode, as ignoring what a client asks for would
+  be worse. Bazel sends them in the action, too. Nor does an action whose `devices` or `within` make no sense, or one of more than 16 KiB,
+  or with more than 100 properties or 10,000 bytes of them: without its command, an action has little else in it.
+- Commands without arguments, or with a working directory or outputs outside of the input root. They do not decode either.
+- `output_files` and `output_directories`, from before API 2.1: a command that has only these does not decode. Bazel sends `output_paths` to
+  a server of version 2.1 or later, as ours is.
+- More inputs than fit: `MAX_INPUT_DIRECTORIES`, beyond which `inputs_check` refuses, and in the implementation also a number of files, of
+  bytes, and of bytes in names, which are not modelled. -/
 
--- Inputs may have 100,000 directories, each counted as often as it is referred to. But not any
--- number: a small tree can refer to the same directory again and again.
+-- Inputs may have 100,000 directories, each counted as often as it is referred to. But not any number: a small tree can refer to the same
+-- directory again and again.
 bool prop_inputs_may_have_many_directories(void) {
   return MAX_INPUT_DIRECTORIES >= 100000 && MAX_INPUT_DIRECTORIES <= 10000000;
 }
@@ -250,10 +237,10 @@ bool prop_actions_may_run_for_an_hour(void) {
   return MAX_TIMEOUT_SECONDS >= 3600 && MAX_TIMEOUT_SECONDS <= 86400;
 }
 
--- WaitExecution: "`NOT_FOUND`: The operation no longer exists due to any of a transient condition,
--- an unknown operation name", and more. "The client should call `Execute` to retry."
--- We always answer that. Bazel waits only for an operation that it was told of and that was not
--- done, which we never send: `handleOperationStream` in remote/GrpcRemoteExecutor.java.
+-- WaitExecution: "`NOT_FOUND`: The operation no longer exists due to any of a transient condition, an unknown operation name", and more.
+-- "The client should call `Execute` to retry."
+-- We always answer that. Bazel waits only for an operation that it was told of and that was not done, which we never send:
+-- `handleOperationStream` in remote/GrpcRemoteExecutor.java.
 bool prop_WaitExecution_knows_no_operation(void) {
   return WaitExecution() == RPC_NOT_FOUND;
 }

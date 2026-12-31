@@ -24,8 +24,8 @@ typedef struct {
   int32_t patch;
 } SemVer;
 
--- `update_enabled` is the one field of REAPI's `ActionCacheUpdateCapabilities`. Fields left out are
--- not set, which says that we have no such thing: compression, chunks and priorities.
+-- `update_enabled` is the one field of REAPI's `ActionCacheUpdateCapabilities`. Fields left out are not set, which says that we have no
+-- such thing: compression, chunks and priorities.
 typedef lean struct {
   uint32_t digest_functions[];
   uint32_t n_digest_functions;
@@ -34,8 +34,7 @@ typedef lean struct {
   int64_t max_cas_blob_size_bytes;
 } CacheCapabilities;
 
--- Fields left out are not set: there are no priorities, nor properties of files other than whether
--- they can be executed.
+-- Fields left out are not set: there are no priorities, nor properties of files other than whether they can be executed.
 typedef lean struct {
   uint32_t digest_function;
   bool exec_enabled;

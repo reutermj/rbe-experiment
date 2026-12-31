@@ -3,8 +3,8 @@ module
 public import impl.proofs.Storage
 public import impl.proofs.spec.model.storage.History
 
-/-! That the storage does what `spec.model.storage.Index` does, for calls that come one after another. So the
-properties in `spec.requirements.Eviction` hold for the server too. -/
+/-! That the storage does what `spec.model.storage.Index` does, for calls that come one after another. So the properties in
+`spec.requirements.Eviction` hold for the server too. -/
 
 @[expose] public section
 
@@ -1055,8 +1055,7 @@ theorem index_after_push (ix : storage_index) (a : Array index_event) (e : index
     exact index_after_append ix a #[e] a.size (Nat.le_refl _)
   rw [Array.size_push, index_after, h1, h2]
 
-/-- After one more call, the storage has what the index has after one more event, and perhaps one that
-starts a group. -/
+/-- After one more call, the storage has what the index has after one more event, and perhaps one that starts a group. -/
 theorem one_more {place : Digest → Fin n} {limit : UInt64} {events : Array index_event} {w : World n} (op : Op)
     (hs : op.small) (hk : events.size + 1 < 2 ^ 64)
     (h : Same place limit.toNat w (index_after (index_new limit) events events.size)) :
@@ -1099,9 +1098,8 @@ theorem snoc_induction {α : Type} {motive : List α → Prop} (nil : motive [])
   | nil => exact nil
   | cons a as ih => rw [List.reverse_cons]; exact append_singleton _ a ih
 
-/-- Whatever calls come one after another, the storage has just what the model's index has, after each of
-them: there is one history, with groups started in between, and after `k` calls the index is `upTo k`
-events into it. -/
+/-- Whatever calls come one after another, the storage has just what the model's index has, after each of them: there is one history, with
+groups started in between, and after `k` calls the index is `upTo k` events into it. -/
 theorem runs_throughout (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (hs : ∀ op ∈ ops, op.small)
     (hlen : 2 * ops.length + 2 < 2 ^ 64) :
     ∃ (events : Array index_event) (upTo : Nat → Nat),

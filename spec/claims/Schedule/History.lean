@@ -2,8 +2,7 @@ module
 
 public import impl.Schedule
 
-/-! What happens to the queue of a platform, and what it did so far: what the claims about it are
-about. -/
+/-! What happens to the queue of a platform, and what it did so far: what the claims about it are about. -/
 
 public section
 

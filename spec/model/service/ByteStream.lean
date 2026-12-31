@@ -7,9 +7,8 @@ public import spec.model.service.Rpc
 
 /-! The `ByteStream` calls, which carry blobs to and from the store.
 
-A `resource_name` is a string that spells a digest, such as `blobs/{hash}/{size}`; the model has the
-digest itself until it covers parsing. Uploads cannot be resumed: `QueryWriteStatus` is
-unimplemented, which has Bazel start an upload again. -/
+A `resource_name` is a string that spells a digest, such as `blobs/{hash}/{size}`; the model has the digest itself until it covers parsing.
+Uploads cannot be resumed: `QueryWriteStatus` is unimplemented, which has Bazel start an upload again. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -55,8 +54,7 @@ bool write_names_blob(const WriteRequest requests[], uint32_t n) {
   return n > 0 && requests[0].has_resource;
 }
 
--- Whether the messages are one whole upload: of one blob, each piece right after the one before,
--- and finished by the last message alone.
+-- Whether the messages are one whole upload: of one blob, each piece right after the one before, and finished by the last message alone.
 bool write_is_whole(const WriteRequest requests[], uint32_t n) {
   if (!write_names_blob(requests, n)) return false;
   uint64_t offset = 0;

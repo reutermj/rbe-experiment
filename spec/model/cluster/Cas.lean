@@ -3,11 +3,10 @@ module
 public import CStyle
 public import spec.model.service.Cas.History
 
-/-! The CAS spread over several storage hosts. Each host, a shard, is a small store of its own that
-behaves as `model.service` says, and a blob's digest chooses the shard that holds it.
+/-! The CAS spread over several storage hosts. Each host, a shard, is a small store of its own that behaves as `model.service` says, and a
+blob's digest chooses the shard that holds it.
 
-A call here reaches its shard and comes back at once: messages, crashes and calls that overlap are
-not modelled yet. -/
+A call here reaches its shard and comes back at once: messages, crashes and calls that overlap are not modelled yet. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

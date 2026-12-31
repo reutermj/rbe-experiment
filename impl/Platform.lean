@@ -4,15 +4,15 @@ public import impl.Placement
 public import Std.Data.HashMap.Basic
 public import Std.Data.HashSet.Basic
 
-/-! What workers say they have, and what actions ask for: `devices` and `within` in Bazel's `exec_properties`. All
-other properties are names and values that mean nothing to us, and an action runs on workers that have the same.
+/-! What workers say they have, and what actions ask for: `devices` and `within` in Bazel's `exec_properties`. All other properties are
+names and values that mean nothing to us, and an action runs on workers that have the same.
 
 A worker has devices of some kinds, and groups of some types:
 
     8 cpu, 2 quad(2 pair(2 gpu))
 
-A name with something in parentheses is a group with that in it. A number is how many there are of what follows it.
-The name of a kind of device does not end in a digit.
+A name with something in parentheses is a group with that in it. A number is how many there are of what follows it. The name of a kind of
+device does not end in a digit.
 
 An action asks for parts, each in one group of a type if it says so. What a part asks for is joined by `+`:
 
@@ -122,8 +122,8 @@ def readItems (s : String) : Except String (List Item) := do
   if (all.map Item.size).sum > maxSize then throw s!"that is more than {maxSize} groups and devices"
   return all
 
-/-- Numbers for the names of kinds and types, from 1 on: 0 is the type of a whole worker. No number is used for
-another name, even if the first one is forgotten. -/
+/-- Numbers for the names of kinds and types, from 1 on: 0 is the type of a whole worker. No number is used for another name, even if the
+first one is forgotten. -/
 structure Names where
   numbers : Std.HashMap String UInt32 := ∅
   next : Nat := 1
@@ -229,9 +229,9 @@ def numbersOfRequest (r : device_request) : List UInt32 :=
 
 /-! ## Whole machines
 
-An action that runs on several machines has each of them to itself (`impl.Nodes`). A machine that takes part has one
-device more, of a kind that is its name and `.node`, and so of no other machine. The action then asks for all the
-devices of each of its machines, by name, like any other asks for some. -/
+An action that runs on several machines has each of them to itself (`impl.Nodes`). A machine that takes part has one device more, of a kind
+that is its name and `.node`, and so of no other machine. The action then asks for all the devices of each of its machines, by name, like
+any other asks for some. -/
 
 /-- The kind of the device that only the machine of a name has. -/
 def nodeKind (name : String) : String := s!"{name}.node"
@@ -244,8 +244,7 @@ where
     | .devices n kind => if n * times = 0 then counts else counts.insert kind (counts.getD kind 0 + n * times)
     | .groups n _ items => items.foldl (add (n * times)) counts
 
-/-- All devices of a machine: in as many parts as it takes, as a part has only so many kinds. None if there are too
-many kinds for that. -/
+/-- All devices of a machine: in as many parts as it takes, as a part has only so many kinds. None if there are too many kinds for that. -/
 def Asked.all (has : List Item) : Option Asked :=
   let rec split (kinds : List (String × Nat)) (fuel : Nat) : List Part :=
     match fuel with

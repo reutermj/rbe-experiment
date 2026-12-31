@@ -3,8 +3,8 @@ module
 import tests.e2e.Bazel
 import tests.e2e.Workspace
 
-/-! Bazel has two workers run all actions of `tests.e2e.Workspace`, with the storage on three shards. Then one shard ends
-and comes back empty: results that need a blob of it are not given out, and the build runs those actions again.
+/-! Bazel has two workers run all actions of `tests.e2e.Workspace`, with the storage on three shards. Then one shard ends and comes back
+empty: results that need a blob of it are not given out, and the build runs those actions again.
 
 Run as `shards_test RBE BAZEL`. -/
 

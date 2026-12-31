@@ -4,20 +4,18 @@ public import CStyle
 public import spec.model.service.ActionCache
 public import spec.model.service.Cas.History
 
-/-! REAPI's `Execute`, as its clients see it: the action is looked up in the action cache, or
-else run, and its result is cached. What running a command does is not modelled, as nothing is
-known of it: its outcome is an argument.
+/-! REAPI's `Execute`, as its clients see it: the action is looked up in the action cache, or else run, and its result is cached. What
+running a command does is not modelled, as nothing is known of it: its outcome is an argument.
 
-A call is answered once, when it is done. REAPI lets a server send updates before that, and Bazel
-needs none: `executeRemotely` in remote/GrpcRemoteExecutor.java. -/
+A call is answered once, when it is done. REAPI lets a server send updates before that, and Bazel needs none: `executeRemotely` in
+remote/GrpcRemoteExecutor.java. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- A blob holding a REAPI `Action`. Not `valid` if it holds none, or one we do not support: see
--- `spec.requirements.Execution`. `timeout_seconds` is rounded up, or down if it is below 0. Left
--- out: `salt`, which only makes digests differ.
+-- A blob holding a REAPI `Action`. Not `valid` if it holds none, or one we do not support: see `spec.requirements.Execution`.
+-- `timeout_seconds` is rounded up, or down if it is below 0. Left out: `salt`, which only makes digests differ.
 typedef lean struct {
   bool valid;
   Digest command_digest;
@@ -27,14 +25,14 @@ typedef lean struct {
   bool do_not_cache;
 } action_message;
 
--- A blob holding a REAPI `Command`. Not `valid` if it holds none, or one we do not support: see
--- `spec.requirements.Execution`. What it says is left out, as the model does not run it.
+-- A blob holding a REAPI `Command`. Not `valid` if it holds none, or one we do not support: see `spec.requirements.Execution`. What it says
+-- is left out, as the model does not run it.
 typedef struct {
   bool valid;
 } command_message;
 
--- A blob holding a REAPI `Directory`: the digests of its files, and of the directories in it. Left
--- out: names, symlinks, which files are executable, and other properties of files.
+-- A blob holding a REAPI `Directory`: the digests of its files, and of the directories in it. Left out: names, symlinks, which files are
+-- executable, and other properties of files.
 typedef lean struct {
   bool valid;
   Digest files[];
@@ -43,8 +41,8 @@ typedef lean struct {
   uint32_t n_directories;
 } directory_message;
 
-/-- What a blob says as an encoded `Action`. As with `tree_of`, nothing is known of this
-function, so there is no action that a witness could show running. -/
+/-- What a blob says as an encoded `Action`. As with `tree_of`, nothing is known of this function, so there is no action that a witness
+could show running. -/
 opaque action_of (b : blob) : action_message
 
 /-- The same for a `Command`. -/
@@ -53,8 +51,8 @@ opaque command_of (b : blob) : command_message
 /-- And for a `Directory`. -/
 opaque directory_of (b : blob) : directory_message
 
--- The most directories an action's inputs may have, each counted as often as it is referred to. The
--- server keeps them in memory while it sets the action up.
+-- The most directories an action's inputs may have, each counted as often as it is referred to. The server keeps them in memory while it
+-- sets the action up.
 const uint32_t MAX_INPUT_DIRECTORIES = 100000;
 
 -- The longest an action may run, in seconds.
@@ -65,9 +63,9 @@ const int64_t MAX_TIMEOUT_SECONDS = 3600;
 
 enum inputs_status { INPUTS_COMPLETE, INPUTS_MISSING, INPUTS_INVALID };
 
--- Whether all that is below a directory can be read: each directory is read, with those in it right
--- after it, until one cannot be, or a file is missing: that is `missing` then. `count` is how many
--- directories were found by then, read or not. If those are too many, the inputs are invalid.
+-- Whether all that is below a directory can be read: each directory is read, with those in it right after it, until one cannot be, or a
+-- file is missing: that is `missing` then. `count` is how many directories were found by then, read or not. If those are too many, the
+-- inputs are invalid.
 enum inputs_status inputs_check<const blob_map *cas>(Digest root, Digest *missing,
     uint32_t *count) {
   -- The directories to read, the next one last.
@@ -102,16 +100,15 @@ enum inputs_status inputs_check<const blob_map *cas>(Digest root, Digest *missin
   return INPUTS_COMPLETE;
 }
 
--- Left out: the instance name and the digest function, where decoding refuses all but ours; both
--- policies, which a server may ignore, and this one does; and requests to put outputs into the
--- message, as in `GetActionResultRequest`.
+-- Left out: the instance name and the digest function, where decoding refuses all but ours; both policies, which a server may ignore, and
+-- this one does; and requests to put outputs into the message, as in `GetActionResultRequest`.
 typedef struct {
   Digest action_digest;
   bool skip_cache_lookup;
 } ExecuteRequest;
 
--- `status` is why the action did not finish. `missing` is set for `RPC_FAILED_PRECONDITION`. Left
--- out: `message`, which is for people, and `server_logs`, which we do not send.
+-- `status` is why the action did not finish. `missing` is set for `RPC_FAILED_PRECONDITION`. Left out: `message`, which is for people, and
+-- `server_logs`, which we do not send.
 typedef lean struct {
   ActionResult result;
   bool cached_result;
@@ -120,8 +117,8 @@ typedef lean struct {
   Digest missing;
 } ExecuteResponse;
 
--- What came of running a command: it ended by itself, with an exit code, or did not (`status`). The
--- exit code is also in `result.rest`, for the client, and is assumed to be the same there.
+-- What came of running a command: it ended by itself, with an exit code, or did not (`status`). The exit code is also in `result.rest`, for
+-- the client, and is assumed to be the same there.
 typedef lean struct {
   rpc_code status;
   int32_t exit_code;

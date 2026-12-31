@@ -4,29 +4,24 @@ public import CStyle
 public import spec.model.cluster.Execution
 public import spec.external.reapi.ActionCache
 
-/-! Workers that come and go do not show: clients see what a single server with one outcome answers.
-So all that `spec.external.reapi.Execution` and `spec.requirements.Execution` say of `Execute`, for
-any outcome, holds of this model of a cluster.
+/-! Workers that come and go do not show: clients see what a single server with one outcome answers. So all that
+`spec.external.reapi.Execution` and `spec.requirements.Execution` say of `Execute`, for any outcome, holds of this model of a cluster.
 
 Not modelled, and different in the implementation:
 
-- With no worker there is no answer, not even one that a blob is missing: a worker looks for the
-  command and the inputs.
-- A worker keeps blobs it has seen. So an action may run although the server has evicted its command
-  or inputs, and then they do not count as used. What `spec.requirements.Execution` says of a run
-  without them holds only if the worker's own copies count as there.
+- With no worker there is no answer, not even one that a blob is missing: a worker looks for the command and the inputs.
+- A worker keeps blobs it has seen. So an action may run although the server has evicted its command or inputs, and then they do not count
+  as used. What `spec.requirements.Execution` says of a run without them holds only if the worker's own copies count as there.
 - Only workers that had said they are there count as lost.
-- Which worker an action may run on, by its platform properties: see `spec.requirements.Execution`.
-  -/
+- Which worker an action may run on, by its platform properties: see `spec.requirements.Execution`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- A cluster answers as `Execute` does, and leaves the same results in the cache, with the outcome
--- of the first worker to finish. After `MAX_LOST_WORKERS` that did not, it is an error, which is
--- not cached. Execute: "`INTERNAL`: An internal error occurred in the execution engine or the
--- worker." `any`, `later` and `i` as in `spec.external.reapi.Execution`.
+-- A cluster answers as `Execute` does, and leaves the same results in the cache, with the outcome of the first worker to finish. After
+-- `MAX_LOST_WORKERS` that did not, it is an error, which is not cached. Execute: "`INTERNAL`: An internal error occurred in the execution
+-- engine or the worker." `any`, `later` and `i` as in `spec.external.reapi.Execution`.
 bool prop_cluster_Execute_is_that_of_the_first_to_finish(action_map ac, blob_map cas,
     ExecuteRequest request, const worker_attempt attempts[], blob_map later,
     GetActionResultRequest any, uint32_t i) {

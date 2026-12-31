@@ -2,8 +2,7 @@ module
 
 public import Init
 
-/-! A workspace for Bazel to build remotely. Every action writes where it ran, and a random number,
-into its outputs. -/
+/-! A workspace for Bazel to build remotely. Every action writes where it ran, and a random number, into its outputs. -/
 
 public section
 

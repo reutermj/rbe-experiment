@@ -4,42 +4,34 @@ public import CStyle
 public import spec.model.storage.Server.History
 public import spec.external.reapi.ActionCache
 
-/-! What the calls do to what is stored, on one server with a limit on its memory: they answer as
-those of `model.service` do, on a store that evicts what `spec.requirements.Eviction` allows, and
-what was used least recently goes first. What the helpers mean is in
+/-! What the calls do to what is stored, on one server with a limit on its memory: they answer as those of `model.service` do, on a store
+that evicts what `spec.requirements.Eviction` allows, and what was used least recently goes first. What the helpers mean is in
 `spec.requirements.Uses.Helpers`.
 
 REAPI on uses:
 
-- FindMissingBlobs: "Servers SHOULD increase the lifetimes of the referenced blobs if necessary and
-  applicable."
-- GetActionResult: "The lifetimes of the referenced blobs SHOULD be increased if necessary and
-  applicable."
-- ContentAddressableStorage: "The lifetime of entries in the CAS is implementation specific, but it
-  SHOULD be long enough to allow for newly-added and recently looked-up entries to be used in
-  subsequent calls (e.g. to [Execute])."
+- FindMissingBlobs: "Servers SHOULD increase the lifetimes of the referenced blobs if necessary and applicable."
+- GetActionResult: "The lifetimes of the referenced blobs SHOULD be increased if necessary and applicable."
+- ContentAddressableStorage: "The lifetime of entries in the CAS is implementation specific, but it SHOULD be long enough to allow for
+  newly-added and recently looked-up entries to be used in subsequent calls (e.g. to [Execute])."
 
-We take these as a MUST, in a form that names no time. `event_uses` says which blobs and results a
-call uses. Then what was used least recently goes first, after any history, and what was used since
-some group started stays as long as it fits.
+We take these as a MUST, in a form that names no time. `event_uses` says which blobs and results a call uses. Then what was used least
+recently goes first, after any history, and what was used since some group started stays as long as it fits.
 
 What is open:
 
-- How often the server starts groups, as in `spec.requirements.Eviction`, and with it how much more
-  than necessary goes at once. The history says when groups start, and the properties allow a server
-  that starts more of them, even within a call.
+- How often the server starts groups, as in `spec.requirements.Eviction`, and with it how much more than necessary goes at once. The history
+  says when groups start, and the properties allow a server that starts more of them, even within a call.
 - What goes first of what one call used.
 - Whether a call that fails uses what it names.
 
-That the calls of `impl/` use what those here do is not proved, and `spec/claims/Claims.lean` says
-where they differ. -/
+That the calls of `impl/` use what those here do is not proved, and `spec/claims/Claims.lean` says where they differ. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- Whether a client can still read the blob, or the result is still there. This asks the store, and
--- is no use of it.
+-- Whether a client can still read the blob, or the result is still there. This asks the store, and is no use of it.
 bool server_has<const blob_map *cas, const action_map *ac>(index_key key) {
   if (key.is_result) return action_map_has(*ac, key.digest);
   blob b = {};
@@ -53,8 +45,7 @@ bool is_empty_blob(index_key key) {
 
 /-! ## What is there -/
 
--- A blob or a result is there for clients if the index has it, after any history, and not
--- otherwise.
+-- A blob or a result is there for clients if the index has it, after any history, and not otherwise.
 bool prop_clients_see_what_the_index_has(uint64_t limit, const server_event events[], uint64_t n,
     index_key key) {
   storage_index ix = index_new(limit);
@@ -86,11 +77,10 @@ bool prop_each_key_counts_once(uint64_t limit, const server_event events[], uint
 
 /-! ## Answers
 
-Each call answers what the call of `model.service` does, with the same blobs and results. So what
-`reapi/` and the rest of `server/` require of those holds here too, with two exceptions. What can
-never fit is refused. And the caller passes in an empty response here: that a call which fails
-leaves one that held something as it was is not said. `FindMissingBlobs`, `Read` and
-`GetActionResult` only get to read what is stored, by their types. -/
+Each call answers what the call of `model.service` does, with the same blobs and results. So what `reapi/` and the rest of `server/` require
+of those holds here too, with two exceptions. What can never fit is refused. And the caller passes in an empty response here: that a call
+which fails leaves one that held something as it was is not said. `FindMissingBlobs`, `Read` and `GetActionResult` only get to read what is
+stored, by their types. -/
 
 -- Element `i` of the lists is any.
 bool prop_FindMissingBlobs_answers_as_the_service(uint64_t limit, const server_event events[],
@@ -119,8 +109,7 @@ bool prop_Read_answers_as_the_service(uint64_t limit, const server_event events[
   return status == expected_status && blob_equal(response.data, expected.data);
 }
 
--- Whether something of `size` bytes can be stored at all: with nothing else there. If it can, then
--- it is, whatever has to go for it.
+-- Whether something of `size` bytes can be stored at all: with nothing else there. If it can, then it is, whatever has to go for it.
 bool can_fit(uint64_t limit, uint64_t size) {
   return limit >= ENTRY_OVERHEAD && size <= limit - ENTRY_OVERHEAD;
 }
@@ -194,8 +183,8 @@ bool same_stored<const blob_map *cas, const action_map *ac, const blob_map *cas2
   return blob_equal(a, b);
 }
 
--- `key` is any, and `i` as in `results_agree_at`. A new blob is there afterwards, and the index has
--- its size. If the upload fails, or the blob was there, then all stays as it was.
+-- `key` is any, and `i` as in `results_agree_at`. A new blob is there afterwards, and the index has its size. If the upload fails, or the
+-- blob was there, then all stays as it was.
 bool prop_Write_stores_as_the_service(uint64_t limit, const server_event events[], uint64_t n,
     const WriteRequest requests[], uint32_t n_requests, index_key key, uint32_t i) {
   storage_index ix = index_new(limit);
@@ -243,8 +232,8 @@ bool prop_UpdateActionResult_stores_as_the_service(uint64_t limit, const server_
   return same_stored<&cas, &ac, &cas_before, &service>(key, i);
 }
 
--- The memory counted for a blob is that of its data and what an entry takes besides, after any
--- history. So the limit is one on real memory, and no call changes what counts.
+-- The memory counted for a blob is that of its data and what an entry takes besides, after any history. So the limit is one on real memory,
+-- and no call changes what counts.
 bool prop_blobs_count_with_their_size(uint64_t limit, const server_event events[], uint64_t n,
     Digest d) {
   storage_index ix = index_new(limit);
@@ -255,8 +244,7 @@ bool prop_blobs_count_with_their_size(uint64_t limit, const server_event events[
   return index_size(ix, blob_key(d)) == (uint64_t)d.size_bytes + ENTRY_OVERHEAD;
 }
 
--- The same for results, whose size is that in the upload that stored them. No other event changes
--- it, nor does an upload that is refused.
+-- The same for results, whose size is that in the upload that stored them. No other event changes it, nor does an upload that is refused.
 bool prop_results_count_with_their_size(uint64_t limit, const server_event events[], uint64_t n,
     server_event event, Digest action_digest) {
   storage_index ix = index_new(limit);
@@ -284,8 +272,7 @@ uint64_t stored_size(const server_event event) {
   return event.kind == SERVER_UPDATE_RESULT ? event.result_size : 0;
 }
 
--- Nothing is evicted but for an upload that does not fit next to it. What an uploaded result
--- replaces does not count. `key` is any.
+-- Nothing is evicted but for an upload that does not fit next to it. What an uploaded result replaces does not count. `key` is any.
 bool prop_only_uploads_without_room_evict(uint64_t limit, const server_event events[], uint64_t n,
     server_event event, index_key key) {
   storage_index ix = index_new(limit);
@@ -313,8 +300,7 @@ bool trees_contain<const blob_map *cas>(const Digest digests[], uint32_t n, Dige
   return false;
 }
 
--- Whether the result refers to the blob: as output, stdout or stderr, as the tree of an output
--- directory, or as a file in one.
+-- Whether the result refers to the blob: as output, stdout or stderr, as the tree of an output directory, or as a file in one.
 bool result_refers_to<const blob_map *cas>(ActionResult result, Digest d) {
   if (result.has_stdout_digest && digest_equal(result.stdout_digest, d)) return true;
   if (result.has_stderr_digest && digest_equal(result.stderr_digest, d)) return true;
@@ -329,8 +315,8 @@ bool result_needs<const blob_map *cas>(Digest action_digest, ActionResult result
   return result_refers_to<cas>(result, key.digest);
 }
 
--- Whether a call uses a blob or a result, which then is there. `ix`, `cas` and `ac` are what is
--- stored before the call. A call that fails need not use anything.
+-- Whether a call uses a blob or a result, which then is there. `ix`, `cas` and `ac` are what is stored before the call. A call that fails
+-- need not use anything.
 bool event_uses(storage_index ix, blob_map cas, action_map ac, const server_event event,
     index_key key) {
   -- What `FindMissingBlobs` does not list as missing, the client does not upload.
@@ -367,8 +353,8 @@ bool event_uses(storage_index ix, blob_map cas, action_map ac, const server_even
   return false;
 }
 
--- Whether a call may count as a use. One that fails may, of what it names and what a result that it
--- names refers to, as far as that is there.
+-- Whether a call may count as a use. One that fails may, of what it names and what a result that it names refers to, as far as that is
+-- there.
 bool event_may_use(storage_index ix, blob_map cas, action_map ac, const server_event event,
     index_key key) {
   if (event_uses(ix, cas, ac, event, key)) return true;
@@ -402,8 +388,8 @@ uint64_t server_last_use(uint64_t limit, const server_event events[], uint64_t n
   return last;
 }
 
--- Oldest first: once `gone` was evicted, nothing still there, such as `kept`, was last used before
--- it. The same call may have used both. That only failed calls used `kept` since is enough.
+-- Oldest first: once `gone` was evicted, nothing still there, such as `kept`, was last used before it. The same call may have used both.
+-- That only failed calls used `kept` since is enough.
 bool prop_the_least_recently_used_go_first(uint64_t limit, const server_event events[], uint64_t n,
     index_key kept, index_key gone) {
   storage_index ix = index_new(limit);
@@ -416,8 +402,7 @@ bool prop_the_least_recently_used_go_first(uint64_t limit, const server_event ev
       <= server_last_use(limit, events, n, kept, true);
 }
 
--- The memory of the entries that one of the first `n` events after event `start` used, or may have
--- used, without that of `key`.
+-- The memory of the entries that one of the first `n` events after event `start` used, or may have used, without that of `key`.
 uint64_t bytes_used_since(uint64_t limit, const server_event events[], uint64_t n, uint64_t start,
     const storage_index ix, index_key key) {
   uint64_t bytes = 0;
@@ -430,10 +415,9 @@ uint64_t bytes_used_since(uint64_t limit, const server_event events[], uint64_t 
   return bytes;
 }
 
--- What was used last is not evicted, and no more groups go than have to. `start` is any event that
--- started a group, counted from 1, or 0 for the first group. As long as everything used after it,
--- such as `other`, fits next to an upload, that evicts none of it. What a result replaces does not
--- count.
+-- What was used last is not evicted, and no more groups go than have to. `start` is any event that started a group, counted from 1, or 0
+-- for the first group. As long as everything used after it, such as `other`, fits next to an upload, that evicts none of it. What a result
+-- replaces does not count.
 bool prop_the_latest_used_stay_if_they_fit(uint64_t limit, const server_event events[], uint64_t n,
     uint64_t start, server_event event, index_key other) {
   if (start > n) return true;
@@ -458,9 +442,8 @@ server_event upload_result(int64_t action) {
   return event;
 }
 
--- Whether a call keeps `used`, while result 2 goes to make room for result 4. There is room for
--- three: blob 1, and results 2 and 3, of which the last refers to the blob. Its digest is not that
--- of what it holds, as computing one takes long here.
+-- Whether a call keeps `used`, while result 2 goes to make room for result 4. There is room for three: blob 1, and results 2 and 3, of
+-- which the last refers to the blob. Its digest is not that of what it holds, as computing one takes long here.
 bool keeps_what_it_uses(server_event call, index_key used) {
   Digest d = { .size_bytes = 1 };
   storage_index ix = index_new(900);

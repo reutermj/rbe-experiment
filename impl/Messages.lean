@@ -7,9 +7,8 @@ public import spec.model.wire.Protobuf
 public import impl.Bytes
 public import impl.Hex
 
-/-! Decoding and encoding the messages of the calls we answer, on top of `spec.model.wire.Protobuf`,
-which is proved. Decoding hashes is proved too, in `impl.proofs.Messages`; the messages themselves are
-only tested so far. -/
+/-! Decoding and encoding the messages of the calls we answer, on top of `spec.model.wire.Protobuf`, which is proved. Decoding hashes is
+proved too, in `impl.proofs.Messages`; the messages themselves are only tested so far. -/
 
 public section
 
@@ -96,8 +95,7 @@ def putBytes (out : ByteArray) (number : UInt64) (bytes : ByteArray) : ByteArray
 @[inline] def hexDigit (c : UInt8) : UInt64 :=
   if c - 48 < 10 then (c - 48).toUInt64 else if c - 97 < 6 then (c - 87).toUInt64 else 16
 
-/-- Eight bytes, the first one lowest, from 16 digits at `i`; and all digits' bits together, which
-are 16 or more if one is not a digit. -/
+/-- Eight bytes, the first one lowest, from 16 digits at `i`; and all digits' bits together, which are 16 or more if one is not a digit. -/
 @[inline] def hexWord (hex : ByteArray) (i : Nat) : UInt64 × UInt64 :=
   let a0 := hexDigit hex[i + 0]!; let b0 := hexDigit hex[i + 1]!
   let a1 := hexDigit hex[i + 2]!; let b1 := hexDigit hex[i + 3]!
@@ -168,8 +166,8 @@ def varintIn (data : ByteArray) (i stop : Nat) (shift value : UInt64) : Option U
   else none
 termination_by stop - i
 
-/-- The `Digest` that is the bytes from `i` to `stop`. Encoders write a hash and then a size, which is
-read in place; any other encoding goes to `decodeAnyDigest`. -/
+/-- The `Digest` that is the bytes from `i` to `stop`. Encoders write a hash and then a size, which is read in place; any other encoding
+goes to `decodeAnyDigest`. -/
 def digestAt (data : ByteArray) (i stop : Nat) : Option Digest :=
   let size := if i + 67 < stop ∧ stop ≤ data.size ∧ data[i]! = 10 ∧ data[i + 1]! = 64 ∧ data[i + 66]! = 16
     then varintIn data (i + 67) stop 0 0 else none
@@ -208,8 +206,7 @@ def parseWriteName (name : ByteArray) : Option Digest := do
 
 /-! ## Requests -/
 
-/-- Whether a request is for the instance and the digest function we serve: the empty name, and
-SHA256 (1), said or left out. -/
+/-- Whether a request is for the instance and the digest function we serve: the empty name, and SHA256 (1), said or left out. -/
 def servedHere (fs : Fields) (digestFunctionField : UInt64) : Bool :=
   (lastBytes fs 1).isEmpty && lastVarint fs digestFunctionField ≤ 1
 
@@ -219,8 +216,7 @@ def decodeAnyFindMissingBlobs (data : ByteArray) : Option (Array Digest) := do
   if !servedHere fs 3 then none
   (repeated fs 2).mapM decodeDigest
 
-/-- The digests from `i` on, in a request that has only them, with one-byte lengths, and then maybe
-that the digest function is SHA256. -/
+/-- The digests from `i` on, in a request that has only them, with one-byte lengths, and then maybe that the digest function is SHA256. -/
 def digestsFrom (data : ByteArray) (i : Nat) (out : Array Digest) : Option (Array Digest) :=
   if h : i + 1 < data.size then
     let tag := data[i]
@@ -244,8 +240,8 @@ def decodeFindMissingBlobs (data : ByteArray) : Option (Array Digest) :=
   | some digests => some digests
   | none => decodeAnyFindMissingBlobs data
 
-/-- `encodeDigests` of those of `digests` that `missing` holds for, out of the request that
-`digestsFrom` found them in: it has each in the encoding that the response needs. -/
+/-- `encodeDigests` of those of `digests` that `missing` holds for, out of the request that `digestsFrom` found them in: it has each in the
+encoding that the response needs. -/
 @[specialize] def copyDigests (data : ByteArray) (digests : Array Digest)
     (missing : Digest → IO Bool) : IO ByteArray := do
   let mut out := ByteArray.empty
@@ -274,8 +270,7 @@ def decodeRead (data : ByteArray) : Option ReadRequest := do
     read_offset := (lastVarint fs 2).toInt64
     read_limit := (lastVarint fs 3).toInt64 }
 
-/-- A `WriteRequest`, and apart from it, its data. `none` also when the resource name is set but
-names no blob. -/
+/-- A `WriteRequest`, and apart from it, its data. `none` also when the resource name is set but names no blob. -/
 def decodeWrite (data : Bytes) : Option (WriteRequest × Bytes) := do
   let fs ← fieldsOf data
   let name := lastBytes fs 1
@@ -301,8 +296,8 @@ def treeFiles (tree : ByteArray) : Option (Array Digest) := do
       out := out.push (← decodeDigest (← submessage (← fields file) 2))
   return out
 
-/-- What an `ActionResult` refers to: the digests of output files and of the trees of output
-directories, and those of stdout and stderr if it has them. -/
+/-- What an `ActionResult` refers to: the digests of output files and of the trees of output directories, and those of stdout and stderr if
+it has them. -/
 structure ResultBlobs where
   files : Array Digest
   stdout : Option Digest

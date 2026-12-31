@@ -11,9 +11,8 @@ import all spec.model.service.Cas
 import all spec.model.service.ByteStream
 import Std.Tactic.Do
 
-/-! Proof that the server answers as the model does, given what its storage has: for each call, the
-theorem takes a store of the model's, and that the server looked up what that has. That it did is up to
-`impl.proofs.Storage`. -/
+/-! Proof that the server answers as the model does, given what its storage has: for each call, the theorem takes a store of the model's,
+and that the server looked up what that has. That it did is up to `impl.proofs.Storage`. -/
 
 open Std.Do
 -- `mvcgen` is being renamed `vcgen`, which is still experimental.
@@ -247,8 +246,7 @@ theorem data_add (bytes : Bytes) (data : ByteArray) (enough : Prop) [Decidable e
     bytes.appendTo (if enough then data else withRoom data room) = data ++ bytes.toByteArray := by
   rw [withRoom_eq, ite_self, Bytes.appendTo_eq]
 
-/-- The server decodes a message `r` apart from its data, `bytes`: adding both is adding the message
-that has them. -/
+/-- The server decodes a message `r` apart from its data, `bytes`: adding both is adding the message that has them. -/
 theorem Upload.add_eq (u : Upload) (r : WriteRequest) (bytes : Bytes) :
     u.add r bytes = u.addRequest { r with data := toBlob bytes.toByteArray } := by
   have h : (Bytes.ofByteArray bytes.toByteArray).size = bytes.size := by
@@ -540,8 +538,8 @@ theorem write_is_whole_eq (rs : Array WriteRequest) (hok : SizesOk rs) (hn : rs.
     · simp [he, h3]
     · rw [h2 i (by omega)]; simp [he]
 
-/-- `verdict`, given a complete upload, is the model's `Write`, given all of its messages. The model
-counts in 64 bits, so the messages may not hold more bytes than that, and in 32 bits how many. -/
+/-- `verdict`, given a complete upload, is the model's `Write`, given all of its messages. The model counts in 64 bits, so the messages may
+not hold more bytes than that, and in 32 bits how many. -/
 theorem verdict_eq (cas : blob_map) (rs : Array WriteRequest) (out : WriteResponse) (hok : SizesOk rs)
     (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
     let u := (rs.foldl Upload.addRequest {}).done

@@ -7,9 +7,8 @@ public import impl.Messages
 public import impl.Shards
 public import impl.Storage
 
-/-! The cache's calls, on one store in memory, or on several in `impl.Shards`. `FindMissingBlobs`, `Read` and `Write` answer with
-the functions of `impl.Store`, and the action cache with those of `impl.ActionCache`, which are
-proved to be the model's. -/
+/-! The cache's calls, on one store in memory, or on several in `impl.Shards`. `FindMissingBlobs`, `Read` and `Write` answer with the
+functions of `impl.Store`, and the action cache with those of `impl.ActionCache`, which are proved to be the model's. -/
 
 public section
 
@@ -17,8 +16,8 @@ open Grpc
 
 /-- The storage, each part with a lock of its own.
 
-Lean never updates in place what several threads can reach, so adding to a table copies all of it.
-In parts, that is a few entries, and calls rarely wait for each other. -/
+Lean never updates in place what several threads can reach, so adding to a table copies all of it. In parts, that is a few entries, and
+calls rarely wait for each other. -/
 structure Locked where
   private mk ::
   /-- The most memory that entries may take. -/
@@ -71,9 +70,8 @@ def bytes (s : Locked) : IO (Nat × Nat) := do
 
 end Locked
 
-/-- The newest group, which each call asks for once, and keeps. It is apart from the storage so that
-looking something up only borrows that: counting references to it, all threads on one place in memory,
-would take longer than the rest. -/
+/-- The newest group, which each call asks for once, and keeps. It is apart from the storage so that looking something up only borrows that:
+counting references to it, all threads on one place in memory, would take longer than the rest. -/
 abbrev Group := IO.Ref UInt64
 
 def Locked.group (s : Locked) : IO Group := do IO.mkRef (← s.newest)
@@ -144,13 +142,13 @@ private def malformed : Reply := { status := invalidArgument "malformed or unsup
 /-- The answer when other calls take all the memory that one makes room for, again and again. -/
 private def full : Reply := { status := resourceExhausted "no memory for this now" }
 
-/-- From how many bytes to parse or hash on, a call is worth another thread. Handing it over takes
-several µs of work, and this many bytes take more. -/
+/-- From how many bytes to parse or hash on, a call is worth another thread. Handing it over takes several µs of work, and this many bytes
+take more. -/
 private def largeSize : Nat := 4096
 private def largeHash : Nat := 32768
 
-/-- `answering`, but if the cache waits for others, then on a thread that is there for that alone. If they fail, the
-client may try again. -/
+/-- `answering`, but if the cache waits for others, then on a thread that is there for that alone. If they fail, the client may try again.
+-/
 private def Cache.answering (c : Cache) (large : Bool) (reply : Unit → IO Reply) : IO Answer := do
   let .shards s := c | Grpc.answering large reply
   if !(← s.enter) then return .now { status := resourceExhausted "too many calls wait for the storage" }
@@ -220,8 +218,8 @@ private def Cache.write (c : Cache) : IO Handler := do
     message := fun data => do
       let some (request, bytes) := Messages.decodeWrite data | return .error malformed.status
       upload.modify (·.add request bytes)
-      -- What `Store.write` would answer in the end, but before the bytes fill our memory. The first
-      -- message names the blob, and none this large is there already.
+      -- What `Store.write` would answer in the end, but before the bytes fill our memory. The first message names the blob, and none this
+      -- large is there already.
       if (← upload.modifyGet fun u => (u.resource.size_bytes, u)) > MAX_CAS_BLOB_SIZE_BYTES then
         return .error (invalidArgument "the blob is larger than max_cas_blob_size_bytes")
       let (hash, hashed) ← upload.modifyGet fun u => ((u.hash, u.hashed), u)

@@ -15,47 +15,37 @@ public import impl.proofs.Shared
 public import impl.proofs.Storage.Groups
 public import impl.proofs.Store
 
-/-! What is proved of the server's code, and so what there is to review of it: the statements here,
-and not their proofs, which are elsewhere. For each, ask whether it says what we want of the code
-that runs, and whether what it assumes, before the `:`, is true whenever the server calls that code.
+/-! What is proved of the server's code, and so what there is to review of it: the statements here, and not their proofs, which are
+elsewhere. For each, ask whether it says what we want of the code that runs, and whether what it assumes, before the `:`, is true whenever
+the server calls that code.
 
-`spec/NOT_PROVED.md` has all that is not proved, here and in the sections below, each with a name
-and with what is to become of it.
+`spec/NOT_PROVED.md` has all that is not proved, here and in the sections below, each with a name and with what is to become of it.
 
 What is not proved:
 
-- How the parts are put together. `impl.Cache` calls these functions, decodes requests, encodes
-  replies and cuts blobs into the pieces that `Read` sends. That its `Locked` takes each step of
-  `Storage` under a lock, as `Storage.Steps` says, is one such thing.
-- That what the storage has is some `cas` of the model's. The theorems about the CAS take one, and
-  compare one call at a time. When calls overlap there may be none: `FindMissingBlobs` looks digests
-  up one by one while others store and evict.
-- Anything about calls that overlap but the limit on memory: which entries go, whether storing
-  succeeds, and what lookups give.
-- Memory for anything but what is stored: uploads in progress take up to the size of a blob each,
-  and replies take some. And that an entry takes `Storage.overhead` bytes beside its data, which was
-  measured.
+- How the parts are put together. `impl.Cache` calls these functions, decodes requests, encodes replies and cuts blobs into the pieces that
+  `Read` sends. That its `Locked` takes each step of `Storage` under a lock, as `Storage.Steps` says, is one such thing.
+- That what the storage has is some `cas` of the model's. The theorems about the CAS take one, and compare one call at a time. When calls
+  overlap there may be none: `FindMissingBlobs` looks digests up one by one while others store and evict.
+- Anything about calls that overlap but the limit on memory: which entries go, whether storing succeeds, and what lookups give.
+- Memory for anything but what is stored: uploads in progress take up to the size of a blob each, and replies take some. And that an entry
+  takes `Storage.overhead` bytes beside its data, which was measured.
 - That `impl/asm/sha256.c` does what `impl.asm.Sha256.Call` says.
-- That what `spec.requirements.Uses` says holds of the calls here. They do not use quite what those
-  of `spec.model.storage.Server` do:
-  - A group may start in the middle of a call here, as `FindMissingBlobs` and `GetActionResult` look
-    up one blob after another, and then part of what the call uses goes before the rest. In the
-    model, groups start between calls. `spec.requirements.Uses` allows both. With that the order
-    matters: `GetActionResult` looks up files, stdout, stderr, and then each tree with its files,
-    and the model uses stdout, stderr, files, all trees, and then their files.
-  - `GetActionResult` is proved to look up all that a result refers to, and a lookup is a use. But
-    it looks up a result that turns out to miss a blob too, and what comes before that one. The
-    model uses nothing then. `spec.requirements.Uses` allows both.
-  - A `Write` that fails looks up the blob that it names, and the model uses nothing then.
-    `spec.requirements.Uses` allows both.
-- That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer
-  to, for one. HTTP/2, gRPC and the messages have tests alone.
-- Running actions, but for which inputs they have and what is stored of their outputs:
-  `impl.Execution` is tested, and follows the model's `Execute` by hand. Nor is it proved that a
-  command is kept to its own directory, as it is not: there is no sandbox.
+- That what `spec.requirements.Uses` says holds of the calls here. They do not use quite what those of `spec.model.storage.Server` do:
+  - A group may start in the middle of a call here, as `FindMissingBlobs` and `GetActionResult` look up one blob after another, and then
+    part of what the call uses goes before the rest. In the model, groups start between calls. `spec.requirements.Uses` allows both. With
+    that the order matters: `GetActionResult` looks up files, stdout, stderr, and then each tree with its files, and the model uses stdout,
+    stderr, files, all trees, and then their files.
+  - `GetActionResult` is proved to look up all that a result refers to, and a lookup is a use. But it looks up a result that turns out to
+    miss a blob too, and what comes before that one. The model uses nothing then. `spec.requirements.Uses` allows both.
+  - A `Write` that fails looks up the blob that it names, and the model uses nothing then. `spec.requirements.Uses` allows both.
+- That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer to, for one. HTTP/2, gRPC and the messages
+  have tests alone.
+- Running actions, but for which inputs they have and what is stored of their outputs: `impl.Execution` is tested, and follows the model's
+  `Execute` by hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no sandbox.
 - That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
-- Which whole groups an action takes devices from, but for what
-  `one_part_leaves_whole_groups_whole` says, and that finding devices is fast. Both have tests. -/
+- Which whole groups an action takes devices from, but for what `one_part_leaves_whole_groups_whole` says, and that finding devices is fast.
+  Both have tests. -/
 
 public section
 
@@ -68,10 +58,9 @@ theorem hash_is_sha256 (b : blob) (hb : b.size.toNat = b.data.size) :
     Sha256.hash b.data = sha256 b :=
   Sha256.hash_eq b hb
 
-/-- The assembly does what `Sha256.blocks` does, as far as `spec.assumptions.X86` describes the
-processor. Called with the state at `rdi`, at `rsi` the blocks of `data` from byte `i` on, and in
-`rdx` how many, `n`, it ends, leaves the new state at `rdi`, and changes no other memory. The checks
-of `state`, `n` and `data` are in `impl/asm/sha256.c`. -/
+/-- The assembly does what `Sha256.blocks` does, as far as `spec.assumptions.X86` describes the processor. Called with the state at `rdi`,
+at `rsi` the blocks of `data` from byte `i` on, and in `rdx` how many, `n`, it ends, leaves the new state at `rdi`, and changes no other
+memory. The checks of `state`, `n` and `data` are in `impl/asm/sha256.c`. -/
 theorem assembly_computes_blocks (m : X86.Machine) (state data : ByteArray) (i n : USize)
     (hstate : Sha256.Asm.At m.mem (m.gpr .rdi) state 0 32)
     (hdata : Sha256.Asm.At m.mem (m.gpr .rsi) data i.toNat (64 * n.toNat))
@@ -84,11 +73,10 @@ theorem assembly_computes_blocks (m : X86.Machine) (state data : ByteArray) (i n
 
 /-! ## Answers of the CAS
 
-`cas` is the model's store. The server looks blobs up in its storage, and these say that its answer
-is the model's if what it found is what `cas` has. -/
+`cas` is the model's store. The server looks blobs up in its storage, and these say that its answer is the model's if what it found is what
+`cas` has. -/
 
-/-- `FindMissingBlobs`: the model lists the digests that the server does, in the same order. `has`
-is what the server looks up. -/
+/-- `FindMissingBlobs`: the model lists the digests that the server does, in the same order. `has` is what the server looks up. -/
 theorem FindMissingBlobs_is_the_models (cas : blob_map) (has : Digest → Bool)
     (hhas : ∀ d, has d = cas_has cas d) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
     let r := FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 }
@@ -98,8 +86,7 @@ theorem FindMissingBlobs_is_the_models (cas : blob_map) (has : Digest → Bool)
   intro r
   rw [show r.n_missing_blob_digests.toNat = _ from h1]; exact h2
 
-/-- `Read`: the same status, and the same bytes on success. `b` is the blob that the server found.
--/
+/-- `Read`: the same status, and the same bytes on success. `b` is the blob that the server found. -/
 theorem Read_is_the_models (cas : blob_map) (q : ReadRequest) (out : ReadResponse)
     (b : Option ByteArray)
     (hb : (if q.resource = digest_of empty_blob then some empty_blob else cas.find q.resource) =
@@ -109,14 +96,12 @@ theorem Read_is_the_models (cas : blob_map) (q : ReadRequest) (out : ReadRespons
       if (Store.readFrom b q).1 = RPC_OK then { data := toBlob (Store.readFrom b q).2 } else out) :=
   Store.readFrom_eq cas q out b hb hsize
 
-/-- A message as the model has it: the server decodes it apart from its data, which stays where it
-is. -/
+/-- A message as the model has it: the server decodes it apart from its data, which stays where it is. -/
 def message (r : WriteRequest × Bytes) : WriteRequest := { r.1 with data := toBlob r.2.toByteArray }
 
-/-- `Write`: the same status, the same size committed, and the same blob to store, if any. `rs` are
-all messages of the upload, which the server takes in one by one. The model counts bytes in 64 bits
-and messages in 32, so there may be no more than that. The model then has room for the blob; the
-server may not, and answers `RESOURCE_EXHAUSTED`. -/
+/-- `Write`: the same status, the same size committed, and the same blob to store, if any. `rs` are all messages of the upload, which the
+server takes in one by one. The model counts bytes in 64 bits and messages in 32, so there may be no more than that. The model then has room
+for the blob; the server may not, and answers `RESOURCE_EXHAUSTED`. -/
 theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes))
     (out : WriteResponse) (hn : rs.size < 2 ^ 32)
     (hs : (rs.toList.map fun r => r.2.toByteArray.size).sum < 2 ^ 63) :
@@ -135,9 +120,9 @@ theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes)
   simp only [Store.Upload.add_eq]
   exact h
 
-/-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read`
-relies on. The only other blobs that come into the storage are those of actions, for which there is
-`stored_outputs_are_not_too_large`. `is` says whether the blob is there already. -/
+/-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read` relies on. The only other blobs that come
+into the storage are those of actions, for which there is `stored_outputs_are_not_too_large`. `is` says whether the blob is there already.
+-/
 theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × Bytes))
     (data : ByteArray)
     (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done).2 =
@@ -150,16 +135,13 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
 
 /-! ## Answers of the action cache
 
-Its results are stored encoded, as they came. `ActionCache.toModel` is what one is in the model, as
-far as the server decodes it. -/
+Its results are stored encoded, as they came. `ActionCache.toModel` is what one is in the model, as far as the server decodes it. -/
 
-/-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs
-that it refers to were looked up, which uses them, but for the empty one, which is always there.
-`found` is what the server has for the action, encoded, and `r.2` what it looked up. `blob?` is what
-the storage has, which does not change meanwhile here: in the server, a blob can go after it was
-looked up. `hcas` also assumes that a tree refers to what we decode, as `tree_of` leaves that open.
-`hasAll` is any way to look up several blobs: the next two theorems have the server's own, without
-shards and with them. -/
+/-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs that it refers to were looked up, which
+uses them, but for the empty one, which is always there. `found` is what the server has for the action, encoded, and `r.2` what it looked
+up. `blob?` is what the storage has, which does not change meanwhile here: in the server, a blob can go after it was looked up. `hcas` also
+assumes that a tree refers to what we decode, as `tree_of` leaves that open. `hasAll` is any way to look up several blobs: the next two
+theorems have the server's own, without shards and with them. -/
 theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
     (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)
@@ -180,20 +162,20 @@ theorem one_by_one_asks_all (blob? : Digest → Option ByteArray) :
     ActionCache.AsksAll blob? (ActionCache.oneByOne blob?) :=
   ActionCache.oneByOne_asks
 
-/-- So is asking shards, for many at once, if they answer (`ActionCache.found`) and the empty blob
-is there, as it is for every `blob?` that has the `Ties` above. -/
+/-- So is asking shards, for many at once, if they answer (`ActionCache.found`) and the empty blob is there, as it is for every `blob?` that
+has the `Ties` above. -/
 theorem shards_ask_all (blob? : Digest → Option ByteArray)
     (he : (blob? Store.emptyDigest).isSome) :
     ActionCache.AsksAll blob? fun digests =>
       Shards.hasAll (ActionCache.found blob?) digests.toList :=
   ActionCache.shards_ask he
 
-/-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and
-stores nothing then. Else it stores what it was sent, once and as it is, and answers as the model
-does, or `RESOURCE_EXHAUSTED` if `put` finds no room. The list is what it gave to `put`.
+/-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and stores nothing then. Else it stores what
+it was sent, once and as it is, and answers as the model does, or `RESOURCE_EXHAUSTED` if `put` finds no room. The list is what it gave to
+`put`.
 
-On success the server sends `data` back, which is the result that the model returns. The model then
-has it for `d`, as `hac` of `GetActionResult_is_the_models` asks, and for all others what it had. -/
+On success the server sends `data` back, which is the result that the model returns. The model then has it for `d`, as `hac` of
+`GetActionResult_is_the_models` asks, and for all others what it had. -/
 theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : ByteArray)
     (out : ActionResult) (put : ByteArray → Bool) :
     (ActionCache.update (ActionCache.recordedPut put) data).run [] =
@@ -215,14 +197,12 @@ theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : 
 
 /-! ## Shards
 
-With `--shards`, the storage is spread over several hosts, each with a storage as below. Not proved:
-the messages between them (`impl.Frames`, the rest of `impl.Shards` and `impl.ShardServer`), that
-memory for blobs that clients are to get has a limit, and what clients see while a shard cannot be
-reached, which is `UNAVAILABLE`. -/
+With `--shards`, the storage is spread over several hosts, each with a storage as below. Not proved: the messages between them
+(`impl.Frames`, the rest of `impl.Shards` and `impl.ShardServer`), that memory for blobs that clients are to get has a limit, and what
+clients see while a shard cannot be reached, which is `UNAVAILABLE`. -/
 
-/-- Asking each of `n` shards for the blobs that are in it, and putting together what they answer,
-gives for each digest what `has` says, in order. `has` is whether a digest's own shard has it, and
-so the answer is that of one store with all that the shards have. -/
+/-- Asking each of `n` shards for the blobs that are in it, and putting together what they answer, gives for each digest what `has` says, in
+order. `has` is whether a digest's own shard has it, and so the answer is that of one store with all that the shards have. -/
 theorem asking_shards_is_asking_one (n : Nat) (hn : 0 < n) (digests : List Digest)
     (has : Digest → Bool) :
     Shards.merge n digests
@@ -237,24 +217,22 @@ theorem shards_are_the_models (d : Digest) :
 
 /-! ## Memory and eviction
 
-`limit` is the server's `--memory`, in bytes. `place` says which part of the storage a digest is in,
-and may be anything. The words these are written in are in `impl.Storage.Threads`. -/
+`limit` is the server's `--memory`, in bytes. `place` says which part of the storage a digest is in, and may be anything. The words these
+are written in are in `impl.Storage.Threads`. -/
 
 /-- What an entry takes besides its data is the same number in the model. -/
 theorem overhead_is_the_models : Storage.overhead = ENTRY_OVERHEAD.toNat := rfl
 
-/-- Whatever calls any number of threads make, and in whichever order they take their steps: what is
-stored never takes more memory than the limit. -/
+/-- Whatever calls any number of threads make, and in whichever order they take their steps: what is stored never takes more memory than the
+limit. -/
 theorem memory_stays_within_the_limit {n : Nat} {place : Digest → Fin n} {limit : Nat}
     {w : Storage.World n} {ts : Storage.Threads n} (h : Storage.Reachable place limit w ts) :
     w.bytes ≤ limit :=
   Storage.memory_within_the_limit h
 
-/-- For calls that come one after another, there is one history of the model's index, with groups
-started in between, that the storage follows: after the first `k` calls, for every `k`, it has just
-the entries that the index has `upTo k` events into that history. So what
-`spec.requirements.Eviction` says of which entries are there, and of what one more call does to
-them, holds for it. -/
+/-- For calls that come one after another, there is one history of the model's index, with groups started in between, that the storage
+follows: after the first `k` calls, for every `k`, it has just the entries that the index has `upTo k` events into that history. So what
+`spec.requirements.Eviction` says of which entries are there, and of what one more call does to them, holds for it. -/
 theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UInt64)
     (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64) :
     ∃ (events : Array index_event) (upTo : Nat → Nat), ∀ k ≤ ops.length,
@@ -270,11 +248,10 @@ theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UIn
   rw [Storage.run_upTo _ _ (by omega)]
   exact ⟨by omega, h4, h5.items⟩
 
-/-- How much stays, after any calls, one after another. If storing something evicts anything, then
-one of the entries that it evicts, `d`, is such that more is stored afterwards than the limit
-without a sixteenth of it and without `d`. So a full server stays full but for that. An entry may be
-as large as the limit, so its size has to be in the bound: what fills a group may be of any size,
-and a group goes as a whole. -/
+/-- How much stays, after any calls, one after another. If storing something evicts anything, then one of the entries that it evicts, `d`,
+is such that more is stored afterwards than the limit without a sixteenth of it and without `d`. So a full server stays full but for that.
+An entry may be as large as the limit, so its size has to be in the bound: what fills a group may be of any size, and a group goes as a
+whole. -/
 theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt64)
     (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64)
     (key : index_key) (data : ByteArray) (hfit : Storage.memoryOf data ≤ limit.toNat) :
@@ -286,8 +263,7 @@ theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt6
   obtain ⟨hh, hl, hw, -⟩ := Storage.ready place limit ops hs hlen
   exact Storage.put_leaves hfit hh hl hw (Storage.even_after place limit ops hs hlen)
 
-/-- After any calls, one after another: looking up a key gives the data that is stored for it, if
-any, and changes no data. -/
+/-- After any calls, one after another: looking up a key gives the data that is stored for it, if any, and changes no data. -/
 theorem lookups_give_what_is_stored {n : Nat} (place : Digest → Fin n) (limit : UInt64)
     (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64)
     (key other : index_key) :
@@ -297,8 +273,8 @@ theorem lookups_give_what_is_stored {n : Nat} (place : Digest → Fin n) (limit 
   obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
   exact Storage.use_data _ key other _ h.home h.ledger
 
-/-- After any calls, one after another: storing something that can fit succeeds, and it is there
-afterwards. What is stored for any other key stays the same, or is evicted. -/
+/-- After any calls, one after another: storing something that can fit succeeds, and it is there afterwards. What is stored for any other
+key stays the same, or is evicted. -/
 theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UInt64)
     (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64)
     (key other : index_key) (data : ByteArray) (hfit : Storage.memoryOf data ≤ limit.toNat) :
@@ -312,26 +288,22 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 
 /-! ## Inputs of an action
 
-`Execution.inputs` walks all that is below an action's input root. `fits` says how large all of it
-may be: in the server that is `Size.fits`. `blob?` is what the storage has, which does not change
-meanwhile here. In the server it can, but each reference to a blob is looked up once, and what that
-finds is kept. `Id` means that a lookup does nothing else.
+`Execution.inputs` walks all that is below an action's input root. `fits` says how large all of it may be: in the server that is
+`Size.fits`. `blob?` is what the storage has, which does not change meanwhile here. In the server it can, but each reference to a blob is
+looked up once, and what that finds is kept. `Id` means that a lookup does nothing else.
 
 Not proved:
 
-- That `impl.Execution` answers as `found` says, and makes the inputs on disk as they are found, in
-  their order. Two may have the same path, and then making the second one has to fail. That matters:
-  a link may point anywhere, and what is in a directory of the same name must not go there.
-- What happens if a lookup fails with an error: the walk ends then, and so does the action. Here a
-  lookup finds a blob, or does not.
-- If some are missing: that files that are count towards the limit, too, so that the walk ends soon,
-  which has a test. And that `refused` has a reason then, unless it is `tooLarge`.
-- That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties`
-  assumes. -/
+- That `impl.Execution` answers as `found` says, and makes the inputs on disk as they are found, in their order. Two may have the same path,
+  and then making the second one has to fail. That matters: a link may point anywhere, and what is in a directory of the same name must not
+  go there.
+- What happens if a lookup fails with an error: the walk ends then, and so does the action. Here a lookup finds a blob, or does not.
+- If some are missing: that files that are count towards the limit, too, so that the walk ends soon, which has a test. And that `refused`
+  has a reason then, unless it is `tooLarge`.
+- That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties` assumes. -/
 
-/-- The walk ends as the model's `inputs_check` does: with all inputs, or with the same blob as the
-first one missing, or because the inputs are invalid. It may also find them too large, which the
-model does not know of: the next two theorems say when. -/
+/-- The walk ends as the model's `inputs_check` does: with all inputs, or with the same blob as the first one missing, or because the inputs
+are invalid. It may also find them too large, which the model does not know of: the next two theorems say when. -/
 theorem inputs_are_the_models (cas : blob_map) (blob? : Digest → Option ByteArray)
     (hcas : Execution.Ties cas blob?) (fits : Execution.Size → Bool) (root before : Digest)
     (old : uint32_t) :
@@ -351,8 +323,8 @@ theorem only_large_inputs_are_too_large (blob? : Digest → Option ByteArray) (r
     (Execution.inputs (m := Id) blob? (fun _ => true) root).size.fits = false :=
   Execution.inputs_too_large blob? root h
 
-/-- And all that are too large are refused. The `size` of what was found is that of all inputs, if
-none is missing. However the walk ends, it had no more inputs than fit, but for the last one. -/
+/-- And all that are too large are refused. The `size` of what was found is that of all inputs, if none is missing. However the walk ends,
+it had no more inputs than fit, but for the last one. -/
 theorem inputs_fit (blob? : Digest → Option ByteArray) (root : Digest) :
     let found := Execution.inputs (m := Id) blob? Execution.Size.fits root
     (found.refused = none → found.size.fits = true) ∧
@@ -361,8 +333,8 @@ theorem inputs_fit (blob? : Digest → Option ByteArray) (root : Digest) :
   let h := Execution.inputs_limits blob? root
   ⟨h.fits, h.exact, h.last⟩
 
-/-- What is named as missing is, and the action needs it. No blob is named twice, and no more than
-`maxMissing` are. If the walk did not end early and named fewer, it named all. -/
+/-- What is named as missing is, and the action needs it. No blob is named twice, and no more than `maxMissing` are. If the walk did not end
+early and named fewer, it named all. -/
 theorem missing_inputs_are_named (blob? : Digest → Option ByteArray)
     (fits : Execution.Size → Bool) (root : Digest) :
     let found := Execution.inputs (m := Id) blob? fits root
@@ -373,9 +345,8 @@ theorem missing_inputs_are_named (blob? : Digest → Option ByteArray)
           digest ∈ found.missing) :=
   Execution.inputs_missing blob? fits root
 
-/-- If nothing is wrong, the walk has listed all that is below the root, each file with its data, as
-often as it is there. So it has found what is below the root, and nothing else. And each comes after
-the directory that it is in. -/
+/-- If nothing is wrong, the walk has listed all that is below the root, each file with its data, as often as it is there. So it has found
+what is below the root, and nothing else. And each comes after the directory that it is in. -/
 theorem all_inputs_are_found (blob? : Digest → Option ByteArray) (fits : Execution.Size → Bool)
     (root : Digest) :
     let found := Execution.inputs (m := Id) blob? fits root
@@ -387,26 +358,22 @@ theorem all_inputs_are_found (blob? : Digest → Option ByteArray) (fits : Execu
 
 /-! ## Outputs of an action
 
-`Execution.storeOutputs` stores what an action left at the paths it names. Here each path stands for
-a `Node`, which does not change meanwhile, and `room` says for which blobs the storage has room.
-`runOutputs` gives the answer, and all that is stored then. `before` is what is known already: the
-exit code, and what the command wrote to its standard output and error.
+`Execution.storeOutputs` stores what an action left at the paths it names. Here each path stands for a `Node`, which does not change
+meanwhile, and `room` says for which blobs the storage has room. `runOutputs` gives the answer, and all that is stored then. `before` is
+what is known already: the exit code, and what the command wrote to its standard output and error.
 
 Not proved:
 
-- That `Blobs.disk` in `impl.Execution` says what there is on disk, and that nothing that the action
-  left running changes it. Looking at a file can fail, too, as can reading it, and if the name of
-  one or the target of a link is not UTF-8. The action has no result then.
+- That `Blobs.disk` in `impl.Execution` says what there is on disk, and that nothing that the action left running changes it. Looking at a
+  file can fail, too, as can reading it, and if the name of one or the target of a link is not UTF-8. The action has no result then.
 - That a client decodes the messages to what we encoded.
 - That what was stored is there still when the client asks: the storage may evict it.
-- That all blobs of an action go through `store`, also what the command wrote to its standard output
-  and error. And that the server checks the size again of what a worker on another host sends.
-- That hashes do not collide. And that no two entries of a directory have the same name, which the
-  file system sees to. -/
+- That all blobs of an action go through `store`, also what the command wrote to its standard output and error. And that the server checks
+  the size again of what a worker on another host sends.
+- That hashes do not collide. And that no two entries of a directory have the same name, which the file system sees to. -/
 
-/-- If the outputs are stored, the result says what there was at each path, in their order: files
-and directories with the digest of a blob that was stored, and links with their targets. None of
-these blobs is too large. `Shows` and `IsTree` say what that is for a directory. -/
+/-- If the outputs are stored, the result says what there was at each path, in their order: files and directories with the digest of a blob
+that was stored, and links with their targets. None of these blobs is too large. `Shows` and `IsTree` say what that is for a directory. -/
 theorem outputs_are_what_was_left (room : ByteArray → Bool)
     (left : List (String × Execution.Node)) (before outputs : Messages.Outputs)
     (stored stored' : Execution.Stored)
@@ -415,10 +382,9 @@ theorem outputs_are_what_was_left (room : ByteArray → Bool)
     Execution.ShowsOutputs stored' before outputs left :=
   Execution.storeOutputs_shows left before outputs stored stored' h
 
-/-- If they are not, the answer is an error, and that has a reason: something there cannot be an
-output, or a blob that has to be stored for one is too large, or there was no room for it. There
-may be 4096 directories in one another, more than fit into a path. For a directory, the blob is a
-file in it or any `Tree` that `IsTree` allows for it. -/
+/-- If they are not, the answer is an error, and that has a reason: something there cannot be an output, or a blob that has to be stored for
+one is too large, or there was no room for it. There may be 4096 directories in one another, more than fit into a path. For a directory, the
+blob is a file in it or any `Tree` that `IsTree` allows for it. -/
 theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
     (left : List (String × Execution.Node)) (before : Messages.Outputs)
     (stored stored' : Execution.Stored) (failure : Execution.Failure)
@@ -446,28 +412,25 @@ theorem by_name_is_sorted (entries : List (String × Execution.Node)) :
 
 /-! ## Input files that are kept
 
-`impl.Shared` keeps input files for the next actions. `after ops` is what it knows after any
-changes, each made under a lock. Not proved: that the files are as it knows them, for which it looks
-at their size, time and permissions, and that it removes those that it is told to. -/
+`impl.Shared` keeps input files for the next actions. `after ops` is what it knows after any changes, each made under a lock. Not proved:
+that the files are as it knows them, for which it looks at their size, time and permissions, and that it removes those that it is told to.
+-/
 
-/-- All sizes together are never above `maxBytes`, nor are there more files than `maxFiles`. Files
-that have to be removed take their space until they are, and those that an action has a link to
-until that is done. -/
+/-- All sizes together are never above `maxBytes`, nor are there more files than `maxFiles`. Files that have to be removed take their space
+until they are, and those that an action has a link to until that is done. -/
 theorem kept_inputs_stay_within_the_limits (ops : List Shared.Op) :
     let s := Shared.after ops
     s.young.total + s.old.total ≤ Shared.maxBytes ∧
       s.young.files.size + s.old.files.size ≤ Shared.maxFiles :=
   Shared.within_the_limits ops
 
-/-- No file is left behind: what was kept or is to be added is kept after a change, or among those
-to be removed, which `run` gives. -/
+/-- No file is left behind: what was kept or is to be added is kept after a change, or among those to be removed, which `run` gives. -/
 theorem kept_inputs_are_not_lost (ops : List Shared.Op) (op : Shared.Op) (k : Shared.Kept)
     (h : op = .add k ∨ (Shared.after ops).Keeps k) :
     (op.run (Shared.after ops)).2.Keeps k ∨ k ∈ (op.run (Shared.after ops)).1 :=
   Shared.loses_none _ op k h
 
-/-- A file that is given out is one that was kept for this digest, and may be executed if asked
-for. -/
+/-- A file that is given out is one that was kept for this digest, and may be executed if asked for. -/
 theorem kept_inputs_are_what_was_asked_for (ops : List Shared.Op) (digest : Digest)
     (executable : Bool) (k : Shared.Kept)
     (h : ((Shared.after ops).use digest executable).1.1 = some k) :
@@ -476,8 +439,7 @@ theorem kept_inputs_are_what_was_asked_for (ops : List Shared.Op) (digest : Dige
 
 /-! ## Devices for an action
 
-`spec.requirements.Placement` says which devices do for a request, on a worker of some shape of
-which some are free. -/
+`spec.requirements.Placement` says which devices do for a request, on a worker of some shape of which some are free. -/
 
 /-- What the server gives an action does, and says so for each device. -/
 theorem place_gives_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
@@ -485,23 +447,21 @@ theorem place_gives_what_does (shape : worker_shape) (free : Array Bool) (reques
     placement_ok shape free request given = true ∧ given.size = shape.n_devices.toNat :=
   ⟨Placement.place_gives shape free request given h, Placement.place_size h⟩
 
-/-- For a valid request it gives none only if there are none that do: such an action never waits
-while it would fit. With all devices `free`, that is an action that can never run on this worker.
-If a request is not valid, `none` says nothing: it may ask for more parts than we look for. -/
+/-- For a valid request it gives none only if there are none that do: such an action never waits while it would fit. With all devices
+`free`, that is an action that can never run on this worker. If a request is not valid, `none` says nothing: it may ask for more parts than
+we look for. -/
 theorem place_finds_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
     (hs : shape_valid shape = true) (hr : request_valid request = true)
     (h : Placement.place shape free request = none) (given : Array UInt32) :
     placement_ok shape free request given = false :=
   Placement.place_none hs hr h given
 
-/-- If an action asks for a single part, then it takes no device from a group that is whole, if it
-can do without on that worker. So a GPU comes from a pair that is broken already, and other pairs
-stay for those that need one.
+/-- If an action asks for a single part, then it takes no device from a group that is whole, if it can do without on that worker. So a GPU
+comes from a pair that is broken already, and other pairs stay for those that need one.
 
-Not proved: which groups it breaks if it has to break any, as it always does on a worker that has
-nothing else to do. Then this says nothing of the others, either. Nor what an action of several
-parts breaks. We prefer to break few, and that has tests, but in rare cases there is a better way
-that we do not find. Which worker it is, `one_part_goes_where_groups_stay_whole` says below. -/
+Not proved: which groups it breaks if it has to break any, as it always does on a worker that has nothing else to do. Then this says nothing
+of the others, either. Nor what an action of several parts breaks. We prefer to break few, and that has tests, but in rare cases there is a
+better way that we do not find. Which worker it is, `one_part_goes_where_groups_stay_whole` says below. -/
 theorem one_part_leaves_whole_groups_whole (shape : worker_shape) (free : Array Bool)
     (request : device_request) (hs : shape_valid shape = true) (hr : request_valid request = true)
     (one : request.n_parts = 1) (given : Array UInt32)
@@ -521,10 +481,9 @@ def gpusIn (type count : UInt32) : request_part :=
   { type, n_demands := 1
     demands := #[((default : device_demand).modify_kind fun _ => 7).modify_count fun _ => count] }
 
-/-- Two pairs in a quad may be the first two GPUs and the last two, and not every other one. A pair
-and two single ones fit beside each other, but not in one pair. With one GPU of each pair taken, two
-single ones fit, and a pair does not, though as many are free. A taken GPU does not do, nor one too
-few or too many. -/
+/-- Two pairs in a quad may be the first two GPUs and the last two, and not every other one. A pair and two single ones fit beside each
+other, but not in one pair. With one GPU of each pair taken, two single ones fit, and a pair does not, though as many are free. A taken GPU
+does not do, nor one too few or too many. -/
 theorem examples_of_devices :
     let twoPairs : device_request :=
       { within := 1, n_parts := 2, parts := #[gpusIn 2 2, gpusIn 2 2] }
@@ -546,9 +505,8 @@ theorem examples_of_devices :
     ok all pair #[1, 1, 1, 0] = false := by
   c_eval
 
-/-- With one GPU taken, its pair and the quad are not whole, and the other pair is. The last GPU
-breaks that pair, and the one that is left in the first does not. With none taken, any breaks some.
--/
+/-- With one GPU taken, its pair and the quad are not whole, and the other pair is. The last GPU breaks that pair, and the one that is left
+in the first does not. With none taken, any breaks some. -/
 theorem examples_of_whole_groups :
     let breaks (free : Array Bool) (given : Array UInt32) (group : UInt32) :=
       placement_breaks_group fourGpus free given group
@@ -563,9 +521,8 @@ theorem examples_of_whole_groups :
     none all #[0, 0, 0, 0] = true := by
   c_eval
 
-/-- Two cores, of kind 3, and two GPUs, of kind 7. A core and a GPU are not two cores, and not a
-core alone. What a part asks for of one kind adds up: 1 and 1 are 2. It may ask for 0 of a kind,
-but not for nothing. -/
+/-- Two cores, of kind 3, and two GPUs, of kind 7. A core and a GPU are not two cores, and not a core alone. What a part asks for of one
+kind adds up: 1 and 1 are 2. It may ask for 0 of a kind, but not for nothing. -/
 theorem examples_of_kinds :
     let demand (kind count : UInt32) :=
       ((default : device_demand).modify_kind fun _ => kind).modify_count fun _ => count
@@ -588,10 +545,9 @@ theorem examples_of_kinds :
 
 /-! ## Which action runs next
 
-The queue of one platform. `after events` is what came of any events, one after the other: actions
-that arrive or leave, workers that join or are lost, and `start`, which has all actions start that
-can. The server calls the same functions with a lock held, and `start` after each of the others.
-Actions have numbers, in the order they came.
+The queue of one platform. `after events` is what came of any events, one after the other: actions that arrive or leave, workers that join
+or are lost, and `start`, which has all actions start that can. The server calls the same functions with a lock held, and `start` after each
+of the others. Actions have numbers, in the order they came.
 
 The actions and workers around it are in the next section. -/
 
@@ -603,8 +559,7 @@ theorem starts_get_what_they_asked_for (events : List Event) : ∀ s ∈ (after 
     placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
   starts_do events
 
-/-- What waits came with that request, has not left, and has not started: so nothing holds up others
-that nobody wants any more. -/
+/-- What waits came with that request, has not left, and has not started: so nothing holds up others that nobody wants any more. -/
 theorem only_what_is_wanted_waits (events : List Event) (action : Nat) (request : device_request)
     (h : (after events).waits action request) : (action, request) ∈ (after events).arrived ∧
     action ∉ (after events).left ∧ ∀ s ∈ (after events).starts, s.action ≠ action :=
@@ -618,8 +573,7 @@ theorem only_what_waits_starts (events : List Event) : ∀ s ∈ (after events).
   obtain ⟨⟨request, h⟩, h1⟩ := starts_are_there events s hs
   exact ⟨⟨request, h⟩, left_do_not_wait events h, h1⟩
 
-/-- The workers are those that joined, with the devices they had then, but for those that were
-lost. -/
+/-- The workers are those that joined, with the devices they had then, but for those that were lost. -/
 theorem workers_are_those_that_joined (events : List Event) :
     (after events).queue.workers.map (fun w => (w.id, w.shape)) =
       (after events).joined.filter fun p => !(after events).lost.contains p.1 :=
@@ -644,35 +598,28 @@ theorem no_action_is_forgotten (events : List Event) : ∀ p ∈ (after events).
       p.1 ∈ (after events).left :=
   nothing_forgotten events
 
-/-! Small actions would keep a large one waiting for ever if they took each device that becomes
-free. So an action that was overtaken `MAX_OVERTAKEN` times holds devices on one worker, which
-younger ones do not get, unless `MAX_HOLDS` older ones hold some already. Younger ones still get
-all others, and may go on to overtake it with these. `Schedule.Hold` has the worker and the devices,
-and `busy` says how many of these some action has.
+/-! Small actions would keep a large one waiting for ever if they took each device that becomes free. So an action that was overtaken
+`MAX_OVERTAKEN` times holds devices on one worker, which younger ones do not get, unless `MAX_HOLDS` older ones hold some already. Younger
+ones still get all others, and may go on to overtake it with these. `Schedule.Hold` has the worker and the devices, and `busy` says how many
+of these some action has.
 
-No action that some worker could run waits for ever, if each that runs ends some time and workers
-are not lost all the time. That is not a theorem here, but follows from those up to
-`what_is_held_becomes_free`. Take the oldest action that some worker could run:
+No action that some worker could run waits for ever, if each that runs ends some time and workers are not lost all the time. That is not a
+theorem here, but follows from those up to `what_is_held_becomes_free`. Take the oldest action that some worker could run:
 
-- If it holds nothing, then it was overtaken fewer than `MAX_OVERTAKEN` times. So it holds devices
-  after some more, or no more start on workers that could run it, and once one of these is empty,
-  it has no reason to wait.
-- If it holds devices, then no step has more of them busy, and fewer are once an action that has
-  some is done. It changes to others only if fewer of those are busy, so that it cannot go back and
-  forth.
+- If it holds nothing, then it was overtaken fewer than `MAX_OVERTAKEN` times. So it holds devices after some more, or no more start on
+  workers that could run it, and once one of these is empty, it has no reason to wait.
+- If it holds devices, then no step has more of them busy, and fewer are once an action that has some is done. It changes to others only if
+  fewer of those are busy, so that it cannot go back and forth.
 - With none busy, it starts. Then another is the oldest.
 
-If the worker is lost, then the action starts elsewhere or holds others with the next `start`, if
-some worker could still run it. If one joins that could run an older action, then that is the oldest
-now. But only so many are older.
+If the worker is lost, then the action starts elsewhere or holds others with the next `start`, if some worker could still run it. If one
+joins that could run an older action, then that is the oldest now. But only so many are older.
 
-Not proved: that what is held has the fewest busy devices that there could be, which it often has
-not, as we look at few workers. That has tests. And two actions may hold the same devices: if we
-find no others for the younger one, or if the older one comes to hold them later. Then the older one
-gets them first. -/
+Not proved: that what is held has the fewest busy devices that there could be, which it often has not, as we look at few workers. That has
+tests. And two actions may hold the same devices: if we find no others for the younger one, or if the older one comes to hold them later.
+Then the older one gets them first. -/
 
-/-- An action waits, though there are devices that do for it on a worker, only if some of these are
-held for an older one. -/
+/-- An action waits, though there are devices that do for it on a worker, only if some of these are held for an older one. -/
 theorem nothing_waits_without_a_reason (events : List Event) (action : Nat)
     (request : device_request)
     (h : (after (events ++ [.start])).waits action request)
@@ -683,10 +630,9 @@ theorem nothing_waits_without_a_reason (events : List Event) (action : Nat)
       hold.worker = w.id ∧ ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 :=
   waits_for_a_reason events h hw hr hs ok
 
-/-- An action that waits and was overtaken `MAX_OVERTAKEN` times, by younger ones that started on
-workers that could run it, holds devices if there is such a worker now. Or an older one does that
-asks for the same, and so goes first. Or `MAX_HOLDS` older ones do: so this may be so of many, but
-the oldest that some worker could run holds some itself. -/
+/-- An action that waits and was overtaken `MAX_OVERTAKEN` times, by younger ones that started on workers that could run it, holds devices
+if there is such a worker now. Or an older one does that asks for the same, and so goes first. Or `MAX_HOLDS` older ones do: so this may be
+so of many, but the oldest that some worker could run holds some itself. -/
 theorem what_is_overtaken_often_holds_devices (events : List Event) (action : Nat)
     (request : device_request) (h : (after (events ++ [.start])).waits action request)
     (often : MAX_OVERTAKEN ≤ (after (events ++ [.start])).starts.countP
@@ -699,8 +645,7 @@ theorem what_is_overtaken_often_holds_devices (events : List Event) (action : Na
       ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold :=
   overtaken_holds events h often hw could
 
-/-- Only what was overtaken that often holds devices: so nothing is kept from younger ones before.
--/
+/-- Only what was overtaken that often holds devices: so nothing is kept from younger ones before. -/
 theorem only_what_is_overtaken_often_holds_devices (events : List Event) (action : Nat)
     (request : device_request) (hold : Hold) (h : (after events).holds action hold)
     (hw : (after events).waits action request) :
@@ -711,8 +656,7 @@ theorem only_what_is_overtaken_often_holds_devices (events : List Event) (action
 /-- `MAX_HOLDS` older ones that hold devices, as above, are at least one. -/
 theorem some_may_hold_devices : 0 < MAX_HOLDS := some_hold
 
-/-- What an action holds would do for it, if it were free. The action waits, and the worker is
-there. -/
+/-- What an action holds would do for it, if it were free. The action waits, and the worker is there. -/
 theorem what_is_held_does (events : List Event) (action : Nat) (hold : Hold)
     (h : (after events).holds action hold) :
     ∃ request, (after events).waits action request ∧
@@ -721,8 +665,8 @@ theorem what_is_held_does (events : List Event) (action : Nat) (hold : Hold)
         placement_ok w.shape (allFree w.shape) request hold.gets = true :=
   holds_fit events h
 
-/-- No younger action gets a device that is held. This is for one that was overtaken often enough
-before this `start`: if it is so only during it, then younger ones may have started just before. -/
+/-- No younger action gets a device that is held. This is for one that was overtaken often enough before this `start`: if it is so only
+during it, then younger ones may have started just before. -/
 theorem younger_ones_do_not_get_what_is_held (events : List Event) (action : Nat)
     (request : device_request) (hold : Hold) (h : (after (events ++ [.start])).holds action hold)
     (hw : (after (events ++ [.start])).waits action request)
@@ -733,9 +677,8 @@ theorem younger_ones_do_not_get_what_is_held (events : List Event) (action : Nat
     (held : hold.gets[d]! ≠ 0) : s.gets[d]! = 0 :=
   held_is_not_given events h hw often hs younger same d hd held
 
-/-- If an action holds devices, and no worker could run any older one that waits, then with a
-`start` it starts, or it still waits for some of what it holds. That is the same as before, and as
-much of it is busy, or it is something else, of which less is busy. -/
+/-- If an action holds devices, and no worker could run any older one that waits, then with a `start` it starts, or it still waits for some
+of what it holds. That is the same as before, and as much of it is busy, or it is something else, of which less is busy. -/
 theorem the_oldest_starts_or_waits_for_no_more (events : List Event) (action : Nat) (hold : Hold)
     (h : (after events).holds action hold)
     (oldest : ∀ older request, older < action → (after events).waits older request →
@@ -749,8 +692,8 @@ theorem the_oldest_starts_or_waits_for_no_more (events : List Event) (action : N
           hold.busy (after events).queue.workers) :=
   oldest_waits_for_less events h oldest
 
-/-- With all else that may happen, an action holds the same, and no more of it is busy, unless the
-action leaves or the worker is lost. Fewer are, once an action that has some of it is done. -/
+/-- With all else that may happen, an action holds the same, and no more of it is busy, unless the action leaves or the worker is lost.
+Fewer are, once an action that has some of it is done. -/
 theorem what_is_held_becomes_free (events : List Event) (event : Event) (action : Nat) (hold : Hold)
     (h : (after events).holds action hold) (other : event ≠ .start) (stays : event ≠ .leave action)
     (there : event ≠ .lose hold.worker) :
@@ -768,8 +711,8 @@ theorem busy_says_how_many_are_not_free (events : List Event) (hold : Hold) (w :
       fun (d : Nat) => hold.gets[d]! != 0 && !w.free[d]! :=
   busy_says events hw same
 
-/-- What a start says of its worker is so: a device was free then if nothing had it that ran
-already, or started earlier in the same round. What started last is first in the list. -/
+/-- What a start says of its worker is so: a device was free then if nothing had it that ran already, or started earlier in the same round.
+What started last is first in the list. -/
 theorem starts_say_what_was_free (events : List Event) (s : Start) (later earlier : List Start)
     (hs : (after events).queue.start.2 = later ++ s :: earlier)
     (d : Nat) (hd : d < s.worker.shape.n_devices.toNat) :
@@ -777,8 +720,8 @@ theorem starts_say_what_was_free (events : List Event) (s : Start) (later earlie
       r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0 :=
   starts_know_what_is_free events hs hd
 
-/-- The oldest goes first. If an action still waits once a younger one started, then what was free
-on that worker did not do for it, or only with devices that are held for one that is older still. -/
+/-- The oldest goes first. If an action still waits once a younger one started, then what was free on that worker did not do for it, or only
+with devices that are held for one that is older still. -/
 theorem the_oldest_goes_first (events : List Event) (s : Start)
     (hs : s ∈ (after events).queue.start.2) (action : Nat) (request : device_request)
     (older : action < s.action) (h : (after (events ++ [.start])).waits action request)
@@ -789,10 +732,9 @@ theorem the_oldest_goes_first (events : List Event) (s : Start)
       ∃ d < s.worker.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 :=
   oldest_first events hs older h hr hw ok
 
-/-- An action that asks for a single part goes to a worker where all groups that are whole stay so,
-if there is one. `find` chooses the worker, of those that are `able` to run it, and `open` are the
-devices that are free there and not in `holds`, which are those of older actions. A group is whole
-here if all of it is open.
+/-- An action that asks for a single part goes to a worker where all groups that are whole stay so, if there is one. `find` chooses the
+worker, of those that are `able` to run it, and `open` are the devices that are free there and not in `holds`, which are those of older
+actions. A group is whole here if all of it is open.
 
 Not proved: that `round` calls `find` with these, which is there to read. -/
 theorem one_part_goes_where_groups_stay_whole (request : device_request) (able : List Nat)
@@ -811,8 +753,7 @@ theorem open_devices_are_free_and_not_held (w : Worker) (holds : List Hold)
       w.free[d]! = true ∧ ¬∃ h ∈ holds, h.worker = w.id ∧ h.gets[d]! ≠ 0 :=
   open_says hw holds hd
 
-/-- An action is let in if its request is valid, and some worker could run it, or no worker is
-there yet. -/
+/-- An action is let in if its request is valid, and some worker could run it, or no worker is there yet. -/
 theorem accepts_what_could_run (events : List Event) (request : device_request) :
     (after events).queue.accepts request = true ↔ request_valid request = true ∧
       ((after events).queue.workers = [] ∨
@@ -836,32 +777,30 @@ theorem free_devices_are_nobodys (events : List Event) (w : Worker)
 
 /-! ## Machines for an action that runs on several
 
-An action may ask for several machines, each of which it has to itself, and that they are in one
-place of a type: `nodes` and `nodes-within` in Bazel's `exec_properties`. `impl.Nodes` says which
-machines it is to have: `State.grant` gives machines to those that wait, the oldest first. The
-machines are taken for the devices of one large worker, whose groups are the places that the
-machines say they are in, and so `spec.requirements.Placement` says which ones do.
+An action may ask for several machines, each of which it has to itself, and that they are in one place of a type: `nodes` and `nodes-within`
+in Bazel's `exec_properties`. `impl.Nodes` says which machines it is to have: `State.grant` gives machines to those that wait, the oldest
+first. The machines are taken for the devices of one large worker, whose groups are the places that the machines say they are in, and so
+`spec.requirements.Placement` says which ones do.
 
 Not proved:
 
-- That `impl.Pool` asks for the action on each of its machines with all of that machine's devices,
-  so that nothing else runs there, as the last sections say of any devices. That has tests, also
-  with Bazel. When it begins and stops, and what it ends with, is in the next two sections.
-- That `Nodes.shapeOf` has the places as the machines say them, and is a valid shape, and that
-  `Nodes.requestOf` asks for as many machines as the action does, in a place of that type.
-- That an action which has its machines begins some time. On each machine it waits like any that
-  asks for all devices, behind those that waited there before, and the claims of the last section
-  are about that. But while it waits for one machine it has the others, with nothing running there.
-  If eight older actions hold devices of such machines, and the last machine always has something
-  to do, then nothing moves until whoever asked leaves.
+- That `impl.Pool` asks for the action on each of its machines with all of that machine's devices, so that nothing else runs there, as the
+  last sections say of any devices. That has tests, also with Bazel. When it begins and stops, and what it ends with, is in the next two
+  sections.
+- That `Nodes.shapeOf` has the places as the machines say them, and is a valid shape, and that `Nodes.requestOf` asks for as many machines
+  as the action does, in a place of that type.
+- That an action which has its machines begins some time. On each machine it waits like any that asks for all devices, behind those that
+  waited there before, and the claims of the last section are about that. But while it waits for one machine it has the others, with nothing
+  running there. If eight older actions hold devices of such machines, and the last machine always has something to do, then nothing moves
+  until whoever asked leaves.
 - That the machines it gets have little else to do. They are the first that do. -/
 
 section Nodes
 
 open Nodes
 
-/-- The machines that an action gets do for what it asks, of those that are `free`. `named` are the
-names of those that `gets` has, and they are different ones. -/
+/-- The machines that an action gets do for what it asks, of those that are `free`. `named` are the names of those that `gets` has, and they
+are different ones. -/
 theorem machines_do (nodes : List Node) (free : Node → Bool) (g : Gang) (names : List String)
     (unlike : (nodes.map (·.name)).Nodup) (h : find nodes free g = some names) :
     names.Nodup ∧
@@ -880,17 +819,16 @@ theorem machines_are_found (nodes : List Node) (free : Node → Bool) (g : Gang)
       (requestOf (nodes.map (·.location)) g.count g.within) gets = false :=
   find_none hs hr asks few h gets
 
-/-- What an action is given is what was found for it: for one that waited, among the machines that
-are there, of which some may have just been given to older ones. With `machines_do`, these do for
-what it asks. -/
+/-- What an action is given is what was found for it: for one that waited, among the machines that are there, of which some may have just
+been given to older ones. With `machines_do`, these do for what it asks. -/
 theorem machines_given_are_those_found (s : State) : ∀ p ∈ s.grant.1, ∃ g ∈ s.waiting,
     g.id = p.1 ∧ ∃ before : List Node, before.map (·.name) = s.nodes.map (·.name) ∧
       before.map (·.location) = s.nodes.map (·.location) ∧
       find before (·.gang.isNone) g = some p.2 :=
   grant_found s
 
-/-- No machine is given to two actions. What is given was nobody's, and is that action's then. No
-two actions are given a machine of one name at once. And who had a machine before has it still. -/
+/-- No machine is given to two actions. What is given was nobody's, and is that action's then. No two actions are given a machine of one
+name at once. And who had a machine before has it still. -/
 theorem no_machine_is_given_twice (s : State) (few : s.nodes.length ≤ maxNodes)
     (unlike : (s.nodes.map (·.name)).Nodup) :
     (∀ p ∈ s.grant.1, ∀ name ∈ p.2, ∃ n ∈ s.nodes, n.name = name ∧ n.gang = none) ∧
@@ -901,8 +839,8 @@ theorem no_machine_is_given_twice (s : State) (few : s.nodes.length ≤ maxNodes
   have h := grant_right s few unlike
   ⟨h.unused, h.taken, h.apart, h.kept⟩
 
-/-- No two machines have one name: one that comes with a name that is there is refused, and the
-names stay as they are when machines are given, and given back. -/
+/-- No two machines have one name: one that comes with a name that is there is refused, and the names stay as they are when machines are
+given, and given back. -/
 theorem machines_have_names_of_their_own (s : State) (unlike : (s.nodes.map (·.name)).Nodup) :
     (∀ name location gang after, s.join name location gang = .ok after →
       (after.nodes.map (·.name)).Nodup) ∧
@@ -911,10 +849,9 @@ theorem machines_have_names_of_their_own (s : State) (unlike : (s.nodes.map (·.
   ⟨fun _ _ _ _ h => join_unlike h unlike, fun few => (grant_right s few unlike).names,
     fun id => (release_right s id).1⟩
 
-/-- Whatever happens, no two machines have one name, and there are at most `maxNodes`. `Nodes.after
-events` is what came of any events, one after the other: machines that come and go, actions that
-ask for machines and are done, and machines being given. So the last theorem holds at all times,
-and with it a machine is one action's at most. -/
+/-- Whatever happens, no two machines have one name, and there are at most `maxNodes`. `Nodes.after events` is what came of any events, one
+after the other: machines that come and go, actions that ask for machines and are done, and machines being given. So the last theorem holds
+at all times, and with it a machine is one action's at most. -/
 theorem machines_stay_apart (events : List Nodes.Event) :
     ((Nodes.after events).nodes.map (·.name)).Nodup ∧
       (Nodes.after events).nodes.length ≤ maxNodes ∧
@@ -925,10 +862,9 @@ theorem machines_stay_apart (events : List Nodes.Event) :
   have g := grant_right _ h.few h.unlike
   ⟨h.unlike, h.few, g.apart, g.taken⟩
 
-/-- The oldest goes first, and none overtakes. An action still waits, though it could have machines
-if no other had any, only if there are none for `first` among those that are free: that is itself,
-or an older one that could have machines too. No action that came after `first` is given any. One
-that can never run is thus in nobody's way. -/
+/-- The oldest goes first, and none overtakes. An action still waits, though it could have machines if no other had any, only if there are
+none for `first` among those that are free: that is itself, or an older one that could have machines too. No action that came after `first`
+is given any. One that can never run is thus in nobody's way. -/
 theorem machines_go_to_the_oldest (s : State) (g : Gang) (waits : g ∈ s.grant.2.waiting)
     (could : s.could g = true) :
     ∃ older first younger, s.waiting = older ++ first :: younger ∧ g ∈ first :: younger ∧
@@ -937,8 +873,8 @@ theorem machines_go_to_the_oldest (s : State) (g : Gang) (waits : g ∈ s.grant.
       ∃ before, s.grant.2.waiting = before ++ first :: younger :=
   grant_order s g waits could
 
-/-- Whoever waits is given machines, or still waits. And one that comes is the last of those that
-wait, so that their order is the order in which they came. -/
+/-- Whoever waits is given machines, or still waits. And one that comes is the last of those that wait, so that their order is the order in
+which they came. -/
 theorem none_that_waits_is_forgotten (s : State) :
     (∀ g ∈ s.waiting, g ∈ s.grant.2.waiting ∨ ∃ p ∈ s.grant.1, p.1 = g.id) ∧
     ∀ count within, (s.arrive count within).2.waiting =
@@ -956,26 +892,23 @@ end Nodes
 
 /-! ## One action on its machines
 
-Once an action has machines, it is one action for each of them to the queue of the platform, and
-`spec.claims.Pool.Group` says what follows from what happens to these. `Group.after count events` is
-the state after any events, and all effects that they had: a machine has the action and is `ready`,
-a machine has `said` what came of it, one is `lost`, or whoever asked has `left`. Ranks are the
-numbers of the machines, below `count`.
+Once an action has machines, it is one action for each of them to the queue of the platform, and `spec.claims.Pool.Group` says what follows
+from what happens to these. `Group.after count events` is the state after any events, and all effects that they had: a machine has the
+action and is `ready`, a machine has `said` what came of it, one is `lost`, or whoever asked has `left`. Ranks are the numbers of the
+machines, below `count`.
 
-The theorems about `after` say what never goes wrong, whatever happens. Those about `step` say what
-one event does, from any state: what it leaves in the state, when that has it begin, what the answer
-is, and just when it is called off.
+The theorems about `after` say what never goes wrong, whatever happens. Those about `step` say what one event does, from any state: what it
+leaves in the state, when that has it begin, what the answer is, and just when it is called off.
 
 Not proved:
 
-- That `impl.Pool` takes each step with a lock and does what the effects say. They are done after
-  the lock is given back, so those of two steps may come in either order.
-- That the events are true: that `count` is the number of machines it was given, that a machine is
-  `ready` when a line of its worker has the action, that `lost` comes for each machine that goes,
-  and that what a machine `said` is what came of the action there. It `failed` also if it never got
-  to run, such as for a missing blob.
-- That a machine which is told to begin runs the action, and one that is told to stop ends it; and
-  that each machine says something in the end, without which there is no answer.
+- That `impl.Pool` takes each step with a lock and does what the effects say. They are done after the lock is given back, so those of two
+  steps may come in either order.
+- That the events are true: that `count` is the number of machines it was given, that a machine is `ready` when a line of its worker has the
+  action, that `lost` comes for each machine that goes, and that what a machine `said` is what came of the action there. It `failed` also if
+  it never got to run, such as for a missing blob.
+- That a machine which is told to begin runs the action, and one that is told to stop ends it; and that each machine says something in the
+  end, without which there is no answer.
 
 That has tests, also with Bazel. Few of them are about what happens once it has begun. -/
 
@@ -983,8 +916,8 @@ section Group
 
 open Pool Pool.Group
 
-/-- It is told to begin, or not to, at most once. It begins only when each machine has it: as many
-as it has machines, each another one, and each has said that it is ready. -/
+/-- It is told to begin, or not to, at most once. It begins only when each machine has it: as many as it has machines, each another one, and
+each has said that it is ready. -/
 theorem begins_on_all_machines_or_none (count : Nat) (events : List Group.Event) :
     (begun (Group.after count events).2).length ≤ 1 ∧
     (true ∈ begun (Group.after count events).2 →
@@ -992,8 +925,8 @@ theorem begins_on_all_machines_or_none (count : Nat) (events : List Group.Event)
       ∀ rank ∈ (Group.after count events).1.ready, rank < count ∧ .ready rank ∈ events) :=
   begins_together count events
 
-/-- It has at most one answer, and has it just when every machine has said something: so nothing of
-it runs any more then, and it does not wait for ever once they have. -/
+/-- It has at most one answer, and has it just when every machine has said something: so nothing of it runs any more then, and it does not
+wait for ever once they have. -/
 theorem answered_once_all_machines_are_done (count : Nat) (events : List Group.Event)
     (any : events ≠ []) :
     (answers (Group.after count events).2).length ≤ 1 ∧
@@ -1001,12 +934,10 @@ theorem answered_once_all_machines_are_done (count : Nat) (events : List Group.E
       ∀ rank < count, ∃ what, .said rank what ∈ events) :=
   answers_once count events any
 
-/-- What an event leaves in the state, which the theorems below are about: no more and no less than
-it says. That a machine went, or whoever asked left, is known from then on. A machine is ready from
-when it says so, if nothing is decided yet, and no other becomes ready. What a machine says first is
-added, and nothing else. And it has begun just if it had, or is told to now, and likewise for that
-it does not begin. When `stop` and `withdraw` are told is said below, and that there is one answer
-above. -/
+/-- What an event leaves in the state, which the theorems below are about: no more and no less than it says. That a machine went, or whoever
+asked left, is known from then on. A machine is ready from when it says so, if nothing is decided yet, and no other becomes ready. What a
+machine says first is added, and nothing else. And it has begun just if it had, or is told to now, and likewise for that it does not begin.
+When `stop` and `withdraw` are told is said below, and that there is one answer above. -/
 theorem events_are_what_the_state_knows (s : Group.State) (e : Group.Event) :
     ((s.step e).1.lost = true ↔ s.lost = true ∨ e = .lost) ∧
     ((s.step e).1.left = true ↔ s.left = true ∨ e = .left) ∧
@@ -1020,8 +951,7 @@ theorem events_are_what_the_state_knows (s : Group.State) (e : Group.Event) :
     ((s.step e).1.began = some false ↔ s.began = some false ∨ .begin false ∈ (s.step e).2) :=
   records s e
 
-/-- It begins just when the last machine has it and nothing was decided before: so it does begin
-once all have it. -/
+/-- It begins just when the last machine has it and nothing was decided before: so it does begin once all have it. -/
 theorem begins_once_all_machines_have_it (s : Group.State) (e : Group.Event) :
     .begin true ∈ (s.step e).2 ↔ ∃ rank, e = .ready rank ∧ s.began = none ∧ rank < s.count ∧
       rank ∉ s.ready ∧ s.ready.length + 1 = s.count :=
@@ -1033,19 +963,17 @@ theorem answered_with_the_verdict (s : Group.State) (e : Group.Event) (f : Final
       s.final = none ∧ (s.take e).1.allSaid = true ∧ f = (s.take e).1.verdict :=
   answer_when s e f
 
-/-- The answer is what the machines made of it just if it began, no machine went away, and none
-said that it did not run there. It is that nobody wants it just if it had not begun when whoever
-asked left. Else it is that the client may ask again. -/
+/-- The answer is what the machines made of it just if it began, no machine went away, and none said that it did not run there. It is that
+nobody wants it just if it had not begun when whoever asked left. Else it is that the client may ask again. -/
 theorem what_the_verdict_is (s : Group.State) :
     (s.verdict = .all ↔ s.began = some true ∧ s.lost = false ∧ ∀ p ∈ s.said, p.2 ≠ .unwanted) ∧
     (s.verdict = .nobody ↔ s.began ≠ some true ∧ s.left = true) :=
   verdict_right s
 
-/-- Just when it is called off. It is told not to begin if nothing was decided yet, and a machine
-went away, whoever asked left, or a machine says something already, which can only be that it will
-not run there. It is told to stop, once, for the same, or if a machine says anything but that it
-succeeded. And it is taken back from where it waits, once, for the same as it is told not to begin,
-also if it has been by then. Never else. -/
+/-- Just when it is called off. It is told not to begin if nothing was decided yet, and a machine went away, whoever asked left, or a
+machine says something already, which can only be that it will not run there. It is told to stop, once, for the same, or if a machine says
+anything but that it succeeded. And it is taken back from where it waits, once, for the same as it is told not to begin, also if it has been
+by then. Never else. -/
 theorem called_off_just_for_a_reason (s : Group.State) (e : Group.Event) :
     (.begin false ∈ (s.step e).2 ↔
       s.began = none ∧ (e = .lost ∨ e = .left ∨ First s e fun _ => True)) ∧
@@ -1055,8 +983,8 @@ theorem called_off_just_for_a_reason (s : Group.State) (e : Group.Event) :
       (e = .lost ∨ e = .left ∨ First s e fun _ => s.began ≠ some true)) :=
   called_off_when s e
 
-/-- What a machine says first is what is known of it. Once the action has begun, anything but that
-it succeeded has the others stop, unless they were told to before. -/
+/-- What a machine says first is what is known of it. Once the action has begun, anything but that it succeeded has the others stop, unless
+they were told to before. -/
 theorem a_failure_stops_the_others (s : Group.State) (rank : Nat) (what : Said)
     (known : rank < s.count) (first : s.said.any (·.1 == rank) = false) :
     (rank, what) ∈ (s.step (.said rank what)).1.said ∧
@@ -1064,17 +992,15 @@ theorem a_failure_stops_the_others (s : Group.State) (rank : Nat) (what : Said)
         .stop ∈ (s.step (.said rank what)).2) :=
   failed_stops s rank what known first
 
-/-- Its answer is what the machines made of it only if it began, on all of them, and ran to an end
-on each. -/
+/-- Its answer is what the machines made of it only if it began, on all of them, and ran to an end on each. -/
 theorem result_only_if_it_ran_on_all (count : Nat) (events : List Group.Event)
     (h : Final.all ∈ answers (Group.after count events).2) :
     true ∈ begun (Group.after count events).2 ∧
       ∀ rank < count, .said rank .succeeded ∈ events ∨ .said rank .failed ∈ events :=
   answer_right count events h
 
-/-- Once it has begun, it was told to stop if anything is known of a machine but that it succeeded
-there. If a machine goes, or whoever asked leaves, then it is told to stop, is taken back from where
-it waits, and has begun or is told not to. -/
+/-- Once it has begun, it was told to stop if anything is known of a machine but that it succeeded there. If a machine goes, or whoever
+asked leaves, then it is told to stop, is taken back from where it waits, and has begun or is told not to. -/
 theorem stopped_when_it_cannot_go_on (count : Nat) (events : List Group.Event) :
     (true ∈ begun (Group.after count events).2 →
       (∃ p ∈ (Group.after count events).1.said, p.2 ≠ .succeeded) →
@@ -1087,12 +1013,11 @@ end Group
 
 /-! ## What an action on several machines ended with
 
-`spec.claims.Combine.Rules` says what the action ended with, from how it ended on each machine. An
-`Ended` `succeeded` or `failed` with an exit code, was `stopped`, or `broke`: something else kept it
-from an exit code, such as a timeout.
+`spec.claims.Combine.Rules` says what the action ended with, from how it ended on each machine. An `Ended` `succeeded` or `failed` with an
+exit code, was `stopped`, or `broke`: something else kept it from an exit code, such as a timeout.
 
-Not proved: that `impl.Combine` reads this from the results of the machines, and that the logs and
-what a test left are those of all machines. That has tests, also with Bazel. -/
+Not proved: that `impl.Combine` reads this from the results of the machines, and that the logs and what a test left are those of all
+machines. That has tests, also with Bazel. -/
 
 section Combine
 
@@ -1103,9 +1028,9 @@ theorem succeeds_only_on_all_machines (all : List Ended) :
     verdict all = .exited 0 ↔ ∀ e ∈ all, e.succeeded = true :=
   succeeded_iff all
 
-/-- If it ends with the status of a machine, that is no success. That it was stopped is the status
-only if all others succeeded or were stopped too: what a machine failed with by itself is not hidden
-by another that was stopped for it. Any other status is that of the first machine that has one. -/
+/-- If it ends with the status of a machine, that is no success. That it was stopped is the status only if all others succeeded or were
+stopped too: what a machine failed with by itself is not hidden by another that was stopped for it. Any other status is that of the first
+machine that has one. -/
 theorem a_status_is_a_machines_own (all : List Ended) (machine : Nat)
     (h : verdict all = .status machine) :
     ∃ e, all[machine]? = some e ∧ e.status ≠ RPC_OK ∧
@@ -1114,8 +1039,8 @@ theorem a_status_is_a_machines_own (all : List Ended) (machine : Nat)
         ∀ (i : Nat) (x : Ended), i < machine → all[i]? = some x → x.broke = false) :=
   status_right all machine h
 
-/-- If it ends with an exit code, then nothing kept it from one on any machine. One that is not 0
-is that of the first machine on which it failed. -/
+/-- If it ends with an exit code, then nothing kept it from one on any machine. One that is not 0 is that of the first machine on which it
+failed. -/
 theorem an_exit_code_is_a_machines_own (all : List Ended) (code : UInt32)
     (h : verdict all = .exited code) :
     (∀ e ∈ all, e.broke = false) ∧
@@ -1128,29 +1053,25 @@ end Combine
 
 /-! ## Actions and workers
 
-The actions and workers of one platform, as `impl.Pool` has them. `Pool.Steps.after steps` is what
-came of any steps, one after the other: actions that `arrive` and that nobody wants any more, lines
-of workers that `join`, that `look` for an action, and that `finish` it or `fail`. Each step is
-taken with the platform's lock held, so whatever the server's threads do is some such steps, in the
-order in which they got the lock. The steps here may be any, also ones that `impl.Pool` never takes.
+The actions and workers of one platform, as `impl.Pool` has them. `Pool.Steps.after steps` is what came of any steps, one after the other:
+actions that `arrive` and that nobody wants any more, lines of workers that `join`, that `look` for an action, and that `finish` it or
+`fail`. Each step is taken with the platform's lock held, so whatever the server's threads do is some such steps, in the order in which they
+got the lock. The steps here may be any, also ones that `impl.Pool` never takes.
 
-`state` is what the server has, `jobs` in it the actions without an answer, and `Has worker place
-work` says that a line of a worker has an action, or its inbox. The rest of what comes of steps is
-written down for these theorems alone: `arrived` and `joined`, all actions and workers that ever
-came, `answers`, `failed`, the action of each line that went away once it had begun, `left`, the
-actions that whoever asked for has left, and `lost`, what the workers that went away called
-themselves, the last one first.
+`state` is what the server has, `jobs` in it the actions without an answer, and `Has worker place work` says that a line of a worker has an
+action, or its inbox. The rest of what comes of steps is written down for these theorems alone: `arrived` and `joined`, all actions and
+workers that ever came, `answers`, `failed`, the action of each line that went away once it had begun, `left`, the actions that whoever
+asked for has left, and `lost`, what the workers that went away called themselves, the last one first.
 
 Not proved:
 
-- That `Pool.Site.step` takes each step with the lock, does what is in `out`, and has let nobody in
-  before that is done. And that the lock, promises and wakers do what Lean and `socket.c` say.
-- That a line that is woken looks again, that it says that it is done, and that a worker has as many
-  lines as it can have actions. An inbox is for the next line that looks, and there has to be one.
-- That `Platform.deviceNames` has the names in the order of the devices in `Platform.shapeOf`. That
-  has tests alone.
-- That `Asked.request` and `Platform.shapeOf`, which turn names into numbers, say what was asked for
-  and what the worker has. They are used here as they are. -/
+- That `Pool.Site.step` takes each step with the lock, does what is in `out`, and has let nobody in before that is done. And that the lock,
+  promises and wakers do what Lean and `socket.c` say.
+- That a line that is woken looks again, that it says that it is done, and that a worker has as many lines as it can have actions. An inbox
+  is for the next line that looks, and there has to be one.
+- That `Platform.deviceNames` has the names in the order of the devices in `Platform.shapeOf`. That has tests alone.
+- That `Asked.request` and `Platform.shapeOf`, which turn names into numbers, say what was asked for and what the worker has. They are used
+  here as they are. -/
 
 section Pool
 
@@ -1158,13 +1079,11 @@ open Pool.Steps
 
 variable {J W : Type}
 
-/-- The queue is one of the last section, with a `start` after all else that happened. So all that
-is said there holds of it, and an action that waits has a reason to. One more step only adds to what
-happened: so what is said there of all that ever started, as how many overtook an action, is said of
-all steps together. What waits there are the actions that say so, by their numbers and with their
-requests, its workers are those that are there, and what runs is just what they have: so a device is
-free again once its action is done, and not before. What a worker that was lost still has did start,
-on that worker. -/
+/-- The queue is one of the last section, with a `start` after all else that happened. So all that is said there holds of it, and an action
+that waits has a reason to. One more step only adds to what happened: so what is said there of all that ever started, as how many overtook
+an action, is said of all steps together. What waits there are the actions that say so, by their numbers and with their requests, its
+workers are those that are there, and what runs is just what they have: so a device is free again once its action is done, and not before.
+What a worker that was lost still has did start, on that worker. -/
 theorem pool_follows_the_queue : ∃ events : List (Step J W) → List Schedule.Event,
     (∀ steps step, ∃ more, events (steps ++ [step]) = events steps ++ more) ∧ ∀ steps,
     let s := (Pool.Steps.after steps).state
@@ -1179,10 +1098,9 @@ theorem pool_follows_the_queue : ∃ events : List (Step J W) → List Schedule.
       ((∃ m, s.members[worker]? = some m) → work.start ∈ h.running)) :=
   the_queue
 
-/-- What the queue has of actions and workers is what they said. An action's request is what it
-asked for, and so is the one that it started with, and a worker's shape is what it joined with. Both
-have the same numbers for the same names, now, however many came and went: no two names share one,
-and none has that of a whole worker. -/
+/-- What the queue has of actions and workers is what they said. An action's request is what it asked for, and so is the one that it started
+with, and a worker's shape is what it joined with. Both have the same numbers for the same names, now, however many came and went: no two
+names share one, and none has that of a whole worker. -/
 theorem the_queue_has_what_they_said (steps : List (Step J W)) :
     let s := (Pool.Steps.after steps).state
     (∀ (id : Nat) (job : Job J), s.jobs[id]? = some job →
@@ -1196,8 +1114,7 @@ theorem the_queue_has_what_they_said (steps : List (Step J W)) :
     ∀ (a : String) (number : UInt32), s.names.numbers[a]? = some number → number ≠ WHOLE_WORKER :=
   names_mean steps
 
-/-- An action keeps its place in the queue: whatever happens, its number is the same until it waits
-no more. -/
+/-- An action keeps its place in the queue: whatever happens, its number is the same until it waits no more. -/
 theorem who_waits_keeps_its_place (steps : List (Step J W)) (step : Step J W) (id number : Nat)
     (job next : Job J) (hj : (Pool.Steps.after steps).state.jobs[id]? = some job)
     (hn : job.number = some number)
@@ -1212,8 +1129,7 @@ theorem arrive_gives_its_number (steps : List (Step J W)) (to : J) (wanted : Pla
         (Pool.Steps.after steps).arrived :=
   arrive_gives steps to wanted left
 
-/-- The line that `join` gives was not there before, has nothing to run, and is one of the worker
-that calls itself that. -/
+/-- The line that `join` gives was not there before, has nothing to run, and is one of the worker that calls itself that. -/
 theorem join_gives_a_new_line (steps : List (Step J W)) (token : ByteArray)
     (items : List Platform.Item) (line : Nat)
     (h : ((Pool.Steps.after steps).state.join token items).1 = .ok line) :
@@ -1223,8 +1139,8 @@ theorem join_gives_a_new_line (steps : List (Step J W)) (token : ByteArray)
       next.members[l.worker]? = some m ∧ m.token = token :=
   join_gives steps h
 
-/-- A worker that wants to join is refused only if it is one of the last `maxGone` that were lost,
-its names are too many, it has no devices, or its groups make no sense. -/
+/-- A worker that wants to join is refused only if it is one of the last `maxGone` that were lost, its names are too many, it has no
+devices, or its groups make no sense. -/
 theorem workers_are_refused_for_a_reason (steps : List (Step J W)) (token : ByteArray)
     (items : List Platform.Item) (e : String)
     (h : ((Pool.Steps.after steps).state.join token items).1 = .error e) :
@@ -1235,10 +1151,9 @@ theorem workers_are_refused_for_a_reason (steps : List (Step J W)) (token : Byte
       (shape_valid shape = false ∨ shape.n_devices = 0) :=
   join_error steps h
 
-/-- When the names of a worker or an action are too many, which the claims about refusals leave
-open: only if one of them is new, and `all` of them, with those in use, are more than `maxNames`, or
-half as many for an action. Or if some 2 ^ 32 names had a number since the server started, as none
-is given twice. -/
+/-- When the names of a worker or an action are too many, which the claims about refusals leave open: only if one of them is new, and `all`
+of them, with those in use, are more than `maxNames`, or half as many for an action. Or if some 2 ^ 32 names had a number since the server
+started, as none is given twice. -/
 theorem names_are_refused_only_if_many (steps : List (Step J W)) (e : String) :
     let s := (Pool.Steps.after steps).state
     let tooMany (new : List String) (most : Nat) := ∃ all : List String, all.Nodup ∧
@@ -1251,8 +1166,8 @@ theorem names_are_refused_only_if_many (steps : List (Step J W)) (e : String) :
   ⟨fun items h => named_error steps (Platform.takes_shape items) (Nat.le_refl _) h,
     fun asked h => named_error steps (Platform.takes_request asked) (Nat.div_le_self _ _) h⟩
 
-/-- A line that is there stays, whatever other lines, workers and actions do. It goes only if it
-fails itself, or if it looks and is told that it is gone. -/
+/-- A line that is there stays, whatever other lines, workers and actions do. It goes only if it fails itself, or if it looks and is told
+that it is gone. -/
 theorem lines_stay_until_they_go (steps : List (Step J W)) (step : Step J W) (line : Nat)
     (l : Pool.Steps.Line) (h : (Pool.Steps.after steps).state.lines[line]? = some l) :
     (∃ l', (Pool.Steps.after (steps ++ [step])).state.lines[line]? = some l') ∨
@@ -1260,9 +1175,8 @@ theorem lines_stay_until_they_go (steps : List (Step J W)) (step : Step J W) (li
       ((Pool.Steps.after steps).state.look line wake gone).1 = .error e :=
   line_there steps step h
 
-/-- An action that a worker has stays with it. A line keeps it until it finishes or fails itself,
-also if the worker is lost, or nobody wants the action any more. What is in the inbox stays there
-until a line looks and takes it, or the worker is lost. -/
+/-- An action that a worker has stays with it. A line keeps it until it finishes or fails itself, also if the worker is lost, or nobody
+wants the action any more. What is in the inbox stays there until a line looks and takes it, or the worker is lost. -/
 theorem actions_stay_with_their_worker (steps : List (Step J W)) (step : Step J W) (worker : Nat)
     (place : Place) (work : Work) (h : (Pool.Steps.after steps).state.Has worker place work) :
     let next := (Pool.Steps.after (steps ++ [step])).state
@@ -1280,8 +1194,8 @@ theorem only_looking_makes_a_line_idle (steps : List (Step J W)) (step : Step J 
     (Pool.Steps.after steps).state.Idle line wake ∨ ∃ gone, step = .look line wake gone :=
   idle_new steps step h
 
-/-- No two workers call themselves the same. A line has one worker as long as it is there, and that
-calls itself one thing. So lines have the same worker just if they joined with the same token. -/
+/-- No two workers call themselves the same. A line has one worker as long as it is there, and that calls itself one thing. So lines have
+the same worker just if they joined with the same token. -/
 theorem workers_are_who_they_say (steps : List (Step J W)) (step : Step J W) :
     let s := (Pool.Steps.after steps).state
     let next := (Pool.Steps.after (steps ++ [step])).state
@@ -1297,8 +1211,8 @@ theorem workers_are_who_they_say (steps : List (Step J W)) (step : Step J W) :
   · rw [h1] at h'; exact Option.some.inj h' ▸ h2
   · rw [worker_goes steps step hl h2] at h'; cases h'
 
-/-- A worker is lost if one of its lines fails, or is found gone when it looks and has nothing to
-run. And it is lost for no other reason. -/
+/-- A worker is lost if one of its lines fails, or is found gone when it looks and has nothing to run. And it is lost for no other reason.
+-/
 theorem workers_are_lost_with_a_line (steps : List (Step J W)) (step : Step J W) (worker : Nat)
     (m : Member W) (h : (Pool.Steps.after steps).state.members[worker]? = some m) :
     (Pool.Steps.after (steps ++ [step])).state.members[worker]? = none ↔
@@ -1309,8 +1223,8 @@ theorem workers_are_lost_with_a_line (steps : List (Step J W)) (step : Step J W)
   refine ⟨fun hn => ?_, fun ⟨line, l, hl, e, h2⟩ => e ▸ worker_goes steps step hl h2⟩
   exact (worker_stays steps step h).resolve_left fun ⟨_, h1, _⟩ => by rw [hn] at h1; cases h1
 
-/-- None of the last `maxGone` workers that were lost comes back: whatever joins and calls itself
-what one of them did is refused, and changes nothing. -/
+/-- None of the last `maxGone` workers that were lost comes back: whatever joins and calls itself what one of them did is refused, and
+changes nothing. -/
 theorem lost_workers_stay_away (steps : List (Step J W)) (token : ByteArray)
     (items : List Platform.Item) (h : token ∈ (Pool.Steps.after steps).lost.take maxGone) :
     ∃ e, (Pool.Steps.after steps).state.join token items =
@@ -1326,8 +1240,7 @@ theorem actions_of_a_worker_share_no_device (steps : List (Step J W)) (worker : 
     (h1 : a.start.gets[d]! ≠ 0) (h2 : b.start.gets[d]! ≠ 0) : place = other ∧ a = b :=
   devices_apart steps here ha hb hd h1 h2
 
-/-- No action gets two answers, no two actions have one number, and an answer goes to whoever asked
-for that action. -/
+/-- No action gets two answers, no two actions have one number, and an answer goes to whoever asked for that action. -/
 theorem nothing_is_answered_twice (steps : List (Step J W)) :
     (Pool.Steps.after steps).answers.Pairwise (·.1 ≠ ·.1) ∧
     (Pool.Steps.after steps).arrived.Pairwise (·.1 ≠ ·.1) ∧
@@ -1346,8 +1259,7 @@ theorem every_action_is_somewhere (steps : List (Step J W)) :
             work.job = a.1) :=
   none_lost steps
 
-/-- And it is in one place alone: what a line or an inbox has, no other has, and it neither waits
-nor has an answer. -/
+/-- And it is in one place alone: what a line or an inbox has, no other has, and it neither waits nor has an answer. -/
 theorem no_action_is_in_two_places (steps : List (Step J W)) (worker other : Nat) (p q : Place)
     (a b : Work) (ha : (Pool.Steps.after steps).state.Has worker p a)
     (hb : (Pool.Steps.after steps).state.Has other q b) (h : a.job = b.job) :
@@ -1356,24 +1268,21 @@ theorem no_action_is_in_two_places (steps : List (Step J W)) (worker other : Nat
       ∀ x ∈ (Pool.Steps.after steps).answers, x.1 ≠ a.job :=
   one_place steps ha hb h
 
-/-- A line is idle only while there is nothing for it: it has no action, its worker is there, and
-has nothing in its inbox. -/
+/-- A line is idle only while there is nothing for it: it has no action, its worker is there, and has nothing in its inbox. -/
 theorem idle_lines_have_nothing_to_do (steps : List (Step J W)) (worker : Nat) (m : Member W)
     (hm : (Pool.Steps.after steps).state.members[worker]? = some m) : ∀ i ∈ m.idle,
     m.inbox = [] ∧ ∃ l : Pool.Steps.Line, (Pool.Steps.after steps).state.lines[i.1]? = some l ∧
       l.worker = worker ∧ l.work = none :=
   fun _ hi => idle_lines steps hm hi
 
-/-- Once a line is not idle any more, because it has an action or its worker is lost, it is woken.
--/
+/-- Once a line is not idle any more, because it has an action or its worker is lost, it is woken. -/
 theorem idle_lines_are_woken (steps : List (Step J W)) (step : Step J W) (line : Nat) (wake : W)
     (h : (Pool.Steps.after steps).state.Idle line wake) :
     (Pool.Steps.after (steps ++ [step])).state.Idle line wake ∨
       .wake wake ∈ (step.run (Pool.Steps.after steps).state).flush.1 :=
   idle_or_woken steps step h
 
-/-- A line that is told that there is nothing is idle, and is woken as it said, or as it said when
-it looked before. -/
+/-- A line that is told that there is nothing is idle, and is woken as it said, or as it said when it looked before. -/
 theorem lines_with_nothing_are_idle (steps : List (Step J W)) (line : Nat) (wake : W) (gone : Bool)
     (h : ((Pool.Steps.after steps).state.look line wake gone).1 = .ok none) :
     ∃ w, (Pool.Steps.after (steps ++ [.look line wake gone])).state.Idle line w ∧
@@ -1389,8 +1298,8 @@ theorem lines_with_an_action_get_it (steps : List (Step J W)) (line : Nat) (wake
         (.ok (some (job.to, devices)), (Pool.Steps.after steps).state) :=
   look_work steps wake gone hl hw
 
-/-- A line that is told that it is gone is so from then on. It was already, or it had no action and
-either its worker was lost or its other end had gone. -/
+/-- A line that is told that it is gone is so from then on. It was already, or it had no action and either its worker was lost or its other
+end had gone. -/
 theorem lines_are_gone_for_a_reason (steps : List (Step J W)) (line : Nat) (wake : W) (gone : Bool)
     (e : String) (h : ((Pool.Steps.after steps).state.look line wake gone).1 = .error e) :
     (Pool.Steps.after (steps ++ [.look line wake gone])).state.lines[line]? = none ∧
@@ -1399,9 +1308,9 @@ theorem lines_are_gone_for_a_reason (steps : List (Step J W)) (line : Nat) (wake
       (gone = true ∨ (Pool.Steps.after steps).state.members[l.worker]? = none)) :=
   look_error steps h
 
-/-- What a line is told to run is an action that it has from then on, for whoever asked for it. If
-that said which devices it needs, the line is told the names of those that the queue gave it, as the
-worker has them: with a space between those of one part, in order, and a semicolon between parts. -/
+/-- What a line is told to run is an action that it has from then on, for whoever asked for it. If that said which devices it needs, the
+line is told the names of those that the queue gave it, as the worker has them: with a space between those of one part, in order, and a
+semicolon between parts. -/
 theorem lines_run_what_they_were_given (steps : List (Step J W)) (line : Nat) (wake : W)
     (gone : Bool) (to : J) (devices : String)
     (h : ((Pool.Steps.after steps).state.look line wake gone).1 = .ok (some (to, devices))) :
@@ -1423,8 +1332,7 @@ theorem lines_run_what_they_were_given (steps : List (Step J W)) (line : Nat) (w
   rw [e, ite_eq_left rfl, h7] at h5
   exact h5 ▸ device_list _ _
 
-/-- When a line says what came of its action, whoever asked for that one gets it, and nobody else
-gets anything. -/
+/-- When a line says what came of its action, whoever asked for that one gets it, and nobody else gets anything. -/
 theorem answers_go_to_who_asked (steps : List (Step J W)) (line : Nat) (l : Pool.Steps.Line)
     (work : Work) (hl : (Pool.Steps.after steps).state.lines[line]? = some l)
     (hw : l.work = some work) (performed : Execution.Performed) :
@@ -1437,8 +1345,8 @@ theorem answers_go_to_who_asked (steps : List (Step J W)) (line : Nat) (l : Pool
 - whoever asked had left, or
 - `MAX_LOST_WORKERS` workers went away while they ran the action, or
 - a line that had it said what came of it, and that is the answer, or
-- it had just arrived, and was refused: its names were too many, it makes no sense or no worker that
-  is there could ever run it, or too many different requests wait already. -/
+- it had just arrived, and was refused: its names were too many, it makes no sense or no worker that is there could ever run it, or too many
+  different requests wait already. -/
 theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
     let s := (Pool.Steps.after steps).state
     let next := Pool.Steps.after (steps ++ [step])
@@ -1468,8 +1376,8 @@ theorem no_action_takes_many_workers (steps : List (Step J W)) (id : Nat) :
     (Pool.Steps.after steps).failed.count id ≤ MAX_LOST_WORKERS.toNat :=
   lost_few steps id
 
-/-- An action that was asked for by someone who has `left` does not wait for a worker, also if the
-one it had is lost: it has an answer, or a worker has it. -/
+/-- An action that was asked for by someone who has `left` does not wait for a worker, also if the one it had is lost: it has an answer, or
+a worker has it. -/
 theorem nothing_unwanted_waits (steps : List (Step J W)) : ∀ id ∈ (Pool.Steps.after steps).left,
     ∀ job : Job J, (Pool.Steps.after steps).state.jobs[id]? = some job → job.number = none :=
   fun _ hl _ hj => left_wait_not steps hl hj

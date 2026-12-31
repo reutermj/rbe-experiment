@@ -32,8 +32,7 @@ theorem less_one {n : uint64_t} (h : n ≠ 0) : n.toNat = (n - 1).toNat + 1 := b
     simp only [prop_index_has_looks_at_every_entry, h1, index_key_equal_eq]
     cases index_has (ix.modify_n (· - 1)) key <;> simp [h]
 
-/-- To show something of every index, it is enough to show it of an empty one, and of one with a last
-entry if it holds without that. -/
+/-- To show something of every index, it is enough to show it of an empty one, and of one with a last entry if it holds without that. -/
 theorem by_entries {P : storage_index → Prop} (h0 : ∀ ix, ix.n = 0 → P ix)
     (hs : ∀ ix, ix.n ≠ 0 → P (ix.modify_n (· - 1)) → P ix) (ix : storage_index) : P ix := by
   generalize hk : ix.n.toNat = k

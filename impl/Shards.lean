@@ -4,12 +4,11 @@ public import impl.Frames
 public import impl.Store
 public import Std.Sync.Mutex
 
-/-! Storage on several hosts. Each of them, a shard, has the blobs and results whose digest it is for, and evicts what
-it has not used for longest. This is the end that asks them: the server, and its workers. The other end is
-`impl.ShardServer`.
+/-! Storage on several hosts. Each of them, a shard, has the blobs and results whose digest it is for, and evicts what it has not used for
+longest. This is the end that asks them: the server, and its workers. The other end is `impl.ShardServer`.
 
-A digest always goes to the same shard, so all who use the same shards have to list them in the same order. What a
-shard had is gone when it ends, which is as if it had evicted all of that. -/
+A digest always goes to the same shard, so all who use the same shards have to list them in the same order. What a shard had is gone when it
+ends, which is as if it had evicted all of that. -/
 
 @[expose] public section
 
@@ -23,8 +22,8 @@ def shardOf (n : Nat) (d : Digest) : Nat := (hash d).toNat % n
 /-- The digests that one shard is asked about, in order. -/
 def split (n : Nat) (digests : List Digest) (shard : Nat) : List Digest := digests.filter (shardOf n · == shard)
 
-/-- Puts together what the shards answer for each digest of theirs, in the order of all `digests`. A digest for which
-there is no answer is taken for missing. -/
+/-- Puts together what the shards answer for each digest of theirs, in the order of all `digests`. A digest for which there is no answer is
+taken for missing. -/
 def merge (n : Nat) : List Digest → Array (List Bool) → List Bool
   | [], _ => []
   | d :: digests, answers =>
@@ -49,8 +48,8 @@ variable {m : Type → Type} [Monad m] (find : List Digest → m (List Bool))
 @[specialize] def present (digests : List Digest) : m (List Bool) :=
   return withEmpty digests (← find (digests.filter (· != Store.emptyDigest)))
 
-/-- The most blobs to ask about at once. A shard says nothing until it has looked all of them up, and `merge` takes
-some of the stack for each. A tree may have millions. -/
+/-- The most blobs to ask about at once. A shard says nothing until it has looked all of them up, and `merge` takes some of the stack for
+each. A tree may have millions. -/
 def maxAtOnce : Nat := 100000
 
 /-- Whether all of some blobs can be read. It does not ask on once one cannot. -/
@@ -83,8 +82,8 @@ structure Shards where
   names : String
   private all : Array Shard
   private nonempty : 0 < all.size
-  /-- The most bytes of blobs that clients are to get and have not taken yet, and how many there are. Each has its own
-  copy, as nothing here keeps them. -/
+  /-- The most bytes of blobs that clients are to get and have not taken yet, and how many there are. Each has its own copy, as nothing here
+  keeps them. -/
   private memory : Nat
   private taken : IO.Ref Nat
   /-- How many calls wait for shards. -/
@@ -152,8 +151,7 @@ def leave (s : Shards) : BaseIO Unit := s.calls.modify (· - 1)
 /-- For how long to wait until clients took enough of what they are to get, in tenths of a second. -/
 private def maxTries : Nat := 100
 
-/-- Sets memory aside for a blob that a client is to get. Whether there was enough in time: if so, `release` gives it
-back. -/
+/-- Sets memory aside for a blob that a client is to get. Whether there was enough in time: if so, `release` gives it back. -/
 def reserve (s : Shards) (size : Nat) : IO Bool := do
   for _ in [0:maxTries] do
     if ← s.taken.modifyGet fun n => if n + size ≤ s.memory then (true, n + size) else (false, n) then return true
@@ -170,8 +168,8 @@ def isUnreachable : IO.Error → Bool
   | .resourceVanished .. => true
   | _ => false
 
-/-- Asks a shard something, on a connection that nobody else uses meanwhile. All that is asked may be asked twice, so a
-connection that was idle may turn out to have ended. -/
+/-- Asks a shard something, on a connection that nobody else uses meanwhile. All that is asked may be asked twice, so a connection that was
+idle may turn out to have ended. -/
 private def _root_.Shard.ask (s : Shard) (kind : UInt8) (data : ByteArray) (first : ByteArray := .empty) :
     IO (UInt8 × ByteArray) := do
   let on (c : Socket) : IO (UInt8 × ByteArray) := do

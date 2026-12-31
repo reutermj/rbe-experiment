@@ -3,13 +3,11 @@ module
 public import CStyle
 public import spec.model.service.Placement
 
-/-! Which devices of a worker an action may get. REAPI has only properties of a platform, whose
-meaning it leaves to the server. `spec.claims.Claims` says that the server follows `placement_ok`,
-and when an action satisfies `placement_breaks_none`.
+/-! Which devices of a worker an action may get. REAPI has only properties of a platform, whose meaning it leaves to the server.
+`spec.claims.Claims` says that the server follows `placement_ok`, and when an action satisfies `placement_breaks_none`.
 
-`given` says for each device what it is for: 0 if the action does not get it, or 1 more than the
-number of the part it is for. So no device is for two parts. `free` says which ones no other action
-has. -/
+`given` says for each device what it is for: 0 if the action does not get it, or 1 more than the number of the part it is for. So no device
+is for two parts. `free` says which ones no other action has. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -17,8 +15,7 @@ public section
 
 /-! ## What the helpers mean -/
 
--- A part asks for the sum of its demands for a kind: nothing without any, and the last one adds its
--- count, if it is for that kind.
+-- A part asks for the sum of its demands for a kind: nothing without any, and the last one adds its count, if it is for that kind.
 bool prop_part_asks_adds_up_the_demands(request_part part, uint32_t kind) {
   uint64_t sum = part_asks(part, kind);
   if (part.n_demands == 0) return sum == 0;
@@ -39,8 +36,8 @@ bool prop_in_group_goes_from_parent_to_parent(worker_shape shape, uint32_t devic
   return is_in == in_group(shape, device, group);
 }
 
--- Requests may have eight parts, each with sixteen demands. The upper bounds are for time: finding
--- devices can take three times as long with each part more, and longer with each kind.
+-- Requests may have eight parts, each with sixteen demands. The upper bounds are for time: finding devices can take three times as long
+-- with each part more, and longer with each kind.
 bool prop_requests_are_neither_too_small_nor_slow(void) {
   return MAX_REQUEST_PARTS >= 8 && MAX_REQUEST_PARTS <= 10 && MAX_PART_DEMANDS >= 16
       && MAX_PART_DEMANDS <= 64;
@@ -128,8 +125,8 @@ bool placement_breaks_group(const worker_shape shape, const bool free[], const u
   return takes;
 }
 
--- Whether it leaves all groups whole that were. The worker is one of them, so no action that
--- gets a device can do that on a worker that has nothing else to do.
+-- Whether it leaves all groups whole that were. The worker is one of them, so no action that gets a device can do that on a worker that has
+-- nothing else to do.
 bool placement_breaks_none(const worker_shape shape, const bool free[], const uint32_t given[]) {
   for (uint32_t g = 0; g < shape.n_groups; g += 1) {
     if (placement_breaks_group(shape, free, given, g)) return false;

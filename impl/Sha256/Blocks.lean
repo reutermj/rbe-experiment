@@ -2,8 +2,7 @@ module
 
 public import Init
 
-/-! SHA-256's compression of blocks, on 32-bit words. `impl.proofs.Sha256` proves that it is what
-the model's `sha256` does. -/
+/-! SHA-256's compression of blocks, on 32-bit words. `impl.proofs.Sha256` proves that it is what the model's `sha256` does. -/
 
 @[expose] public section
 

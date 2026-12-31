@@ -9,8 +9,8 @@ public import spec.model.service.ActionCache
 
 namespace ActionCache
 
-/-- An encoded result as the model has it, if it decodes. `rest` stands for all that the server
-passes on without looking at it, and here is the whole message. -/
+/-- An encoded result as the model has it, if it decodes. `rest` stands for all that the server passes on without looking at it, and here is
+the whole message. -/
 def toModel (result : ByteArray) : Option ActionResult :=
   (Messages.actionResultBlobs result).map fun r =>
     { output_files := r.files, n_output_files := r.files.size.toUInt32
@@ -51,15 +51,14 @@ def oneByOne (blob? : Digest → Option ByteArray) (digests : Array Digest) :
 def Looks (x : StateM (List Digest) Bool) (b : Bool) (all : Digest → Prop) : Prop :=
   ∀ log, ∃ log', x.run log = (b, log') ∧ (∀ d ∈ log, d ∈ log') ∧ (b = true → ∀ d, all d → d ∈ log')
 
-/-- `hasAll` says whether all of some blobs are there, and has looked all of them up if so, but for
-the empty one: that is always there, and need not be stored. -/
+/-- `hasAll` says whether all of some blobs are there, and has looked all of them up if so, but for the empty one: that is always there, and
+need not be stored. -/
 def AsksAll (blob? : Digest → Option ByteArray)
     (hasAll : Array Digest → StateM (List Digest) Bool) : Prop :=
   ∀ digests, Looks (hasAll digests) (digests.all fun d => (blob? d).isSome) fun d =>
     d ∈ digests ∧ d ≠ Store.emptyDigest
 
-/-- What shards answer for some blobs, all of them looked up: `Shards.find`, if they can be reached.
--/
+/-- What shards answer for some blobs, all of them looked up: `Shards.find`, if they can be reached. -/
 def found (blob? : Digest → Option ByteArray) (digests : List Digest) :
     StateM (List Digest) (List Bool) :=
   modifyGet fun log => (digests.map fun d => (blob? d).isSome, digests ++ log)

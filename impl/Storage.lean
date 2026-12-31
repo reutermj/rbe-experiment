@@ -4,16 +4,15 @@ public import impl.Store
 
 /-! What the server keeps in memory, within a limit: `spec.model.storage.Index`, for many threads at once.
 
-The entries are in parts by digest, and a ledger has what all parts share. Each has a lock of its own,
-and every function here is a sequence of steps that each hold one lock. The steps are those of `Steps`,
-so the code that runs with real locks is the code that the proofs are about. -/
+The entries are in parts by digest, and a ledger has what all parts share. Each has a lock of its own, and every function here is a sequence
+of steps that each hold one lock. The steps are those of `Steps`, so the code that runs with real locks is the code that the proofs are
+about. -/
 
 @[expose] public section
 
 /-- What all parts of the storage share. -/
 structure Ledger where
-  /-- The memory that entries take, and that calls have set aside for those they are about to add or
-  have just removed. -/
+  /-- The memory that entries take, and that calls have set aside for those they are about to add or have just removed. -/
   bytes : Nat := 0
   /-- The group that uses move entries to. -/
   newest : UInt64 := 0
@@ -36,14 +35,14 @@ class Steps (m : Type → Type u) where
 
 namespace Storage
 
-/-- What an entry takes besides its data: the key, the objects and the table's slots. Measured at 250 to
-290 bytes, for half a million entries or more of 100 and 1,000 bytes. -/
+/-- What an entry takes besides its data: the key, the objects and the table's slots. Measured at 250 to 290 bytes, for half a million
+entries or more of 100 and 1,000 bytes. -/
 def overhead : Nat := 256
 
 def memoryOf (data : ByteArray) : Nat := data.size + overhead
 
-/-- Some more of the newest group is filled. Once that is a sixteenth of the limit, the next group
-starts, so a full server evicts about that much at a time. -/
+/-- Some more of the newest group is filled. Once that is a sixteenth of the limit, the next group starts, so a full server evicts about
+that much at a time. -/
 def Ledger.fill (limit size : Nat) (l : Ledger) : UInt64 × Ledger :=
   if l.filled + size < limit / 16 then (l.newest, { l with filled := l.filled + size })
   else (l.newest + 1, { l with newest := l.newest + 1, filled := 0 })
@@ -69,8 +68,8 @@ def Store.put (key : index_key) (e : Entry) (s : Store) : Nat × Store :=
     | some e => memoryOf e.data
   (old, { s with entries := s.entries.insert key e })
 
-/-- Makes way for an entry. One that takes as much memory is replaced at once, and `none` comes back: so
-storing a blob again never has it missing. Any other is removed, with how much memory it took. -/
+/-- Makes way for an entry. One that takes as much memory is replaced at once, and `none` comes back: so storing a blob again never has it
+missing. Any other is removed, with how much memory it took. -/
 def Store.renew (key : index_key) (e : Entry) (s : Store) : Option Nat × Store :=
   match s.entries[key]? with
   | none => (some 0, s)
@@ -103,8 +102,8 @@ variable {m : Type → Type u} [Monad m] [Steps m]
 /-- The group that uses move entries to. -/
 @[inline] def newest : m UInt64 := Steps.ledger fun l => (l.newest, l)
 
-/-- Something is read, or a client is told that it is there. `group` is the newest group, and the one
-that comes back is so afterwards. A caller with many keys asks for it once. -/
+/-- Something is read, or a client is told that it is there. `group` is the newest group, and the one that comes back is so afterwards. A
+caller with many keys asks for it once. -/
 @[inline] def use (limit : Nat) (group : UInt64) (key : index_key) : m (Option ByteArray × UInt64) := do
   let (data, moved) ← Steps.part key.digest (Store.use group key)
   if moved = 0 then return (data, group)
@@ -114,8 +113,7 @@ that comes back is so afterwards. A caller with many keys asks for it once. -/
 @[inline] def tryReserve (limit size : Nat) : m (Option UInt64) := Steps.ledger fun l =>
   if l.bytes + size ≤ limit then (some l.newest, { l with bytes := l.bytes + size }) else (none, l)
 
-/-- Evicts the oldest groups until it can set memory aside for `size` bytes. `rounds` is how often to
-try. -/
+/-- Evicts the oldest groups until it can set memory aside for `size` bytes. `rounds` is how often to try. -/
 def makeRoom (limit size : Nat) : (rounds : Nat) → m (Option UInt64)
   | 0 => return none
   | rounds + 1 => do
@@ -126,8 +124,8 @@ def makeRoom (limit size : Nat) : (rounds : Nat) → m (Option UInt64)
       ((), { l with bytes := l.bytes - swept.bytes, oldest := max l.oldest (swept.oldest.getD l.newest) })
     makeRoom limit size rounds
 
-/-- Sets memory aside for `size` bytes. One thread at a time evicts: the others would each evict a group
-more before they see what the first one freed. -/
+/-- Sets memory aside for `size` bytes. One thread at a time evicts: the others would each evict a group more before they see what the first
+one freed. -/
 def reserve (limit size : Nat) : m (Option UInt64) := do
   if let some group ← tryReserve limit size then return some group
   Steps.alone do
@@ -135,8 +133,8 @@ def reserve (limit size : Nat) : m (Option UInt64) := do
     let rounds ← Steps.ledger fun l => ((l.newest - l.oldest).toNat + 100, l)
     makeRoom limit size rounds
 
-/-- Stores something, in place of what the key had before. False if it can never fit, or if other
-calls took the memory every time that this one had made room. -/
+/-- Stores something, in place of what the key had before. False if it can never fit, or if other calls took the memory every time that this
+one had made room. -/
 def put (limit : Nat) (key : index_key) (data : ByteArray) : m Bool := do
   let size := memoryOf data
   if size > limit then return false

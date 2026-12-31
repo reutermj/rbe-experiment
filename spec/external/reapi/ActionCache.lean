@@ -8,8 +8,7 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-! What REAPI requires of the action cache. What it says the server SHOULD do is in
-`spec.requirements.ActionCache`. -/
+/-! What REAPI requires of the action cache. What it says the server SHOULD do is in `spec.requirements.ActionCache`. -/
 
 /-! ## GetActionResult -/
 
@@ -24,8 +23,7 @@ bool prop_GetActionResult_in_an_empty_cache_is_NOT_FOUND(blob_map cas,
 
 /-! ## UpdateActionResult -/
 
--- Whether two results are the same, looking at output file and directory `i` alone of each list. A
--- digest that is not set does not matter.
+-- Whether two results are the same, looking at output file and directory `i` alone of each list. A digest that is not set does not matter.
 bool results_agree_at(ActionResult a, ActionResult b, uint32_t i) {
   if (a.n_output_files != b.n_output_files) return false;
   if (i < a.n_output_files && !digest_equal(a.output_files[i], b.output_files[i])) return false;
@@ -39,8 +37,8 @@ bool results_agree_at(ActionResult a, ActionResult b, uint32_t i) {
   return blob_equal(a.rest, b.rest);
 }
 
--- `results_agree_at` compares every part of two results: the lists' sizes and their elements `i`,
--- stdout and stderr if they are set, and the rest.
+-- `results_agree_at` compares every part of two results: the lists' sizes and their elements `i`, stdout and stderr if they are set, and
+-- the rest.
 bool prop_results_agree_at_compares_every_part(ActionResult a, ActionResult b, uint32_t i) {
   bool files = a.n_output_files == b.n_output_files
       && (i >= a.n_output_files || digest_equal(a.output_files[i], b.output_files[i]));
@@ -55,9 +53,9 @@ bool prop_results_agree_at_compares_every_part(ActionResult a, ActionResult b, u
 }
 
 -- "Upload a new execution result." and "Retrieve a cached execution result."
--- If the upload succeeds, and then a result is found for its action, it is the one that the upload
--- returned, in place of any before. That may differ from what was sent: "Server implementations MAY
--- modify the `UpdateActionResultRequest.action_result` and return an equivalent value."
+-- If the upload succeeds, and then a result is found for its action, it is the one that the upload returned, in place of any before. That
+-- may differ from what was sent: "Server implementations MAY modify the `UpdateActionResultRequest.action_result` and return an equivalent
+-- value."
 -- `cas` is the store when the result is asked for, and `i` as in `results_agree_at`.
 bool prop_GetActionResult_returns_the_uploaded_result(action_map ac, blob_map cas,
     UpdateActionResultRequest update, uint32_t i) {
@@ -70,10 +68,9 @@ bool prop_GetActionResult_returns_the_uploaded_result(action_map ac, blob_map ca
   return results_agree_at(found, uploaded, i);
 }
 
--- ActionCache: "the action cache addresses the [ActionResult] by a digest of the encoded [Action]
--- which produced them."
--- So an upload does not change what is returned for any other action. The server may evict that
--- to make room, but it returns nothing that it did not have.
+-- ActionCache: "the action cache addresses the [ActionResult] by a digest of the encoded [Action] which produced them."
+-- So an upload does not change what is returned for any other action. The server may evict that to make room, but it returns nothing that
+-- it did not have.
 bool prop_UpdateActionResult_leaves_other_actions(action_map ac, blob_map cas,
     UpdateActionResultRequest update, GetActionResultRequest other, uint32_t i) {
   if (digest_equal(update.action_digest, other.action_digest)) return true;

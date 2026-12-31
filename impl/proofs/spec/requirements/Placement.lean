@@ -6,8 +6,8 @@ public import impl.proofs.Placement.Model
 import all impl.Placement
 import all impl.proofs.Placement
 
-/-! Proves the properties of `spec.requirements.Placement`. The build checks these proofs: review the properties. What the
-loops compute is proved in `impl.proofs.Placement.Model`, for the search. -/
+/-! Proves the properties of `spec.requirements.Placement`. The build checks these proofs: review the properties. What the loops compute is
+proved in `impl.proofs.Placement.Model`, for the search. -/
 
 open CStyle.Ext.Api
 

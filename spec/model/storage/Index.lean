@@ -3,12 +3,11 @@ module
 public import CStyle
 public import spec.model.service.Digest
 
-/-! What the server keeps in memory, and what it evicts when that gets too much. The index has the
-names and sizes of blobs and action results; what they hold does not matter here.
+/-! What the server keeps in memory, and what it evicts when that gets too much. The index has the names and sizes of blobs and action
+results; what they hold does not matter here.
 
-Entries are in groups by when they were last used. A use moves an entry to the newest group, and the
-oldest group is evicted as a whole. So a use of an entry that is in the newest group already changes
-nothing, which keeps the most common calls cheap. -/
+Entries are in groups by when they were last used. A use moves an entry to the newest group, and the oldest group is evicted as a whole. So
+a use of an entry that is in the newest group already changes nothing, which keeps the most common calls cheap. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -130,8 +129,7 @@ export bool index_use<storage_index *ix>(index_key key) {
   return false;
 }
 
--- From now on, uses move entries to a new group. The server chooses when: more groups evict less at
--- a time, and move entries more often.
+-- From now on, uses move entries to a new group. The server chooses when: more groups evict less at a time, and move entries more often.
 export void index_start_group<storage_index *ix>(void) {
   ix->newest += 1;
 }

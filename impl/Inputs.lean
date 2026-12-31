@@ -4,9 +4,8 @@ public import Std.Data.HashSet
 public import impl.ExecutionMessages
 public import impl.Store
 
-/-! What an action's directory is to hold: a walk over the `Directory` messages below its input root. `m` is what
-reading a blob takes, `IO` in the server. `impl.proofs.Inputs` proves that it answers as the model's `inputs_check`,
-and finds all inputs. -/
+/-! What an action's directory is to hold: a walk over the `Directory` messages below its input root. `m` is what reading a blob takes, `IO`
+in the server. `impl.proofs.Inputs` proves that it answers as the model's `inputs_check`, and finds all inputs. -/
 
 @[expose] public section
 
@@ -35,8 +34,8 @@ def Size.add (s : Size) : Input → Size
   | .file path _ data _ => ⟨s.files + 1, s.bytes + data.size, s.names + path.utf8ByteSize⟩
   | .symlink path target => ⟨s.files + 1, s.bytes, s.names + path.utf8ByteSize + target.utf8ByteSize⟩
 
-/-- The most inputs that an action may have. All of them are in memory at once, but for what files hold, if the storage
-is here and has it anyway. -/
+/-- The most inputs that an action may have. All of them are in memory at once, but for what files hold, if the storage is here and has it
+anyway. -/
 def maxInputs : Size := { files := 1000000, bytes := 17179869184, names := 268435456 }
 
 def Size.fits (s : Size) : Bool :=
@@ -59,8 +58,7 @@ structure Found where
   /-- Each after the directory it is in. -/
   inputs : Array Input := #[]
   size : Size := {}
-  /-- Blobs that are missing, the first one found first, and no more than `maxMissing`. If there are any, they are the
-  answer. -/
+  /-- Blobs that are missing, the first one found first, and no more than `maxMissing`. If there are any, they are the answer. -/
   missing : Array Digest := #[]
   /-- `missing` as a set, to look them up. -/
   named : Std.HashSet Digest := ∅
@@ -105,9 +103,9 @@ def below (directory name : String) : String :=
     | none => readFiles blob? fits path files (f.missFile fits digest)
     | some data => readFiles blob? fits path files (f.add fits (.file (below path name) digest data executable))
 
-/-- Reads all that is below the directories in `stack`, the first one first and those in it right after it, so in the
-order of the model. `left` is how many more directories there may be. All blobs are read here, so that none can be
-evicted before it is used. After a missing one the walk goes on, to name others too. -/
+/-- Reads all that is below the directories in `stack`, the first one first and those in it right after it, so in the order of the model.
+`left` is how many more directories there may be. All blobs are read here, so that none can be evicted before it is used. After a missing
+one the walk goes on, to name others too. -/
 @[specialize] def walk {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (fits : Size → Bool)
     (left : Nat) (stack : List (String × Digest)) (f : Found) : m Found :=
   match stack with

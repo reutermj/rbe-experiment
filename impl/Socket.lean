@@ -2,9 +2,8 @@ module
 
 public import Init.System.IO
 
-/-! TCP sockets, each call waiting on the thread that makes it. `impl/socket.c` has them in C, since
-Lean's library passes every byte through one thread for all connections. What it does is trusted, and
-is only what the comments here say. -/
+/-! TCP sockets, each call waiting on the thread that makes it. `impl/socket.c` has them in C, since Lean's library passes every byte
+through one thread for all connections. What it does is trusted, and is only what the comments here say. -/
 
 public section
 
@@ -36,16 +35,16 @@ def listen (address : UInt32) (port : UInt16) : IO Socket := return ⟨← liste
 /-- The port of a socket that listens. -/
 def port (s : Socket) : IO UInt16 := portRaw s.fd
 
-/-- Connects to an address and port, as in `listen`. That, and `recv` and `send` from then on, fail when nothing moves
-for `patience` seconds, or never for 0. -/
+/-- Connects to an address and port, as in `listen`. That, and `recv` and `send` from then on, fail when nothing moves for `patience`
+seconds, or never for 0. -/
 def connect (address : UInt32) (port : UInt16) (patience : UInt32 := 0) : IO Socket :=
   return ⟨← connectRaw address port patience⟩
 
 /-- Waits for a client. -/
 def accept (s : Socket) : IO Socket := return ⟨← acceptRaw s.fd⟩
 
-/-- The bytes of `buffer` from `start` on, followed by bytes the client sent: at least one, unless it
-will send no more, and at most `max`, or 1 GB. -/
+/-- The bytes of `buffer` from `start` on, followed by bytes the client sent: at least one, unless it will send no more, and at most `max`,
+or 1 GB. -/
 def recv (s : Socket) (buffer : ByteArray) (start max : USize) : IO ByteArray :=
   recvRaw s.fd buffer start max
 

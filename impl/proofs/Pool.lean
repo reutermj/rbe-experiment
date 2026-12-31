@@ -219,8 +219,8 @@ structure Past (J : Type) where
 /-- The jobs that a step has answered so far. -/
 def State.answers (s : State J W) : List Nat := (s.out.filterMap Effect.answered).map (·.1)
 
-/-- What is so while a step is taken. `todo` has what starts and is not given to its worker yet, and `loose` the jobs
-that are nowhere. After a step there are none of either. -/
+/-- What is so while a step is taken. `todo` has what starts and is not given to its worker yet, and `loose` the jobs that are nowhere.
+After a step there are none of either. -/
 structure Good (s : State J W) (g : Past J) (todo : List Start) (loose : List Nat) : Prop where
   past : ∃ events, g.h = Schedule.after events
   grows : ∃ more, g.h = Schedule.after (g.base ++ more)
@@ -2894,8 +2894,8 @@ theorem Settled.lined (h : Settled s g) (step : Step J W) (n : Nat) (l l' : Line
 
 /-! ## What a step leaves to lines and inboxes -/
 
-/-- From one state to the next, lines are there but for `gone` ones, with the action that they had but for `free` ones.
-Inboxes have what they had but for what is `out`, and lines are idle that were, but for `new` ones. -/
+/-- From one state to the next, lines are there but for `gone` ones, with the action that they had but for `free` ones. Inboxes have what
+they had but for what is `out`, and lines are idle that were, but for `new` ones. -/
 structure Calm (gone free : Nat → Prop) (out : Nat → Work → Prop) (new : Nat → W → Prop) (s t : State J W) : Prop where
   lines : ∀ (n : Nat) (l : Line), ¬ gone n → s.lines[n]? = some l →
     ∃ l', t.lines[n]? = some l' ∧ (free n ∨ l.work = none ∨ l'.work = l.work)

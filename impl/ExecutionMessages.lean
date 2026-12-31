@@ -173,8 +173,8 @@ structure Executed where
   missing : Array Digest := #[]
 deriving Inhabited
 
-/-- An `ExecuteResponse`. Its `status` names each missing blob as REAPI asks: a `PreconditionFailure`
-with a `Violation` for it, whose `type` is `MISSING`. -/
+/-- An `ExecuteResponse`. Its `status` names each missing blob as REAPI asks: a `PreconditionFailure` with a `Violation` for it, whose
+`type` is `MISSING`. -/
 def encodeExecuteResponse (e : Executed) : ByteArray :=
   -- Bazel takes one without a result for a server gone wrong if the status is `OK`.
   let out := if e.status == RPC_OK then putBytes .empty 1 e.result else putNonempty .empty 1 e.result

@@ -3,12 +3,12 @@ module
 public import CStyle
 public import spec.model.service.Execution
 
-/-! `Execute` where workers run the actions. One server has the CAS and the action cache, and hands
-each action to a worker. If that goes away before it is done, the action goes to another.
+/-! `Execute` where workers run the actions. One server has the CAS and the action cache, and hands each action to a worker. If that goes
+away before it is done, the action goes to another.
 
-The server waits for a worker as long as it takes, so there is always a next one here. That an
-action may be run twice, by a worker that is only cut off, does not show: a server hears no more
-from it. Messages between server and workers are not modelled, nor which worker takes what. -/
+The server waits for a worker as long as it takes, so there is always a next one here. That an action may be run twice, by a worker that is
+only cut off, does not show: a server hears no more from it. Messages between server and workers are not modelled, nor which worker takes
+what. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -23,8 +23,8 @@ typedef lean struct {
   execution_outcome outcome;
 } worker_attempt;
 
--- What the server takes for the outcome: that of the first worker that finished. `attempts` has
--- what each one makes of it, in the order in which they get it.
+-- What the server takes for the outcome: that of the first worker that finished. `attempts` has what each one makes of it, in the order in
+-- which they get it.
 execution_outcome cluster_outcome(const worker_attempt attempts[]) {
   for (uint32_t i = 0; i < MAX_LOST_WORKERS; i += 1) {
     if (!attempts[i].lost) return attempts[i].outcome;

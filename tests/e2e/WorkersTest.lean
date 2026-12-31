@@ -3,9 +3,8 @@ module
 import tests.e2e.Bazel
 import tests.e2e.Workspace
 
-/-! Bazel has a server run all actions of `tests.e2e.Workspace` on two workers. Then one of the workers is
-killed while it runs some, and the build goes on. A third one has devices that the others do not have, and gets
-the actions that ask for them.
+/-! Bazel has a server run all actions of `tests.e2e.Workspace` on two workers. Then one of the workers is killed while it runs some, and
+the build goes on. A third one has devices that the others do not have, and gets the actions that ask for them.
 
 Run as `workers_test RBE BAZEL`. -/
 

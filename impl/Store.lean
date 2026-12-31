@@ -7,9 +7,8 @@ public import spec.model.service.ByteStream
 public import spec.model.service.Cas
 public import spec.model.storage.Index
 
-/-! The store the server runs on: a hash table of blobs, read without copying them, and uploads
-hashed piece by piece as they come, on other threads if they are large. `impl.proofs.Store` proves
-that its calls answer, and change the store, as the model's do. -/
+/-! The store the server runs on: a hash table of blobs, read without copying them, and uploads hashed piece by piece as they come, on other
+threads if they are large. `impl.proofs.Store` proves that its calls answer, and change the store, as the model's do. -/
 
 @[expose] public section
 
@@ -57,8 +56,8 @@ structure Upload where
   /-- Whether the first message names a blob, and which. -/
   has_resource : Bool := false
   resource : Digest := default
-  /-- Whether the messages so far can be the start of a whole upload, no longer than its digest
-  says. If not, `data` and `hash` do not matter to the answer, and are dropped. -/
+  /-- Whether the messages so far can be the start of a whole upload, no longer than its digest says. If not, `data` and `hash` do not
+  matter to the answer, and are dropped. -/
   whole : Bool := true
   /-- Whether the last message finished the upload. -/
   finished : Bool := false
@@ -87,8 +86,8 @@ def roomFor (need declared : Nat) : Nat := max need (min declared (max (4 * need
 @[inline] def withRoom (data : ByteArray) (room : Nat) : ByteArray :=
   data.copySlice 0 (.emptyWithCapacity room) 0 data.size
 
-/-- How many bytes to hash on another thread at once. That takes about 60 µs, and copying them for it
-a tenth of that: `data` itself would not be ours alone to add to. -/
+/-- How many bytes to hash on another thread at once. That takes about 60 µs, and copying them for it a tenth of that: `data` itself would
+not be ours alone to add to. -/
 def pieceSize : Nat := 131072
 
 /-- Hashes some more blocks, on another thread. -/
@@ -116,16 +115,14 @@ def Upload.add (u : Upload) (r : WriteRequest) (bytes : Bytes) : Upload :=
         hashed, hash, data, room }
   else { started := true, has_resource, resource, whole := false, finished := r.finish_write }
 
-/-- A complete request: whether it names a blob, which one, and the bytes, if they are a whole
-upload of it. -/
+/-- A complete request: whether it names a blob, which one, and the bytes, if they are a whole upload of it. -/
 structure Done where
   has_resource : Bool
   resource : Digest
   data : Option ByteArray
 deriving Inhabited
 
-/-- Ends an upload, given what `u.hash` came to. This finishes the hash, so that `write` has little
-left to do. -/
+/-- Ends an upload, given what `u.hash` came to. This finishes the hash, so that `write` has little left to do. -/
 def Upload.doneWith (u : Upload) (hash : Sha256.State) : Done :=
   { has_resource := u.has_resource
     resource := u.resource
@@ -138,8 +135,8 @@ def Upload.doneWith (u : Upload) (hash : Sha256.State) : Done :=
 /-- Ends an upload. -/
 def Upload.done (u : Upload) : Done := u.doneWith u.hash.get
 
-/-- What a complete request is answered with, if there `is` a blob for its digest already or not, and
-the data to store, if any. On `RPC_OK`, the size committed is what the digest says. -/
+/-- What a complete request is answered with, if there `is` a blob for its digest already or not, and the data to store, if any. On
+`RPC_OK`, the size committed is what the digest says. -/
 def verdict (is : Bool) (u : Done) : rpc_code × Option ByteArray :=
   if !u.has_resource then (RPC_INVALID_ARGUMENT, none)
   else if is then (RPC_OK, none)

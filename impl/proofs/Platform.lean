@@ -5,8 +5,8 @@ public import Std.Data.HashMap.Lemmas
 public import Std.Data.HashSet.Lemmas
 import all impl.Platform
 
-/-! Proof that numbers stand for the same names, whatever names come and go: what turns names into numbers gives the
-same again, as long as the names of the numbers that it gave are there. -/
+/-! Proof that numbers stand for the same names, whatever names come and go: what turns names into numbers gives the same again, as long as
+the names of the numbers that it gave are there. -/
 
 public section
 
@@ -41,8 +41,7 @@ theorem Names.Good.only {n : Names} (h : n.Good) (used : List UInt32) :
   exact ⟨⟨fun a b x ha hb => h.apart a b x ((he _ _).mp ha).1 ((he _ _).mp hb).1,
     fun a x ha => h.below a x ((he _ _).mp ha).1, h.next⟩, fun s x hx hs => (he _ _).mpr ⟨hs, hx⟩⟩
 
-/-- What turns names into numbers, all of which `has` finds in what it gives. It gives the same whenever the names have
-the same numbers. -/
+/-- What turns names into numbers, all of which `has` finds in what it gives. It gives the same whenever the names have the same numbers. -/
 @[expose] def Fine (act : StateT Names (Except String) α) (has : UInt32 → α → Prop) : Prop :=
   ∀ names a names', act names = .ok (a, names') → names.Good →
     names'.Good ∧ names.Keeps names' (fun _ => True) ∧
@@ -258,8 +257,8 @@ theorem Fine.again {act : StateT Names (Except String) α} {has : UInt32 → α 
 
 /-! ## Room for names -/
 
-/-- What turns these names into numbers. It fails only if there are too many, with those that are there, or if too many
-ever got a number; and never if it has no new ones. -/
+/-- What turns these names into numbers. It fails only if there are too many, with those that are there, or if too many ever got a number;
+and never if it has no new ones. -/
 @[expose] def Takes (act : StateT Names (Except String) α) (l : List String) : Prop := ∀ names, match act names with
   | .ok (_, now) => (∀ s, s ∈ now.numbers ↔ s ∈ names.numbers ∨ s ∈ l) ∧
     now.next + names.numbers.size = names.next + now.numbers.size

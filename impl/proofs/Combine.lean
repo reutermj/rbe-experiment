@@ -45,8 +45,8 @@ theorem succeeded_iff (all : List Ended) : verdict all = .exited 0 ↔ ∀ e ∈
       simp [((kinds e).2 (h e he)).2.1]
     simp [hb, hf, hs]
 
-/-- If it has the status of a machine, then that machine did not get to an exit code. That it was stopped there is
-the status only if all others succeeded or were stopped. If it is anything else, then of the first such machine. -/
+/-- If it has the status of a machine, then that machine did not get to an exit code. That it was stopped there is the status only if all
+others succeeded or were stopped. If it is anything else, then of the first such machine. -/
 theorem status_right (all : List Ended) (machine : Nat) (h : verdict all = .status machine) :
     ∃ e, all[machine]? = some e ∧ e.status ≠ RPC_OK ∧
       (e.stopped = true → ∀ x ∈ all, x.succeeded = true ∨ x.stopped = true) ∧
@@ -83,8 +83,8 @@ theorem status_right (all : List Ended) (machine : Nat) (h : verdict all = .stat
         · intro hn; rw [hp] at hn; cases hn
       · cases h
 
-/-- If it has an exit code, then nothing kept it from one on any machine, and one that is not 0 is that of a machine,
-the first on which it failed. -/
+/-- If it has an exit code, then nothing kept it from one on any machine, and one that is not 0 is that of a machine, the first on which it
+failed. -/
 theorem exited_right (all : List Ended) (code : UInt32) (h : verdict all = .exited code) :
     (∀ e ∈ all, e.broke = false) ∧
       (code ≠ 0 → ∃ (machine : Nat) (e : Ended), all[machine]? = some e ∧ e.failed = true ∧ e.exit = code ∧

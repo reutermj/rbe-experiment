@@ -4,9 +4,8 @@ public import Std.Data.TreeMap
 public import impl.Bytes
 public import impl.Hpack
 
-/-! The server side of an HTTP/2 connection (RFC 9113), without I/O: `receive` takes the bytes that
-came in and gives the events they amount to; `respond` queues a response; `takeOutput` gives bytes
-to send, until there are none. Tested, not proved. -/
+/-! The server side of an HTTP/2 connection (RFC 9113), without I/O: `receive` takes the bytes that came in and gives the events they amount
+to; `respond` queues a response; `takeOutput` gives bytes to send, until there are none. Tested, not proved. -/
 
 public section
 
@@ -30,11 +29,11 @@ def maxFrameSize : Nat := 16384
 def maxStreams : Nat := 100
 /-- The most bytes of compressed headers a request may have. -/
 def maxHeaderBlock : Nat := 65536
-/-- The receive window of each stream and of the connection. `receive` hands data on at once, so
-the windows are topped up whenever `windowStep` bytes came in. -/
+/-- The receive window of each stream and of the connection. `receive` hands data on at once, so the windows are topped up whenever
+`windowStep` bytes came in. -/
 def receiveWindow : Nat := 1048576
-/-- How much of a window the client uses before we top it up. Small enough that the client never
-waits for it, large enough that we do not answer every frame. -/
+/-- How much of a window the client uses before we top it up. Small enough that the client never waits for it, large enough that we do not
+answer every frame. -/
 def windowStep : Nat := 262144
 /-- The most bytes of a response's body to give out at once. The other responses then get a turn. -/
 def outputStep : Nat := 131072
@@ -70,8 +69,7 @@ structure Conn where
   prefaceSeen : Bool := false
   settingsSeen : Bool := false
   decoder : Hpack.Decoder := {}
-  /-- A header block whose CONTINUATION frames are still to come: its stream, whether the request
-  ends with it, and its bytes so far. -/
+  /-- A header block whose CONTINUATION frames are still to come: its stream, whether the request ends with it, and its bytes so far. -/
   block : Option (UInt32 × Bool × ByteArray) := none
   streams : Std.TreeMap UInt32 Stream := ∅
   lastId : UInt32 := 0
@@ -292,8 +290,8 @@ private def frames (input : ByteArray) : M Nat := do
     pos := next
   return pos
 
-/-- Takes in bytes from the client, and says how many of them it is done with. The rest, less than a
-frame, has to come again, followed by more. -/
+/-- Takes in bytes from the client, and says how many of them it is done with. The rest, less than a frame, has to come again, followed by
+more. -/
 def Conn.receive (c : Conn) (input : ByteArray) : Array Event × Nat × Conn :=
   if c.closed then (#[], input.size, c) else
   let (used, c) := match (frames input).run c with
@@ -303,8 +301,8 @@ def Conn.receive (c : Conn) (input : ByteArray) : Array Event × Nat × Conn :=
       (input.size, write (frame 7 0 0 payload) { c with closed := true })
   (c.events, used, { c with events := #[] })
 
-/-- Answers the request on `id`. The first headers go out at once, and the body and trailers as the
-client's windows allow. A response with no body and no `headers` of its own is `trailers` alone. -/
+/-- Answers the request on `id`. The first headers go out at once, and the body and trailers as the client's windows allow. A response with
+no body and no `headers` of its own is `trailers` alone. -/
 def Conn.respond (c : Conn) (id : UInt32) (headers : Option (Array Header)) (body : Array Bytes)
     (trailers : Array Header) : Conn :=
   if !c.streams.contains id then c else
@@ -314,8 +312,7 @@ def Conn.respond (c : Conn) (id : UInt32) (headers : Option (Array Header)) (bod
   { c with streams := c.streams.modify id fun s =>
       { s with body, unsent := body.foldl (· + ·.size) 0, trailers := some (Hpack.encode trailers) } }
 
-/-- Adds the next bytes of the response on `id` to the output, as many as the windows and
-`outputStep` allow. -/
+/-- Adds the next bytes of the response on `id` to the output, as many as the windows and `outputStep` allow. -/
 private def flushStream (c : Conn) (id : UInt32) (s : Stream) : Conn := Id.run do
   let some trailers := s.trailers | return c
   let maxFrame := min c.peerMaxFrame maxFrameSize

@@ -2,11 +2,11 @@ module
 
 public import impl.Storage.Threads
 
-/-! Proofs about the storage, for the code that the server runs: every function of `impl.Storage` is a
-sequence of steps, and a `Prog` is one written down.
+/-! Proofs about the storage, for the code that the server runs: every function of `impl.Storage` is a sequence of steps, and a `Prog` is
+one written down.
 
-The first half is about many threads. Between two steps of one thread, any others may take theirs, in any
-order, and yet memory never exceeds the limit. -/
+The first half is about many threads. Between two steps of one thread, any others may take theirs, in any order, and yet memory never
+exceeds the limit. -/
 
 @[expose] public section
 
@@ -207,8 +207,8 @@ theorem sweep_bytes (group : UInt64) (s : Store) :
 
 /-! ## Memory, whatever the threads do -/
 
-/-- That the steps left to a thread keep memory in check, if it holds `held` bytes now: those that it has
-in the ledger for entries that it has not added yet, or has removed. `post` is what holds at the end. -/
+/-- That the steps left to a thread keep memory in check, if it holds `held` bytes now: those that it has in the ledger for entries that it
+has not added yet, or has removed. `post` is what holds at the end. -/
 def Safe {n : Nat} {α : Type} (limit : Nat) (post : α → Nat → Prop) : Prog n α → Nat → Prop
   | .done a, held => post a held
   | .ledger f next, held => ∀ l : Ledger, held ≤ l.bytes → l.bytes ≤ limit →
@@ -428,8 +428,7 @@ theorem Reachable.counted {n : Nat} {place : Digest → Fin n} {limit : Nat} {w 
       simp only [List.map_append, List.map_cons, sum_append, sum_cons, World.bytes] at h3 ⊢
       omega
 
-/-- Entries never take more memory than the limit, whatever threads call, and in whichever order they take
-their steps. -/
+/-- Entries never take more memory than the limit, whatever threads call, and in whichever order they take their steps. -/
 theorem memory_within_the_limit {n : Nat} {place : Digest → Fin n} {limit : Nat} {w : World n} {ts : Threads n}
     (h : Reachable place limit w ts) : w.bytes ≤ limit := by
   obtain ⟨held, -, -, h1, h2⟩ := h.counted

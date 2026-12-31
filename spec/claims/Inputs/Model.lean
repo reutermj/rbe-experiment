@@ -35,8 +35,7 @@ structure Ties (cas : blob_map) (blob? : Digest → Option ByteArray) : Prop whe
 def directory? (blob? : Digest → Option ByteArray) (d : Digest) : Option Messages.Directory :=
   (blob? d).bind Messages.decodeDirectory
 
-/-- `IsBelow blob? path root input`: that `input` is somewhere below the directory `root`, which is
-itself at `path`. -/
+/-- `IsBelow blob? path root input`: that `input` is somewhere below the directory `root`, which is itself at `path`. -/
 inductive IsBelow (blob? : Digest → Option ByteArray) : String → Digest → Input → Prop where
   | file {path root directory name digest data executable} :
     directory? blob? root = some directory → (name, digest, executable) ∈ directory.files →
@@ -60,9 +59,8 @@ def contents (blob? : Digest → Option ByteArray) (path : String) (directory : 
     (directory.symlinks.toList.map fun (name, target) => .symlink (below path name) target) ++
     directory.directories.toList.map fun (name, _) => .directory (below path name)
 
-/-- `IsListing blob? directories inputs`: that `inputs` lists all that is below some directories,
-each given with its path, and as often as it is referred to: what is in the first one, then what is
-below those in it, and then what is below the others. -/
+/-- `IsListing blob? directories inputs`: that `inputs` lists all that is below some directories, each given with its path, and as often as
+it is referred to: what is in the first one, then what is below those in it, and then what is below the others. -/
 inductive IsListing (blob? : Digest → Option ByteArray) :
     List (String × Digest) → List Input → Prop where
   | done : IsListing blob? [] []
@@ -73,9 +71,8 @@ inductive IsListing (blob? : Digest → Option ByteArray) :
       (below path name, digest)) ++ others) inputs →
     IsListing blob? ((path, digest) :: others) (contents blob? path directory ++ inputs)
 
-/-- Each input has a proper name, and comes after the directory that it is in, or is in the input
-root. So no path leads out of that, and all can be made one after the other, unless two of them have
-the same path. -/
+/-- Each input has a proper name, and comes after the directory that it is in, or is in the input root. So no path leads out of that, and
+all can be made one after the other, unless two of them have the same path. -/
 def InOrder (inputs : List Input) : Prop :=
   ∀ n, ∀ h : n < inputs.length, ∃ directory name, Messages.isName name = true ∧
     inputs[n].path = below directory name ∧

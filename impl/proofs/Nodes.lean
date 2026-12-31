@@ -200,8 +200,8 @@ theorem grantAll_right (hn : nodes.length < UInt32.size) (hu : (nodes.map (·.na
       · exact Granted.refl nodes
       · exact ih hn hu
 
-/-- An action waits, though it could have machines if no other had any, only if it does not fit on those that are
-free, or an older one that could have machines does not. Nothing younger than that one is given any. -/
+/-- An action waits, though it could have machines if no other had any, only if it does not fit on those that are free, or an older one that
+could have machines does not. Nothing younger than that one is given any. -/
 theorem grantAll_order (waiting : List Gang) (g : Gang) (hg : g ∈ (grantAll nodes waiting).2.1)
     (hc : (find nodes (fun _ => true) g).isSome) :
     ∃ pre first post, waiting = pre ++ first :: post ∧ g ∈ first :: post ∧
@@ -236,8 +236,8 @@ theorem grantAll_order (waiting : List Gang) (g : Gang) (hg : g ∈ (grantAll no
           intro p hp
           obtain ⟨o, ho, e⟩ := h5 p hp; exact ⟨o, .tail _ ho, e⟩
 
-/-- What an action is given is what `find` found for it, among machines of the same names and places, of which some
-may have been given to older ones just before. -/
+/-- What an action is given is what `find` found for it, among machines of the same names and places, of which some may have been given to
+older ones just before. -/
 theorem grantAll_found (waiting : List Gang) : ∀ p ∈ (grantAll nodes waiting).2.2, ∃ g ∈ waiting, g.id = p.1 ∧
     ∃ before : List Node, before.map (·.name) = nodes.map (·.name) ∧
       before.map (·.location) = nodes.map (·.location) ∧ find before (·.gang.isNone) g = some p.2 := by

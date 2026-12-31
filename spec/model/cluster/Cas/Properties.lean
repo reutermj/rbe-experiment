@@ -3,11 +3,11 @@ module
 public import CStyle
 public import spec.model.cluster.Cas
 
-/-! Clients cannot tell the shards from the one store of `model.service`, so whatever REAPI requires
-of the one store, proved in `spec.external.reapi.Cas`, holds of what clients see of the shards.
+/-! Clients cannot tell the shards from the one store of `model.service`, so whatever REAPI requires of the one store, proved in
+`spec.external.reapi.Cas`, holds of what clients see of the shards.
 
-After any history, whatever a client calls next, the shards answer what the one store does. As the
-history is arbitrary, that is every answer a client ever gets. -/
+After any history, whatever a client calls next, the shards answer what the one store does. As the history is arbitrary, that is every
+answer a client ever gets. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -56,8 +56,8 @@ bool prop_cluster_FindMissingBlobs_looks_like_one_store(const cas_event events[]
     == digests_contain(want.missing_blob_digests, want.n_missing_blob_digests, d);
 }
 
--- Without this, a `cluster_run` that ignored events, or did them some other way, would leave the
--- properties above saying little. `n + 1` events do what `n` do and then the last one, to any `d`.
+-- Without this, a `cluster_run` that ignored events, or did them some other way, would leave the properties above saying little. `n + 1`
+-- events do what `n` do and then the last one, to any `d`.
 bool prop_cluster_histories_apply_every_event(const cas_event events[], uint32_t n, Digest d) {
   if (n == 0xffffffff) return true; -- no room for one more
   blob_map all[NUM_SHARDS] = {};

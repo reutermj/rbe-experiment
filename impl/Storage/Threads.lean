@@ -3,9 +3,8 @@ module
 public import impl.Storage
 public import spec.model.storage.History
 
-/-! What the theorems about `impl.Storage` in `spec.claims.Claims` are stated in: threads that take their
-steps in any order, and calls that come one after another. The code that runs is `impl.Storage`;
-here its steps are written down in place of being taken under locks. -/
+/-! What the theorems about `impl.Storage` in `spec.claims.Claims` are stated in: threads that take their steps in any order, and calls that
+come one after another. The code that runs is `impl.Storage`; here its steps are written down in place of being taken under locks. -/
 
 @[expose] public section
 
@@ -37,8 +36,8 @@ def each (f : Store → β × Store) (and : β → β → β) : β → List (Fin
   | all, [] => done all
   | all, i :: is => part i f fun b => each f and (and all b) is
 
-/-- `place` says which part a digest is in. That only one thread runs steps `alone` is left out:
-whatever holds for threads in any order holds for those too. -/
+/-- `place` says which part a digest is in. That only one thread runs steps `alone` is left out: whatever holds for threads in any order
+holds for those too. -/
 @[reducible] def steps (place : Digest → Fin n) : Steps (Prog n) where
   ledger f := ledger f done
   part d f := part (place d) f done

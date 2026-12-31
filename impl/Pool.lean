@@ -6,18 +6,18 @@ public import spec.claims.Pool.Group
 public import Std.Data.HashMap
 public import Std.Sync.Mutex
 
-/-! Actions that wait, and workers that take them. Each platform has a lock of its own, so what happens on one does not
-hold up another. What is decided is in `impl.Pool.Steps`, and `spec.claims.Claims` says what is proved of that. What is here
-gives it to threads, and is tested alone: that each step is taken with the lock and followed by what it says is to be
-done, that whoever waits hears of it, and that a line that has nothing to do looks again once it is woken.
+/-! Actions that wait, and workers that take them. Each platform has a lock of its own, so what happens on one does not hold up another.
+What is decided is in `impl.Pool.Steps`, and `spec.claims.Claims` says what is proved of that. What is here gives it to threads, and is
+tested alone: that each step is taken with the lock and followed by what it says is to be done, that whoever waits hears of it, and that a
+line that has nothing to do looks again once it is woken.
 
-A line is a connection to a worker, or a thread of this process. Until it has an action it may only `take`, and then
-only `finish` or `fail`.
+A line is a connection to a worker, or a thread of this process. Until it has an action it may only `take`, and then only `finish` or
+`fail`.
 
-An action for several machines waits until `impl.Nodes` says which ones it has. Then it is one action for each of
-them here, which asks for all devices of that machine, and so starts once nothing else runs there. When these begin,
-are stopped and have one answer is decided in `spec.claims.Pool.Group`, of which `spec.claims.Claims` says what is proved. That each
-step there is taken with a lock, and what it says is done, is tested. -/
+An action for several machines waits until `impl.Nodes` says which ones it has. Then it is one action for each of them here, which asks for
+all devices of that machine, and so starts once nothing else runs there. When these begin, are stopped and have one answer is decided in
+`spec.claims.Pool.Group`, of which `spec.claims.Claims` says what is proved. That each step there is taken with a lock, and what it says is
+done, is tested. -/
 
 public section
 
@@ -41,14 +41,13 @@ structure Job where
 structure Work where
   private mk ::
   job : Job
-  /-- The names of its devices, if it said which ones it needs: with a space between those of one part, and a
-  semicolon between parts. -/
+  /-- The names of its devices, if it said which ones it needs: with a space between those of one part, and a semicolon between parts. -/
   devices : String
 
 def Work.env (w : Work) : Array (String × String) := w.job.env
 
-/-- Waits until the action may begin: one for several machines does once each of them has it. If this is `false`, it is
-not to run, and the line is to `finish` it with anything. -/
+/-- Waits until the action may begin: one for several machines does once each of them has it. If this is `false`, it is not to run, and the
+line is to `finish` it with anything. -/
 def Work.begin (w : Work) : IO Bool := w.job.begin
 
 /-- Whether the action is to stop, though it has begun: it runs on several machines, and cannot go on on one. -/
@@ -112,8 +111,8 @@ def maxAction : Nat := 16384
 def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!) : IO Pool := do
   return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new), combine }
 
-/-- Takes a step, and does what is to be done after it. All of that with the lock: a line that is woken without it may
-be gone by then, and its waker be another's. -/
+/-- Takes a step, and does what is to be done after it. All of that with the lock: a line that is woken without it may be gone by then, and
+its waker be another's. -/
 private def Site.step (s : Site) (act : State Job (BaseIO Unit) → α × State Job (BaseIO Unit)) : BaseIO α :=
   s.state.atomically do
     let (a, state) := act (← modifyGet fun state => (state, {}))
@@ -136,8 +135,7 @@ private def Gangs.grant (g : Gangs) : BaseIO Gangs := do
     g := { g with waiting := g.waiting.erase id }
   return g
 
-/-- An action for several machines is done, or not wanted any more, or cannot go on, which it is to `hear` if it has
-machines. -/
+/-- An action for several machines is done, or not wanted any more, or cannot go on, which it is to `hear` if it has machines. -/
 private def Site.drop (s : Site) (id : Nat) (hear : Bool := true) : BaseIO Unit := do
   let abort ← s.gangs.atomically do
     let g ← get
@@ -253,8 +251,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
       results := results.push performed
     p.combine results
 
-/-- Has a worker run an encoded action, and waits for that, however long it takes for one to have room, or to come at
-all: only a platform with properties that no worker ever had is refused. -/
+/-- Has a worker run an encoded action, and waits for that, however long it takes for one to have room, or to come at all: only a platform
+with properties that no worker ever had is refused. -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
   if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
@@ -281,8 +279,8 @@ structure Line where
   private node : Option String
   private token : ByteArray
 
-/-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and
-unlike itself before it was lost. -/
+/-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and unlike itself before it
+was lost. -/
 def join (p : Pool) (token : ByteArray) (key : String) (has : String) (node : Option Node := none) : IO Line := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
   if let some node := node then
@@ -302,8 +300,8 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) (node : Op
     let site ← Site.new
     modify (·.insert key site)
     return site
-  -- The machine is there before the worker is, and nobody's to have until then: so a machine that is refused leaves
-  -- no worker behind, and none is given out that has no worker yet.
+  -- The machine is there before the worker is, and nobody's to have until then: so a machine that is refused leaves no worker behind, and
+  -- none is given out that has no worker yet.
   let held : Option Nat ← match node with
     | none => pure none
     | some node => do
@@ -333,8 +331,8 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) (node : Op
 private def Line.lost (l : Line) : BaseIO Unit := do
   if let some name := l.node then l.site.lost name l.token
 
-/-- Waits for an action. `wait` returns once `wake` was called, or else with `true` if the other end of the line is
-gone. If it is, then so is the worker. Fails if the worker is gone, for whatever reason. -/
+/-- Waits for an action. `wait` returns once `wake` was called, or else with `true` if the other end of the line is gone. If it is, then so
+is the worker. Fails if the worker is gone, for whatever reason. -/
 partial def Line.take (l : Line) (wake : BaseIO Unit) (wait : IO Bool) : IO Work := do
   let mut gone := false
   repeat
@@ -355,8 +353,8 @@ def Line.fail (l : Line) (began : Bool) : BaseIO Unit := do
   l.site.step fun s => ((), s.fail l.number began)
   l.lost
 
-/-- A worker on this machine, in this process's care: it has the devices that `has` says, and runs what comes on
-threads of its own, for ever. -/
+/-- A worker on this machine, in this process's care: it has the devices that `has` says, and runs what comes on threads of its own, for
+ever. -/
 def work (p : Pool) (worker : Execution.Worker) (blobs : IO Execution.Blobs) (key has : String)
     (node : Option Node := none) : IO Unit := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)

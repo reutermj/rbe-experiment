@@ -3,8 +3,7 @@ module
 public import CStyle
 public import spec.external.bazel.Execution
 
-/-! Proves the properties of `spec.external.bazel.Execution`. The build checks these proofs: review the
-properties. -/
+/-! Proves the properties of `spec.external.bazel.Execution`. The build checks these proofs: review the properties. -/
 
 open CStyle.Ext.Api
 

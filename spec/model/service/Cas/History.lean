@@ -3,8 +3,8 @@ module
 public import CStyle
 public import spec.model.service.ByteStream
 
-/-! Histories of the store: what clients and the server did to it, one event after another.
-Properties take an arbitrary history, so they hold in every state a store can reach. -/
+/-! Histories of the store: what clients and the server did to it, one event after another. Properties take an arbitrary history, so they
+hold in every state a store can reach. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

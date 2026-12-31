@@ -6,12 +6,12 @@ public import impl.Platform
 public import impl.Schedule
 public import spec.model.cluster.Execution
 
-/-! What the actions and workers of one platform do, as steps from one `State` to the next. `impl.Pool` takes each with
-a lock held, and does what is in `out` before it lets go: so whatever its threads do is some steps, one after the other,
-and `spec.claims.Claims` says what is proved of any such.
+/-! What the actions and workers of one platform do, as steps from one `State` to the next. `impl.Pool` takes each with a lock held, and
+does what is in `out` before it lets go: so whatever its threads do is some steps, one after the other, and `spec.claims.Claims` says what
+is proved of any such.
 
-A worker takes one action at a time on each of its lines. Actions are given to lines that have nothing to do, or wait in
-the worker's inbox for one: a worker has to have as many lines as devices for all of its actions to run at once. -/
+A worker takes one action at a time on each of its lines. Actions are given to lines that have nothing to do, or wait in the worker's inbox
+for one: a worker has to have as many lines as devices for all of its actions to run at once. -/
 
 @[expose] public section
 
@@ -61,8 +61,8 @@ inductive Effect (J W : Type) where
 structure State (J W : Type) where
   queue : Schedule.Queue := {}
   names : Platform.Names := {}
-  /-- What the last workers that were lost called themselves. None of their lines may come any more: another one may
-  still run something, on devices that would be given out again. -/
+  /-- What the last workers that were lost called themselves. None of their lines may come any more: another one may still run something, on
+  devices that would be given out again. -/
   gone : List ByteArray := []
   jobs : Std.TreeMap Nat (Job J) := ∅
   /-- The jobs that wait, by their number in the queue. -/
@@ -75,15 +75,15 @@ structure State (J W : Type) where
   /-- What is to be done, the last first. -/
   out : List (Effect J W) := []
 
-/-- The most different requests that may wait on one platform: each takes time whenever something starts. An action
-for several machines is one for each machine that it waits for (`impl.Pool`), and there are up to `Nodes.maxNodes`. -/
+/-- The most different requests that may wait on one platform: each takes time whenever something starts. An action for several machines is
+one for each machine that it waits for (`impl.Pool`), and there are up to `Nodes.maxNodes`. -/
 def maxDifferent : Nat := 600
 
 /-- How many workers that were lost are remembered. -/
 def maxGone : Nat := 1000
 
-/-- The most names of kinds and types that there may be for an action to add one: the others are for workers, however
-much is asked for before they come. -/
+/-- The most names of kinds and types that there may be for an action to add one: the others are for workers, however much is asked for
+before they come. -/
 def maxAskedNames : Nat := Platform.maxNames / 2
 
 def refused (status : rpc_code) (message : String) : Execution.Performed := { executed := { status, message } }
@@ -128,8 +128,8 @@ def State.start (s : State J W) : State J W :=
   let (queue, starts) := s.queue.start
   starts.reverse.foldl .give { s with queue }
 
-/-- Uses names, and forgets those that nobody uses any more if there are too many: an action may add some only up to
-`most`. The new ones come back, and are not set. -/
+/-- Uses names, and forgets those that nobody uses any more if there are too many: an action may add some only up to `most`. The new ones
+come back, and are not set. -/
 def State.named (s : State J W) (act : StateT Platform.Names (Except String) α) (most : Nat := Platform.maxNames) :
     Except String (α × Platform.Names) :=
   let run (names : Platform.Names) := do
@@ -142,8 +142,8 @@ def State.named (s : State J W) (act : StateT Platform.Names (Except String) α)
     s.queue.workers.flatMap (Platform.numbersOfShape ·.shape) ++
       s.jobs.toList.flatMap (Platform.numbersOfRequest ·.2.request)
 
-/-- Has a job wait that has no worker, or answers why it is not to. It is the youngest then, also if it had a worker
-already: it does not get its place in the queue back. -/
+/-- Has a job wait that has no worker, or answers why it is not to. It is the youngest then, also if it had a worker already: it does not
+get its place in the queue back. -/
 def State.enter (s : State J W) (id : Nat) : State J W :=
   match s.jobs[id]? with
   | none => s
@@ -166,8 +166,8 @@ def State.admit (s : State J W) (wanted : Platform.Wanted) :
     else if s.queue.lines.length ≥ maxDifferent then .error tooManyDifferent
     else .ok (request, names)
 
-/-- A worker is gone. Its idle lines are to find out, and what no line of it had yet comes back: that is to `enter`
-again. What its other lines have is theirs until they `finish` or `fail`. -/
+/-- A worker is gone. Its idle lines are to find out, and what no line of it had yet comes back: that is to `enter` again. What its other
+lines have is theirs until they `finish` or `fail`. -/
 def State.lose (s : State J W) (worker : Nat) : List Nat × State J W :=
   match s.members[worker]? with
   | none => ([], s)
@@ -177,8 +177,8 @@ def State.lose (s : State J W) (worker : Nat) : List Nat × State J W :=
       gone := (member.token :: s.gone).take maxGone
       out := member.idle.map (fun i => .wake i.2) ++ s.out })
 
-/-- What a line is told to run, with the names of its devices if it said which ones it needs: with a space between
-those of one part, and a semicolon between parts. -/
+/-- What a line is told to run, with the names of its devices if it said which ones it needs: with a space between those of one part, and a
+semicolon between parts. -/
 def State.view (s : State J W) (l : Line) (work : Work) : Option (J × String) :=
   s.jobs[work.job]?.map fun job => (job.to, if job.wanted.says then deviceList l.devices work.start else "")
 where
@@ -192,8 +192,8 @@ def State.newLine (s : State J W) (worker : Nat) (devices : Array String) : Nat 
 
 /-! ## Steps -/
 
-/-- An action comes, or it is refused, with an answer that says so. Gives its number, which nothing else ever has.
-`left` is whether whoever asked has left already. -/
+/-- An action comes, or it is refused, with an answer that says so. Gives its number, which nothing else ever has. `left` is whether whoever
+asked has left already. -/
 def State.arrive (s : State J W) (to : J) (wanted : Platform.Wanted) (left : Bool) : Nat × State J W :=
   let id := s.nextJob
   let next := id + 1
@@ -203,11 +203,11 @@ def State.arrive (s : State J W) (to : J) (wanted : Platform.Wanted) (left : Boo
     let s := { s with names, nextJob := next, jobs := s.jobs.insert id { to, wanted, request, unwanted := left } }
     (id, (s.enter id).start)
 
-/-- Whoever asked for an action has left. If it waits, then it does not run at all. If a worker has it, it does, even if
-the worker has not begun: its result is cached, for the next who asks.
+/-- Whoever asked for an action has left. If it waits, then it does not run at all. If a worker has it, it does, even if the worker has not
+begun: its result is cached, for the next who asks.
 
-If the worker is lost before this step comes, though the caller had left already, then another worker may be given the
-action, for nobody. Then it runs once more, which does no harm. -/
+If the worker is lost before this step comes, though the caller had left already, then another worker may be given the action, for nobody.
+Then it runs once more, which does no harm. -/
 def State.withdraw (s : State J W) (id : Nat) : State J W :=
   match s.jobs[id]? with
   | none => s
@@ -216,8 +216,8 @@ def State.withdraw (s : State J W) (id : Nat) : State J W :=
     | some number =>
       ({ s with queue := s.queue.leave number, waiting := s.waiting.erase number }.answer id abandoned).start
 
-/-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and
-unlike itself before it was lost. Gives the number of the line. -/
+/-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and unlike itself before it
+was lost. Gives the number of the line. -/
 def State.join (s : State J W) (token : ByteArray) (items : List Platform.Item) : Except String Nat × State J W :=
   match s.members.toList.find? (·.2.token == token) with
   | some (worker, member) => let (line, s) := s.newLine worker member.devices; (.ok line, s)
@@ -233,8 +233,8 @@ def State.join (s : State J W) (token : ByteArray) (items : List Platform.Item) 
                                 members := s.members.insert worker { token, devices } }.newLine worker devices
       (.ok line, s.start)
 
-/-- A line is gone, and with it the worker. If it had an action, then that is to run elsewhere. `began` is whether it
-may have begun here: it may then be why the worker went. -/
+/-- A line is gone, and with it the worker. If it had an action, then that is to run elsewhere. `began` is whether it may have begun here:
+it may then be why the worker went. -/
 def State.fail (s : State J W) (line : Nat) (began : Bool) : State J W :=
   match s.lines[line]? with
   | none => s
@@ -248,8 +248,8 @@ def State.fail (s : State J W) (line : Nat) (began : Bool) : State J W :=
     let (jobs, s) := s.lose l.worker
     ((jobs ++ own).foldl State.enter { s with lines := s.lines.erase line }).start
 
-/-- What a line has to run, if anything. If there is nothing, it is idle, until `wake`. `gone` is whether the other end
-is: if so, and it has nothing to run, then the worker is lost. An error if the worker is, by now or before. -/
+/-- What a line has to run, if anything. If there is nothing, it is idle, until `wake`. `gone` is whether the other end is: if so, and it
+has nothing to run, then the worker is lost. An error if the worker is, by now or before. -/
 def State.look (s : State J W) (line : Nat) (wake : W) (gone : Bool) :
     Except String (Option (J × String)) × State J W :=
   match s.lines[line]? with

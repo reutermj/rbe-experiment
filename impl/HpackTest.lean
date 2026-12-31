@@ -2,8 +2,8 @@ module
 
 import impl.Hpack
 
-/-! The examples of RFC 7541, appendix C, taken from its text: whole header blocks, decoded one after
-the other on one connection, with the size of the dynamic table after each. -/
+/-! The examples of RFC 7541, appendix C, taken from its text: whole header blocks, decoded one after the other on one connection, with the
+size of the dynamic table after each. -/
 
 open Hpack
 

@@ -3,8 +3,8 @@ module
 public import CStyle
 public import spec.model.service.Cas.History
 
-/-! What the helpers mean that `spec.external.reapi.Cas` and other properties are written with. A
-wrong one could leave a property saying nothing. -/
+/-! What the helpers mean that `spec.external.reapi.Cas` and other properties are written with. A wrong one could leave a property saying
+nothing. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -13,8 +13,7 @@ public section
 /-! ## Digests and blobs -/
 
 -- Digest: "The size is considered to be an integral part of the digest and cannot be separated.
--- That is, even if the `hash` field is correctly specified but `size_bytes` is not, the server MUST
--- reject the request."
+-- That is, even if the `hash` field is correctly specified but `size_bytes` is not, the server MUST reject the request."
 -- So digests are equal if they have the same hash and size. `i` is any byte of the hash.
 bool prop_digest_equal_compares_hash_and_size(Digest a, Digest b, uint32_t i) {
   if (!digest_equal(a, a)) return false;
@@ -30,8 +29,7 @@ bool prop_digest_matches_checks_hash_and_size(Digest d, blob b, uint32_t i) {
   return d.hash.bytes[i] == hash.bytes[i] && d.size_bytes == (int64_t)b.size;
 }
 
--- Blobs are equal if they have the same size and bytes. This says so for the last byte, and the
--- rest.
+-- Blobs are equal if they have the same size and bytes. This says so for the last byte, and the rest.
 bool prop_blob_equal_compares_every_byte(blob a, blob b) {
   if (a.size != b.size) return !blob_equal(a, b);
   if (a.size == 0) return blob_equal(a, b);
@@ -69,8 +67,8 @@ bool prop_write_data_joins_the_pieces(const WriteRequest requests[], uint32_t n)
   return blob_equal(write_data(requests, n + 1), blob_append(sent, requests[n].data));
 }
 
--- `write_is_whole` accepts every upload that follows the rules, and no other: these three say so by
--- the number of messages. No messages are no upload.
+-- `write_is_whole` accepts every upload that follows the rules, and no other: these three say so by the number of messages. No messages are
+-- no upload.
 bool prop_no_messages_are_not_whole(cas_event upload) {
   return !write_is_whole(upload.requests, 0);
 }
@@ -82,8 +80,8 @@ bool prop_one_message_can_be_whole(cas_event upload) {
   return write_is_whole(upload.requests, 1) == whole;
 }
 
--- And `n + 1` messages are if message `n` comes right after the ones before and finishes, and those
--- would be whole had their last one, which did not finish, done so.
+-- And `n + 1` messages are if message `n` comes right after the ones before and finishes, and those would be whole had their last one,
+-- which did not finish, done so.
 bool prop_one_more_message_can_be_whole(cas_event upload, uint32_t n) {
   if (n == 0 || n == 0xffffffff || n >= upload.n_requests) return true;
   bool whole = write_is_whole(upload.requests, n + 1);

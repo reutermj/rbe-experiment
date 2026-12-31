@@ -23,8 +23,7 @@ namespace Pool.Group
 @[simp] theorem answers_answer (f : Final) (l : List Effect) : answers (.answer f :: l) = f :: answers l := by
   simp [answers]
 
-/-- What is so at all times, but that the answer is there once all have said something, which is so after each
-step. -/
+/-- What is so at all times, but that the answer is there once all have said something, which is so after each step. -/
 structure Inv (s : State) (done : List Effect) : Prop where
   begins : begun done = s.began.toList
   answered : answers done = s.final.toList

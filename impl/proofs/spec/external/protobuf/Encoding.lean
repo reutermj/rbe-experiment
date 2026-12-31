@@ -4,8 +4,7 @@ public import CStyle
 public import spec.external.protobuf.Encoding
 import impl.proofs.spec.model.wire.Protobuf
 
-/-! Proves the properties of `spec.external.protobuf.Encoding`. The build checks these proofs: review the
-properties. -/
+/-! Proves the properties of `spec.external.protobuf.Encoding`. The build checks these proofs: review the properties. -/
 
 open CStyle.Ext.Api
 

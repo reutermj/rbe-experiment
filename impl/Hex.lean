@@ -3,8 +3,8 @@ module
 public import Init.Data.ByteArray
 public import Init.Data.UInt
 
-/-! Hexadecimal digits, eight at a time: each is a byte of a 64-bit number, the first one lowest.
-`impl.proofs.Hex` proves that this decodes each digit. -/
+/-! Hexadecimal digits, eight at a time: each is a byte of a 64-bit number, the first one lowest. `impl.proofs.Hex` proves that this decodes
+each digit. -/
 
 @[expose] public section
 
@@ -39,8 +39,7 @@ namespace Hex
     ||| at' 4 (by simp) <<< 32 ||| at' 5 (by simp) <<< 40 ||| at' 6 (by simp) <<< 48
     ||| at' 7 (by simp) <<< 56
 
-/-- The 32 bytes that the 64 digits at `i` stand for, eight in each number, or `none` if one is not a
-lowercase digit. -/
+/-- The 32 bytes that the 64 digits at `i` stand for, eight in each number, or `none` if one is not a lowercase digit. -/
 @[inline] def decode (data : ByteArray) (i : USize) (h : i.toNat + 64 ≤ data.size)
     (hs : data.size < USize.size) (ok : UInt64 → UInt64 → UInt64 → UInt64 → α) (bad : α) : α :=
   let w0 := load data i h hs 0 (by simp); let w1 := load data i h hs 8 (by simp)

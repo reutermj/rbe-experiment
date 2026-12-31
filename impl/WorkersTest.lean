@@ -2,8 +2,8 @@ module
 
 import impl.Workers
 
-/-! A server with workers that go away, fall silent or say what is not so, which no worker of ours does.
-`tests.e2e.WorkersTest` has real ones, and Bazel. -/
+/-! A server with workers that go away, fall silent or say what is not so, which no worker of ours does. `tests.e2e.WorkersTest` has real
+ones, and Bazel. -/
 
 open Execution Messages
 

@@ -3,8 +3,7 @@ module
 public import CStyle
 public import spec.model.storage.Server
 
-/-! Histories of the server: any calls, one after another, with groups started whenever the server
-likes. -/
+/-! Histories of the server: any calls, one after another, with groups started whenever the server likes. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

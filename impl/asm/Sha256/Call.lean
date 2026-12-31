@@ -8,11 +8,10 @@ public import impl.asm.Sha256
 
 namespace Sha256.Asm
 
-/-- The state after the `n` blocks of `data` from byte `i` on. If there are none, or not that many,
-the state stays the same.
+/-- The state after the `n` blocks of `data` from byte `i` on. If there are none, or not that many, the state stays the same.
 
-Compiled code calls `blocks_bytes` of `impl/asm/sha256.c`, which makes the same checks and runs the
-assembly. What proofs rest on is that it does what this definition says. -/
+Compiled code calls `blocks_bytes` of `impl/asm/sha256.c`, which makes the same checks and runs the assembly. What proofs rest on is that it
+does what this definition says. -/
 @[extern "rbe_sha256_blocks_bytes"]
 def blocksBytes (state : ByteArray) (data : @& ByteArray) (i n : USize) : ByteArray :=
   if state.size = 32 ∧ n ≠ 0 ∧ i.toNat + 64 * n.toNat ≤ data.size then

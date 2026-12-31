@@ -5,8 +5,8 @@ public import spec.model.cluster.Cas.Properties
 public import impl.proofs.spec.model.service.Cas
 import Std.Tactic.Do
 
-/-! Proof helpers: the shards hold together what the one store holds, after any history. Nobody
-reviewing the model or its properties has to read them: the build checks them. -/
+/-! Proof helpers: the shards hold together what the one store holds, after any history. Nobody reviewing the model or its properties has to
+read them: the build checks them. -/
 
 open Std.Do CStyle.Ext.Api
 -- `mvcgen` is being renamed `vcgen`; Lean v4.36's `vcgen` is still experimental.
@@ -14,8 +14,7 @@ set_option linter.deprecated.syntax false
 
 @[expose] public section
 
-/-- Each blob's shard holds for it what the one store does. A blob on another shard, which nothing
-would find, is allowed. -/
+/-- Each blob's shard holds for it what the one store does. A blob on another shard, which nothing would find, is allowed. -/
 def shards_hold (shards : Array blob_map) (one : blob_map) : Prop :=
   shards.size = 4 ∧ ∀ d, shards[(shard_of d).toNat]!.find d = one.find d
 
@@ -33,8 +32,8 @@ theorem cluster_new_hold :
   generalize (shard_of d).toNat = k at this
   rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3) with rfl | rfl | rfl | rfl <;> rfl
 
-/-- Replacing the shard of `d` by `m`, which differs from it for `d` alone, as the one store
-changes. C-style code takes the shard out of the array while a call works on it, hence two writes. -/
+/-- Replacing the shard of `d` by `m`, which differs from it for `d` alone, as the one store changes. C-style code takes the shard out of
+the array while a call works on it, hence two writes. -/
 theorem shards_hold_replace {shards : Array blob_map} {one one' m : blob_map} {d : Digest}
     (h : shards_hold shards one) (hd : m.find d = one'.find d)
     (hm : ∀ x, x ≠ d → m.find x = shards[(shard_of d).toNat]!.find x)

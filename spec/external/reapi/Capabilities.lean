@@ -7,8 +7,8 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-! What REAPI requires of `GetCapabilities`, of a server that runs actions and of one that does
-not. What is ours to choose is in `spec.requirements.Capabilities`. -/
+/-! What REAPI requires of `GetCapabilities`, of a server that runs actions and of one that does not. What is ours to choose is in
+`spec.requirements.Capabilities`. -/
 
 -- DigestFunction.Value and SymlinkAbsolutePathStrategy.Value: the numbers that REAPI gives them.
 -- All other properties use the names.
@@ -18,23 +18,21 @@ bool prop_capabilities_have_their_numbers(void) {
       && SYMLINK_ABSOLUTE_PATH_ALLOWED == 2;
 }
 
--- ServerCapabilities: "Earliest non-deprecated RE API version supported." and "Latest RE API
--- version supported."
+-- ServerCapabilities: "Earliest non-deprecated RE API version supported." and "Latest RE API version supported."
 -- So the first is not after the second.
 bool prop_GetCapabilities_versions_are_in_order(bool execution) {
   ServerCapabilities response = GetCapabilities(execution);
   return semver_at_least(response.high_api_version, response.low_api_version);
 }
 
--- SymlinkAbsolutePathStrategy.Value has `DISALLOWED` and `ALLOWED`. `UNKNOWN` is an "Invalid
--- value."
+-- SymlinkAbsolutePathStrategy.Value has `DISALLOWED` and `ALLOWED`. `UNKNOWN` is an "Invalid value."
 bool prop_GetCapabilities_knows_its_symlink_strategy(bool execution) {
   uint32_t strategy = GetCapabilities(execution).cache_capabilities.symlink_absolute_path_strategy;
   return strategy == SYMLINK_ABSOLUTE_PATH_DISALLOWED || strategy == SYMLINK_ABSOLUTE_PATH_ALLOWED;
 }
 
--- ExecutionCapabilities, `digest_function`: "It MUST be set to a value other than UNKNOWN." And
--- `digest_functions`: "If this field is set, it MUST also contain digest_function."
+-- ExecutionCapabilities, `digest_function`: "It MUST be set to a value other than UNKNOWN." And `digest_functions`: "If this field is set,
+-- it MUST also contain digest_function."
 bool prop_GetCapabilities_names_a_digest_function(bool execution) {
   ServerCapabilities response = GetCapabilities(execution);
   if (!response.has_execution_capabilities) return true;

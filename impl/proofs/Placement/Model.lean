@@ -7,8 +7,8 @@ import all impl.Placement
 import all impl.proofs.Placement
 import Std.Tactic.Do
 
-/-! Proof that `Placement.place` finds devices that do by `spec.requirements.Placement`, and finds them whenever there are any:
-what the loops there compute, and that this is what `impl.proofs.Placement` is about. -/
+/-! Proof that `Placement.place` finds devices that do by `spec.requirements.Placement`, and finds them whenever there are any: what the
+loops there compute, and that this is what `impl.proofs.Placement` is about. -/
 
 open CStyle.Ext.Api Std.Do
 -- `mvcgen` is being renamed `vcgen`, which is still experimental.

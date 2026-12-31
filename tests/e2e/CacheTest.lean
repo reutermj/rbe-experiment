@@ -2,9 +2,8 @@ module
 
 import tests.e2e.Bazel
 
-/-! Bazel builds a workspace with our server as its remote cache, forgets everything it has, and
-builds it again. Every action writes a random number into its outputs, so outputs that are the same
-the second time came from the server.
+/-! Bazel builds a workspace with our server as its remote cache, forgets everything it has, and builds it again. Every action writes a
+random number into its outputs, so outputs that are the same the second time came from the server.
 
 Run as `cache_test SERVER BAZEL`. -/
 

@@ -4,8 +4,8 @@ public import CStyle
 public import spec.model.service.ActionResult
 public import spec.model.service.ByteStream
 
-/-! The action cache as its clients see it: results by the digest of the action they are of. It
-refers to blobs of the CAS, and gives no result that refers to a missing one. -/
+/-! The action cache as its clients see it: results by the digest of the action they are of. It refers to blobs of the CAS, and gives no
+result that refers to a missing one. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -16,8 +16,7 @@ action_map ac_new(void) {
   return action_map_empty();
 }
 
--- Not a call a client can make. As with `cas_evict`, the server may do this to any result at any
--- time.
+-- Not a call a client can make. As with `cas_evict`, the server may do this to any result at any time.
 export void ac_evict<action_map *ac>(Digest action_digest) {
   *ac = action_map_remove(*ac, action_digest);
 }
@@ -55,9 +54,8 @@ bool cas_has_result<const blob_map *cas>(ActionResult result) {
       && cas_has_all_trees<cas>(result.output_directories, result.n_output_directories);
 }
 
--- Left out of both requests: the instance name and the digest function, where decoding refuses all
--- but ours. And requests to put outputs into the message: a server may ignore them, and this one
--- does.
+-- Left out of both requests: the instance name and the digest function, where decoding refuses all but ours. And requests to put outputs
+-- into the message: a server may ignore them, and this one does.
 typedef struct {
   Digest action_digest;
 } GetActionResultRequest;

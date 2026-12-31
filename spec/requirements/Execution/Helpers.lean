@@ -15,8 +15,7 @@ bool prop_cas_has_says_if_it_can_be_read(blob_map cas, Digest d) {
   return cas_has<&cas>(d) == (read_whole<&cas>(d, &b) == RPC_OK);
 }
 
--- What `inputs_check` answers for a directory, from what it answers for those in it. So it is right
--- for any tree, from the bottom up:
+-- What `inputs_check` answers for a directory, from what it answers for those in it. So it is right for any tree, from the bottom up:
 --
 -- - `MISSING`, with its digest, if the directory cannot be read, or else a file in it: the first.
 -- - What it answers for the first directory in it that is not complete.

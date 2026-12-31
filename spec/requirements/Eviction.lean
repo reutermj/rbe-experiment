@@ -3,22 +3,19 @@ module
 public import CStyle
 public import spec.model.storage.History
 
-/-! What we require of eviction. REAPI lets a server evict anything at any time, and so does
-`model.service`. Of what should go, it says only this:
+/-! What we require of eviction. REAPI lets a server evict anything at any time, and so does `model.service`. Of what should go, it says
+only this:
 
-- ContentAddressableStorage: "The lifetime of entries in the CAS is implementation specific, but it
-  SHOULD be long enough to allow for newly-added and recently looked-up entries to be used in
-  subsequent calls (e.g. to [Execute])."
-- ActionCache: "The lifetime of entries in the action cache is implementation-specific, but the
-  server SHOULD assume that more recently used entries are more likely to be used again."
+- ContentAddressableStorage: "The lifetime of entries in the CAS is implementation specific, but it SHOULD be long enough to allow for
+  newly-added and recently looked-up entries to be used in subsequent calls (e.g. to [Execute])."
+- ActionCache: "The lifetime of entries in the action cache is implementation-specific, but the server SHOULD assume that more recently used
+  entries are more likely to be used again."
 
-So what was not used for longest goes first. What is open: how often groups start, and with it how
-much is evicted at once, beyond what has to be, and how long exactly something stays after its last
-use. That is tuning, for measurements to decide.
+So what was not used for longest goes first. What is open: how often groups start, and with it how much is evicted at once, beyond what has
+to be, and how long exactly something stays after its last use. That is tuning, for measurements to decide.
 
-This is about the names and sizes that `spec.model.storage.Index` has. `spec.requirements.Uses` says
-what it means for the calls: that clients see what the index has, which calls count as uses, and
-that nothing but an upload evicts. -/
+This is about the names and sizes that `spec.model.storage.Index` has. `spec.requirements.Uses` says what it means for the calls: that
+clients see what the index has, which calls count as uses, and that nothing but an upload evicts. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -40,8 +37,8 @@ bool prop_each_key_has_one_entry(uint64_t limit, const index_event events[], uin
   return !index_key_equal(ix.entries[i].key, ix.entries[j].key);
 }
 
--- What is stored is there afterwards: it is the latest use, which is never evicted, and nothing is
--- refused for lack of space. Only what is larger than the whole limit is refused.
+-- What is stored is there afterwards: it is the latest use, which is never evicted, and nothing is refused for lack of space. Only what is
+-- larger than the whole limit is refused.
 bool prop_put_succeeds_if_it_can_fit(uint64_t limit, const index_event events[], uint64_t n,
     index_key key, uint64_t size) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
@@ -61,9 +58,8 @@ bool prop_eviction_is_oldest_first(uint64_t limit, const index_event events[], u
   return index_last_use(limit, events, n, gone) < index_last_use(limit, events, n, kept);
 }
 
--- Something is evicted, and what was used since is not. The limit is 10 and three entries take 4
--- each: 1, 2, then 1 is used, and 3 stored, each in a group of its own. That evicts 2, and not 1,
--- which is not in the newest group either.
+-- Something is evicted, and what was used since is not. The limit is 10 and three entries take 4 each: 1, 2, then 1 is used, and 3 stored,
+-- each in a group of its own. That evicts 2, and not 1, which is not in the newest group either.
 bool witness_the_least_recently_used_is_evicted(void) {
   index_event events[7] = {};
   events[0].kind = INDEX_PUT;
@@ -88,10 +84,9 @@ bool witness_the_least_recently_used_is_evicted(void) {
       && index_last_use(10, events, 7, events[2].key) == 3;
 }
 
--- What was used last is not evicted, and no more groups go than have to. `start` is any event that
--- started a group, counted from 1, or 0 for the first group. As long as everything used after it,
--- such as `other`, fits together with something new, that evicts none of it. What the new one
--- replaces does not count.
+-- What was used last is not evicted, and no more groups go than have to. `start` is any event that started a group, counted from 1, or 0
+-- for the first group. As long as everything used after it, such as `other`, fits together with something new, that evicts none of it. What
+-- the new one replaces does not count.
 bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint64_t n,
     uint64_t start, index_key key, uint64_t size, index_key other) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
@@ -113,8 +108,8 @@ bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint6
   return index_has(ix, other);
 }
 
--- What was used since the last group started stays, though the group before it goes: 1 is used, and
--- 3 stored. The entry evicted is larger than needed.
+-- What was used since the last group started stays, though the group before it goes: 1 is used, and 3 stored. The entry evicted is larger
+-- than needed.
 bool witness_the_latest_used_stay(void) {
   index_event events[4] = {};
   events[0].kind = INDEX_PUT;
@@ -155,8 +150,8 @@ bool witness_replacing_evicts_no_latest(void) {
   return !index_has(ix, events[0].key) && index_has(ix, events[3].key) && index_bytes(ix) == 9;
 }
 
--- Nothing is evicted needlessly: if something fits, in place of what its key had before, then all
--- others, such as `other`, are still there, and as they were.
+-- Nothing is evicted needlessly: if something fits, in place of what its key had before, then all others, such as `other`, are still there,
+-- and as they were.
 bool prop_nothing_is_evicted_while_it_fits(uint64_t limit, const index_event events[], uint64_t n,
     index_key key, uint64_t size, index_key other) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
@@ -188,8 +183,8 @@ bool prop_storing_only_evicts_others(uint64_t limit, const index_event events[],
   return before && index_size(ix, other) == before_size;
 }
 
--- What is refused leaves everything as it was. So do uses, which only say whether the key is there,
--- and starting a group. `other` is any key.
+-- What is refused leaves everything as it was. So do uses, which only say whether the key is there, and starting a group. `other` is any
+-- key.
 bool prop_only_storing_evicts(uint64_t limit, const index_event events[], uint64_t n,
     index_event event, index_key other) {
   if (event.kind == INDEX_PUT && event.size <= limit) return true;

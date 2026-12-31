@@ -21,8 +21,8 @@ bool prop_result_key_names_a_result(Digest action_digest) {
   return key.is_result && digest_equal(key.digest, action_digest);
 }
 
--- A blob is there if `FindMissingBlobs` does not list it, and a result if the map has it. That
--- `GetActionResult` finds it takes more: its blobs.
+-- A blob is there if `FindMissingBlobs` does not list it, and a result if the map has it. That `GetActionResult` finds it takes more: its
+-- blobs.
 bool prop_server_has_is_what_clients_find(blob_map cas, action_map ac, index_key key) {
   Digest digests[1] = {};
   digests[0] = key.digest;
@@ -108,9 +108,8 @@ bool prop_result_needs_itself_and_its_blobs(blob_map cas, Digest action_digest,
 
 /-! ## Uses -/
 
--- `FindMissingBlobs` and a `Read` that succeeds use what they name and find, uploads what they
--- store or find, and `GetActionResult` what the result needs that it returns. Starting a group uses
--- nothing.
+-- `FindMissingBlobs` and a `Read` that succeeds use what they name and find, uploads what they store or find, and `GetActionResult` what
+-- the result needs that it returns. Starting a group uses nothing.
 bool prop_event_uses_what_the_call_does(storage_index ix, blob_map cas, action_map ac,
     server_event event, index_key key) {
   bool uses = event_uses(ix, cas, ac, event, key);
@@ -146,8 +145,7 @@ bool prop_event_uses_what_the_call_does(storage_index ix, blob_map cas, action_m
   return uses == (status == RPC_OK && index_key_equal(key, stored_key(event)));
 }
 
--- What a call uses, it may use. Else it may use only what is there and it names, or what a result
--- needs that it names.
+-- What a call uses, it may use. Else it may use only what is there and it names, or what a result needs that it names.
 bool prop_event_may_use_what_the_call_names(storage_index ix, blob_map cas, action_map ac,
     server_event event, index_key key) {
   bool may = event_may_use(ix, cas, ac, event, key);
@@ -165,8 +163,8 @@ bool prop_event_may_use_what_the_call_names(storage_index ix, blob_map cas, acti
   return may == (there && upload && index_key_equal(key, stored_key(event)));
 }
 
--- No events use nothing, and event `n + 1` is the last use of `key` if it used that, or else the
--- last use stays what it was. With `failed`, it is enough that the event may use the key.
+-- No events use nothing, and event `n + 1` is the last use of `key` if it used that, or else the last use stays what it was. With `failed`,
+-- it is enough that the event may use the key.
 bool prop_server_last_use_is_the_last(uint64_t limit, const server_event events[], uint64_t n,
     index_key key, bool failed) {
   if (server_last_use(limit, events, 0, key, failed) != 0) return false;
@@ -182,8 +180,7 @@ bool prop_server_last_use_is_the_last(uint64_t limit, const server_event events[
   return last == (used ? n + 1 : server_last_use(limit, events, n, key, failed));
 }
 
--- The last entry counts if its key is another and may have been used in time, and the rest as
--- without it.
+-- The last entry counts if its key is another and may have been used in time, and the rest as without it.
 bool prop_bytes_used_since_adds_what_was_used(uint64_t limit, const server_event events[],
     uint64_t n, uint64_t start, storage_index ix, index_key key) {
   uint64_t bytes = bytes_used_since(limit, events, n, start, ix, key);
@@ -197,8 +194,8 @@ bool prop_bytes_used_since_adds_what_was_used(uint64_t limit, const server_event
 
 /-! ## Histories -/
 
--- Each event is the call it is named after: no `later` events tell them apart either, such as by
--- what is evicted. `key` is any, and `i` as in `results_agree_at`.
+-- Each event is the call it is named after: no `later` events tell them apart either, such as by what is evicted. `key` is any, and `i` as
+-- in `results_agree_at`.
 bool prop_server_apply_makes_the_call(uint64_t limit, const server_event events[], uint64_t n,
     server_event event, const server_event later[], uint64_t m, index_key key, uint32_t i) {
   storage_index applied_ix = index_new(limit);
@@ -235,8 +232,7 @@ bool prop_server_apply_makes_the_call(uint64_t limit, const server_event events[
       && index_size(applied_ix, key) == index_size(ix, key);
 }
 
--- `n + 1` events do what `n` do, and then the last one, whatever happens `later`. `key` is any, and
--- `i` as in `results_agree_at`.
+-- `n + 1` events do what `n` do, and then the last one, whatever happens `later`. `key` is any, and `i` as in `results_agree_at`.
 bool prop_server_histories_apply_every_event(uint64_t limit, const server_event events[],
     uint64_t n, const server_event later[], uint64_t m, index_key key, uint32_t i) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more

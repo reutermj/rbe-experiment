@@ -134,13 +134,11 @@ import all spec.claims.Combine.Rules
 import all impl.proofs.Combine
 import all spec.claims.Claims
 
-/-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so
-that no proof is missing (`sorry`) or trusts compiled code, and if every `prop_` function is proved
-by `#property` and every `witness_` one by `#witness`.
+/-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so that no proof is missing (`sorry`) or
+trusts compiled code, and if every `prop_` function is proved by `#property` and every `witness_` one by `#witness`.
 
-And only if the properties say enough: if no other function satisfies them, for each function they
-call but the exceptions listed here. An exception is a function whose C has to be read, or that has
-too few properties so far. -/
+And only if the properties say enough: if no other function satisfies them, for each function they call but the exceptions listed here. An
+exception is a function whose C has to be read, or that has too few properties so far. -/
 
 open CStyle.Ext.Api
 
@@ -193,8 +191,7 @@ open CStyle.Ext.Api
   spec.claims.Inputs.Model, impl.proofs.Inputs, impl.Outputs, spec.claims.Outputs.Model,
   impl.proofs.Outputs, spec.claims.Claims
 
--- What an encoder's caller has to see to, and the size of a buffer: they are part of what the
--- properties say.
+-- What an encoder's caller has to see to, and the size of a buffer: they are part of what the properties say.
 #check_pins spec.external.protobuf.Encoding except varint_fits, buffer_size
 
 -- gRPC's numbers.
@@ -210,8 +207,7 @@ open CStyle.Ext.Api
 -- - What is still to be pinned: a wrong one may satisfy every property.
 -- `cluster_Execute` is all said by `Execute`, but for what `results_agree_at` leaves open.
 -- `cas_has` is part of `Read`, so `prop_cas_has_says_if_it_can_be_read` cannot pin it.
--- Nothing at all is known of `tree_of`, `action_of`, `command_of` and `directory_of`, which are
--- `opaque`: this does not list them.
+-- Nothing at all is known of `tree_of`, `action_of`, `command_of` and `directory_of`, which are `opaque`: this does not list them.
 #check_pins spec.external.reapi.Cas, spec.external.reapi.Cas.Helpers, spec.model.cluster.Cas.Properties, spec.external.reapi.Capabilities,
   spec.external.reapi.ActionCache, spec.external.bazel.Capabilities, spec.external.bazel.ActionCache, spec.requirements.Cas,
   spec.external.reapi.Capabilities.Helpers, spec.requirements.Capabilities, spec.requirements.ActionCache,
@@ -231,14 +227,12 @@ open CStyle.Ext.Api
   cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
   bazel_common_version
 
--- Limits, and what properties speak of for valid workers alone. `placement_ok`,
--- `placement_breaks_none` and what they are made of are not in any property: `spec.claims.Claims` is about
--- them, and their C has to be read.
+-- Limits, and what properties speak of for valid workers alone. `placement_ok`, `placement_breaks_none` and what they are made of are not
+-- in any property: `spec.claims.Claims` is about them, and their C has to be read.
 #check_pins spec.requirements.Placement except MAX_REQUEST_PARTS, MAX_PART_DEMANDS, shape_valid, in_group
 
--- Constants; then what is only pinned as far as one can see it in an index (`index_has`,
--- `index_size` and `index_bytes`), and what the properties about eviction leave open: which of the
--- oldest go. A wrong one may satisfy every property. `digest_equal` is pinned by
+-- Constants; then what is only pinned as far as one can see it in an index (`index_has`, `index_size` and `index_bytes`), and what the
+-- properties about eviction leave open: which of the oldest go. A wrong one may satisfy every property. `digest_equal` is pinned by
 -- `spec.external.reapi.Cas.Helpers`.
 #check_pins spec.requirements.Eviction, spec.requirements.Eviction.Helpers except
   INDEX_PUT, INDEX_USE, INDEX_START_GROUP,

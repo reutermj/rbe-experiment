@@ -43,8 +43,8 @@ private partial def files (dir : System.FilePath) (path : String := "") : IO (Ar
     | _ => out := out.push (path, ← IO.FS.readBinFile entry.path)
   return if path.isEmpty then out.qsort (·.1 < ·.1) else out
 
-/-- Runs `bazel` with these arguments, a command and what follows it, and an output base called `name`,
-so that a new one knows nothing of earlier runs. -/
+/-- Runs `bazel` with these arguments, a command and what follows it, and an output base called `name`, so that a new one knows nothing of
+earlier runs. -/
 def Setup.run (s : Setup) (name : String) (args : Array String) : IO Ran := do
   let startup := #["--nohome_rc", "--nosystem_rc", "--noworkspace_rc",
     s!"--output_user_root={s.tmp / "root"}", s!"--output_base={s.tmp / name}"]
@@ -60,8 +60,8 @@ def Setup.run (s : Setup) (name : String) (args : Array String) : IO Ran := do
   check (!result.stderr.contains "Remote Cache:") s!"the {name} build had trouble:\n{result.stderr}"
   return { exitCode := result.exitCode, log := result.stderr, out := result.stdout, outputs }
 
-/-- Runs `test` for `SERVER BAZEL`, with a workspace of these files, and a server that has some
-arguments more, which may start other programs with ours first. -/
+/-- Runs `test` for `SERVER BAZEL`, with a workspace of these files, and a server that has some arguments more, which may start other
+programs with ours first. -/
 def endToEnd (args : List String) (workspace : List (String × String))
     (more : (tmp : System.FilePath) → (rbe : String) → IO (Array String)) (test : Setup → IO Unit) : IO UInt32 := do
   let [server, bazel] := args | IO.eprintln "usage: SERVER BAZEL"; return 2

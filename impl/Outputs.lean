@@ -4,9 +4,9 @@ public import Std.Data.HashMap
 public import impl.ExecutionMessages
 public import impl.Store
 
-/-! What an action left: the files at the paths it names are stored, with all that is below them if they are
-directories, and a `Tree` for each of those. `m` is what looking at files takes, `IO` in the server, and `π` is what
-says where one is, a path there. `impl.proofs.Outputs` proves that the messages show what there was. -/
+/-! What an action left: the files at the paths it names are stored, with all that is below them if they are directories, and a `Tree` for
+each of those. `m` is what looking at files takes, `IO` in the server, and `π` is what says where one is, a path there.
+`impl.proofs.Outputs` proves that the messages show what there was. -/
 
 @[expose] public section
 
@@ -88,8 +88,7 @@ def inOutput (path name : String) : String := if path.isEmpty then name else s!"
     | .nothing => throw (RPC_INTERNAL, s!"the output '{inOutput path name}' went away, or its name is not UTF-8")
     | .other => throw (RPC_INVALID_ARGUMENT, s!"the output '{inOutput path name}' is no file, directory or link")
 
-/-- Stores the files below a directory, and says what is in it. `depth` is how many directories there may be in one
-another. -/
+/-- Stores the files below a directory, and says what is in it. `depth` is how many directories there may be in one another. -/
 @[specialize] def storeDirectory :
     (depth : Nat) → (path : String) → π → Children → ExceptT Failure m (Messages.Directory × Children)
   | 0, path, _, _ => throw (RPC_INVALID_ARGUMENT, s!"too many output directories in one another: {path}")

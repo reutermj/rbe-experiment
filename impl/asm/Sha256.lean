@@ -3,8 +3,7 @@ module
 public import spec.assumptions.X86
 public import impl.Sha256.Blocks
 
-/-! SHA-256's blocks with the processor's SHA instructions. `impl.proofs.asm.Sha256` proves that
-the program computes `blocks`. -/
+/-! SHA-256's blocks with the processor's SHA instructions. `impl.proofs.asm.Sha256` proves that the program computes `blocks`. -/
 
 @[expose] public section
 

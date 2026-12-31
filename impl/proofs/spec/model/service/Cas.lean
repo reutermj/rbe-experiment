@@ -6,8 +6,8 @@ public import spec.model.service.Sha256
 public import impl.proofs.spec.Shared
 import Std.Tactic.Do
 
-/-! Proof helpers: lemmas about the CAS that the properties' proofs use. Nobody reviewing the model
-or its properties has to read them: the build checks them. -/
+/-! Proof helpers: lemmas about the CAS that the properties' proofs use. Nobody reviewing the model or its properties has to read them: the
+build checks them. -/
 
 open Std.Do
 -- `mvcgen` is being renamed `vcgen`; Lean v4.36's `vcgen` is still experimental.
@@ -336,8 +336,7 @@ theorem missing_step {found asked has : Prop} {x d : Digest} {hx : Prop}
     constructor <;> intro h' <;> simp_all
   · simp [hxd, h]
 
-/-- After looking at the first `i` blobs of a request, the answer lists `d` if it is one of them and
-missing. -/
+/-- After looking at the first `i` blobs of a request, the answer lists `d` if it is one of them and missing. -/
 def lists_missing (has : Digest → Bool) (r : FindMissingBlobsRequest) (d : Digest)
     (out : FindMissingBlobsResponse) (i : uint32_t) : Prop :=
   out.n_missing_blob_digests.toNat ≤ i.toNat ∧

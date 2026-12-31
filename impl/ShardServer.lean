@@ -3,8 +3,8 @@ module
 public import impl.Cache
 public import impl.Shards
 
-/-! The end of `impl.Shards` that has the storage: it answers whoever connects. Whatever it is sent, it stores no blob
-under a digest that is not the blob's. That a result is an action's, it has to believe. -/
+/-! The end of `impl.Shards` that has the storage: it answers whoever connects. Whatever it is sent, it stores no blob under a digest that
+is not the blob's. That a result is an action's, it has to believe. -/
 
 public section
 

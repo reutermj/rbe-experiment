@@ -2,9 +2,8 @@ module
 
 public import spec.model.service.Digest
 
-/-! A map from digests to blobs, which is not C. In C it would be a hash table, whose layout depends
-on the order of insertions. A function has no layout, so two maps holding the same blobs are equal,
-however they came to hold them. -/
+/-! A map from digests to blobs, which is not C. In C it would be a hash table, whose layout depends on the order of insertions. A function
+has no layout, so two maps holding the same blobs are equal, however they came to hold them. -/
 
 @[expose] public section
 

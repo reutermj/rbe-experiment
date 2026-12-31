@@ -2,8 +2,7 @@ module
 
 public import impl.asm.Sha256.Call
 
-/-! Proof that running `Sha256.Asm.program` computes `blocksBytes`, by the instructions' meaning in
-`spec.assumptions.X86`. -/
+/-! Proof that running `Sha256.Asm.program` computes `blocksBytes`, by the instructions' meaning in `spec.assumptions.X86`. -/
 
 @[expose] public section
 
@@ -112,8 +111,7 @@ theorem schedule_run (m : Machine) (w0 w1 w2 w3 : Fin 16) (h7 : 7 ∉ [w0, w1, w
   · simp [Ne.symm h70, Ne.symm h72, Ne.symm h73, h2, h3, ← msg_eq]
   · simp [r0, r7]
 
-/-- That the machine holds the state `s` and these words, and otherwise what `m0` did, but for the
-registers the program computes in. -/
+/-- That the machine holds the state `s` and these words, and otherwise what `m0` did, but for the registers the program computes in. -/
 structure Holds (m0 m : Machine) (s : State) (w0 w1 w2 w3 : V) : Prop where
   state1 : m.xmm 1 = abef s
   state2 : m.xmm 2 = cdgh s
@@ -493,9 +491,8 @@ theorem store_state (mem : Mem) (a : UInt64) (s : State) :
   · simp only [k1, k2, h, not_true_eq_false, ite_false, ite_true, k3]
   · simp only [k1, h, not_false_eq_true, ite_true, ite_false, k4 (by omega)]
 
-/-- **The program computes `blocksBytes`.** Called with the state at `rdi`, and at `rsi` the blocks
-of `data` from byte `i` on, `n` of them, it ends, leaves the new state at `rdi`, and changes no
-other memory. -/
+/-- **The program computes `blocksBytes`.** Called with the state at `rdi`, and at `rsi` the blocks of `data` from byte `i` on, `n` of them,
+it ends, leaves the new state at `rdi`, and changes no other memory. -/
 theorem program_correct (m : Machine) (state data : ByteArray) (i n : USize)
     (hstate : At m.mem (m.gpr .rdi) state 0 32)
     (hdata : At m.mem (m.gpr .rsi) data i.toNat (64 * n.toNat))

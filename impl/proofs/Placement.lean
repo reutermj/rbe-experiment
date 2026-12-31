@@ -135,8 +135,7 @@ theorem count_eq {arounds : Array (List Nat)} (ha : arounds = (Array.range p.dev
 
 /-! ## Whole groups
 
-A group is whole if nothing in it is taken. If a device is in a whole group, then the one that it is in directly is
-whole as well. -/
+A group is whole if nothing in it is taken. If a device is in a whole group, then the one that it is in directly is whole as well. -/
 
 /-- How many devices of a group are taken. -/
 def Problem.taken (p : Problem) (v : Nat) : Nat := p.within' (!p.free ·) v
@@ -778,8 +777,7 @@ theorem empty_right {g h : Nat} (hg : p.groups ≤ g + 1) : p.TableRight .empty 
     rw [partsOf_eq_nil hs (List.nil_perm.mp this)]
     simp [Table.empty, Table.of]
 
-/-- What is known of the groups past `g`, for a group `h` before `g`, does not change with `g` itself, unless `g` is
-in `h` directly. -/
+/-- What is known of the groups past `g`, for a group `h` before `g`, does not change with `g` itself, unless `g` is in `h` directly. -/
 theorem Problem.Beyond.back {g h : Nat} (hh : h ≤ g) {set : Parts} {places : List (Nat × Nat)}
     (b : p.Beyond (g + 1) h set places) : p.Beyond g h set places where
   parts := b.parts
@@ -969,8 +967,8 @@ theorem beside_best (hs : p.SetsRight s) {g h : Nat} (hh : h ≤ g) (hp : p.clim
       · rw [if_pos h0] at hne; exact absurd rfl hne
       · rw [if_neg h0]; simp only at h9 ⊢; simp at h9; omega
 
-/-- All parts are in a group of the type that they have to be in together, directly if that group is in one of the type
-that a part needs. -/
+/-- All parts are in a group of the type that they have to be in together, directly if that group is in one of the type that a part needs.
+-/
 def Problem.Together (p : Problem) (g : Nat) (places : List (Nat × Nat)) : Prop :=
   g < p.groups ∧ p.type g = p.within ∧
     p.Inside g (setOf (fun i => ((p.around g).map p.type).contains (p.partType i)) p.parts) (2 ^ p.parts - 1) places

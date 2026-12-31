@@ -5,8 +5,7 @@ public import spec.external.reapi.ActionCache
 import impl.proofs.spec.model.service.ActionCache
 import impl.proofs.spec.model.service.Cas
 
-/-! Proves the properties of `spec.external.reapi.ActionCache`. The build checks these proofs: review the
-properties. -/
+/-! Proves the properties of `spec.external.reapi.ActionCache`. The build checks these proofs: review the properties. -/
 
 open CStyle.Ext.Api
 

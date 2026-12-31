@@ -179,8 +179,7 @@ theorem index_has_start_group {ix : storage_index} (hw : ix.Wf) (key : index_key
 
 /-! ## What a call does -/
 
-/-- What one event does to a server. `stored` says what it may store, and in what size. Only a result may have been
-there before. -/
+/-- What one event does to a server. `stored` says what it may store, and in what size. Only a result may have been there before. -/
 inductive Effect (stored : index_key → UInt64 → Prop) (s s' : server_state) : Prop
   | use (p : index_key → Bool) (touch : Touch p s.1 s'.1) (same : s'.2 = s.2)
   | put (key : index_key) (size : UInt64) (g : Nat) (big : 256 ≤ size.toNat) (put : Put s.1 key size (true, s'.1) g)

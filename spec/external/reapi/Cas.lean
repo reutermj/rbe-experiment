@@ -9,19 +9,17 @@ public section
 
 /-! What REAPI requires of the CAS. What the helpers mean is in `spec.external.reapi.Cas.Helpers`.
 
-Left out: "Servers MUST be able to provide data for all recently advertised blobs in each of the
-compression formats that the server supports, as well as in uncompressed form." We support no
-compression, and `prop_FindMissingBlobs_lists_the_missing` says that what is advertised can be read
-at that time. For how long after, REAPI does not say. -/
+Left out: "Servers MUST be able to provide data for all recently advertised blobs in each of the compression formats that the server
+supports, as well as in uncompressed form." We support no compression, and `prop_FindMissingBlobs_lists_the_missing` says that what is
+advertised can be read at that time. For how long after, REAPI does not say. -/
 
 /-! ## FindMissingBlobs -/
 
 -- FindMissingBlobsResponse: "A list of the blobs requested *not* present in the storage."
--- A blob is present when `Read` finds it, and not when that is `NOT_FOUND`: if it fails for another
--- reason, nobody can tell. The order, and how often a blob is listed, are open.
+-- A blob is present when `Read` finds it, and not when that is `NOT_FOUND`: if it fails for another reason, nobody can tell. The order, and
+-- how often a blob is listed, are open.
 --
--- Left out: "Servers SHOULD increase the lifetimes of the referenced blobs if necessary and
--- applicable." See `spec.requirements.Eviction`.
+-- Left out: "Servers SHOULD increase the lifetimes of the referenced blobs if necessary and applicable." See `spec.requirements.Eviction`.
 bool prop_FindMissingBlobs_lists_the_missing(blob_map cas, FindMissingBlobsRequest request,
     Digest d) {
   FindMissingBlobsResponse response = FindMissingBlobs<&cas>(request);
@@ -38,8 +36,8 @@ bool prop_FindMissingBlobs_lists_the_missing(blob_map cas, FindMissingBlobsReque
 
 /-! ## Write -/
 
--- ContentAddressableStorage: "If the client completes the upload but the Digest does not match, an
--- `INVALID_ARGUMENT` error will be returned."
+-- ContentAddressableStorage: "If the client completes the upload but the Digest does not match, an `INVALID_ARGUMENT` error will be
+-- returned."
 -- Unless the blob is there already: see `prop_Write_of_a_present_blob_succeeds`.
 bool prop_Write_rejects_wrong_data(blob_map cas, const WriteRequest requests[], uint32_t n) {
   if (!write_is_whole(requests, n)) return true;
@@ -52,14 +50,12 @@ bool prop_Write_rejects_wrong_data(blob_map cas, const WriteRequest requests[], 
   return Write<&cas>(requests, n, &response) == RPC_INVALID_ARGUMENT;
 }
 
--- WriteRequest: "This **must** be set on the first `WriteRequest` of each `Write()` action. If it
--- is set on subsequent calls, it **must** match the value of the first request."
--- And of `write_offset`: "this value **must** be set and **must** be equal to the sum of the first
--- `write_offset` and the sizes of all `data` bundles sent previously on this stream."
--- And of `finish_write`: "Sending any `WriteRequest`s subsequent to one in which `finish_write` is
--- `true` will cause an error."
--- `i` is any message of an upload the server takes for whole. The first `write_offset` is 0, as
--- uploads cannot be resumed.
+-- WriteRequest: "This **must** be set on the first `WriteRequest` of each `Write()` action. If it is set on subsequent calls, it **must**
+-- match the value of the first request."
+-- And of `write_offset`: "this value **must** be set and **must** be equal to the sum of the first `write_offset` and the sizes of all
+-- `data` bundles sent previously on this stream."
+-- And of `finish_write`: "Sending any `WriteRequest`s subsequent to one in which `finish_write` is `true` will cause an error."
+-- `i` is any message of an upload the server takes for whole. The first `write_offset` is 0, as uploads cannot be resumed.
 bool prop_whole_uploads_follow_the_rules(const WriteRequest requests[], uint32_t n, uint32_t i) {
   if (!write_is_whole(requests, n) || i >= n) return true;
   if (!requests[0].has_resource) return false;
@@ -71,8 +67,7 @@ bool prop_whole_uploads_follow_the_rules(const WriteRequest requests[], uint32_t
   return requests[i].finish_write == (i == n - 1);
 }
 
--- The pieces "a", "b" and "c" make one whole upload of "abc". As Bazel does, only the first is
--- named.
+-- The pieces "a", "b" and "c" make one whole upload of "abc". As Bazel does, only the first is named.
 bool witness_uploads_in_pieces(void) {
   WriteRequest requests[3] = {};
   requests[0].has_resource = true;
@@ -94,10 +89,9 @@ bool witness_uploads_in_pieces(void) {
   return abc.size == 3 && abc.data[0] == 97 && abc.data[1] == 98 && abc.data[2] == 99;
 }
 
--- ByteStream.Write: "The service will not view the resource as `complete` until the client has sent
--- a `WriteRequest` with `finish_write` set to `true`."
--- So an upload that breaks the rules above, or stops early, fails, unless the blob is there
--- already. With which error is open.
+-- ByteStream.Write: "The service will not view the resource as `complete` until the client has sent a `WriteRequest` with `finish_write`
+-- set to `true`."
+-- So an upload that breaks the rules above, or stops early, fails, unless the blob is there already. With which error is open.
 bool prop_Write_rejects_uploads_that_are_not_whole(blob_map cas, const WriteRequest requests[],
     uint32_t n) {
   if (write_is_whole(requests, n)) return true;
@@ -110,8 +104,8 @@ bool prop_Write_rejects_uploads_that_are_not_whole(blob_map cas, const WriteRequ
 }
 
 -- WriteResponse: "The number of bytes that have been processed for the given resource."
--- If a whole upload succeeds, in however many pieces, all of it was processed, and it can be read
--- back. That it does succeed is up to the server, which may be out of space.
+-- If a whole upload succeeds, in however many pieces, all of it was processed, and it can be read back. That it does succeed is up to the
+-- server, which may be out of space.
 bool prop_Write_can_be_read(blob_map cas, const WriteRequest requests[], uint32_t n) {
   if (!write_is_whole(requests, n)) return true;
   Digest d = requests[0].resource;
@@ -125,10 +119,9 @@ bool prop_Write_can_be_read(blob_map cas, const WriteRequest requests[], uint32_
   return read_whole<&cas>(d, &b) == RPC_OK && blob_equal(b, data);
 }
 
--- ContentAddressableStorage: "When attempting an upload, if another client has already completed
--- the upload [...], the request will terminate immediately without error, and with a response whose
--- `committed_size` is [...] the full size of the uploaded file if this is an uncompressed upload
--- (regardless of how much data was transmitted by the client)."
+-- ContentAddressableStorage: "When attempting an upload, if another client has already completed the upload [...], the request will
+-- terminate immediately without error, and with a response whose `committed_size` is [...] the full size of the uploaded file if this is an
+-- uncompressed upload (regardless of how much data was transmitted by the client)."
 bool prop_Write_of_a_present_blob_succeeds(blob_map cas, const WriteRequest requests[],
     uint32_t n) {
   if (!write_names_blob(requests, n)) return true;
@@ -154,8 +147,8 @@ bool prop_Read_data_matches_the_digest(const cas_event events[], uint32_t n, Dig
 }
 
 -- No text says so, but REAPI names blobs by their digests, so there is nothing else to return.
--- A blob that can be read stays the same, whatever is uploaded: as long as it is not evicted,
--- reading it gives the same bytes, or fails. `spec.requirements.Cas` says that ours does not fail.
+-- A blob that can be read stays the same, whatever is uploaded: as long as it is not evicted, reading it gives the same bytes, or fails.
+-- `spec.requirements.Cas` says that ours does not fail.
 bool prop_blobs_stay_the_same(blob_map cas, Digest d, const cas_event later[], uint32_t n) {
   blob before = {};
   if (read_whole<&cas>(d, &before) != RPC_OK) return true;
@@ -178,8 +171,7 @@ bool witness_other_events_do_not_evict(void) {
 }
 
 -- This too is only implied: there are no bytes to return.
--- A blob that is not there cannot be read in part either, whatever else the request says. A
--- download that is resumed may find it evicted.
+-- A blob that is not there cannot be read in part either, whatever else the request says. A download that is resumed may find it evicted.
 bool prop_Read_of_a_missing_blob_fails(blob_map cas, ReadRequest request) {
   blob b = {};
   if (read_whole<&cas>(request.resource, &b) != RPC_NOT_FOUND) return true;
@@ -187,11 +179,9 @@ bool prop_Read_of_a_missing_blob_fails(blob_map cas, ReadRequest request) {
   return Read<&cas>(request, &response) != RPC_OK;
 }
 
--- ReadRequest: "The offset for the first byte to return in the read, relative to the start of the
--- resource. A `read_offset` that is negative or greater than the size of the resource will cause an
--- `OUT_OF_RANGE` error."
--- If the read succeeds, it returns the rest of the blob: without a `read_limit`, all of it. `i` is
--- any byte of that.
+-- ReadRequest: "The offset for the first byte to return in the read, relative to the start of the resource. A `read_offset` that is
+-- negative or greater than the size of the resource will cause an `OUT_OF_RANGE` error."
+-- If the read succeeds, it returns the rest of the blob: without a `read_limit`, all of it. `i` is any byte of that.
 bool prop_Read_starts_at_the_offset(blob_map cas, Digest d, int64_t offset, uint64_t i) {
   blob whole = {};
   if (read_whole<&cas>(d, &whole) != RPC_OK) return true;
@@ -213,8 +203,7 @@ bool prop_Read_rejects_a_negative_limit(blob_map cas, ReadRequest request) {
   return Read<&cas>(request, &response) != RPC_OK;
 }
 
--- ContentAddressableStorage: "Servers MUST behave as though empty blobs are always available, even
--- if they have not been uploaded."
+-- ContentAddressableStorage: "Servers MUST behave as though empty blobs are always available, even if they have not been uploaded."
 bool prop_empty_blob_is_always_available(blob_map cas) {
   blob b = {};
   return read_whole<&cas>(digest_of(empty_blob()), &b) == RPC_OK && b.size == 0;

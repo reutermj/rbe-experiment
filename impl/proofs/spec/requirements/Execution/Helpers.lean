@@ -7,8 +7,8 @@ import impl.proofs.spec.model.service.Cas
 public import impl.proofs.spec.model.service.Execution
 import Std.Tactic.Do
 
-/-! Proves the properties of `spec.requirements.Execution.Helpers`, and that they say enough. The build checks
-these proofs: review the properties. -/
+/-! Proves the properties of `spec.requirements.Execution.Helpers`, and that they say enough. The build checks these proofs: review the
+properties. -/
 
 open CStyle.Ext.Api Std.Do
 -- `mvcgen` is being renamed `vcgen`, which is still experimental.

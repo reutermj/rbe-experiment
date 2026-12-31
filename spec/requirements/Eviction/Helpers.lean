@@ -57,9 +57,8 @@ bool prop_index_fits_adds_every_entry(storage_index ix, uint64_t limit) {
   return fits == (last <= limit && index_fits(ix, limit - last));
 }
 
--- Each event is the call it is named after: no `later` events tell them apart either, such as by
--- what is evicted. `key` is any. This makes one call itself, and all others through `index_apply`,
--- whose C has to be read for the rest: that it does nothing but make them.
+-- Each event is the call it is named after: no `later` events tell them apart either, such as by what is evicted. `key` is any. This makes
+-- one call itself, and all others through `index_apply`, whose C has to be read for the rest: that it does nothing but make them.
 bool prop_index_apply_makes_the_call(uint64_t limit, const index_event events[], uint64_t n,
     index_event event, const index_event later[], uint64_t m, index_key key) {
   storage_index applied = index_new(limit);
@@ -99,8 +98,7 @@ bool prop_index_histories_apply_every_event(uint64_t limit, const index_event ev
       && index_bytes(all) == index_bytes(ix);
 }
 
--- No events use nothing, and event `n + 1` is the last use of `key` if it used that, or else the
--- last use stays what it was.
+-- No events use nothing, and event `n + 1` is the last use of `key` if it used that, or else the last use stays what it was.
 bool prop_index_last_use_is_the_last(uint64_t limit, const index_event events[], uint64_t n,
     index_key key) {
   if (index_last_use(limit, events, 0, key) != 0) return false;

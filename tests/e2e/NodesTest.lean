@@ -3,8 +3,8 @@ module
 import tests.e2e.Bazel
 import tests.e2e.Workspace
 
-/-! Bazel has an action, and a test, run on two machines at once, which are in one ultraserver of three machines in two.
-To Bazel each is one action: it sees what both machines wrote, and the test fails if it does on one machine.
+/-! Bazel has an action, and a test, run on two machines at once, which are in one ultraserver of three machines in two. To Bazel each is
+one action: it sees what both machines wrote, and the test fails if it does on one machine.
 
 Run as `nodes_test RBE BAZEL`. -/
 

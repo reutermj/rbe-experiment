@@ -4,8 +4,7 @@ public import CStyle
 public import spec.model.service.Rpc
 
 /-! What gRPC says of the status codes that calls end with, in
-[code.proto](https://github.com/googleapis/googleapis/blob/376e6be375320fe2b5c3539e2de10752406fff4b/google/rpc/code.proto).
--/
+[code.proto](https://github.com/googleapis/googleapis/blob/376e6be375320fe2b5c3539e2de10752406fff4b/google/rpc/code.proto). -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

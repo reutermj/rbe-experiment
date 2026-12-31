@@ -3,8 +3,7 @@ module
 public import CStyle
 public import spec.model.wire.Protobuf
 
-/-! What protobuf's encoding guide requires of the wire format. Quotes are from
-https://protobuf.dev/programming-guides/encoding. -/
+/-! What protobuf's encoding guide requires of the wire format. Quotes are from https://protobuf.dev/programming-guides/encoding. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -12,9 +11,8 @@ public section
 
 /-! ## Varints -/
 
--- "Each byte in the varint has a *continuation bit* that indicates if the byte that follows it is
--- part of the varint. This is the *most significant bit* (MSB) of the byte [...]. The lower 7 bits
--- are a payload" and "These 7-bit payloads are in little-endian order."
+-- "Each byte in the varint has a *continuation bit* that indicates if the byte that follows it is part of the varint. This is the *most
+-- significant bit* (MSB) of the byte [...]. The lower 7 bits are a payload" and "These 7-bit payloads are in little-endian order."
 -- `i` is any byte of the varint. `value` is what the caller's variable held, which must not matter.
 bool prop_varint_bytes_mean_what_the_guide_says(const uint8_t data[], uint64_t n, uint64_t start,
     uint64_t value, uint64_t i) {
@@ -33,10 +31,9 @@ bool prop_varint_has_no_other_bits(const uint8_t data[], uint64_t n, uint64_t st
   return end - start == 10 || value >> (7 * (end - start)) == 0;
 }
 
--- "Variable-width integers, or *varints*, are at the core of the wire format. They allow encoding
--- unsigned 64-bit integers using anywhere between one and ten bytes"
--- A decoded varint is that long and inside the data. Refused bytes leave `*pos` and `*value`
--- as they were.
+-- "Variable-width integers, or *varints*, are at the core of the wire format. They allow encoding unsigned 64-bit integers using anywhere
+-- between one and ten bytes"
+-- A decoded varint is that long and inside the data. Refused bytes leave `*pos` and `*value` as they were.
 bool prop_varint_decoding_stays_in_the_data(const uint8_t data[], uint64_t n, uint64_t start,
     uint64_t before) {
   uint64_t end = start;
@@ -45,9 +42,8 @@ bool prop_varint_decoding_stays_in_the_data(const uint8_t data[], uint64_t n, ui
   return start < end && end <= n && end - start <= 10;
 }
 
--- A varint that ends within ten bytes, and within the data, is accepted, even one longer than it
--- has to be. `i` is a byte that ends it, if none before does. A tenth byte above 1 has bits a
--- 64-bit integer has no room for.
+-- A varint that ends within ten bytes, and within the data, is accepted, even one longer than it has to be. `i` is a byte that ends it, if
+-- none before does. A tenth byte above 1 has bits a 64-bit integer has no room for.
 bool prop_varints_are_accepted(const uint8_t data[], uint64_t n, uint64_t start, uint64_t value,
     uint64_t i) {
   if (start >= n || i >= n - start || i >= 10) return true;
@@ -56,8 +52,7 @@ bool prop_varints_are_accepted(const uint8_t data[], uint64_t n, uint64_t start,
   return varint_decode(data, n, &end, &value);
 }
 
--- How many bytes `out` holds. C code cannot ask, so this is Lean; an array C cannot index holds
--- none.
+-- How many bytes `out` holds. C code cannot ask, so this is Lean; an array C cannot index holds none.
 @[expose] def buffer_size {S : Type} [CArray S uint8_t] (out : S) : uint64_t :=
   if CArray.size out < 2 ^ 64 then (CArray.size out).toUInt64 else 0
 
@@ -71,9 +66,8 @@ typedef lean struct {
   uint8_t data[];
 } buffer;
 
--- Every value survives being encoded and decoded, wherever in a buffer it is written and whatever
--- that held, in the number of bytes `varint_size` announces. No other byte changes: `j` is any of
--- them.
+-- Every value survives being encoded and decoded, wherever in a buffer it is written and whatever that held, in the number of bytes
+-- `varint_size` announces. No other byte changes: `j` is any of them.
 bool prop_varints_round_trip(buffer out, uint64_t value, uint64_t start, uint64_t j) {
   if (!varint_fits(out.data, start, value)) return true;
   uint64_t n = buffer_size(out.data);
@@ -91,8 +85,8 @@ bool prop_varints_round_trip(buffer out, uint64_t value, uint64_t start, uint64_
   return got == value && read == written;
 }
 
--- "between one and ten bytes, with small values using fewer bytes": enough bytes for all of the
--- value's bits, 7 to a byte, and no byte more.
+-- "between one and ten bytes, with small values using fewer bytes": enough bytes for all of the value's bits, 7 to a byte, and no byte
+-- more.
 bool prop_varint_size_is_the_least(uint64_t value) {
   uint64_t size = varint_size(value);
   if (size < 1 || size > 10) return false;
@@ -112,10 +106,9 @@ bool witness_varint_150(void) {
 
 The numbers below are the guide's, and not the model's constants, so that a wrong constant shows. -/
 
--- "The "tag" of a record is encoded as a varint formed from the field number and the wire type via
--- the formula `(field_number << 3) | wire_type`. In other words, after decoding the varint
--- representing a field, the low 3 bits tell us the wire type, and the rest of the integer tells us
--- the field number."
+-- "The "tag" of a record is encoded as a varint formed from the field number and the wire type via the formula `(field_number << 3) |
+-- wire_type`. In other words, after decoding the varint representing a field, the low 3 bits tell us the wire type, and the rest of the
+-- integer tells us the field number."
 -- Field numbers go from 1 to 2^29 - 1. Refused bytes leave `*pos` and `*field` as they were.
 bool prop_fields_start_with_a_tag(const uint8_t data[], uint64_t n, uint64_t start,
     pb_field before) {
@@ -132,12 +125,10 @@ bool prop_fields_start_with_a_tag(const uint8_t data[], uint64_t n, uint64_t sta
   return field.number >= 1 && field.number <= 536870911;
 }
 
--- The guide's table of wire types: 0 is a varint, 1 is 8 bytes, 5 is 4 bytes, and 2 is a length and
--- as many bytes, at most 2^31 - 1: "The `LEN` wire type has a dynamic length, specified by a varint
--- immediately after the tag, which is followed by the payload as usual."
--- The payload is inside the data, and the next field starts right after it, so a field the message
--- does not know is skipped correctly. 3 and 4 are groups, which are deprecated. `value` is 0 where
--- the payload is no varint. `field` held anything before.
+-- The guide's table of wire types: 0 is a varint, 1 is 8 bytes, 5 is 4 bytes, and 2 is a length and as many bytes, at most 2^31 - 1: "The
+-- `LEN` wire type has a dynamic length, specified by a varint immediately after the tag, which is followed by the payload as usual."
+-- The payload is inside the data, and the next field starts right after it, so a field the message does not know is skipped correctly. 3
+-- and 4 are groups, which are deprecated. `value` is 0 where the payload is no varint. `field` held anything before.
 bool prop_fields_have_the_payload_of_their_type(const uint8_t data[], uint64_t n, uint64_t start,
     pb_field field) {
   uint64_t end = start;
@@ -158,8 +149,8 @@ bool prop_fields_have_the_payload_of_their_type(const uint8_t data[], uint64_t n
   return field.wire_type == 2 && field.start == q && field.size == value && value <= 2147483647;
 }
 
--- A field is refused only for a reason: a number out of range, a group, data that ends early, or a
--- length over 2^31 - 1, as the guide has "size encoded as int32 varint".
+-- A field is refused only for a reason: a number out of range, a group, data that ends early, or a length over 2^31 - 1, as the guide has
+-- "size encoded as int32 varint".
 bool prop_fields_are_accepted(const uint8_t data[], uint64_t n, uint64_t start, pb_field field) {
   uint64_t p = start;
   uint64_t tag = 0;

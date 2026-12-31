@@ -9,13 +9,11 @@ public import impl.Outputs
 public import impl.Platform
 public import impl.Shared
 
-/-! `Execute`: runs actions on this machine, as the user the server runs as. The model is
-`spec.model.service.Execution`. Tested, not proved, but for which inputs an action has
-(`impl.Inputs`) and what is stored of its outputs (`impl.Outputs`).
+/-! `Execute`: runs actions on this machine, as the user the server runs as. The model is `spec.model.service.Execution`. Tested, not
+proved, but for which inputs an action has (`impl.Inputs`) and what is stored of its outputs (`impl.Outputs`).
 
-**There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of
-the machine: whoever may call `Execute` may do all that the server's user may. So the server runs
-actions only if told to, and then listens on this machine alone. -/
+**There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of the machine: whoever may call `Execute`
+may do all that the server's user may. So the server runs actions only if told to, and then listens on this machine alone. -/
 
 public section
 
@@ -43,9 +41,8 @@ structure Worker where
   private mk ::
   /-- Where each action has its directory. -/
   private directory : System.FilePath
-  /-- Shared while a file is written that can be executed, and held alone while a process starts. A new
-  process has a copy of what we have open for a moment, and a file that anyone may still write to
-  cannot be executed: "Text file busy". -/
+  /-- Shared while a file is written that can be executed, and held alone while a process starts. A new process has a copy of what we have
+  open for a moment, and a file that anyone may still write to cannot be executed: "Text file busy". -/
   private starting : Std.SharedMutex Unit
   /-- What its directories begin with, unlike those that another process left behind. -/
   private name : String
@@ -53,8 +50,8 @@ structure Worker where
   /-- Inputs for the next actions, unless another process in the same directory keeps some. -/
   private shared : Option Shared
 
-/-- Whoever asked for an action. If they have left, it need not begin any more. Has to `leave` in the end, with an
-answer or without: what is to run then may hold on to all of the action. -/
+/-- Whoever asked for an action. If they have left, it need not begin any more. Has to `leave` in the end, with an answer or without: what
+is to run then may hold on to all of the action. -/
 structure Caller where
   private mk ::
   private left : IO.Promise Unit
@@ -92,11 +89,11 @@ def inputsOrMissing (blobs : Blobs) (root : Digest) : Try (Except (Array Digest)
   file.write data
   file.flush
 
-/-- Makes an input below `root`. That fails if there is something already, a link for one: so nothing
-is made outside of `root`, whatever a client says.
+/-- Makes an input below `root`. That fails if there is something already, a link for one: so nothing is made outside of `root`, whatever a
+client says.
 
-A file that this machine has already is linked to that, and not copied: most actions have the same compiler and
-headers. See `impl.Shared` for what that means. -/
+A file that this machine has already is linked to that, and not copied: most actions have the same compiler and headers. See `impl.Shared`
+for what that means. -/
 private def Worker.make (w : Worker) (root : System.FilePath) : Input → IO Unit
   | .directory path => IO.FS.createDir (root / path)
   | .symlink path target => Files.symlink target (root / path)
@@ -154,8 +151,8 @@ private inductive End where
   /-- It ended, but something that it left running goes on writing to its output. -/
   | neverQuiet
 
-/-- Waits for a process until `deadline`, in milliseconds. It looks after 1 ms, and then ever more
-rarely, so that it notices the end at most a tenth of the time or 10 ms late. -/
+/-- Waits for a process until `deadline`, in milliseconds. It looks after 1 ms, and then ever more rarely, so that it notices the end at
+most a tenth of the time or 10 ms late. -/
 private partial def waitUntil {cfg} (child : IO.Process.Child cfg) (logs : List Log) (start deadline : Nat)
     (stopped : BaseIO Bool) : IO End := do
   if let some code ← child.tryWait then return .exited code
@@ -166,8 +163,8 @@ private partial def waitUntil {cfg} (child : IO.Process.Child cfg) (logs : List 
   IO.sleep (min (min 10 (1 + (now - start) / 10)) (deadline - now)).toUInt32
   waitUntil child logs start deadline stopped
 
-/-- For how long nothing more may come from a process that has ended, in milliseconds, before we take what it
-wrote for complete. A process that left our group may still hold the pipe, for ever. -/
+/-- For how long nothing more may come from a process that has ended, in milliseconds, before we take what it wrote for complete. A process
+that left our group may still hold the pipe, for ever. -/
 private def lastOutput : Nat := 2000
 
 /-- For how long to wait in all, for one that goes on writing. -/
@@ -186,8 +183,8 @@ private partial def Log.finish (log : Log) (deadline size since : Nat) : IO (Opt
   IO.sleep 1
   if current == size then log.finish deadline size since else log.finish deadline current now
 
-/-- Runs a command to its end, or for at most `timeout` milliseconds, or until it is `stopped`, which is as if the
-time were over. Then ends whatever it started and left running, unless that has left its process group. -/
+/-- Runs a command to its end, or for at most `timeout` milliseconds, or until it is `stopped`, which is as if the time were over. Then ends
+whatever it started and left running, unless that has left its process group. -/
 private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat) (stopped : BaseIO Bool) :
     Try (End × ByteArray × ByteArray) := do
   let args := { args with stdin := .null, stdout := .piped, stderr := .piped, setsid := true }
@@ -240,8 +237,8 @@ def isBelow (path : String) : Bool := path.isEmpty || (path.splitOn "/").all Mes
 private def defaults (tmp : System.FilePath) : Array (String × Option String) :=
   #[("PATH", some "/usr/local/bin:/usr/bin:/bin"), ("TMPDIR", some tmp.toString)]
 
-/-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. Whether it ran to
-its end, or its time was over, which is `false`; nothing if it was stopped. -/
+/-- Runs a command in `directory`, which is new, empty and its own, and stores what it leaves. Whether it ran to its end, or its time was
+over, which is `false`; nothing if it was stopped. -/
 private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePath) (command : Messages.Command)
     (inputs : Array Input) (timeout : Nat) (devices : String) (more : Array (String × String))
     (stopped : BaseIO Bool) : Try (Option Bool × Messages.Outputs) := do
@@ -307,10 +304,9 @@ private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Mess
     throw (RPC_INVALID_ARGUMENT, s!"the timeout is not between 0 and {MAX_TIMEOUT_SECONDS} seconds")
   return action
 
-/-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and
-the run. The command finds `devices` in a variable, `RBE_DEVICES`, unless there is nothing in it, and `env`, which is
-what `impl.Pool` says of the machines of an action that runs on several. Once `stopped` says so, the command is
-ended, and the action was `RPC_ABORTED`. -/
+/-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and the run. The command finds `devices` in
+a variable, `RBE_DEVICES`, unless there is nothing in it, and `env`, which is what `impl.Pool` says of the machines of an action that runs
+on several. Once `stopped` says so, the command is ended, and the action was `RPC_ABORTED`. -/
 def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : String := "")
     (env : Array (String × String) := #[]) (stopped : BaseIO Bool := pure false) : IO Performed := do
   let result : Except (rpc_code × String) Performed ← ExceptT.run <| show Try Performed from do
@@ -359,8 +355,7 @@ def maxCalls : Nat := 5000
 def Executor.new (cache : Cache) (run : Caller → ByteArray → IO Performed) : IO Executor :=
   return { cache, run, count := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
 
-/-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and
-`execute_finish`, in the same order. -/
+/-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and `execute_finish`, in the same order. -/
 def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest) : IO Messages.Executed := do
   let c := e.cache
   let group ← c.group

@@ -2,8 +2,8 @@ module
 
 import impl.Pool
 
-/-! Actions that come while workers go, and requests that ask for too much. Which action goes first is proved, and
-`impl.ScheduleTest` has it as a story. -/
+/-! Actions that come while workers go, and requests that ask for too much. Which action goes first is proved, and `impl.ScheduleTest` has
+it as a story. -/
 
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
@@ -171,8 +171,8 @@ def severalMachines : IO Unit := do
   let a ← machine p "a" "spine1/ultra1"
   let b ← machine p "b" "spine1/ultra1"
   let c ← machine p "c" "spine1/ultra2"
-  -- Something runs on one machine. An action for the two machines of an ultraserver has the other at once, and
-  -- does not begin there until it has both.
+  -- Something runs on one machine. An action for the two machines of an ultraserver has the other at once, and does not begin there until
+  -- it has both.
   let single ← run p [("devices", s!"1 cpu + 1 {Platform.nodeKind "a"}")]
   let alone ← take "an action for one machine" a
   let both ← run p [("nodes", "2"), ("nodes-within", "ultra")]
@@ -201,8 +201,7 @@ def severalMachines : IO Unit := do
   check (!(← IO.hasFinished both)) "it has an answer before all machines are done"
   b.finish done
   check ((← status "two machines" both).1 == RPC_OK) "it failed"
-  -- A machine that is refused leaves no worker behind that would get actions: in too many places, or with a name
-  -- that another has.
+  -- A machine that is refused leaves no worker behind that would get actions: in too many places, or with a name that another has.
   let deep := "a/b/c/d/e/f/g/h/i"
   check (← (machine p "d" deep).toBaseIO).isOk.not "a machine in nine places"
   check (← (p.join "other".toUTF8 "" s!"2 cpu, 1 {Platform.nodeKind "a"}"

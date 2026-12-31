@@ -8,20 +8,18 @@ public import impl.Workers
 
 /-! The one program, whose first argument says what it is to be.
 
-`rbe server` holds everything in memory, evicts what was not used for longest once that is full, and
-has no authentication, so it listens on this machine alone unless told otherwise. It runs actions too
-if it has `--execute`, itself, or `--workers`, on the workers that connect there.
+`rbe server` holds everything in memory, evicts what was not used for longest once that is full, and has no authentication, so it listens on
+this machine alone unless told otherwise. It runs actions too if it has `--execute`, itself, or `--workers`, on the workers that connect
+there.
 
-`rbe worker` runs actions for a server, at most `--jobs` at once, in directories that it makes and
-removes below `--directory`. Input files stay there for the next actions, in `rbe-shared`: up to 8 GiB, and
-about half of the space there is.
+`rbe worker` runs actions for a server, at most `--jobs` at once, in directories that it makes and removes below `--directory`. Input files
+stay there for the next actions, in `rbe-shared`: up to 8 GiB, and about half of the space there is.
 
-`rbe shard` keeps blobs and results in memory for a server with `--shards`, which then has none itself: its
-`--memory` is for what clients are about to get. The server can be given any number of shards, always in the same order.
+`rbe shard` keeps blobs and results in memory for a server with `--shards`, which then has none itself: its `--memory` is for what clients
+are about to get. The server can be given any number of shards, always in the same order.
 
-Anyone who can connect to a server that runs actions can run commands as the user that they run as, so
-such a server and its workers refuse any address that is not of this machine, as do shards. Every other user of the
-machine can still connect. -/
+Anyone who can connect to a server that runs actions can run commands as the user that they run as, so such a server and its workers refuse
+any address that is not of this machine, as do shards. Every other user of the machine can still connect. -/
 
 def usage : String :=
   "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
@@ -86,8 +84,8 @@ def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
 /-- The least memory to give the cache, in GiB: it has to fit any blob that we accept. -/
 def minMemory : Nat := MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat / 1073741824 + 1
 
-/-- `--name=value` arguments by name, and `--name` ones with nothing. `none` for anything else, or for
-a name that is not one of these or comes twice. -/
+/-- `--name=value` arguments by name, and `--name` ones with nothing. `none` for anything else, or for a name that is not one of these or
+comes twice. -/
 def parseArguments (names : List String) (args : List String) : Option (List (String × String)) :=
   args.foldlM (init := []) fun all arg => do
     let name := (arg.splitOn "=").head!

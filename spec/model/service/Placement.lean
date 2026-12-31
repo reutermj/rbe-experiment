@@ -2,9 +2,9 @@ module
 
 public import CStyle
 
-/-! Which devices of a worker an action gets. A device is anything that is handed out whole: a core,
-a GPU. Devices are in groups, and groups in groups: a pair of GPUs with a fast link, two such pairs
-on one board, the worker. An action may ask for devices that are close to each other. -/
+/-! Which devices of a worker an action gets. A device is anything that is handed out whole: a core, a GPU. Devices are in groups, and
+groups in groups: a pair of GPUs with a fast link, two such pairs on one board, the worker. An action may ask for devices that are close to
+each other. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -13,9 +13,8 @@ public section
 -- The type of group 0, which is the whole worker: so "in a group of this type" is anywhere.
 const uint32_t WHOLE_WORKER = 0;
 
--- What a worker has. Every group but 0 is in another, its parent, that comes before it. Every
--- device is in one group directly, and in all that this one is in. Kinds and types are numbers
--- here, and names for people.
+-- What a worker has. Every group but 0 is in another, its parent, that comes before it. Every device is in one group directly, and in all
+-- that this one is in. Kinds and types are numbers here, and names for people.
 typedef lean struct {
   uint32_t n_groups;
   uint32_t types[];
@@ -30,8 +29,7 @@ typedef struct {
   uint32_t count;
 } device_demand;
 
--- Devices that have to be in one group of a type, which may be the same one as another part's. If a
--- kind is there twice, the counts add up.
+-- Devices that have to be in one group of a type, which may be the same one as another part's. If a kind is there twice, the counts add up.
 typedef lean struct {
   uint32_t type;
   uint32_t n_demands;

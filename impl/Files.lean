@@ -2,8 +2,7 @@ module
 
 public import Init.System.IO
 
-/-! What Lean's library cannot do with files, in C: `impl/files.c`. What it does is trusted, and is
-only what the comments here say. -/
+/-! What Lean's library cannot do with files, in C: `impl/files.c`. What it does is trusted, and is only what the comments here say. -/
 
 public section
 
@@ -17,8 +16,8 @@ namespace Files
 @[extern "rbe_files_free_files"] private opaque freeFilesRaw (path : @& String) : IO UInt64
 @[extern "rbe_files_read_some"] private opaque readSomeRaw (file : @& IO.FS.Handle) (max : UInt32) : IO ByteArray
 
-/-- What there is to read, up to `max` bytes, as soon as there is any: `IO.FS.Handle.read` waits for all of them. Empty
-at the end. Nothing else may have read from the same handle. -/
+/-- What there is to read, up to `max` bytes, as soon as there is any: `IO.FS.Handle.read` waits for all of them. Empty at the end. Nothing
+else may have read from the same handle. -/
 def readSome (file : IO.FS.Handle) (max : UInt32) : IO ByteArray := readSomeRaw file max
 
 /-- Makes a symbolic link at `path`, where nothing may be yet. -/
@@ -42,8 +41,7 @@ def free (path : System.FilePath) : IO UInt64 := freeRaw path.toString
 /-- How many files may still be made there. -/
 def freeFiles (path : System.FilePath) : IO UInt64 := freeFilesRaw path.toString
 
-/-- Removes a directory and all below it, also where its owner took away the right to. Links are not
-followed. -/
+/-- Removes a directory and all below it, also where its owner took away the right to. Links are not followed. -/
 partial def removeTree (path : System.FilePath) : IO Unit := do
   IO.setAccessRights path { user := { read := true, write := true, execution := true } }
   for entry in ← path.readDir do

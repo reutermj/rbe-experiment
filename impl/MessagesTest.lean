@@ -3,8 +3,8 @@ module
 import impl.Messages
 import impl.Store
 
-/-! That the fast paths of decoding answer as the general decoder does, on messages as encoders write
-them, on others that mean the same, and on damaged ones; and that digests survive encoding. -/
+/-! That the fast paths of decoding answer as the general decoder does, on messages as encoders write them, on others that mean the same,
+and on damaged ones; and that digests survive encoding. -/
 
 open Messages
 

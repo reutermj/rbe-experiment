@@ -3,9 +3,8 @@ module
 public import impl.Http2
 public import spec.model.service.Rpc
 
-/-! gRPC over HTTP/2, the server side
-(https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md). Without compression, which no
-client may use before the server says it supports it. Tested, not proved. -/
+/-! gRPC over HTTP/2, the server side (https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md). Without compression, which no client
+may use before the server says it supports it. Tested, not proved. -/
 
 public section
 
@@ -43,20 +42,20 @@ deriving Inhabited
 
 def Reply.one (message : ByteArray) : Reply := { status := ok, messages := #[.ofByteArray (messageHeader message.size ++ message)] }
 
-/-- A reply, or a task that makes it, for one that takes long enough to be worth another thread. `abandon` is
-run if nobody waits for that any more: the client gave up on the call, or went away. -/
+/-- A reply, or a task that makes it, for one that takes long enough to be worth another thread. `abandon` is run if nobody waits for that
+any more: the client gave up on the call, or went away. -/
 inductive Answer where
   | now (reply : Reply)
   | later (reply : Task (Except IO.Error Reply)) (abandon : BaseIO Unit := pure ())
 
-/-- What a call does with its request: `message` with each message, `finish` once it is complete.
-A call that `message` refuses ends there. -/
+/-- What a call does with its request: `message` with each message, `finish` once it is complete. A call that `message` refuses ends there.
+-/
 structure Handler where
   message : Bytes → IO (Except Status Unit)
   finish : IO Answer
 
-/-- Answers now, or on another thread if the work is `large`. `reply` is a function for all of the
-work to be there: what an `IO` action does before its first effect may happen when it is made. -/
+/-- Answers now, or on another thread if the work is `large`. `reply` is a function for all of the work to be there: what an `IO` action
+does before its first effect may happen when it is made. -/
 def answering (large : Bool) (reply : Unit → IO Reply) : IO Answer :=
   if large then return .later (← IO.asTask (do reply (← pure ()))) else return .now (← reply ())
 
@@ -146,19 +145,18 @@ def maxAbandoned : Nat := 1000
 
 /-- A connection and its calls. -/
 structure Conn where
-  /-- Is run, on any thread, when a reply is there for `collect` to take, or was abandoned: so perhaps after
-  the connection is closed. -/
+  /-- Is run, on any thread, when a reply is there for `collect` to take, or was abandoned: so perhaps after the connection is closed. -/
   wake : BaseIO Unit
-  /-- What to run for each of `pending` if nobody waits for it any more, and for each of `sending` once it is sent, or
-  nobody waits for it. Not in those, for whoever closes the connection after an error, and has no `Conn` then. -/
+  /-- What to run for each of `pending` if nobody waits for it any more, and for each of `sending` once it is sent, or nobody waits for it.
+  Not in those, for whoever closes the connection after an error, and has no `Conn` then. -/
   abandoned : IO.Ref (Std.HashMap UInt32 (BaseIO Unit))
   http : Http2.Conn := .new
   calls : Std.HashMap UInt32 Call := ∅
   pending : Array Pending := #[]
   /-- The calls that have a reply with something to run once it is sent. -/
   sending : Array UInt32 := #[]
-  /-- `woken` of those that the client gave up on, but for some that have ended since. Not the replies: those may be
-  large, and nobody counts them any more. -/
+  /-- `woken` of those that the client gave up on, but for some that have ended since. Not the replies: those may be large, and nobody
+  counts them any more. -/
   left : Array (Task Unit) := #[]
 
 private def responseHeaders : Array Header :=
@@ -193,9 +191,8 @@ private def header (headers : Array Header) (name : String) : String :=
   | some h => (String.fromUTF8? h.value).getD ""
   | none => ""
 
-/-- Runs `wake` once `reply` is there. A function of its own so that the task holds on to nothing but
-these: Lean copies whatever a task can reach before each change to it, so holding on to a `Conn` has
-every upload on it copied with each of its messages. -/
+/-- Runs `wake` once `reply` is there. A function of its own so that the task holds on to nothing but these: Lean copies whatever a task can
+reach before each change to it, so holding on to a `Conn` has every upload on it copied with each of its messages. -/
 @[noinline] private def wakeAfter (reply : Task (Except IO.Error Reply)) (wake : BaseIO Unit) :
     BaseIO (Task Unit) :=
   BaseIO.mapTask (fun _ => wake) reply (sync := true)
@@ -254,8 +251,7 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
       return { c with calls := c.calls.erase id, pending := c.pending.push { id, reply, woken } }
   | .reset id => c.abandon id
 
-/-- Takes in bytes from the client, and says how many of them it is done with. The rest has to come
-again, followed by more. -/
+/-- Takes in bytes from the client, and says how many of them it is done with. The rest has to come again, followed by more. -/
 def Conn.receive (c : Conn) (service : Service) (input : ByteArray) : IO (Nat × Conn) := do
   let { wake, abandoned, http, calls, pending, sending, left } := c
   let (events, used, http) := http.receive input

@@ -3,20 +3,19 @@ module
 public import spec.claims.Combine.Rules
 public import impl.Execution
 
-/-! One result for an action that ran on several machines. To the client it is one action, which succeeded if it did on
-each machine.
+/-! One result for an action that ran on several machines. To the client it is one action, which succeeded if it did on each machine.
 
-- What it ended with, an exit code or an error, is decided in `spec.claims.Combine.Rules`. Once it fails on one machine, the
-  others are stopped (`impl.Pool`). If it ends with an exit code, what they wrote until then is still there. If it
-  ends with an error, the result is that of the machine whose error it is.
-- Standard output and standard error are those of all machines, one after the other, each below a line that says which
-  machine it is. So is an output file called `test.log`. Bazel does not show the first lines of what a test wrote, up to
-  one of dashes, so these are there once, before all else.
-- What a test leaves in `TEST_UNDECLARED_OUTPUTS_DIR`, which Bazel has as an output directory called `test.outputs`,
-  is there for each machine, in `machine0`, `machine1` and so on. The list of these files that Bazel's script writes,
-  `test.outputs_manifest/MANIFEST`, has them all, with these names.
-- All other outputs are those of the first machine. So is an archive of what a test left, if Bazel is told to make
-  one (`--zip_undeclared_test_outputs`).
+- What it ended with, an exit code or an error, is decided in `spec.claims.Combine.Rules`. Once it fails on one machine, the others are
+  stopped (`impl.Pool`). If it ends with an exit code, what they wrote until then is still there. If it ends with an error, the result is
+  that of the machine whose error it is.
+- Standard output and standard error are those of all machines, one after the other, each below a line that says which machine it is. So is
+  an output file called `test.log`. Bazel does not show the first lines of what a test wrote, up to one of dashes, so these are there once,
+  before all else.
+- What a test leaves in `TEST_UNDECLARED_OUTPUTS_DIR`, which Bazel has as an output directory called `test.outputs`, is there for each
+  machine, in `machine0`, `machine1` and so on. The list of these files that Bazel's script writes, `test.outputs_manifest/MANIFEST`, has
+  them all, with these names.
+- All other outputs are those of the first machine. So is an archive of what a test left, if Bazel is told to make one
+  (`--zip_undeclared_test_outputs`).
 
 What it ended with is proved to be as `spec.claims.Claims` says. The rest is tested. -/
 
@@ -55,8 +54,8 @@ private def stored (blobs : Blobs) (what : String) (data : ByteArray) : Try Dige
   if ← blobs.put digest data then return digest
   throw (RPC_RESOURCE_EXHAUSTED, s!"no memory for {what} of all machines")
 
-/-- How many bytes at the start of what a test wrote are Bazel's, which it does not show: up to a line of dashes that
-is one of the first three, if the first is the one that Bazel's script writes. -/
+/-- How many bytes at the start of what a test wrote are Bazel's, which it does not show: up to a line of dashes that is one of the first
+three, if the first is the one that Bazel's script writes. -/
 def bazelsLines (log : ByteArray) : Nat := Id.run do
   -- As `test-setup.sh` begins it, so that no other lines of dashes are taken for it.
   let first := "exec ${PAGER:-/usr/bin/less}".toUTF8

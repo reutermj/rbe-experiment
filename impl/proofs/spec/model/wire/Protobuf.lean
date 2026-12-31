@@ -5,8 +5,7 @@ public import impl.proofs.spec.Shared
 public import spec.model.wire.Protobuf
 import Std.Tactic.Do
 
-/-! Proof helpers for the wire format. Nobody reviewing its properties has to read them: the build
-checks them. -/
+/-! Proof helpers for the wire format. Nobody reviewing its properties has to read them: the build checks them. -/
 
 open Std.Do CStyle.Ext.Api
 -- `mvcgen` is being renamed `vcgen`; Lean v4.36's `vcgen` is still experimental.

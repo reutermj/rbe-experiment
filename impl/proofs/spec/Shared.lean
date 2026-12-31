@@ -75,8 +75,8 @@ theorem lt_succ_u64 {i j n : UInt64} (hi : i < n) (hj : j < i + 1) : j < i ∨ j
 
 /-! ## Loops that search -/
 
-/-- One round of a loop in C that returns `stop` at the first `i < n` that passes. The state is what it returned, all
-else that the loop refers to, and `i`. -/
+/-- One round of a loop in C that returns `stop` at the first `i < n` that passes. The state is what it returned, all else that the loop
+refers to, and `i`. -/
 def searching {α : Type} (n : uint32_t) (p : α → uint32_t → Bool) (stop : Bool)
     (_ : Unit) (s : Option Bool × α × uint32_t) : Id (ForInStep (Option Bool × α × uint32_t)) :=
   if s.2.2 < n then

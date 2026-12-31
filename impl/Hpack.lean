@@ -3,8 +3,8 @@ module
 public import Std.Data.HashMap
 public import impl.HpackTables
 
-/-! HPACK (RFC 7541), the compression of HTTP/2 headers: a full decoder, and an encoder that never
-compresses, which the RFC allows. Tested, not proved. -/
+/-! HPACK (RFC 7541), the compression of HTTP/2 headers: a full decoder, and an encoder that never compresses, which the RFC allows. Tested,
+not proved. -/
 
 public section
 
@@ -20,12 +20,11 @@ def Header.ofStrings (name value : String) : Header := ⟨name.toUTF8, value.toU
 /-- The size an entry counts for (section 4.1). -/
 def Header.size (h : Header) : Nat := h.name.size + h.value.size + 32
 
-/-- The largest dynamic table we let a client use, HTTP/2's default for
-SETTINGS_HEADER_TABLE_SIZE. -/
+/-- The largest dynamic table we let a client use, HTTP/2's default for SETTINGS_HEADER_TABLE_SIZE. -/
 def maxTableSize : Nat := 4096
 
-/-- The most bytes of headers a request may have once decompressed, counted as `Header.size` does. A
-small block can refer to a large entry many times over. -/
+/-- The most bytes of headers a request may have once decompressed, counted as `Header.size` does. A small block can refer to a large entry
+many times over. -/
 def maxHeaderListSize : Nat := 65536
 
 structure Decoder where

@@ -47,8 +47,8 @@ theorem finish_eq (ac : action_map) (q : ExecuteRequest) (no : Bool) (o : execut
     simp [execute_finish, h1, h2, hz, result_copy, UpdateActionResult_eq] <;>
     first | rfl | exact ⟨rfl, rfl⟩
 
-/-- What comes before a run: an action to run has all it needs, and any other answer is from the cache,
-or an error that names a missing blob if there is one. -/
+/-- What comes before a run: an action to run has all it needs, and any other answer is from the cache, or an error that names a missing
+blob if there is one. -/
 structure Started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) (s : ExecuteResponse × Bool) :
     Prop where
   runs : s.2 = true → cas_has cas q.action_digest = true ∧ (requested cas q).valid = true ∧
@@ -87,8 +87,7 @@ def FilesThere (cas : blob_map) (d : Digest) (n : Nat) : Prop :=
 /-- What comes of the walk: how it ends, and what is missing. -/
 abbrev Outcome := inputs_status × Option Digest
 
-/-- The walk, one directory at a time, with no limit: what comes of the directories still to read, and
-how many are found from there on. -/
+/-- The walk, one directory at a time, with no limit: what comes of the directories still to read, and how many are found from there on. -/
 inductive Run (cas : blob_map) : List Digest → Outcome → Nat → Prop where
   | done : Run cas [] (INPUTS_COMPLETE, none) 0
   | unreadable {d ds} : cas_has cas d = false → Run cas (d :: ds) (INPUTS_MISSING, some d) (ds.length + 1)
@@ -129,8 +128,7 @@ theorem Run.unique {cas : blob_map} {ds : List Digest} {o o' : Outcome} {n n' : 
     | file j _ _ hj _ hn => have := h3 j hj; simp_all
     | step _ _ _ h => obtain ⟨rfl, rfl⟩ := ih h; exact ⟨rfl, rfl⟩
 
-/-- Directories one after the other: what comes of the first ones if they are not complete, and of the
-others if they are. -/
+/-- Directories one after the other: what comes of the first ones if they are not complete, and of the others if they are. -/
 theorem Run.append {cas : blob_map} {as : List Digest} {o : Outcome} {n : Nat} (h : Run cas as o n)
     (bs : List Digest) :
     (o.1 ≠ INPUTS_COMPLETE → Run cas (as ++ bs) o (n + bs.length)) ∧

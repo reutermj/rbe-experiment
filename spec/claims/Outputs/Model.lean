@@ -26,8 +26,8 @@ def Node.kind : Node → Kind Node
 /-- Blobs that were stored, each with the digest that it was stored under, the last one first. -/
 abbrev Stored := List (Digest × ByteArray)
 
-/-- Outputs that do not change while they are looked at, and a storage that has room for what `room`
-says, and writes down what it stores. -/
+/-- Outputs that do not change while they are looked at, and a storage that has room for what `room` says, and writes down what it stores.
+-/
 def Node.disk (room : ByteArray → Bool) : Disk (StateM Stored) Node where
   look node := return node.kind
   read node := return match node with
@@ -48,9 +48,8 @@ def runOutputs (x : ExceptT Failure (StateM Stored) α) (stored : Stored) :
 def IsSmall (data : ByteArray) : Prop :=
   data.size ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
 
-/-- `Shows children stored directory entries`: that the message `directory` says what `entries` are,
-in their order. Each file is `stored` under the digest that it has there. And each directory is in
-`children`, encoded, as a message that shows in turn what is in it, by name. -/
+/-- `Shows children stored directory entries`: that the message `directory` says what `entries` are, in their order. Each file is `stored`
+under the digest that it has there. And each directory is in `children`, encoded, as a message that shows in turn what is in it, by name. -/
 inductive Shows (children : List ByteArray) (stored : Stored) :
     Messages.Directory → List (String × Node) → Prop where
   | empty : Shows children stored { files := #[], directories := #[], symlinks := #[] } []
@@ -77,10 +76,9 @@ inductive IsIn (top : List (String × Node)) : List (String × Node) → Prop wh
   | deeper {entries name inner} :
     IsIn top entries → (name, .directory inner) ∈ entries → IsIn top inner
 
-/-- That `root` and `children` are the `Tree` of a directory with `entries`: the root shows what is
-in it, and each child shows what is in some directory there. All directories in a child come after
-it, and all of those in the root are among the children. None is there twice, unless two that differ
-have the same digest. -/
+/-- That `root` and `children` are the `Tree` of a directory with `entries`: the root shows what is in it, and each child shows what is in
+some directory there. All directories in a child come after it, and all of those in the root are among the children. None is there twice,
+unless two that differ have the same digest. -/
 def IsTree (stored : Stored) (root : Messages.Directory) (children : List ByteArray)
     (entries : List (String × Node)) : Prop :=
   Shows children stored root (byName entries) ∧
@@ -88,8 +86,8 @@ def IsTree (stored : Stored) (root : Messages.Directory) (children : List ByteAr
     IsIn entries below ∧ Shows (children.drop (n + 1)) stored child (byName below)) ∧
   ((∀ a ∈ children, ∀ b ∈ children, digestOf a = digestOf b → a = b) → children.Nodup)
 
-/-- `ShowsOutputs stored before outputs left`: that `outputs` say what was `left` at some paths, in
-their order, after what they said `before`. Nothing is said of a path where there is nothing. -/
+/-- `ShowsOutputs stored before outputs left`: that `outputs` say what was `left` at some paths, in their order, after what they said
+`before`. Nothing is said of a path where there is nothing. -/
 inductive ShowsOutputs (stored : Stored) (before : Messages.Outputs) :
     Messages.Outputs → List (String × Node) → Prop where
   | start : ShowsOutputs stored before before []
@@ -113,8 +111,8 @@ inductive ShowsOutputs (stored : Stored) (before : Messages.Outputs) :
       { outputs with directories := outputs.directories.push (path, digestOf tree) }
       (left ++ [(path, .directory entries)])
 
-/-- Whether all that is at a place can be an output: no file is too large, nothing is of another
-kind, and no more than `depth` directories are in one another, this one included. -/
+/-- Whether all that is at a place can be an output: no file is too large, nothing is of another kind, and no more than `depth` directories
+are in one another, this one included. -/
 inductive CanBeOutput : (depth : Nat) → Node → Prop where
   | file {depth data executable} :
     IsSmall data →

@@ -6,13 +6,11 @@ public import impl.Socket
 public import spec.model.cluster.Execution
 public import Std.Sync.Mutex
 
-/-! Several hosts that run actions for one server. Each worker connects to the server, once for each
-action that it has room for, and a connection has one action at a time. The worker asks for blobs over
-it and stores the outputs, so it needs nothing but that connection.
+/-! Several hosts that run actions for one server. Each worker connects to the server, once for each action that it has room for, and a
+connection has one action at a time. The worker asks for blobs over it and stores the outputs, so it needs nothing but that connection.
 
-An action whose worker goes away, or says nothing for too long, is run again, by whichever takes it
-next. Tested, not proved. There is no authentication, and a worker is believed when it says what an
-action's result is, so both ends keep to this machine for now. -/
+An action whose worker goes away, or says nothing for too long, is run again, by whichever takes it next. Tested, not proved. There is no
+authentication, and a worker is believed when it says what an action's result is, so both ends keep to this machine for now. -/
 
 public section
 
@@ -22,18 +20,18 @@ namespace Workers
 
 /-! ## Frames
 
-Both ends send `impl.Frames`. The worker says `hello`, is told of the `shards`, and then waits for `run`, without a
-word. If there are shards, it asks those for blobs, and gives them the outputs. If not, then while it has an action, it sends one of `get`, `has` and `put`, any number of times, each answered before the
-next, and in the end `done`. From when it gets the action until then, it also says `alive`, which has no
-answer, at once and every few seconds. -/
+Both ends send `impl.Frames`. The worker says `hello`, is told of the `shards`, and then waits for `run`, without a word. If there are
+shards, it asks those for blobs, and gives them the outputs. If not, then while it has an action, it sends one of `get`, `has` and `put`,
+any number of times, each answered before the next, and in the end `done`. From when it gets the action until then, it also says `alive`,
+which has no answer, at once and every few seconds. -/
 
 /-- The first frame, so that a worker of another version is refused. Change it with the protocol. -/
 def version : ByteArray := "rbe-worker 5".toUTF8
 
 /-- `encodeHello`. -/
 def Frame.hello : UInt8 := 1
-/-- An encoded `Action` in field 1, its devices in field 2, which is `Pool.Work.devices`, and in fields 3 variables
-for the command, each a name, `=` and a value: `Pool.Work.env`. -/
+/-- An encoded `Action` in field 1, its devices in field 2, which is `Pool.Work.devices`, and in fields 3 variables for the command, each a
+name, `=` and a value: `Pool.Work.env`. -/
 def Frame.run : UInt8 := 2
 /-- An encoded `Digest`, answered with `blob` or `no`. -/
 def Frame.get : UInt8 := 3
@@ -49,8 +47,8 @@ def Frame.no : UInt8 := 9
 def Frame.alive : UInt8 := 10
 /-- `Shards.names`, or nothing if the server has the storage itself. -/
 def Frame.shards : UInt8 := 11
-/-- From the server, at any time while a worker has an action: it is to stop the command, and then says `done` as ever.
-With the number of the action among those of this connection, from 1 on, as a varint: one that is done is not meant. -/
+/-- From the server, at any time while a worker has an action: it is to stop the command, and then says `done` as ever. With the number of
+the action among those of this connection, from 1 on, as a varint: one that is done is not meant. -/
 def Frame.stop : UInt8 := 12
 
 /-- How often a worker says that it is alive, in milliseconds. -/
@@ -61,15 +59,14 @@ def patience : Nat := 30
 
 /-- What a worker says on each of its connections. -/
 structure Hello where
-  /-- What it calls itself, unlike any other: its connections have the same. Once one of them has ended, the others
-  end too, and it comes back with another token. -/
+  /-- What it calls itself, unlike any other: its connections have the same. Once one of them has ended, the others end too, and it comes
+  back with another token. -/
   token : ByteArray
   /-- `Platform.keyOf` its properties. -/
   key : String
   /-- Its devices, for `Platform.readItems`. -/
   has : String
-  /-- What the machine is called, where others reach it and where it is, if it takes part in actions for several
-  machines. -/
+  /-- What the machine is called, where others reach it and where it is, if it takes part in actions for several machines. -/
   node : Option Pool.Node := none
 
 def encodeHello (h : Hello) : ByteArray :=
@@ -113,8 +110,8 @@ private def decodeDone (data : ByteArray) : Option Execution.Performed := do
 
 /-! ## The server's end -/
 
-/-- Gives a worker one action, and answers what it asks for until it is done. `began` is set once the
-worker has said anything: before that, it may have been gone already, and the action is not why. -/
+/-- Gives a worker one action, and answers what it asks for until it is done. `began` is set once the worker has said anything: before that,
+it may have been gone already, and the action is not why. -/
 private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (began : IO.Ref Bool)
     (running : Std.Mutex (Nat × Bool)) : IO Execution.Performed := do
   let run := Messages.putBytes (Messages.putBytes .empty 1 work.job.action) 2 work.devices.toUTF8
@@ -143,8 +140,7 @@ private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (be
       | none => send Frame.no .empty
     else if kind == Frame.has then send (if ← blobs.has (← digest data) then Frame.yes else Frame.no) .empty
     else if kind == Frame.put then
-      -- Checked and hashed here, so that whatever a worker sends, no blob is stored that is too large, or under a
-      -- wrong digest.
+      -- Checked and hashed here, so that whatever a worker sends, no blob is stored that is too large, or under a wrong digest.
       if data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat then throw <| .userError "a blob that is too large"
       let d : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
       send (if ← blobs.put d data then Frame.yes else Frame.no) .empty
@@ -179,8 +175,7 @@ private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) 
     -- Nobody says `stop` any more: the socket is closed next, and its number may be another's then.
     running.atomically (modify fun (n, _) => (n, false))
 
-/-- Takes workers in, for ever. One that has an action is taken for gone if it is silent for `patience`
-seconds. -/
+/-- Takes workers in, for ever. One that has an action is taken for gone if it is silent for `patience` seconds. -/
 def serve (p : Pool) (cache : Cache) (listening : Socket) (patience : Nat := patience) : IO Unit := do
   repeat
     try
@@ -209,8 +204,8 @@ private structure Inbox where
   frames : Array (UInt8 × ByteArray) := #[]
   waiter : Option (IO.Promise Unit) := none
 
-/-- The connection of a worker. Two threads send, so a frame is only sent with the lock. One thread alone reads, as
-`stop` may come at any time. -/
+/-- The connection of a worker. Two threads send, so a frame is only sent with the lock. One thread alone reads, as `stop` may come at any
+time. -/
 private structure Line where
   socket : Socket
   state : Std.Mutex State
@@ -265,8 +260,7 @@ private partial def Line.keepAlive (l : Line) (beat : Nat) : IO Unit := do
     | .busy => Frames.send l.socket Frame.alive .empty; return true
   if on then l.keepAlive beat
 
-/-- The blobs of the shards, or of the server if there are none. What was needed once is kept in `near`, for the next
-actions. -/
+/-- The blobs of the shards, or of the server if there are none. What was needed once is kept in `near`, for the next actions. -/
 private def remote (l : Line) (near : Cache) (group : Group) (shards : Option Cache) : Execution.Blobs :=
   let ask (kind : UInt8) (data : ByteArray) : IO (Option ByteArray) := do
     l.send kind data
@@ -292,9 +286,9 @@ private def remote (l : Line) (near : Cache) (group : Group) (shards : Option Ca
       discard <| near.put (blobKey d) data
       return true }
 
-/-- The connections of a worker, all with one token. They end together, but for those that have an action, which end
-after it: so when all have ended, nothing runs, and all devices are free for the server to give out anew. Until then,
-and that may take as long as its longest action, the worker gets nothing new. -/
+/-- The connections of a worker, all with one token. They end together, but for those that have an action, which end after it: so when all
+have ended, nothing runs, and all devices are free for the server to give out anew. Until then, and that may take as long as its longest
+action, the worker gets nothing new. -/
 private structure Session where
   hello : Hello
   /-- None any more once it is over. -/
@@ -367,8 +361,7 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
     if let some reading ← reading.get then discard <| IO.wait reading
     s.close
 
-/-- The same for ever, connecting again whenever the server is gone, with a connection for each device. `key` and
-`has` as in `Hello`. -/
+/-- The same for ever, connecting again whenever the server is gone, with a connection for each device. `key` and `has` as in `Hello`. -/
 def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has : String) (near : Cache)
     (beat : Nat := beat) (node : Option Pool.Node := none) : IO Unit := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)

@@ -6,8 +6,8 @@ public import impl.proofs.Store
 public import impl.proofs.spec.model.service.ActionCache
 public import impl.proofs.spec.requirements.Uses
 
-/-! Proof that the action cache answers as the model's, given what the storage has, and that it looks up all blobs of
-a result that it gives. -/
+/-! Proof that the action cache answers as the model's, given what the storage has, and that it looks up all blobs of a result that it
+gives. -/
 
 @[expose] public section
 

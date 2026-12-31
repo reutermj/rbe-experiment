@@ -3,8 +3,7 @@ module
 public import impl.Pool.Steps
 public import spec.claims.Schedule.History
 
-/-! What happens to the actions and workers of a platform, and what came of it so far: what the
-claims about `impl.Pool.Steps` are about. -/
+/-! What happens to the actions and workers of a platform, and what came of it so far: what the claims about `impl.Pool.Steps` are about. -/
 
 @[expose] public section
 
@@ -12,8 +11,7 @@ namespace Pool.Steps
 
 variable {J W : Type}
 
-/-- A step that a thread may take. The numbers may be any, also of lines and jobs that are not
-there. -/
+/-- A step that a thread may take. The numbers may be any, also of lines and jobs that are not there. -/
 inductive Step (J W : Type) where
   | arrive (to : J) (wanted : Platform.Wanted) (left : Bool)
   | withdraw (job : Nat)
@@ -59,8 +57,7 @@ def State.Idle (s : State J W) (line : Nat) (wake : W) : Prop :=
   ∃ (worker : Nat) (member : Member W),
     s.members[worker]? = some member ∧ (line, wake) ∈ member.idle
 
-/-- Whether a name of a kind or type is in use: a worker that is there has it, or an action without
-an answer asks for it. -/
+/-- Whether a name of a kind or type is in use: a worker that is there has it, or an action without an answer asks for it. -/
 def State.Uses (s : State J W) (name : String) : Prop :=
   ∃ number, s.names.numbers[name]? = some number ∧
     ((∃ w ∈ s.queue.workers, number ∈ Platform.numbersOfShape w.shape) ∨

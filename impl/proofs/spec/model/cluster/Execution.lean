@@ -6,8 +6,7 @@ import impl.proofs.spec.model.service.Execution
 import impl.proofs.spec.external.reapi.ActionCache
 import Std.Tactic.Do
 
-/-! Proves the properties of `spec.model.cluster.Execution.Properties`. The build checks these proofs:
-review the properties. -/
+/-! Proves the properties of `spec.model.cluster.Execution.Properties`. The build checks these proofs: review the properties. -/
 
 open CStyle.Ext.Api Std.Do
 -- `mvcgen` is being renamed `vcgen`, which is still experimental.

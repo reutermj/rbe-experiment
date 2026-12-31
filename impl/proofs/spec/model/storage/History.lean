@@ -26,8 +26,8 @@ theorem next_toNat {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : (n + 1).toNa
   simp
   omega
 
-/-- Whether event `s`, counted from 1, is one of the first `k` and started a group, if `p` says which do, counted
-from 0. The first group starts at 0. -/
+/-- Whether event `s`, counted from 1, is one of the first `k` and started a group, if `p` says which do, counted from 0. The first group
+starts at 0. -/
 def started (p : Nat → Prop) (k s : Nat) : Prop := s = 0 ∨ ∃ i < k, s = i + 1 ∧ p i
 
 theorem started_next {p : Nat → Prop} {k s : Nat} (h : started p (k + 1) s) : started p k s ∨ (s = k + 1 ∧ p k) := by
@@ -259,8 +259,7 @@ theorem keys_differ {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.map (·.key
 
 /-! ## What holds after every event -/
 
-/-- What holds of an index after `k` events, if `last` says when each key was last used,
-and `starts` when groups started. -/
+/-- What holds of an index after `k` events, if `last` says when each key was last used, and `starts` when groups started. -/
 structure Held (max : UInt64) (k : Nat) (last : index_key → Nat) (starts : Nat → Prop) (ix : storage_index) : Prop where
   wf : ix.Wf
   limit : ix.limit = max

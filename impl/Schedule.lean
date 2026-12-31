@@ -2,17 +2,16 @@ module
 
 public import impl.Placement
 
-/-! Which action runs next, and where: the queue of one platform. Nothing here knows of threads or
-connections, and actions are numbers, given out in the order they came.
+/-! Which action runs next, and where: the queue of one platform. Nothing here knows of threads or connections, and actions are numbers,
+given out in the order they came.
 
-The oldest action that fits somewhere starts first. So small ones may overtake a large one that waits. Once
-`MAX_OVERTAKEN` of them started on workers that could run it, it holds devices that do for it, on one worker.
-Younger ones no longer get these, and may still have all others. So what it waits for only becomes less: it
-starts once all that it holds are free, or before that if it fits elsewhere. It holds others instead only if
-fewer of those are busy. With `MAX_HOLDS` older ones that hold devices, it holds none until one of these starts.
+The oldest action that fits somewhere starts first. So small ones may overtake a large one that waits. Once `MAX_OVERTAKEN` of them started
+on workers that could run it, it holds devices that do for it, on one worker. Younger ones no longer get these, and may still have all
+others. So what it waits for only becomes less: it starts once all that it holds are free, or before that if it fits elsewhere. It holds
+others instead only if fewer of those are busy. With `MAX_HOLDS` older ones that hold devices, it holds none until one of these starts.
 
-Actions that ask for the same are in one line: if the first one does not fit, then none of them does. So a
-queue of thousands takes as long to look through as it has different requests. -/
+Actions that ask for the same are in one line: if the first one does not fit, then none of them does. So a queue of thousands takes as long
+to look through as it has different requests. -/
 
 public section
 
@@ -23,8 +22,8 @@ open Placement
 /-- How many younger actions start on workers that could run an older one, before that holds devices. -/
 def MAX_OVERTAKEN : Nat := 16
 
-/-- With so many older actions that hold devices, an action does not start to hold any. That keeps more for those that
-fit, and a round takes less time. -/
+/-- With so many older actions that hold devices, an action does not start to hold any. That keeps more for those that fit, and a round
+takes less time. -/
 def MAX_HOLDS : Nat := 8
 
 structure Worker where
@@ -84,8 +83,8 @@ structure Line where
   back : List Nat := []
   /-- The workers that could run it, if they had nothing else to do. -/
   able : List Nat
-  /-- The younger actions that started on one of these while `first` waited, or the `MAX_OVERTAKEN` youngest of
-  them, the youngest first. For any other in the line, those that are younger than it overtook it. -/
+  /-- The younger actions that started on one of these while `first` waited, or the `MAX_OVERTAKEN` youngest of them, the youngest first.
+  For any other in the line, those that are younger than it overtook it. -/
   overtakers : List Nat := []
   /-- What is held for `first`. -/
   hold : Option Hold := none
@@ -126,8 +125,8 @@ def Line.overtaken (action worker : Nat) (l : Line) : Line :=
 def Worker.users (w : Worker) (gets : Array UInt32) : List Nat :=
   ((List.range w.holders.size).filterMap fun (d : Nat) => if gets[d]! != 0 then w.holders[d]! else none).eraseDups
 
-/-- Devices that a request could have on a worker with as few of the actions there `gone` as we find. `gets` has
-some, and `actions` are what is still to try without. -/
+/-- Devices that a request could have on a worker with as few of the actions there `gone` as we find. `gets` has some, and `actions` are
+what is still to try without. -/
 def Worker.spare (w : Worker) (holds : List Hold) (request : device_request) :
     (actions : List Nat) → (gets : Array UInt32) → Array UInt32
   | [], gets => gets
@@ -137,8 +136,8 @@ def Worker.spare (w : Worker) (holds : List Hold) (request : device_request) :
     | some gets => w.spare holds request actions gets
     | none => w.spare holds request actions gets
 
-/-- Devices of a worker that a request could have some time, with few of them busy: for all that is busy there, and
-for what is busy in one group that the request may need, as if that were gone. -/
+/-- Devices of a worker that a request could have some time, with few of them busy: for all that is busy there, and for what is busy in one
+group that the request may need, as if that were gone. -/
 def Worker.soon (w : Worker) (holds : List Hold) (request : device_request) : Option (Array UInt32) :=
   let types := request.within :: (List.range request.n_parts.toNat).map fun i => request.parts[i]!.type
   let groups := (List.range w.shape.n_groups.toNat).filter fun g => g != 0 && types.contains w.shape.types[g]!
@@ -169,15 +168,15 @@ def Line.targets (l : Line) (holds : List Hold) (workers : List Worker) : List W
   let (held, others) := (l.workers workers).partition fun w => holds.any (·.worker == w.id)
   (others ++ held).take MAX_AIMS
 
-/-- It holds devices if it was overtaken too often and does not yet: if we find some, others than those in `holds`,
-which are those of older ones. -/
+/-- It holds devices if it was overtaken too often and does not yet: if we find some, others than those in `holds`, which are those of older
+ones. -/
 def Line.aimed (l : Line) (holds : List Hold) (workers : List Worker) : Line :=
   if !l.keeps || l.hold.isSome || holds.length ≥ MAX_HOLDS then l else
   let targets := l.targets holds workers
   { l with hold := aim l.request holds targets <|> aim l.request [] targets }
 
-/-- The same, or holds others if fewer of them are busy. We look only at workers where some were `freed`. What an older
-one no longer holds is thus found once something else leaves there. -/
+/-- The same, or holds others if fewer of them are busy. We look only at workers where some were `freed`. What an older one no longer holds
+is thus found once something else leaves there. -/
 def Line.settled (l : Line) (holds : List Hold) (freed : List Nat) (workers : List Worker) : Line :=
   match l.hold with
   | none => l.aimed holds workers
@@ -197,8 +196,7 @@ structure Start where
   /-- Its devices: `given` in `spec.requirements.Placement`. -/
   gets : Array UInt32
 
-/-- The first worker where the request leaves whole groups whole, or else the first with room, which is `best` if there
-was one before. -/
+/-- The first worker where the request leaves whole groups whole, or else the first with room, which is `best` if there was one before. -/
 def find (request : device_request) (able : List Nat) (holds : List Hold) (best : Option (Worker × Array UInt32)) :
     List Worker → Option (Worker × Array UInt32)
   | [] => best
@@ -258,9 +256,8 @@ theorem insert_length (l : Line) (lines : List Line) :
   | nil => simp [insert]
   | cons m lines ih => simp only [insert]; split <;> simp_all; omega
 
-/-- Starts what can start. `todo` are the lines to go through, sorted by who is first, and `stuck` those whose
-first fits nowhere, the youngest first. All of these are older. `freed` are the workers that have had something freed
-since the last round, or came since. -/
+/-- Starts what can start. `todo` are the lines to go through, sorted by who is first, and `stuck` those whose first fits nowhere, the
+youngest first. All of these are older. `freed` are the workers that have had something freed since the last round, or came since. -/
 def round (freed : List Nat) (stuck : List Line) (workers : List Worker) (starts : List Start)
     (todo : List Line) : Round :=
   match todo with

@@ -1144,8 +1144,7 @@ theorem sort_sorted {lines : List Line} (h : lines.Pairwise fun l m => ∀ a ∈
     refine insert_sorted ih fun m hm e => ?_
     exact h1 m ((sort_perm lines).mem_iff.mp hm) l.first (first_mem l) (e ▸ first_mem m)
 
-/-- What has started in a round went before nothing older that fitted there without what is held for lines that are older
-still. -/
+/-- What has started in a round went before nothing older that fitted there without what is held for lines that are older still. -/
 def Order (now : List Start) (stuck lines : List Line) : Prop :=
   ∀ s ∈ now, ∀ m ∈ lines, ∀ a ∈ m.waiting, a < s.action →
     place s.worker.shape (s.worker.open (holdsOf stuck a)) m.request = none
@@ -1197,8 +1196,8 @@ def Held (lines : List Line) (workers : List Worker) : Prop :=
   ∀ b ∈ lines, b.keeps = true → b.hold = none →
     (∀ w ∈ workers, w.id ∉ b.able) ∨ MAX_HOLDS ≤ (holdsOf lines b.first).length
 
-/-- What started in a round got nothing that is held for an older one, if that was overtaken too often before. `starts` is
-what started before the round. -/
+/-- What started in a round got nothing that is held for an older one, if that was overtaken too often before. `starts` is what started
+before the round. -/
 def Clear (now starts : List Start) (lines : List Line) : Prop :=
   ∀ b ∈ lines, MAX_OVERTAKEN ≤ starts.countP (fun s => b.first < s.action && couldRun s.worker.shape b.request) →
     ∀ h, b.hold = some h → ∀ s ∈ now, b.first < s.action → s.worker.id = h.worker →
@@ -1276,8 +1275,7 @@ theorem WorkersOk.free {workers : List Worker} {running : List Start} (h : Worke
       obtain ⟨r, hr, -, h1⟩ := h.held w hw d hd a hh
       exact absurd ⟨r, hr, h1⟩ hn
 
-/-- The worker of each start, as it was then, is free but for what ran before the round and what started earlier in
-it. -/
+/-- The worker of each start, as it was then, is free but for what ran before the round and what started earlier in it. -/
 def Known (now running : List Start) : Prop :=
   ∀ later s earlier, now = later ++ s :: earlier → ∀ d < s.worker.shape.n_devices.toNat,
     (s.worker.free[d]! = true ↔ ¬∃ r ∈ earlier ++ running, r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0)
@@ -1816,8 +1814,7 @@ theorem after_good (events : List Event) :
     | cons e events ih => exact fun h hg => ih _ (hg.next e)
   refine go events {} ⟨⟨.nil, ?_, ?_, ?_⟩, ?_, .nil, .nil, ?_, .nil, ?_, ?_, .nil, ?_, ?_, ?_⟩ <;> intro _ h <;> cases h
 
-/-- What ties a queue to what came of the events: who left does not wait, and the workers are those that joined and
-were not lost. -/
+/-- What ties a queue to what came of the events: who left does not wait, and the workers are those that joined and were not lost. -/
 structure Tied (h : History) : Prop where
   gone : ∀ l ∈ h.queue.lines, ∀ a ∈ l.waiting, a ∉ h.left
   left : ∀ a ∈ h.left, a < h.queue.nextAction

@@ -4,8 +4,8 @@ public import impl.Sha256
 public import impl.proofs.asm.Sha256
 import all spec.model.service.Sha256
 
-/-! Proof that `Sha256.Stream` computes `sha256`. The spec works on natural numbers and lists, kept
-below `2 ^ 32` by masks; each lemma takes one of its functions to ours. -/
+/-! Proof that `Sha256.Stream` computes `sha256`. The spec works on natural numbers and lists, kept below `2 ^ 32` by masks; each lemma
+takes one of its functions to ours. -/
 
 public section
 

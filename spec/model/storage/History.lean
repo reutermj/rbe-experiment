@@ -3,8 +3,8 @@ module
 public import CStyle
 public import spec.model.storage.Index
 
-/-! Histories of the index, one event after another. Properties take an arbitrary history, so they
-hold in every state the server can reach, and however it chooses when to start a group. -/
+/-! Histories of the index, one event after another. Properties take an arbitrary history, so they hold in every state the server can reach,
+and however it chooses when to start a group. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

@@ -2,8 +2,7 @@ module
 
 import impl.Http2
 
-/-! HTTP/2 connections: the events of a request, however its bytes arrive; responses that stay
-within the client's windows; and errors. -/
+/-! HTTP/2 connections: the events of a request, however its bytes arrive; responses that stay within the client's windows; and errors. -/
 
 open Http2 Hpack
 

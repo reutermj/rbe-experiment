@@ -2,9 +2,9 @@ module
 
 /-! The x86-64 instructions our assembly uses: what each does, and how it is written.
 
-This file is trusted. Proofs about a program hold for the processor as far as `Instr.exec` says what
-the Intel 64 and IA-32 Architectures Software Developer's Manual, volume 2, does, and as far as
-`Program.print` writes the instructions it is given. Each case has the manual's name for it. -/
+This file is trusted. Proofs about a program hold for the processor as far as `Instr.exec` says what the Intel 64 and IA-32 Architectures
+Software Developer's Manual, volume 2, does, and as far as `Program.print` writes the instructions it is given. Each case has the manual's
+name for it. -/
 
 @[expose] public section
 
@@ -70,8 +70,8 @@ inductive Instr where
 /-- PADDD -/
 def V.add (a b : V) : V := ⟨a.x0 + b.x0, a.x1 + b.x1, a.x2 + b.x2, a.x3 + b.x3⟩
 
-/-- PSHUFB: "If the most significant bit (bit[7]) of each byte of the shuffle control mask is set,
-then constant zero is written in the result byte." Otherwise its low four bits pick a byte. -/
+/-- PSHUFB: "If the most significant bit (bit[7]) of each byte of the shuffle control mask is set, then constant zero is written in the
+result byte." Otherwise its low four bits pick a byte. -/
 def pshufbByte (dst src : V) (i : Nat) : UInt8 :=
   let c := (src.byte i).toNat
   if c ≥ 128 then 0 else dst.byte (c % 16)
@@ -147,8 +147,7 @@ def Instr.exec (m : Machine) : Instr → Machine
 
 def run (m : Machine) (is : List Instr) : Machine := is.foldl Instr.exec m
 
-/-- A function that does `before`, then `body` until `rdx`, one less each time, is zero, then
-`after`. -/
+/-- A function that does `before`, then `body` until `rdx`, one less each time, is zero, then `after`. -/
 structure Program where
   before : List Instr
   body : List Instr
@@ -165,8 +164,7 @@ def loop (body : List Instr) : Nat → Machine → Option Machine
     let m := (run m body).dec
     if m.gpr .rdx = 0 then some m else loop body fuel m
 
-/-- The machine when the program is done, or `none` if its loop goes on for more than `fuel`
-rounds. -/
+/-- The machine when the program is done, or `none` if its loop goes on for more than `fuel` rounds. -/
 def Program.exec (p : Program) (fuel : Nat) (m : Machine) : Option Machine :=
   (loop p.body fuel (run m p.before)).map (run · p.after)
 
@@ -198,9 +196,8 @@ def Instr.print (i : Instr) (constants : Array V) : String × Array V :=
   | sha256msg2 d s => (s!"sha256msg2 {printXmm d}, {printXmm s}", constants)
   | add d v => (s!"add {d.print}, {v}", constants)
 
-/-- An assembly file with the program as the function `name`, which follows the System V calling
-convention: its arguments are in `rdi`, `rsi` and `rdx`, and the registers it changes are the
-caller's to save. -/
+/-- An assembly file with the program as the function `name`, which follows the System V calling convention: its arguments are in `rdi`,
+`rsi` and `rdx`, and the registers it changes are the caller's to save. -/
 def Program.print (p : Program) (name : String) : String := Id.run do
   let mut lines := #[".intel_syntax noprefix", ".text", s!".globl {name}",
     s!".type {name}, @function", ".p2align 5", s!"{name}:"]

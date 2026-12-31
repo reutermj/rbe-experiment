@@ -2,21 +2,19 @@ module
 
 public import impl.Placement
 
-/-! Machines for actions that run on several at once. Such an action has each of its machines to itself. Machines say
-where they are, the largest place first:
+/-! Machines for actions that run on several at once. Such an action has each of its machines to itself. Machines say where they are, the
+largest place first:
 
     spine1/leaf3/ultra2
 
-A place is of a type, which is its name without the digits at its end: `ultra2` is an `ultra`. An action asks for a
-number of machines, and may ask that they are all in one place of a type.
+A place is of a type, which is its name without the digits at its end: `ultra2` is an `ultra`. An action asks for a number of machines, and
+may ask that they are all in one place of a type.
 
-This only says which machines an action is to have, and when. Each of them is then asked for in the queue of the
-platform like any devices (`impl.Schedule`), and is the action's once nothing else runs there. To find machines we take
-them for the devices of one large worker, with places for groups, and so `impl.Placement` finds them: it prefers
-places that are in use already, and leaves those whole that are.
+This only says which machines an action is to have, and when. Each of them is then asked for in the queue of the platform like any devices
+(`impl.Schedule`), and is the action's once nothing else runs there. To find machines we take them for the devices of one large worker, with
+places for groups, and so `impl.Placement` finds them: it prefers places that are in use already, and leaves those whole that are.
 
-The oldest action goes first, and none overtakes it. One that fits nowhere, even with all machines there are,
-holds up nobody. -/
+The oldest action goes first, and none overtakes it. One that fits nowhere, even with all machines there are, holds up nobody. -/
 
 public section
 

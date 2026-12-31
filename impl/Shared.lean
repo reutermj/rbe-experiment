@@ -5,13 +5,12 @@ public import Std.Sync.Mutex
 public import impl.Files
 public import impl.Store
 
-/-! Input files that a machine has already, for its next actions: those get a link to them and not a copy. There are
-two generations, and what is used goes to the young one. Once that is half of what may be kept, the old one goes, and
-the young one is old.
+/-! Input files that a machine has already, for its next actions: those get a link to them and not a copy. There are two generations, and
+what is used goes to the young one. Once that is half of what may be kept, the old one goes, and the young one is old.
 
-**An action can change what others get.** Files are read-only, but their owner can change that, and all actions run as
-the owner. A file that is not as it was written, by its size, time and permissions, is not given out again. That
-notices accidents between actions, and nothing that happens while others have the file already. -/
+**An action can change what others get.** Files are read-only, but their owner can change that, and all actions run as the owner. A file
+that is not as it was written, by its size, time and permissions, is not given out again. That notices accidents between actions, and
+nothing that happens while others have the file already. -/
 
 @[expose] public section
 
@@ -118,8 +117,8 @@ structure Shared where
 
 namespace Shared
 
-/-- Keeps files in `directory / "rbe-shared"`, or `none` if another process does, or it cannot. What one kept that has
-ended is removed. `remove` removes a directory. -/
+/-- Keeps files in `directory / "rbe-shared"`, or `none` if another process does, or it cannot. What one kept that has ended is removed.
+`remove` removes a directory. -/
 def new (directory : System.FilePath) (remove : System.FilePath → IO Unit) : IO (Option Shared) := do
   try
     let lock ← IO.FS.Handle.mk (directory / "rbe-shared.lock") .append
@@ -140,8 +139,8 @@ private def change (s : Shared) (act : State → (α × List Kept) × State) : I
   for k in gone do discard <| (IO.FS.removeFile (s.fileOf k)).toBaseIO
   return a
 
-/-- Makes a link at `path`, where nothing may be, to a file with these contents. Whether there was one: if not, there
-is nothing at `path`. -/
+/-- Makes a link at `path`, where nothing may be, to a file with these contents. Whether there was one: if not, there is nothing at `path`.
+-/
 def link (s : Shared) (digest : Digest) (executable : Bool) (path : System.FilePath) : IO Bool := do
   let some k ← s.change (·.use digest executable) | return false
   let forget : IO Unit := s.change fun state => let (gone, state) := state.forget k; (((), gone), state)
@@ -159,8 +158,7 @@ private def shrink (s : Shared) : IO Unit :=
 /-- Keeps nothing of what there is now: something else needs the space. -/
 def clear (s : Shared) : IO Unit := do s.shrink; s.shrink
 
-/-- Has what is kept take no more space than there is left for all else, for now. Once half of what it may take is
-young, that is old. -/
+/-- Has what is kept take no more space than there is left for all else, for now. Once half of what it may take is young, that is old. -/
 def makeRoom (s : Shared) : IO Unit := do
   -- For bytes and for files: whether what is `young`, or that and the `old`, is too much.
   let tooMuch (young old free : Nat) : Bool := let may := (young + old + free) / 2; young > may / 2 || young + old > may

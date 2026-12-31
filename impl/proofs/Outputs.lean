@@ -94,8 +94,8 @@ theorem Shows.mono {children children' : List ByteArray} {s s' : Stored} (hc : �
   | symlink _ ih => exact .symlink ih
   | directory _ h _ ih ih' => exact .directory ih (hc _ h) ih'
 
-/-- What is known of the children found so far, in a directory with `top`: they are in the order in which they were
-found, so each after those in it. -/
+/-- What is known of the children found so far, in a directory with `top`: they are in the order in which they were found, so each after
+those in it. -/
 structure Children.Ok (top : List (String × Node)) (s : Stored) (c : Children) : Prop where
   seen : ∀ (d : Digest) (b : ByteArray), c.seen[d]? = some b → b ∈ c.all.toList
   shows : ∀ n, ∀ h : n < c.all.toList.length, ∃ child below, c.all.toList[n] = Messages.encodeDirectory child ∧

@@ -228,8 +228,8 @@ theorem walked_first {left : Nat} {stack : List (String × Digest)} {f : Found} 
   walked_keeps blob? fits (P := fun f => f.missing[0]? = some x) (fun _ _ _ h => h)
     (fun f d _ _ h => f.miss_first d h) (fun f d _ h => f.miss_first d h) (fun _ _ _ h => h) h
 
-/-- What comes of the files of a directory, if nothing was missing before: they are all there and found, or the first
-one that is not is named, or they are too large. -/
+/-- What comes of the files of a directory, if nothing was missing before: they are all there and found, or the first one that is not is
+named, or they are too large. -/
 theorem files_cases (path : String) (l : List (String × Digest × Bool)) (f : Found) (h : f.refused = none)
     (hm : f.missing = #[]) :
     let r := files blob? fits path l f

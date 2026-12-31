@@ -2,8 +2,8 @@ module
 
 public import impl.proofs.Storage.Model
 
-/-! How much a full storage evicts at once, for calls that come one after another: each group, but for
-one entry, takes a sixteenth of the limit at most, and `put` evicts no group more than it has to. -/
+/-! How much a full storage evicts at once, for calls that come one after another: each group, but for one entry, takes a sixteenth of the
+limit at most, and `put` evicts no group more than it has to. -/
 
 @[expose] public section
 
@@ -186,8 +186,8 @@ theorem exists_max {α : Type} (f : α → Nat) {p : α → Prop} {xs : List α}
         · exact absurd ⟨y, hy, hpy⟩ ht
       · exact absurd ⟨x, hx, hpx⟩ ht
 
-/-- If `put` evicts something, then all of the limit is in use afterwards, but for a sixteenth of it and the size of
-some entry that it evicts. -/
+/-- If `put` evicts something, then all of the limit is in use afterwards, but for a sixteenth of it and the size of some entry that it
+evicts. -/
 theorem put_leaves {limit : Nat} {key : index_key} {data : ByteArray} (hsize : memoryOf data ≤ limit) {w : World n}
     (hh : Home place w) (hl : Says w.ledger w.items) (hw : bytesOf w.items ≤ limit) (even : Even limit w.ledger w.items) :
     let r := (putP place limit key data).run w

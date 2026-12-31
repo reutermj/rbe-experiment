@@ -2,8 +2,8 @@ module
 
 import impl.ShardServer
 
-/-! Three shards on this machine, and a cache that asks them: what it stores is found again, in the right order, a
-result is gone once a blob of it is, and shards may end and come back empty. -/
+/-! Three shards on this machine, and a cache that asks them: what it stores is found again, in the right order, a result is gone once a
+blob of it is, and shards may end and come back empty. -/
 
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
