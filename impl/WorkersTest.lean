@@ -29,9 +29,18 @@ def answer (what : String) (t : Task (Except IO.Error Executed)) : IO Executed :
   waitFor what (IO.hasFinished t)
   IO.ofExcept t.get
 
+def inOrder : List UInt64 → Bool
+  | a :: b :: rest => a ≤ b && inOrder (b :: rest)
+  | _ => true
+
+/-- The nine times of a run, in the order in which an action goes through them. -/
+def times (r : Metadata.Readings) : List UInt64 :=
+  [r.queued, r.workerStart, r.fetchStart, r.fetchEnd, r.executionStart, r.executionEnd, r.uploadStart, r.uploadEnd, r.workerCompleted]
+
 def openFiles : IO Nat := return (← System.FilePath.readDir "/proc/self/fd").size
 
 def test : IO Unit := do
+  let began ← clock
   let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (.userError "TEST_TMPDIR is not set")
   let cache ← Cache.new 1073741824
   let pool ← Pool.new
@@ -95,6 +104,60 @@ def test : IO Unit := do
   check (!(← answer "the second failure" again).cached) "a failure was cached"
   liar.close
 
+  -- What a worker says of its run is in the result: its name as it said it, and its times, which are put in order whatever it
+  -- said, after the server's own for when it gave the action out. A worker that says nothing of it has a result without.
+  let exited := putBytes .empty 3 (putNumber .empty 4 1)
+  let tells (name : String) (said : Metadata.Ran) : IO (Option Metadata.Ran × UInt64 × UInt64) := do
+    let teller ← connect
+    let before ← clock
+    let told ← execute s!"echo {name}"
+    getsAction teller
+    teller.send (frame 6 (putBytes exited 6 (encodeMetadata said)))
+    let result := (← answer "what the worker told" told).result
+    teller.close
+    return (metadataOf result, before, ← clock)
+  let back : Metadata.Readings := { queued := 1, workerStart := 18000000000000000000, fetchStart := 5, fetchEnd := 6
+                                    executionStart := 18000000000000000007, uploadEnd := 9 }
+  let (some first, before, after) ← tells "first" { worker := "first", readings := back }
+    | throw (.userError "a result without what its worker said")
+  check (first.worker == "first") s!"the worker is called {first.worker}"
+  check (inOrder (before :: times first.readings) && first.readings.queued ≤ after) s!"times out of order: {times first.readings}"
+  check ((times first.readings).drop 1 == [18000000000000000000, 18000000000000000000, 18000000000000000000,
+    18000000000000000007, 18000000000000000007, 18000000000000000007, 18000000000000000007, 18000000000000000007])
+    s!"other times than the worker's: {times first.readings}"
+  -- A worker whose clock is behind the server's: its times are as it said them, and the action was given out when it took it.
+  let behind : Metadata.Readings := { workerStart := 100, fetchStart := 101, fetchEnd := 102, executionStart := 103
+                                      executionEnd := 2103, uploadStart := 2104, uploadEnd := 2105, workerCompleted := 2106 }
+  let (second, _, _) ← tells "second" { worker := "second", readings := behind }
+  check ((second.map (·.worker)) == some "second") "the second worker has the name of another"
+  check ((second.map (times ·.readings)) == some [100, 100, 101, 102, 103, 2103, 2104, 2105, 2106])
+    s!"a worker whose clock is behind has the times {second.map (times ·.readings)}"
+  let (long, _, _) ← tells "long" { worker := "".pushn 'x' 256, readings := {} }
+  check ((long.map (·.worker)) == some "unnamed") "a name of 256 bytes is in a result"
+  let (fits, _, _) ← tells "fits" { worker := "".pushn 'x' 255, readings := {} }
+  check ((fits.map (·.worker)) == some ("".pushn 'x' 255)) "a name of 255 bytes is not in a result"
+  let silent ← connect
+  let quiet ← execute "echo quiet"
+  getsAction silent
+  silent.send (frame 6 exited)
+  check ((metadataOf (← answer "a result without more" quiet).result).isNone) "a result says of its run what no worker said"
+  silent.close
+  -- One that says of its run what does not decode is taken for gone, and the next worker has the action.
+  let garbled ← connect
+  let retold ← execute "echo garbled"
+  getsAction garbled
+  garbled.send (frame 6 (putBytes exited 6 (ByteArray.mk #[0xff])))
+  let ended ← IO.asTask (prio := .dedicated) do return (← garbled.recv .empty 0 1).isEmpty
+  waitFor "the server to leave a worker that says what does not decode" (IO.hasFinished ended)
+  check (← IO.ofExcept ended.get) "the server has something to say to a worker that says what does not decode"
+  garbled.close
+  let next ← connect
+  getsAction next
+  next.send (frame 6 (putBytes exited 6 (encodeMetadata { worker := "next", readings := {} })))
+  check (((metadataOf (← answer "what the next worker told" retold).result).map (·.worker)) == some "next")
+    "the action of a worker that said what does not decode has another answer than the next worker's"
+  next.close
+
   -- What nobody waits for any more is not given to a worker. The worker that is there has something else to do meanwhile.
   let busy ← connect
   let held ← execute "echo held"
@@ -135,9 +198,14 @@ def test : IO Unit := do
     getsAction s
     s.close
   let some lucky := askedNext | throw (.userError "nothing was asked for")
-  let worker ← Worker.new (System.FilePath.mk tmp / "actions")
+  let worker ← Worker.new (System.FilePath.mk tmp / "actions") "real"
   discard <| IO.asTask (prio := .dedicated) (Workers.work here port worker "" "2 cpu" (← Cache.new 1073741824) (beat := 200))
-  check ((← answer "a real worker" lucky).status == RPC_OK) "the action failed"
+  let lucky ← answer "a real worker" lucky
+  check (lucky.status == RPC_OK) "the action failed"
+  -- What a real worker says of its run comes over the connection, too.
+  let some ran := metadataOf lucky.result | throw (.userError "a real worker's result says nothing of its run")
+  check (ran.worker == "real" && inOrder ([began] ++ times ran.readings ++ [← clock]))
+    s!"run by {ran.worker} at {times ran.readings}"
 
   -- The connections of a worker end together, and it comes back as another one only once nothing runs on it.
   let other ← Socket.listen here 0

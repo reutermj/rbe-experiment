@@ -13,6 +13,14 @@ def check (ok : Bool) (message : String) : IO Unit := do
 
 def field (out : ByteArray) (number : UInt64) (s : String) : ByteArray := putBytes out number s.toUTF8
 
+/-- The nine times of a run, in the order in which an action goes through them. -/
+def times (r : Metadata.Readings) : List UInt64 :=
+  [r.queued, r.workerStart, r.fetchStart, r.fetchEnd, r.executionStart, r.executionEnd, r.uploadStart, r.uploadEnd, r.workerCompleted]
+
+def inOrder : List UInt64 → Bool
+  | a :: b :: rest => a ≤ b && inOrder (b :: rest)
+  | _ => true
+
 /-- What to run, and with what. -/
 structure Job where
   arguments : List String
@@ -33,7 +41,7 @@ def test : IO Unit := do
   let directory := System.FilePath.mk tmp / "actions"
   let cache ← Cache.new 1073741824
   let pool ← Pool.new
-  pool.work (← Worker.new directory) (return .ofCache cache (← cache.group)) "" "2 cpu, 2 pair(2 gpu)"
+  pool.work (← Worker.new directory "tester") (return .ofCache cache (← cache.group)) "" "2 cpu, 2 pair(2 gpu)"
   -- What the pool is last given with an action, of the actions that it shares a setup with.
   let given : IO.Ref (Option Affinity.Said) ← IO.mkRef none
   let executor ← Executor.new cache fun caller action said => do
@@ -85,8 +93,59 @@ def test : IO Unit := do
   check ((← log first) == "argument value input input sub\n") s!"unexpected output: {← log first}"
   let second ← run job
   check (second.cached && second.result == first.result) "not cached"
+  -- A result without what it says of its run, which is the last of it.
+  let plain (e : Executed) : ByteArray := match metadataOf e.result with
+    | some ran => e.result.extract 0 (e.result.size - (withMetadata .empty (some ran)).size)
+    | none => e.result
   let skipped ← execute { ← request job with skip_cache_lookup := true }
-  check (!skipped.cached && skipped.result == first.result) "cached though told to skip that"
+  check (!skipped.cached && plain skipped == plain first && plain first != first.result) "cached though told to skip that"
+
+  -- A result says which worker ran the action, and when: the times are the clock's, in order, and the command's are as far apart
+  -- as it took. What is cached says the same of that run to whoever asks later.
+  let before ← clock
+  let napped ← run { arguments := sh "sleep 0.3" }
+  let after ← clock
+  let some ran := metadataOf napped.result | throw (.userError "a result that says nothing of its run")
+  let r := ran.readings
+  check (ran.worker == "tester") s!"run by {ran.worker}"
+  check (inOrder ([before] ++ times r ++ [after])) s!"times out of order, or not between {before} and {after}: {times r}"
+  check (r.executionEnd - r.executionStart ≥ 300000000 && r.executionEnd - r.executionStart < 10000000000)
+    s!"the command took {r.executionEnd - r.executionStart} ns"
+  let cached ← run { arguments := sh "sleep 0.3" }
+  check (cached.cached && metadataOf cached.result == some ran) "what is cached says something else of the run"
+  check (exit napped == 0 && plain napped == .empty) "the result has more than its run"
+  -- So does the result of a command that failed, or took too long. An action that never ran has no result to say it in.
+  let failing ← run { arguments := sh "exit 3" }
+  let some failed := metadataOf failing.result | throw (.userError "a failure says nothing of its run")
+  check (failed.worker == "tester" && exit failing == 3 && inOrder ([after] ++ times failed.readings ++ [← clock]))
+    s!"a failure of {failed.worker} at {times failed.readings}"
+  let slow ← run { arguments := sh "sleep 100", timeout := some 1 }
+  let some slept := metadataOf slow.result | throw (.userError "a timeout says nothing of its run")
+  check (slow.status == RPC_DEADLINE_EXCEEDED && inOrder ([after] ++ times slept.readings ++ [← clock])
+      && slept.readings.executionEnd - slept.readings.executionStart ≥ 1000000000) s!"a timeout of {times slept.readings}"
+  -- Getting the inputs and storing what the command left take time, too, which is there.
+  let large ← store (ByteArray.mk (Array.replicate 8000000 120))
+  let stored ← run { arguments := sh "cat in in > out", outputs := ["out"], root := { empty with files := #[("in", large, false)] } }
+  let some kept := metadataOf stored.result | throw (.userError "a result that says nothing of its run")
+  let k := kept.readings
+  check (stored.status == RPC_OK && inOrder (times k) && k.fetchStart < k.fetchEnd && k.executionStart < k.executionEnd
+      && k.uploadStart < k.uploadEnd) s!"inputs, a command or outputs that took no time: {times k}"
+  let unknown ← run { arguments := ["/nonexistent"] }
+  check (unknown.result.isEmpty) "an action that did not run has a result"
+  -- The message has each time in its field, and the name, and gives them back, also next to other fields of a result.
+  let sample : Metadata.Ran := { worker := "a worker", readings := {
+    queued := 1700000000123456789, workerStart := 2, fetchStart := 3000000000, fetchEnd := 4, executionStart := 5
+    executionEnd := 6999999999, uploadStart := 7, uploadEnd := 0, workerCompleted := 18446744073709551615 } }
+  check (decodeMetadata (encodeMetadata sample) == some sample) "the message does not give back what it was made of"
+  check (metadataOf (withMetadata (plain first) (some sample)) == some sample && metadataOf (plain first) == none
+    && withMetadata (plain first) none == plain first) "a result does not give back what it says of its run"
+  let some fs := fields (encodeMetadata sample) | throw (.userError "a malformed message")
+  let stamp (number : UInt64) : Option (UInt64 × UInt64) := do
+    let t ← fields (← submessage fs number)
+    return (lastVarint t 1, lastVarint t 2)
+  check (lastBytes fs 1 == "a worker".toUTF8 && stamp 2 == some (1700000000, 123456789) && stamp 3 == some (0, 2)
+    && stamp 4 == some (18446744073, 709551615) && stamp 5 == some (3, 0) && stamp 6 == some (0, 4) && stamp 7 == some (0, 5)
+    && stamp 8 == some (6, 999999999) && stamp 9 == some (0, 7) && stamp 10 == some (0, 0)) "a time in another field, or another time"
   let environment ← run { arguments := ["/usr/bin/env"] }
   let names := ((← log environment).splitOn "\n").filterMap fun l => if l.isEmpty then none else (l.splitOn "=").head?
   check (names.all (["PATH", "TMPDIR", "PWD"].contains ·)) s!"more variables than expected: {names}"

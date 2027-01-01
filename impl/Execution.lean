@@ -1,6 +1,7 @@
 module
 
 public import Std.Sync.SharedMutex
+public import Std.Time.DateTime.Timestamp
 public import impl.Cache
 public import impl.ExecutionMessages
 public import impl.Files
@@ -49,6 +50,8 @@ structure Worker where
   private count : IO.Ref Nat
   /-- Inputs for the next actions, unless another process in the same directory keeps some. -/
   private shared : Option Shared
+  /-- What it calls itself in the results of its actions. -/
+  private machine : String
 
 /-- Whoever asked for an action. If they have left, it need not begin any more. Has to `leave` in the end, with an answer or without: what
 is to run then may hold on to all of the action. -/
@@ -63,13 +66,28 @@ def Caller.hasLeft (c : Caller) : BaseIO Bool := c.left.isResolved
 def Caller.onLeaving (c : Caller) (act : BaseIO Unit) : BaseIO Unit :=
   discard <| BaseIO.mapTask (fun left => if left.isSome then act else pure ()) c.left.result?
 
-/-- One with directories below `directory`. How many actions there are at once is up to who calls it. -/
-def Worker.new (directory : System.FilePath) : IO Worker := do
+/-- One with directories below `directory`, which calls itself `machine` in its results. How many actions there are at once is up to
+who calls it. -/
+def Worker.new (directory : System.FilePath) (machine : String := "") : IO Worker := do
   IO.FS.createDirAll directory
   let name := (← IO.getRandomBytes 8).foldl (init := "rbe") fun s b => s!"{s}-{b}"
   let directory ← IO.FS.realPath directory
-  return { directory, name, shared := ← Shared.new directory Files.removeTree
+  return { directory, name, machine, shared := ← Shared.new directory Files.removeTree
            starting := ← Std.SharedMutex.new (), count := ← IO.mkRef 0 }
+
+/-! ## The clock -/
+
+/-- What this machine's clock says: the time of day, in nanoseconds since 1970. It can be set, also back. 0 if it cannot be read, or
+says a time before 1970. -/
+def clock : BaseIO UInt64 := do
+  match ← Std.Time.Timestamp.now.toBaseIO with
+  | .ok time => return time.toNanosecondsSinceUnixEpoch.toInt.toNat.toUInt64
+  | .error _ => return 0
+
+/-- Writes down what the clock says now, as one of the readings of an action. -/
+private def mark (readings : IO.Ref Metadata.Readings) (write : Metadata.Readings → UInt64 → Metadata.Readings) : BaseIO Unit := do
+  let time ← clock
+  readings.modify (write · time)
 
 /-! ## Inputs -/
 
@@ -241,7 +259,7 @@ private def defaults (tmp : System.FilePath) : Array (String × Option String) :
 over, which is `false`; nothing if it was stopped. -/
 private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePath) (command : Messages.Command)
     (inputs : Array Input) (timeout : Nat) (devices : String) (more : Array (String × String))
-    (stopped : BaseIO Bool) : Try (Option Bool × Messages.Outputs) := do
+    (stopped : BaseIO Bool) (readings : IO.Ref Metadata.Readings) : Try (Option Bool × Messages.Outputs) := do
   -- An action can do without, such as if someone removed what is kept.
   if let some shared := w.shared then discard <| shared.makeRoom.toBaseIO
   let root := directory / "root"
@@ -255,22 +273,28 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   if !(← cwd.isDir) then throw (RPC_INVALID_ARGUMENT, "the working directory is not among the inputs")
   for path in command.outputPaths do
     if let some parent := (cwd / path).parent then IO.FS.createDirAll parent
+  mark readings ({ · with fetchEnd := · })
+  mark readings ({ · with executionStart := · })
   let (ended, stdout, stderr) ← w.run (timeout := timeout) (stopped := stopped) {
     cmd := command.arguments[0]!, args := command.arguments.extract 1, cwd
     env := defaults tmp ++ (if devices.isEmpty then #[] else #[("RBE_DEVICES", some devices)])
       ++ more.map (fun (name, value) => (name, some value))
       ++ command.environment.map fun (name, value) => (name, some value), inheritEnv := false }
+  mark readings ({ · with executionEnd := · })
+  mark readings ({ · with uploadStart := · })
   let log (name : String) (data : ByteArray) : Try (Option Digest) := do
     if data.isEmpty then return none else return some (← store blobs.disk name data)
   let logs : Messages.Outputs := { stdout := ← log "standard output" stdout, stderr := ← log "standard error" stderr }
-  match ended with
-  | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog / 1048576} MiB to its output")
-  | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")
-  | .timedOut => return (some false, logs)
-  | .stopped => return (none, logs)
-  | .exited code =>
-    let places := command.outputPaths.toList.map fun path => (path, if path.isEmpty then cwd else cwd / path)
-    return (some true, ← storeOutputs blobs.disk places { logs with exitCode := code })
+  let left ← match ended with
+    | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog / 1048576} MiB to its output")
+    | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")
+    | .timedOut => pure (some false, logs)
+    | .stopped => pure (none, logs)
+    | .exited code =>
+      let places := command.outputPaths.toList.map fun path => (path, if path.isEmpty then cwd else cwd / path)
+      pure (some true, ← storeOutputs blobs.disk places { logs with exitCode := code })
+  mark readings ({ · with uploadEnd := · })
+  return left
 
 /-- Gives an action a directory, which is gone afterwards. -/
 private def Worker.withDirectory (w : Worker) (act : System.FilePath → Try α) : Try α := do
@@ -287,6 +311,9 @@ structure Performed where
   executed : Messages.Executed
   /-- Whether the command ended with exit code 0: only then is the result to be cached. -/
   succeeded : Bool := false
+  /-- Which worker ran the command, and what its clock said meanwhile, if the command exited or was stopped: not if the action has
+  no result. The result does not have that yet: `Executor.execute` puts it there. -/
+  ran : Option Metadata.Ran := none
 deriving Inhabited
 
 private def missing (digests : Array Digest) : Messages.Executed :=
@@ -316,8 +343,10 @@ a variable, `RBE_DEVICES`, unless there is nothing in it, and `env`, which is wh
 on several. Once `stopped` says so, the command is ended, and the action was `RPC_ABORTED`. -/
 def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : String := "")
     (env : Array (String × String) := #[]) (stopped : BaseIO Bool := pure false) : IO Performed := do
+  let readings ← IO.mkRef ({ workerStart := ← clock } : Metadata.Readings)
   let result : Except (rpc_code × String) Performed ← ExceptT.run <| show Try Performed from do
     let action ← liftExcept (acceptedAction data)
+    mark readings ({ · with fetchStart := · })
     let some command ← blobs.get action.command | return { executed := missing #[action.command] }
     let some command := Messages.decodeCommand command | throw (RPC_INVALID_ARGUMENT, "malformed command")
     if !command.platform.isEmpty && action.platform.isEmpty then
@@ -329,13 +358,16 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
       | .error digests => return { executed := missing digests }
       | .ok inputs => pure inputs
     let timeout := action.timeout.getD limit
-    let (finished, outputs) ← w.withDirectory (w.runIn blobs · command inputs timeout.toNat devices env stopped)
+    let (finished, outputs) ← w.withDirectory (w.runIn blobs · command inputs timeout.toNat devices env stopped readings)
+    mark readings ({ · with workerCompleted := · })
     let result := Messages.encodeActionResult outputs
+    let ran := some { worker := w.machine, readings := ← readings.get }
     if finished.isNone then
-      return { executed := { result, status := RPC_ABORTED, message := "stopped, as the action cannot go on" } }
+      return { executed := { result, status := RPC_ABORTED, message := "stopped, as the action cannot go on" }, ran }
     if finished == some false then
-      return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := stoppedAfter timeout.toNat action.timeout.isSome } }
-    return { executed := { result }, succeeded := outputs.exitCode == 0 }
+      return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := stoppedAfter timeout.toNat action.timeout.isSome }
+               ran }
+    return { executed := { result }, succeeded := outputs.exitCode == 0, ran }
   match result with
   | .ok performed => return performed
   | .error (status, message) => return { executed := { status, message } }
@@ -383,12 +415,16 @@ def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest)
   let said ← match read with
     | .ok said => pure said
     | .error message => return { status := Affinity.refusedWith, message }
+  let queued ← clock
   let performed ← e.run caller data said
+  -- The result says which worker ran it and when, by `spec.claims.Metadata.Rules`, before it is stored or answered: so what is
+  -- cached says the same of this run to whoever gets it later.
+  let result := Messages.withMetadata performed.executed.result (performed.ran.map (Metadata.stamped queued))
   -- If there is no memory to keep it, or no shard to have it, then the client still has it.
   if performed.succeeded && !action.doNotCache then
-    if let .error e ← (c.put (resultKey request.action_digest) performed.executed.result).toBaseIO then
+    if let .error e ← (c.put (resultKey request.action_digest) result).toBaseIO then
       IO.eprintln s!"a result is not cached: {e}"
-  return performed.executed
+  return { performed.executed with result }
 
 private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
   let some request := Messages.decodeExecute data

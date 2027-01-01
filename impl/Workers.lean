@@ -41,7 +41,7 @@ def Frame.get : UInt8 := 3
 def Frame.has : UInt8 := 4
 /-- A blob, answered with `yes`, or `no` if there is no room. -/
 def Frame.put : UInt8 := 5
-/-- What came of the action: `encodeDone`. -/
+/-- What came of the action, with what the worker calls itself and what its clock said meanwhile: `encodeDone`. -/
 def Frame.done : UInt8 := 6
 def Frame.blob : UInt8 := 7
 def Frame.yes : UInt8 := 8
@@ -122,7 +122,11 @@ private def encodeDone (p : Execution.Performed) : ByteArray :=
   let out := Messages.putNumber .empty 1 e.status.toInt64.toUInt64
   let out := Messages.putBytes out 2 e.message.toUTF8
   let out := Messages.putBytes out 3 e.result
-  e.missing.foldl (init := out) fun out d => Messages.putBytes out 5 (Messages.putDigest .empty d)
+  let out := e.missing.foldl (init := out) fun out d => Messages.putBytes out 5 (Messages.putDigest .empty d)
+  -- What the worker calls itself, and what its clock said, as the `ExecutedActionMetadata` that they are for.
+  match p.ran with
+  | none => out
+  | some ran => Messages.putBytes out 6 (Messages.encodeMetadata ran)
 
 private def decodeDone (data : ByteArray) : Option Execution.Performed := do
   let fs ← Messages.fields data
@@ -131,6 +135,7 @@ private def decodeDone (data : ByteArray) : Option Execution.Performed := do
   return {
     -- By what the client gets to see, and not by what else the worker might say.
     succeeded := status == RPC_OK && (← Messages.exitCode result) == 0
+    ran := ← (Messages.submessage fs 6).mapM Messages.decodeMetadata
     executed := {
       status, result
       message := ← String.fromUTF8? (Messages.lastBytes fs 2)

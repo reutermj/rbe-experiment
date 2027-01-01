@@ -150,6 +150,15 @@ worker: there is a machine called n1 already: give each worker a --node of its o
 
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
 
+A result says which worker ran the action and when: REAPI's `ExecutedActionMetadata`, from which Bazel takes the times in its
+profile and in `--execution_log_json_file`. The worker is named by its `--node`, or else by the name of its host. The times are
+the clocks' of the server, for when it gave the action out, and of the worker for the rest. They are in order whatever the clocks
+said: a time of the worker that would be before the one before it is that one, and if the worker's clock is behind the server's,
+the action is said to have been given out when the worker took it. How long the worker took is as its own clock measured it. A
+result from the cache says what it said when it was stored, so the times of the run that made it.
+[spec/claims/Metadata.lean](spec/claims/Metadata.lean) has what is proved of that, and
+[spec/tested/Metadata.md](spec/tested/Metadata.md) what is tested.
+
 Instead of `--jobs`, a machine may say which devices it has, in groups that are close to each other. This one has
 a board with eight cores and two pairs of GPUs:
 
@@ -215,8 +224,9 @@ These are for a test, as above: without `test.`, what builds the test would have
   addresses of all its machines, in that order, and in `RBE_NODE` the name of its own.
 - To Bazel it is one action. It succeeds if it does on every machine. What the machines wrote is all there, each below a
   line that says which machine it is, and what a test left in `TEST_UNDECLARED_OUTPUTS_DIR` is in `machine0`,
-  `machine1` and so on. All other outputs are those of the first machine. That is so if it ends with an exit code, whichever. If it
-  ends with a timeout or another error on a machine, the result is that machine's alone, and what the others wrote is not there.
+  `machine1` and so on. All other outputs are those of the first machine, and so are the worker and the times that the result
+  names. That is so if it ends with an exit code, whichever. If it ends with a timeout or another error on a machine, the result
+  is that machine's alone, with its worker and times, and what the others wrote is not there.
 - Once it fails on one machine, it is stopped on the others. If a machine goes away, the action fails as `UNAVAILABLE`,
   so that Bazel asks again.
 - Such actions get machines in the order they came, and none overtakes another, but one that waits for a machine which went: that is in

@@ -2,6 +2,7 @@ module
 
 public import impl.Messages
 public import spec.model.service.Execution
+public import spec.claims.Metadata.Rules
 
 /-! Decoding and encoding the messages of `Execute`. Tested, not proved. -/
 
@@ -153,6 +154,41 @@ def encodeActionResult (o : Outputs) : ByteArray := Id.run do
   if let some digest := o.stdout then out := putBytes out 6 (putDigest .empty digest)
   if let some digest := o.stderr then out := putBytes out 8 (putDigest .empty digest)
   return out
+
+/-- A `google.protobuf.Timestamp`, also if it is 1970. -/
+private def putTime (out : ByteArray) (number time : UInt64) : ByteArray :=
+  putBytes out number (putNumber (putNumber .empty 1 (Metadata.seconds time)) 2 (Metadata.nanos time))
+
+/-- A time that a `Timestamp` field has, or 0 if it is not there. -/
+private def timeIn (fs : Fields) (number : UInt64) : Option UInt64 := do
+  let some time := submessage fs number | return 0
+  let time ← fields time
+  return lastVarint time 1 * 1000000000 + lastVarint time 2
+
+/-- An `ExecutedActionMetadata`: the worker's name, and each time in the field that REAPI has for it. -/
+def encodeMetadata (ran : Metadata.Ran) : ByteArray :=
+  let r := ran.readings
+  let out := putTime (putTime (putTime (putString .empty 1 ran.worker) 2 r.queued) 3 r.workerStart) 4 r.workerCompleted
+  let out := putTime (putTime (putTime (putTime out 5 r.fetchStart) 6 r.fetchEnd) 7 r.executionStart) 8 r.executionEnd
+  putTime (putTime out 9 r.uploadStart) 10 r.uploadEnd
+
+def decodeMetadata (data : ByteArray) : Option Metadata.Ran := do
+  let fs ← fields data
+  return {
+    worker := ← String.fromUTF8? (lastBytes fs 1)
+    readings := {
+      queued := ← timeIn fs 2, workerStart := ← timeIn fs 3, workerCompleted := ← timeIn fs 4, fetchStart := ← timeIn fs 5
+      fetchEnd := ← timeIn fs 6, executionStart := ← timeIn fs 7, executionEnd := ← timeIn fs 8, uploadStart := ← timeIn fs 9
+      uploadEnd := ← timeIn fs 10 } }
+
+/-- An encoded `ActionResult` with what it says of its run, if anything is known of that: its `execution_metadata`. -/
+def withMetadata (result : ByteArray) (ran : Option Metadata.Ran) : ByteArray :=
+  match ran with
+  | none => result
+  | some ran => putBytes result 9 (encodeMetadata ran)
+
+/-- What an encoded `ActionResult` says of its run. -/
+def metadataOf (result : ByteArray) : Option Metadata.Ran := do decodeMetadata (← submessage (← fields result) 9)
 
 private def putAny (out : ByteArray) (number : UInt64) (type : String) (message : ByteArray) : ByteArray :=
   putBytes out number (putNonempty (putString .empty 1 s!"type.googleapis.com/{type}") 2 message)

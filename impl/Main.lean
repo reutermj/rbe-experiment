@@ -5,6 +5,7 @@ public import impl.Execution
 public import impl.ShardServer
 public import impl.Socket
 public import impl.Workers
+public import Std.Async.System
 
 /-! The one program, whose first argument says what it is to be.
 
@@ -13,7 +14,8 @@ this machine alone unless told otherwise. It runs actions too if it has `--execu
 there.
 
 `rbe worker` runs actions for a server, at most `--jobs` at once, in directories that it makes and removes below `--directory`. Input files
-stay there for the next actions, in `rbe-shared`: up to 8 GiB, and about half of the space there is.
+stay there for the next actions, in `rbe-shared`: up to 8 GiB, and about half of the space there is. A result names the worker that ran
+the action: by its `--node`, or else by the name of its host.
 
 `rbe shard` keeps blobs and results in memory for a server with `--shards`, which then has none itself: its `--memory` is for what clients
 are about to get. The server can be given any number of shards, always in the same order.
@@ -187,6 +189,13 @@ def machine (args : List (String × String)) : Parse (String × String × Option
   discard <| ofFlag "--node" ((Platform.readItems devices).mapError fun e => s!"with the device that stands for the machine, {e}")
   return (Platform.keyOf properties, devices, node)
 
+/-- What a worker calls itself in the results of its actions, by `Metadata.called`: after its machine, if that has a name for
+actions that run on several, and else after this host, whose name is nothing if the system does not say it. `Metadata.named` sees
+to its length. -/
+def workerName (node : Option Pool.Node) : IO String := do
+  let host ← try Std.Async.System.getHostName catch _ => pure ""
+  return Metadata.called (node.map (·.name)) host
+
 def server (args : List (String × String)) : Parse (IO Unit) := do
   let execute := args.lookup "--execute"
   let workers := args.lookup "--workers"
@@ -209,7 +218,7 @@ def server (args : List (String × String)) : Parse (IO Unit) := do
     let pool ← Pool.new (Combine.results (return .ofCache cache (← cache.group)))
     let log ← logTo args
     if let some directory := execute then
-      pool.work (← Execution.Worker.new directory) (return .ofCache cache (← cache.group)) key devices node
+      pool.work (← Execution.Worker.new directory (← workerName node)) (return .ofCache cache (← cache.group)) key devices node
     let service ← if execute.isNone && workers.isNone then pure cache.service
       else pure (← Execution.Executor.new cache pool.run (note := log.getD fun _ => pure ())).service
     let service := match log with
@@ -239,7 +248,8 @@ def worker (args : List (String × String)) : Parse (IO Unit) := do
   let memory ← memoryOf args
   let (key, devices, node) ← machine args
   return do
-    Workers.work address port (← Execution.Worker.new directory) key devices (← Cache.new memory) (node := node)
+    Workers.work address port (← Execution.Worker.new directory (← workerName node)) key devices (← Cache.new memory)
+      (node := node)
 
 public def main (args : List String) : IO UInt32 := do
   -- A flag that is not known is named, above the usage: what is wrong with the value of one that is, is said alone.

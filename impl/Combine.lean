@@ -16,6 +16,7 @@ public import impl.Execution
   them all, with these names.
 - All other outputs are those of the first machine. So is an archive of what a test left, if Bazel is told to make one
   (`--zip_undeclared_test_outputs`).
+- The worker that the result names, and its times, are those of one machine: the one whose error it is, or else the first.
 
 What it ended with is proved to be as `spec.claims.Combine` says. The rest is tested. -/
 
@@ -127,10 +128,13 @@ def results (blobs : IO Blobs) (all : Array Performed) : IO Performed := do
   -- What it ended with is decided in `spec.claims.Combine.Rules`.
   let ended := all.toList.map fun p =>
     ({ status := p.executed.status, exit := (exitCode p.executed.result).getD 0 } : Ended)
-  let code ← match verdict ended with
+  let decided := verdict ended
+  -- Whose worker and times it has is decided there, too.
+  let ran := all[decided.names]?.bind (·.ran)
+  let code ← match decided with
     | .status machine =>
       let e := all[machine]!.executed
-      return { executed := { e with message := s!"on machine {machine} of {all.size}: {e.message}" } }
+      return { executed := { e with message := s!"on machine {machine} of {all.size}: {e.message}" }, ran }
     | .exited code => pure code
   if all.size ≤ 1 then return all[0]!
   let result : Except (rpc_code × String) Performed ← ExceptT.run <| show Try Performed from do
@@ -160,7 +164,7 @@ def results (blobs : IO Blobs) (all : Array Performed) : IO Performed := do
       exitCode := code
       stdout := ← joined blobs "standard output" (outputs.map (·.stdout))
       stderr := ← joined blobs "standard error" (outputs.map (·.stderr)) }
-    return { executed := { result := encodeActionResult combined }, succeeded := code == 0 }
+    return { executed := { result := encodeActionResult combined }, succeeded := code == 0, ran }
   match result with
   | .ok performed => return performed
   | .error (status, message) => return { executed := { status, message } }
