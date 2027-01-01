@@ -150,6 +150,7 @@ lean_module(
     all_deps = [
         "//impl:Schedule",
         "//spec/claims/Schedule:History",
+        "//spec/claims/Progress:Rules",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Pool",

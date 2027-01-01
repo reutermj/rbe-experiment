@@ -34,17 +34,17 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Combine.lean | tested | //impl:combine_test, //tests/e2e:bazel_9_nodes_test |
 | impl/CombineTest.lean | test | |
 | impl/Driver.lean | tested | //impl:pool_fuzz_test, spec/tested/Pool.md |
-| impl/Execution.lean | tested | //impl:execution_test |
-| impl/ExecutionMessages.lean | unproved | //impl:execution_test |
+| impl/Execution.lean | tested | //impl:execution_test, //impl:progress_test, spec/tested/Progress.md |
+| impl/ExecutionMessages.lean | unproved | //impl:execution_test, //impl:progress_test |
 | impl/ExecutionTest.lean | test | |
 | impl/Files.lean | tested | //impl:execution_test |
 | impl/Frames.lean | tested | //impl:shards_test, //impl:workers_test |
-| impl/Grpc.lean | tested | //impl:cache_test |
+| impl/Grpc.lean | tested | //impl:cache_test, //impl:progress_test |
 | impl/Hex.lean | proved | spec/claims/Hex.lean |
 | impl/Hpack.lean | unproved | //impl:hpack_test |
 | impl/HpackTables.lean | unproved | //impl:hpack_test |
 | impl/HpackTest.lean | test | |
-| impl/Http2.lean | unproved | //impl:http2_test |
+| impl/Http2.lean | unproved | //impl:http2_test, //impl:progress_test |
 | impl/Http2Test.lean | test | |
 | impl/Inputs.lean | proved | spec/claims/Claims.lean |
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
@@ -58,10 +58,11 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/PlacementTest.lean | test | |
 | impl/Plain.lean | proved | spec/claims/Claims.lean |
 | impl/Platform.lean | proved | spec/claims/Platform.lean, spec/claims/Affinity.lean, spec/claims/Claims.lean |
-| impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, spec/tested/Pool.md |
+| impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, //impl:progress_test, spec/tested/Pool.md, spec/tested/Progress.md |
 | impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Refused.lean, spec/claims/Waiting.lean |
 | impl/PoolFuzzTest.lean | test | |
 | impl/PoolTest.lean | test | |
+| impl/ProgressTest.lean | test | |
 | impl/Schedule.lean | proved | spec/claims/Claims.lean |
 | impl/ScheduleTest.lean | test | |
 | impl/Setup.lean | proved | spec/claims/Listening.lean |

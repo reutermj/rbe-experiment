@@ -13,6 +13,22 @@ Not modelled yet:
 
 - Bazel crashes if a finished operation has no `response`, or one without a `result` though its status is `OK`
   (`getOperationResponse` in remote/GrpcRemoteExecutor.java). The model has no operations, and a result in every response.
+- What Bazel does with an operation that is not done, all in remote/GrpcRemoteExecutor.java and remote/RemoteSpawnRunner.java
+  (`ExecutingStatusReporter`). The loop over the operations of a call is `handleOperationStream` at 9.0.0 and 9.4.0, and in
+  `executeRemotely` in master at 084219498a, and does the same in all three. The model answers a call once, and has no such
+  operations: `spec.claims.Progress` says which ones the server sends.
+  - Of its metadata Bazel reads the `stage`, and does something for `EXECUTING` alone: it shows the action as running from then
+    on, once for a call. An operation without metadata counts as that too. It does nothing for `QUEUED`: it showed the action as
+    waiting when it made the call. If it is never told, it shows the action as running when the answer is there.
+  - An operation may come any number of times, in any order: each is looked at by itself, and the first that is done ends the
+    call.
+  - The `name` is read for one thing: when the call ends, or fails with a code after which Bazel asks again, and the last
+    operation was not done, Bazel calls `WaitExecution` with that name, and after `NOT_FOUND` it calls `Execute` again, which
+    counts among its tries. So a server that sends such operations and knows none by name, as ours, costs a client whose
+    connection broke one call more than a server that sends none.
+  - A call that ends with `OK` after an operation that was not done is followed by `WaitExecution` with that name, and so is one
+    of those that ends so, without an end and without counting them as tries. One that ends with `OK` and told of no operation
+    at all fails the action.
 - With `--experimental_remote_mark_tool_inputs`, and only then, Bazel adds the platform property `persistentWorkerKey` to an action
   whose execution requirements have `supports-workers` as `1` and that has tools (`getToolSignature` and `buildRemoteAction` in
   remote/RemoteExecutionService.java). Its value is 64 hexadecimal digits: a hash of the tools' contents, of the arguments but for

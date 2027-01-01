@@ -51,11 +51,21 @@ inductive Answer where
   | now (reply : Reply)
   | later (reply : Task (Except IO.Error Reply)) (abandon : BaseIO Unit := pure ())
 
+/-- Messages that a call sends before its reply, while that is made on another thread. Nothing is kept here of what is to be sent:
+whoever has this says what there is when asked. -/
+structure Early where
+  /-- The messages to send now, each after its `messageHeader`. The connection's thread asks, whenever it is woken, until the reply
+  is there or nobody waits for it any more. -/
+  take : BaseIO (Array Bytes)
+  /-- Is given what to run, on any thread, when `take` may have something: the connection's `wake`. -/
+  listen : BaseIO Unit → BaseIO Unit
+
 /-- What a call does with its request: `message` with each message, `finish` once it is complete. A call that `message` refuses ends there.
--/
+`early` is asked once `finish` gave a reply that comes `later`. -/
 structure Handler where
   message : Bytes → IO (Except Status Unit)
   finish : IO Answer
+  early : BaseIO (Option Early) := pure none
 
 /-- Answers now, or on another thread if the work is `large`. `reply` is a function for all of the work to be there: what an `IO` action
 does before its first effect may happen when it is made. -/
@@ -139,6 +149,7 @@ structure Pending where
   reply : Task (Except IO.Error Reply)
   /-- Runs the connection's `wake`, once `reply` is there. -/
   woken : Task Unit
+  early : Option Early := none
 
 /-- The most replies in the making on other threads for one connection. -/
 def maxPending : Nat := 100
@@ -169,9 +180,11 @@ private def Conn.reply (c : Conn) (id : UInt32) (r : Reply) : Conn :=
   let status := #[Header.ofStrings "grpc-status" (toString r.status.code)]
   let trailers := if r.status.message.isEmpty then status
     else status.push (.ofStrings "grpc-message" r.status.message)
+  -- After messages that went out early, an error is the trailers of the response that they began.
+  let began := c.http.streams[id]?.any (·.started)
   let http := if r.status.code == RPC_OK then
       c.http.respond id (some responseHeaders) r.messages trailers
-    else c.http.respond id none #[] (responseHeaders ++ trailers)
+    else c.http.respond id none #[] (if began then trailers else responseHeaders ++ trailers)
   { c with http, calls := c.calls.erase id }
 
 /-- `Conn.reply`, and has `done` run in time. -/
@@ -200,7 +213,7 @@ reach before each change to it, so holding on to a `Conn` has every upload on it
     BaseIO (Task Unit) :=
   BaseIO.mapTask (fun _ => wake) reply (sync := true)
 
-/-- Takes the replies that other threads have made. -/
+/-- Takes the replies that other threads have made, and of each call that has none yet the messages that it sends before. -/
 def Conn.collect (c : Conn) : IO Conn := do
   if c.pending.isEmpty then return c
   let mut left := #[]
@@ -212,7 +225,11 @@ def Conn.collect (c : Conn) : IO Conn := do
       IO.wait p.woken -- which comes right after
       c.abandoned.modify (·.erase p.id)
       c ← c.replyWith p.id (← IO.ofExcept p.reply.get)
-    else left := left.push p
+    else
+      if let some early := p.early then
+        let messages ← early.take
+        if !messages.isEmpty then c := { c with http := c.http.push p.id responseHeaders messages }
+      left := left.push p
   return { c with pending := left }
 
 /-- For a call that the client gave up on. Its reply is not waited for. -/
@@ -251,7 +268,9 @@ private def Conn.event (c : Conn) (service : Service) : Http2.Event → IO Conn
       if h : c.pending.size ≥ maxPending then discard <| IO.wait (c.pending[0]'(by unfold maxPending at h; omega)).reply
       let c ← c.collect
       let woken ← wakeAfter reply c.wake
-      return { c with calls := c.calls.erase id, pending := c.pending.push { id, reply, woken } }
+      let early ← call.handler.early
+      if let some early := early then early.listen c.wake
+      return { c with calls := c.calls.erase id, pending := c.pending.push { id, reply, woken, early } }
   | .reset id => c.abandon id
 
 /-- Takes in bytes from the client, and says how many of them it is done with. The rest has to come again, followed by more. -/

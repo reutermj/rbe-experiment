@@ -150,6 +150,16 @@ worker: there is a machine called n1 already: give each worker a --node of its o
 
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
 
+While an action has no answer yet, Bazel is told how far it is: that it waits, once the queue has let it in, and that it runs, once
+a worker has begun with it, or all of its machines if it runs on several. So Bazel's progress shows which actions run and which
+wait, such as `(12 actions, 8 running)`, where it showed none as running before. Each of the two is told once at most and in that
+order, and that it waits may be left out. An answer from the cache and a refusal come alone, as before. Nothing is sent now and
+then to keep a connection open on which nothing happens: something between Bazel and the server that closes such connections
+still does. If a connection breaks before the answer, Bazel asks with `WaitExecution` for the operation that it was told of, is
+told `NOT_FOUND`, and calls `Execute` again: that takes two of its `--remote_retries` where it took one, each after a wait, so
+with `--remote_retries=1` one broken connection fails the action. [spec/claims/Progress.lean](spec/claims/Progress.lean) has what
+is proved of this.
+
 A result says which worker ran the action and when: REAPI's `ExecutedActionMetadata`, from which Bazel takes the times in its
 profile and in `--execution_log_json_file`. The worker is named by its `--node`, or else by the name of its host: in at most 255
 bytes and without control characters, or the result says `unnamed`. The times are the clocks' of the server, for when it gave the
@@ -328,7 +338,8 @@ this.
 
 With `--log`, the server writes a line to standard error for each call once it is answered, and says of each action that is to run
 which kind of key it read, such as `action: a key of its tools, exclusive`. The line of a call has its name, the number of its
-status, the bytes of the answer and the time, such as `Execute 0 1310B 52ms`, and then the words of the status if it has any. A
+status, the bytes of the answer, without what was told before it, and the time, such as `Execute 0 1310B 52ms`, and then the
+words of the status if it has any. A
 line is cut after 1000 characters, and has a space for each control character, as the words may be a client's. For
 `Execute` the status is that of the action, which Bazel gets in an answer that is itself `OK`: an action for which no worker is
 there is `Execute 14 …: no worker with the platform properties "pool"="gpu" is there that could run this: …`. A call that the

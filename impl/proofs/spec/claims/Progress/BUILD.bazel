@@ -1,0 +1,14 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Rules",
+    src = "Rules.lean",
+    all_deps = ["//spec/claims/Progress:Rules"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Progress.Rules",
+    public_deps = [
+        "//spec/claims/Progress:Rules",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

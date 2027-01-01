@@ -296,6 +296,15 @@ def State.arrive (s : State J W) (to : J) (wanted : Platform.Wanted) (left : Boo
     let s := { s with names, nextJob := next, jobs := s.jobs.insert id { to, wanted, request, unwanted := left } }
     (id, (s.enter id).start)
 
+/-- Whether an action is there: it came, and has no answer yet. -/
+def State.has (s : State J W) (id : Nat) : Bool := s.jobs.contains id
+
+/-- `arrive`, with what whoever asked hears of it: `Progress.onArrival`, given whether the action is there after the step. -/
+def State.arriveAndHear (s : State J W) (to : J) (wanted : Platform.Wanted) (left : Bool) :
+    (Nat × Option Progress.Stage) × State J W :=
+  let arrived := s.arrive to wanted left
+  ((arrived.1, Progress.onArrival (arrived.2.has arrived.1)), arrived.2)
+
 /-- An action that waits is taken out of the queue, and answered. One that does not wait stays as it is. -/
 def State.dismiss (s : State J W) (id : Nat) (performed : Execution.Performed) : State J W :=
   match s.jobs[id]? with

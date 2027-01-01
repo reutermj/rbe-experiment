@@ -161,6 +161,10 @@ import all spec.claims.Combine.Rules
 import all spec.claims.Metadata.Rules
 import all spec.claims.Metadata
 import all impl.proofs.spec.claims.Metadata
+import all spec.claims.Progress.Rules
+import all spec.claims.Progress
+import all impl.proofs.spec.claims.Progress.Rules
+import all impl.proofs.spec.claims.Progress
 import all impl.proofs.Combine
 import all impl.proofs.Storage.Groups
 import all spec.claims.Claims
@@ -243,7 +247,8 @@ open CStyle.Ext.Api
   spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain,
-  spec.claims.Metadata.Rules, spec.claims.Metadata, impl.proofs.spec.claims.Metadata, impl.Shards,
+  spec.claims.Metadata.Rules, spec.claims.Metadata, impl.proofs.spec.claims.Metadata, spec.claims.Progress.Rules,
+  spec.claims.Progress, impl.proofs.spec.claims.Progress.Rules, impl.proofs.spec.claims.Progress, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
   spec.claims.Inputs.Model, impl.proofs.Inputs, impl.Outputs, spec.claims.Outputs.Model,
   impl.proofs.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims

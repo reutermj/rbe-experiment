@@ -265,8 +265,10 @@ bool prop_the_longest_timeout_is_an_hour(void) {
 
 -- WaitExecution: "`NOT_FOUND`: The operation no longer exists due to any of a transient condition, an unknown operation name", and more.
 -- "The client should call `Execute` to retry."
--- We always answer that. Bazel waits only for an operation that it was told of and that was not done, which we never send:
--- `handleOperationStream` in remote/GrpcRemoteExecutor.java.
+-- We always answer that: no operation is known by its name, and nothing is kept of a call that has ended. Bazel waits only for
+-- an operation that it was told of and that was not done when its call ended, which is when the connection broke before the
+-- answer: then it is told this, and calls `Execute` again (remote/GrpcRemoteExecutor.java: `handleOperationStream` at 9.0.0 and
+-- 9.4.0, `executeRemotely` in master at 084219498a).
 bool prop_WaitExecution_knows_no_operation(void) {
   return WaitExecution() == RPC_NOT_FOUND;
 }

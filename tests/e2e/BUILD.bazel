@@ -78,6 +78,44 @@ lean_test(
 )
 
 lean_test(
+    name = "bazel_9_progress_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_9_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_9_linux_x86_64//file",
+    ],
+    main = ":ProgressTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
+    name = "bazel_10_progress_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_10_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_10_linux_x86_64//file",
+    ],
+    main = ":ProgressTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
     name = "bazel_9_workers_test",
     size = "medium",
     args = [
@@ -378,6 +416,16 @@ lean_module(
     src = "AffinityTest.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.e2e.AffinityTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Bazel"],
+)
+
+lean_module(
+    name = "ProgressTest",
+    src = "ProgressTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "tests.e2e.ProgressTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Bazel"],

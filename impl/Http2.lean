@@ -55,7 +55,9 @@ structure Stream where
   /-- How many bytes came in since the last WINDOW_UPDATE. -/
   received : Nat := 0
   sendWindow : Int
-  /-- The response's body and trailers, once `respond` was called. -/
+  /-- Whether the first headers of the response went out. -/
+  started : Bool := false
+  /-- The response's body so far, and its trailers once `respond` was called. -/
   body : Array Bytes := #[]
   /-- What was sent of it: so many of its parts, and so many bytes of the next. -/
   sentParts : Nat := 0
@@ -301,20 +303,33 @@ def Conn.receive (c : Conn) (input : ByteArray) : Array Event × Nat × Conn :=
       (input.size, write (frame 7 0 0 payload) { c with closed := true })
   (c.events, used, { c with events := #[] })
 
-/-- Answers the request on `id`. The first headers go out at once, and the body and trailers as the client's windows allow. A response with
-no body and no `headers` of its own is `trailers` alone. -/
+/-- Sends some of the body of the response on `id` before the rest of it is there: after the first headers, which go out at once
+unless they have, and as the client's windows allow. `respond` ends the response. -/
+def Conn.push (c : Conn) (id : UInt32) (headers : Array Header) (body : Array Bytes) : Conn :=
+  match c.streams[id]? with
+  | none => c
+  | some s =>
+    let c := if s.started then c else write (frame 1 0x4 id (Hpack.encode headers)) c
+    let more := body.foldl (fun n part => n + part.size) 0
+    let s : Stream := { s with started := true, body := s.body ++ body, unsent := s.unsent + more }
+    { c with streams := c.streams.insert id s }
+
+/-- Answers the request on `id`, or ends the answer that `push` began. The first headers go out at once, unless they have, and the
+body and trailers as the client's windows allow. A response with no body and no `headers` of its own is `trailers` alone. -/
 def Conn.respond (c : Conn) (id : UInt32) (headers : Option (Array Header)) (body : Array Bytes)
     (trailers : Array Header) : Conn :=
-  if !c.streams.contains id then c else
-  let c := match headers with
-    | some headers => write (frame 1 0x4 id (Hpack.encode headers)) c
-    | none => c
-  { c with streams := c.streams.modify id fun s =>
-      { s with body, unsent := body.foldl (· + ·.size) 0, trailers := some (Hpack.encode trailers) } }
+  match c.streams[id]? with
+  | none => c
+  | some s =>
+    let c := match headers with
+      | some headers => if s.started then c else write (frame 1 0x4 id (Hpack.encode headers)) c
+      | none => c
+    let more := body.foldl (fun n part => n + part.size) 0
+    let s : Stream := { s with started := s.started || headers.isSome, body := s.body ++ body, unsent := s.unsent + more }
+    { c with streams := c.streams.insert id { s with trailers := some (Hpack.encode trailers) } }
 
 /-- Adds the next bytes of the response on `id` to the output, as many as the windows and `outputStep` allow. -/
 private def flushStream (c : Conn) (id : UInt32) (s : Stream) : Conn := Id.run do
-  let some trailers := s.trailers | return c
   let maxFrame := min c.peerMaxFrame maxFrameSize
   let mut out := c.output
   let mut c := { c with output := .empty }
@@ -336,11 +351,12 @@ private def flushStream (c : Conn) (id : UInt32) (s : Stream) : Conn := Id.run d
         part := part + 1
         pos := 0
   c := { c with sendWindow := c.sendWindow - sent }
-  if sent == s.unsent then
-    out := frame 1 0x5 id trailers out
-    -- The client need not send the rest of its request.
-    if s.receiving then out := rstStream id .noError out
-    return { c with output := out, streams := c.streams.erase id }
+  if let some trailers := s.trailers then
+    if sent == s.unsent then
+      out := frame 1 0x5 id trailers out
+      -- The client need not send the rest of its request.
+      if s.receiving then out := rstStream id .noError out
+      return { c with output := out, streams := c.streams.erase id }
   let s := { s with
     sentParts := part, sentBytes := pos, unsent := s.unsent - sent, sendWindow := s.sendWindow - sent }
   return { c with output := out, streams := c.streams.insert id s }
@@ -350,7 +366,7 @@ def Conn.takeOutput (c : Conn) : ByteArray × Conn := Id.run do
   let mut c := c
   if !c.closed then
     for (id, s) in c.streams.toList do
-      if s.trailers.isSome then c := flushStream c id s
+      if s.trailers.isSome || s.unsent > 0 then c := flushStream c id s
   return (c.output, { c with output := .empty })
 
 end Http2

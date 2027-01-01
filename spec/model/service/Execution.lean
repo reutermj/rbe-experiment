@@ -198,7 +198,7 @@ export ExecuteResponse Execute<action_map *ac, const blob_map *cas>(ExecuteReque
   return execute_finish<ac>(request, action.do_not_cache, outcome);
 }
 
--- Nobody is told of an operation before it is done, so there is none to wait for.
+-- No operation is known by its name, so there is none to wait for.
 export rpc_code WaitExecution(void) {
   return RPC_NOT_FOUND;
 }

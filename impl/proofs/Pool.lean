@@ -6,6 +6,7 @@ public import impl.proofs.Schedule
 public import Std.Data.TreeMap.Lemmas
 import all impl.Schedule
 import all spec.claims.Schedule.History
+import all spec.claims.Progress.Rules
 
 /-! Proof that the actions and workers of a platform keep `Good`, whatever steps are taken. -/
 
@@ -4884,6 +4885,42 @@ theorem admitted_stays (steps : List (Step J W)) (to : J) {wanted : Platform.Wan
       exact new (hg.failedBefore _ (List.count_pos_iff.mp hpos))
     · rw [h] at hw; cases hw
   · exact ⟨job, hj, h1, h2⟩
+
+/-- An action is there after the step in which it came just if it has no answer then. -/
+theorem arrived_is_there_or_answered (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted) (left : Bool) :
+    let r := (after steps).state.arrive to wanted left
+    r.2.has r.1 = true ↔ ∀ a ∈ (after (steps ++ [.arrive to wanted left])).answers, a.1 ≠ r.1 := by
+  intro r
+  obtain ⟨events, hg⟩ := good (steps ++ [.arrive to wanted left])
+  obtain ⟨_, h⟩ := after_good (steps ++ [.arrive to wanted left])
+  have h0 : (after (steps ++ [.arrive to wanted left])).state.answers = [] := by simp [State.answers, h.out]
+  have hj : (after (steps ++ [.arrive to wanted left])).state.jobs = r.2.jobs := by rw [after_step]; rfl
+  have hin : (r.1, to, wanted) ∈ (after (steps ++ [.arrive to wanted left])).arrived := by
+    rw [arrive_gives]; exact .head _
+  have hn : r.1 < (after (steps ++ [.arrive to wanted left])).state.nextJob := hg.arrivedBefore _ hin
+  have hhas : r.2.has r.1 = true ↔ ∃ j : Job J, (after (steps ++ [.arrive to wanted left])).state.jobs[r.1]? = some j := by
+    rw [hj, State.has, Std.TreeMap.contains_eq_isSome_getElem?, Option.isSome_iff_exists]
+  rw [hhas]
+  constructor
+  · rintro ⟨j, hj'⟩ a ha e
+    refine (hg.still _ _ hj').1 ?_
+    rw [h0, List.nil_append]
+    exact List.mem_map.mpr ⟨a, ha, e⟩
+  · intro hno
+    rcases (hg.known r.1).mp hn with hj' | hm
+    · exact hj'
+    · rw [h0, List.nil_append] at hm
+      obtain ⟨a, ha, e⟩ := List.mem_map.mp hm
+      exact absurd e (hno a ha)
+
+/-- So whoever asked hears that it waits just then. -/
+theorem arrived_hears (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted) (left : Bool) :
+    let r := (after steps).state.arrive to wanted left
+    Progress.onArrival (r.2.has r.1) = some .queued ↔
+      ∀ a ∈ (after (steps ++ [.arrive to wanted left])).answers, a.1 ≠ r.1 := by
+  intro r
+  refine Iff.trans ?_ (arrived_is_there_or_answered steps to wanted left)
+  cases r.2.has r.1 <;> simp [Progress.onArrival]
 
 /-- An action that is refused when it comes does not wait, and is told why. -/
 theorem refused_stays_out (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted) (left : Bool)

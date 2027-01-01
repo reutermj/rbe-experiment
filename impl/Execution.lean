@@ -3,6 +3,7 @@ module
 public import Std.Sync.SharedMutex
 public import Std.Time.DateTime.Timestamp
 public import impl.Cache
+public import impl.Driver
 public import impl.ExecutionMessages
 public import impl.Files
 public import impl.Inputs
@@ -11,7 +12,8 @@ public import impl.Platform
 public import impl.Shared
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is `spec.model.service.Execution`. Tested, not
-proved, but for which inputs an action has (`impl.Inputs`) and what is stored of its outputs (`impl.Outputs`).
+proved, but for which inputs an action has (`impl.Inputs`), what is stored of its outputs (`impl.Outputs`), and what a client is
+told before the answer (`spec.claims.Progress`).
 
 **There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of the machine: whoever may call `Execute`
 may do all that the server's user may. So the server runs actions only if told to, and then listens on this machine alone. -/
@@ -58,8 +60,14 @@ is to run then may hold on to all of the action. -/
 structure Caller where
   private mk ::
   private left : IO.Promise Unit
+  /-- Takes what the queue says of how far the action is. -/
+  private hear : Progress.Stage → BaseIO Unit
 
-def Caller.new : BaseIO Caller := return { left := ← IO.Promise.new }
+/-- `hear` is run, on any thread, with each stage that the queue says the action is at. -/
+def Caller.new (hear : Progress.Stage → BaseIO Unit := fun _ => pure ()) : BaseIO Caller :=
+  return { left := ← IO.Promise.new, hear }
+/-- The queue says how far the action is: `impl.Pool` calls this, with what `spec.claims.Progress` says it hears. -/
+def Caller.heard (c : Caller) (stage : Progress.Stage) : BaseIO Unit := c.hear stage
 def Caller.leave (c : Caller) : BaseIO Unit := c.left.resolve ()
 def Caller.hasLeft (c : Caller) : BaseIO Bool := c.left.isResolved
 /-- Runs `act` when the caller leaves, if ever. -/
@@ -438,26 +446,72 @@ def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest)
       IO.eprintln s!"a result is not cached: {e}"
   return { performed.executed with result }
 
-private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
+/-- What one call of `Execute` tells its client before the answer: how far the action is. `Progress` decides what is told, and each
+of its steps is taken with a lock (`impl.Driver`). Nothing is kept of what was heard but how far it is. -/
+structure Telling where
+  private mk ::
+  private state : Driver Progress.State
+  /-- Wakes the connection's thread, once there is one that listens. -/
+  private wake : IO.Ref (BaseIO Unit)
+  /-- The name of the operation, and its action. -/
+  private name : String
+  private action : Digest
+
+def Telling.new (name : String) (action : Digest) : BaseIO Telling :=
+  return { state := ← Driver.new {}, wake := ← IO.mkRef (pure ()), name, action }
+
+/-- Takes a step, and gives the stage that the client is to be told now, if any. -/
+private def Telling.step (t : Telling) (event : Progress.Event) : BaseIO (Option Progress.Stage) :=
+  t.state.step (fun s => ((s.step event).2, ([] : List Unit), (s.step event).1)) fun _ => pure ()
+
+/-- The queue says how far the action is. The connection's thread is woken, to look whether that is something to tell. -/
+def Telling.heard (t : Telling) (stage : Progress.Stage) : BaseIO Unit := do
+  discard <| t.step (.heard stage)
+  (← t.wake.get)
+
+/-- The answer is there, or whoever asked has left. -/
+def Telling.answered (t : Telling) : BaseIO Unit := discard <| t.step .answered
+def Telling.left (t : Telling) : BaseIO Unit := discard <| t.step .left
+
+/-- The message to send now, if any: the connection's thread looks. -/
+def Telling.take (t : Telling) : BaseIO (Array Bytes) := do
+  let some stage ← t.step .look | return #[]
+  let message := Messages.encodeProgress t.name t.action stage
+  return #[.ofByteArray (messageHeader message.size ++ message)]
+
+def Telling.early (t : Telling) : Early := { take := t.take, listen := t.wake.set }
+
+/-- Answers a call, and hands `tell` what tells its client of the action meanwhile, if the action is looked at. -/
+private def Executor.answer (e : Executor) (tell : Telling → BaseIO Unit) (data : ByteArray) : IO Answer := do
   let some request := Messages.decodeExecute data
     | return .now { status := invalidArgument Messages.notServed }
   if (← e.calls.modifyGet fun n => (n, n + 1)) ≥ maxCalls then
     e.calls.modify (· - 1)
     return .now { status := resourceExhausted "too many actions run or wait" }
   let n ← e.count.modifyGet fun n => (n, n + 1)
+  let name := s!"operations/{n}"
+  let telling ← Telling.new name request.action_digest
+  tell telling
   -- On a thread of its own, as it mostly waits, and there are few others for calls that do not.
-  let caller ← Caller.new
-  return .later (abandon := caller.leave) (← IO.asTask (prio := .dedicated) do
+  let caller ← Caller.new telling.heard
+  return .later (abandon := do telling.left; caller.leave) (← IO.asTask (prio := .dedicated) do
     let done ← try e.execute caller request catch error => pure (failed error)
+    -- From here on the client is told nothing but the answer.
+    telling.answered
     caller.leave
     e.calls.modify (· - 1)
     -- The call itself is `OK` whatever came of the action: the log has what the message says.
-    return { Reply.one (Messages.encodeOperation s!"operations/{n}" request.action_digest done) with
+    return { Reply.one (Messages.encodeOperation name request.action_digest done) with
       told := some { code := done.status, message := done.message } })
+
+/-- A call of `Execute`: its client is told how far the action is while it waits for the answer. -/
+private def Executor.call (e : Executor) : IO Handler := do
+  let telling : IO.Ref (Option Telling) ← IO.mkRef none
+  return { ← unary (e.answer fun made => telling.set (some made)) with early := return (← telling.get).map (·.early) }
 
 /-- The calls of a cache that runs actions, too. -/
 def Executor.service (e : Executor) : Service
-  | "/build.bazel.remote.execution.v2.Execution/Execute" => some (unary e.answer)
+  | "/build.bazel.remote.execution.v2.Execution/Execute" => some e.call
   | "/build.bazel.remote.execution.v2.Execution/WaitExecution" =>
     some (unary fun _ => return .now { status := { code := WaitExecution, message := "no such operation" } })
   | path => e.cache.service (execution := true) path

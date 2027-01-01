@@ -12,6 +12,9 @@ What is decided is in `impl.Pool.Steps`, and `spec.claims.Claims` says what is p
 tested alone: that each step is taken with the lock and followed by what it says is to be done, that whoever waits hears of it, and that a
 line that has nothing to do looks again once it is woken.
 
+Whoever asked hears how far their action is (`Execution.Caller.heard`): that it waits when it was let in, and that it runs when a
+line is told to run it, or the machines of an action for several are told to begin. `spec.claims.Progress` says what is made of that.
+
 A line is a connection to a worker, or a thread of this process. Until it has an action it may only `take`, and then only `finish` or
 `fail`.
 
@@ -39,6 +42,9 @@ structure Job where
   private begin : IO Bool := pure true
   /-- Done once it is to stop, if it has begun: it failed on another machine. -/
   private stop : Option (IO.Promise Unit) := none
+  /-- What to run when a line is told to run it: whoever asked hears what `Progress.onTaken` says, unless it is for one machine of
+  several. -/
+  private began : BaseIO Unit := pure ()
 
 /-- An action that has a worker. -/
 structure Work where
@@ -223,6 +229,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
       return .error (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines")
     set (← Gangs.grant { g with state, waiting := g.waiting.insert id granted })
     return .ok id
+  -- If it was let in, it waits for its machines now, and whoever asked hears so: `Progress.onArrival`.
+  if let some stage := Progress.onArrival arrived.isOk then caller.heard stage
   let id ← match arrived with
     | .error refusal => return refusal
     | .ok id => pure id
@@ -252,7 +260,10 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     for (number, _) in ← jobs.get do s.step fun state => ((), state.withdraw number)
   let act (event : Group.Event) : BaseIO Unit :=
     group.step (fun g => ((), (g.step event).2, (g.step event).1)) fun
-      | .begin all => go.resolve all
+      | .begin all => do
+        go.resolve all
+        -- Whoever asked hears that it runs, if it begins: `Progress.onBegin`.
+        if let some stage := Progress.onBegin all then caller.heard stage
       | .stop => stop.resolve ()
       | .withdraw => withdraw
       | .answer verdict => final.resolve verdict
@@ -310,9 +321,12 @@ private def runFor (p : Pool) (caller : Execution.Caller) (action : ByteArray) (
     (wanted : Platform.Wanted) : IO Execution.Performed := do
   let some site ← p.sites.atomically do return (← get)[wanted.key]? | return noWorkers
   if let some count := wanted.nodes then return ← site.runOnNodes p caller action affinity wanted count
-  let job : Job := { action, affinity, result := ← IO.Promise.new }
+  let job : Job := { action, affinity, result := ← IO.Promise.new, began := caller.heard Progress.onTaken }
   let left ← caller.hasLeft
-  let id ← site.step (·.arrive job wanted left)
+  -- Whoever asked hears that it waits if it is there after this step, and was not answered at once.
+  let (id, heard) ← site.step (·.arriveAndHear job wanted left)
+  -- Without the lock: the order in which stages are heard does not matter, as the furthest is kept (`spec.claims.Progress`).
+  if let some stage := heard then caller.heard stage
   -- At once if they have left since.
   caller.onLeaving (site.step fun s => ((), s.withdraw id))
   let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
@@ -410,7 +424,9 @@ partial def Line.take (l : Line) (wake : BaseIO Unit) (wait : IO Bool) : IO Work
     let now ← IO.monoMsNow
     match ← l.site.step (·.look l.number wake gone now) with
     | .error e => l.lost; throw <| .userError e
-    | .ok (some (job, devices)) => return { job, devices }
+    | .ok (some (job, devices)) =>
+      job.began
+      return { job, devices }
     | .ok none => pure ()
     -- An error is taken for the other end's, too.
     gone ← try wait catch _ => pure true

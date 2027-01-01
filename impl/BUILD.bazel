@@ -88,6 +88,12 @@ lean_test(
 )
 
 lean_test(
+    name = "progress_test",
+    size = "small",
+    main = ":ProgressTest",
+)
+
+lean_test(
     name = "pool_fuzz_test",
     size = "medium",
     main = ":PoolFuzzTest",
@@ -208,6 +214,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
         "@rules_lean//lean/stdlib:Std.Time.DateTime.Timestamp",
+        ":Driver",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -222,6 +229,7 @@ lean_module(
         "//spec/model/service:Execution",
         "@rules_lean//lean/stdlib:Init",
         "//spec/claims/Metadata:Rules",
+        "//spec/claims/Progress:Rules",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -789,4 +797,14 @@ lean_module(
         ":Platform",
     ],
     visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ProgressTest",
+    src = "ProgressTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.ProgressTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Pool"],
 )

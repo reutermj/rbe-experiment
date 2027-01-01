@@ -946,6 +946,11 @@ end Nodes
 `spec.claims.Combine` of what it ended with, from how it ended on each machine. They are written as properties in C, like those of
 `spec/requirements/`: each is a function that returns `true` for every argument. -/
 
+/-! ## What a client is told before the answer
+
+`spec.claims.Progress` has what is proved of what whoever asked for an action is told while it waits and runs, as properties in C.
+`who_arrives_hears_that_it_waits_unless_answered` below says when the queue is heard to say that an action waits. -/
+
 /-! ## Actions and workers
 
 The actions and workers of one platform, as `impl.Pool` has them. `Pool.Steps.after steps` is what came of any steps, one after the other:
@@ -1049,6 +1054,19 @@ theorem arrive_gives_its_number (steps : List (Step J W)) (to : J) (wanted : Pla
       (((Pool.Steps.after steps).state.arrive to wanted left).1, to, wanted) ::
         (Pool.Steps.after steps).arrived :=
   arrive_gives steps to wanted left
+
+/-- Whoever asked hears that their action waits just if it has no answer after the step in which it arrived: it is there then,
+and waits or has a worker, as `every_action_is_somewhere` says. One that was refused, or that nobody wanted any more when it
+came, hears the answer alone. `arriveAndHear` is the step as `impl.Pool` takes it: `arrive`, which `arrive_gives_its_number` is
+about, with what is heard of it. -/
+theorem who_arrives_hears_that_it_waits_unless_answered (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted)
+    (left : Bool) :
+    let arrived := (Pool.Steps.after steps).state.arriveAndHear to wanted left
+    arrived.2 = ((Pool.Steps.after steps).state.arrive to wanted left).2 ∧
+    arrived.1.1 = ((Pool.Steps.after steps).state.arrive to wanted left).1 ∧
+    (arrived.1.2 = some .queued ↔
+      ∀ a ∈ (Pool.Steps.after (steps ++ [.arrive to wanted left])).answers, a.1 ≠ arrived.1.1) :=
+  ⟨rfl, rfl, arrived_hears steps to wanted left⟩
 
 /-- The line that `join` gives was not there before, has nothing to run, and is one of the worker that calls itself that. -/
 theorem join_gives_a_new_line (steps : List (Step J W)) (token : ByteArray)

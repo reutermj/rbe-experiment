@@ -3,6 +3,7 @@ module
 public import impl.Messages
 public import spec.model.service.Execution
 public import spec.claims.Metadata.Rules
+public import spec.claims.Progress.Rules
 
 /-! Decoding and encoding the messages of `Execute`. Tested, not proved. -/
 
@@ -226,11 +227,23 @@ def encodeExecuteResponse (e : Executed) : ByteArray :=
         putBytes out 1 (putString (putString .empty 1 "MISSING") 2 (blobName d))
     putBytes out 3 status
 
-/-- The `Operation` that an action is answered with, once it is done. -/
+/-- The number of a stage in REAPI's `ExecutionStage.Value`: `QUEUED` and `EXECUTING`. -/
+def stageNumber : Progress.Stage → UInt64
+  | .queued => 2
+  | .executing => 3
+
+/-- An `Operation` with its name and the stage of its action, by its number, and nothing else yet: so one that is not done. -/
+private def operationAt (name : String) (action : Digest) (stage : UInt64) : ByteArray :=
+  let metadata := putBytes (putNumber .empty 1 stage) 2 (putDigest .empty action)
+  putAny (putString .empty 1 name) 2 "build.bazel.remote.execution.v2.ExecuteOperationMetadata" metadata
+
+/-- The `Operation` that tells how far an action is, before it is done. -/
+def encodeProgress (name : String) (action : Digest) (stage : Progress.Stage) : ByteArray :=
+  operationAt name action (stageNumber stage)
+
+/-- The `Operation` that an action is answered with, once it is done: its stage is `COMPLETED`, which is 4. -/
 def encodeOperation (name : String) (action : Digest) (e : Executed) : ByteArray :=
-  let metadata := putBytes (putNumber .empty 1 4) 2 (putDigest .empty action) -- the stage `COMPLETED`
-  let out := putString .empty 1 name
-  let out := putAny out 2 "build.bazel.remote.execution.v2.ExecuteOperationMetadata" metadata
-  putAny (putFlag out 3 true) 5 "build.bazel.remote.execution.v2.ExecuteResponse" (encodeExecuteResponse e)
+  putAny (putFlag (operationAt name action 4) 3 true) 5 "build.bazel.remote.execution.v2.ExecuteResponse"
+    (encodeExecuteResponse e)
 
 end Messages

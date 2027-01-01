@@ -224,3 +224,20 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Progress",
+    src = "Progress.lean",
+    all_deps = [
+        "//spec/claims/Progress:Rules",
+        "//spec/claims:Progress",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Progress",
+    public_deps = [
+        "//impl/proofs/spec/claims/Progress:Rules",
+        "//spec/claims:Progress",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
