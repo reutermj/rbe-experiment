@@ -1,0 +1,5 @@
+What stands for `tests/checks/Checks.lean` in `//tests/checks:coverage_fails_test`: it names all of the files there that are no
+tests but `impl/Hex.lean`, over two lines.
+
+#check_api impl.Shards, impl.Nodes, impl.Shared,
+  impl.Store, impl.Storage

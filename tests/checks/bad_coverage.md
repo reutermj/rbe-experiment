@@ -1,9 +1,10 @@
 # A list that the check is to complain of
 
-Nine things are wrong here, and `//tests/checks:coverage_fails_test` fails unless the check says just the lines of
+Ten things are wrong here, and `//tests/checks:coverage_fails_test` fails unless the check says just the lines of
 `bad_coverage.expected`: a test that is not there, a target that is no test, a file that is there twice, a file that the server does
 not have, a file proved in part that names no claims, one that names no test, a directory and a path that leads out of `spec/claims/`
-in the place of a file of claims, and `impl/Pool.lean`, which is missing.
+in the place of a file of claims, `impl/Pool.lean`, which is missing, and `impl/Hex.lean`, which `bad_checks.txt` does not have
+among the modules that are checked for missing proofs.
 
 | File | Rests on | Where |
 |---|---|---|

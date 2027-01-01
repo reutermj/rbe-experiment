@@ -7,6 +7,9 @@ test that its package's `BUILD.bazel` does not have. A file that is proved in pa
 with every Lean file below `impl/` but for proofs and the assembly. With `--expect=FILE` before that, it succeeds just if its complaints are
 the lines of that file, in any order: that is how `//tests/checks:coverage_fails_test` shows that it complains.
 
+With `--checks=FILE` before the list, and after `--expect`, it also fails if a file that is no test is not among the modules of a
+`#check_api` in that file, which is `tests/checks/Checks.lean`: a proof that is missing in such a file would only be a warning.
+
 The build file is read as text, since a test cannot ask Bazel for its targets: a test is a `lean_test(` whose next line names it, as
 Gazelle and `buildifier` write it. -/
 
@@ -22,10 +25,17 @@ def named (label : String) : IO Bool := do
   if !(← build.pathExists) then return false
   return ((← IO.FS.readFile build).splitOn s!"lean_test(\n    name = \"{name}\",").length > 1
 
+/-- The modules that the `#check_api` commands of a file name: each command goes up to the next empty line. -/
+def checked (text : String) : List String :=
+  ((text.splitOn "#check_api ").drop 1).flatMap fun rest =>
+    (((rest.splitOn "\n\n").head!.replace "\n" " ").splitOn ",").map (·.trimAscii.toString)
+
 public def main (args : List String) : IO UInt32 := do
-  let (expect, args) := match args with
-    | first :: rest => if first.startsWith "--expect=" then (some (first.drop 9).toString, rest) else (none, args)
+  let option (name : String) (args : List String) : Option String × List String := match args with
+    | first :: rest => if first.startsWith name then (some (first.drop name.length).toString, rest) else (none, args)
     | [] => (none, args)
+  let (expect, args) := option "--expect=" args
+  let (checks, args) := option "--checks=" args
   let manifest :: files := args | IO.eprintln "usage: coverage_test [--expect=FILE] COVERAGE.md FILE..."; return 2
   let mut rows : Array (String × String × String) := #[]
   for line in (← IO.FS.readFile manifest).splitOn "\n" do
@@ -57,6 +67,10 @@ public def main (args : List String) : IO UInt32 := do
             wrong := wrong.push s!"{file} is {kind} by {test}, which is no Lean file below spec/claims/"
           else if !(← System.FilePath.pathExists (System.FilePath.mk test)) then
             wrong := wrong.push s!"{file} is {kind} by {test}, which is not there"
+      if let some checks := checks then
+        let module := ((file.dropEnd 5).toString.replace "/" ".")
+        if kind != "test" && !(checked (← IO.FS.readFile checks)).contains module then
+          wrong := wrong.push s!"{file} is not checked for missing proofs: add {module} to a `#check_api` of {checks}"
   let mut seen : Array String := #[]
   for (file, _, _) in rows do
     if seen.contains file then wrong := wrong.push s!"{file} is in {manifest} twice"

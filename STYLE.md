@@ -200,8 +200,9 @@ Nobody has to read a proof, but somebody has to repair it.
   where the hash does not matter.
 - Assembly and other fast code has to be proved equal to its spec. Tests do not replace the proof.
 - Add every new module under `spec/external/`, `spec/requirements/`, `spec/model/`, `spec/claims/` and `impl/asm/`, except tests, and
-  those of `impl/` that are proved, to `tests/checks/Checks.lean`, both to the imports and to `#check_api`. Nothing checks yet that
-  none is missing.
+  every module of `impl/` that is no test, to `tests/checks/Checks.lean`, both to the imports and to `#check_api`.
+  `//tests/checks:coverage_test` fails if one of the server's files in `spec/COVERAGE.md` is missing there. Nothing checks yet that
+  none of the others is, nor of the proofs.
 
 ## Where we do not follow this yet
 

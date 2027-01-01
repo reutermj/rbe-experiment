@@ -145,7 +145,24 @@ import all spec.claims.Pool.Group
 import all impl.proofs.Pool.Group
 import all spec.claims.Combine.Rules
 import all impl.proofs.Combine
+import all impl.proofs.Storage.Groups
 import all spec.claims.Claims
+import all impl.Cache
+import all impl.Combine
+import all impl.Driver
+import all impl.Execution
+import all impl.ExecutionMessages
+import all impl.Files
+import all impl.Frames
+import all impl.Grpc
+import all impl.Hpack
+import all impl.HpackTables
+import all impl.Http2
+import all impl.Main
+import all impl.Pool
+import all impl.ShardServer
+import all impl.Socket
+import all impl.Workers
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so that no proof is missing (`sorry`) or
 trusts compiled code, and if every `prop_` function is proved by `#property` and every `witness_` one by `#witness`.
@@ -205,7 +222,12 @@ open CStyle.Ext.Api
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
   spec.claims.Inputs.Model, impl.proofs.Inputs, impl.Outputs, spec.claims.Outputs.Model,
-  impl.proofs.Outputs, spec.claims.Claims
+  impl.proofs.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims
+
+-- The rest of the server, which is tested: it has no properties, but proofs that its code relies on, such as that an index is within
+-- an array, which is not looked at again when it runs.
+#check_api impl.Cache, impl.Combine, impl.Driver, impl.Execution, impl.ExecutionMessages, impl.Files, impl.Frames, impl.Grpc,
+  impl.Hpack, impl.HpackTables, impl.Http2, impl.Main, impl.Pool, impl.ShardServer, impl.Socket, impl.Workers
 
 -- What an encoder's caller has to see to, and the size of a buffer: they are part of what the properties say.
 #check_pins spec.external.protobuf.Encoding except varint_fits, buffer_size

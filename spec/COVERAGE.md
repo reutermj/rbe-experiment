@@ -3,7 +3,8 @@
 Every Lean file of the server, below `impl/` but for its proofs and the assembly, with what stands behind it. The build fails
 if a file is not here (`//tests/checks:coverage_test`), so a new file cannot come without somebody saying which it is. The check
 knows the directories `impl/`, `impl/Pool/`, `impl/Sha256/` and `impl/Storage/`: a new one is to be added to it by hand. It
-checks that the files and tests named are there, and not that they say or test anything of the file.
+checks that the files and tests named are there, and not that they say or test anything of the file. It also checks that each
+file but the tests is among those that `tests/checks/Checks.lean` has looked at for missing proofs.
 `//tests/checks:coverage_fails_test` shows that it complains.
 
 - **proved**: what it decides is stated in the file named, and proved.
