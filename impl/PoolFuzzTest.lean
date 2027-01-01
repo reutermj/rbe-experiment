@@ -140,9 +140,13 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
   let what := s!"action {id} for {properties}"
   let some performed ← answerTo w what t | return
   let status := performed.executed.status
-  if ![RPC_OK, RPC_INTERNAL, RPC_UNAVAILABLE, RPC_ABORTED, RPC_INVALID_ARGUMENT].contains status then
+  if ![RPC_OK, RPC_INTERNAL, RPC_UNAVAILABLE, RPC_ABORTED, RPC_INVALID_ARGUMENT, RPC_FAILED_PRECONDITION].contains status then
     w.wrong s!"{what} was answered with status {status}: {performed.executed.message}"
   -- More cores than a worker has would be refused, but each has two. More machines than there are is `RPC_UNAVAILABLE`.
+  -- Only for workers that went, and with no blob named: Bazel would not ask again after it.
+  if status == RPC_FAILED_PRECONDITION
+      && !(performed.executed.missing.isEmpty && performed.executed.message.endsWith "workers went away while they ran this") then
+    w.wrong s!"{what} was answered with status {status}: {performed.executed.message}"
   if status == RPC_INVALID_ARGUMENT then
     w.wrong s!"{what} was refused: {performed.executed.message}"
   if asked.nodes != 0 then

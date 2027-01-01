@@ -53,16 +53,16 @@ lean_module(
 )
 
 lean_module(
-    name = "Strikes",
-    src = "Strikes.lean",
+    name = "Lost",
+    src = "Lost.lean",
     all_deps = [
-        "//impl:Strikes",
-        "//spec/claims:Strikes",
+        "//impl/Pool:Steps",
+        "//spec/claims:Lost",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.proofs.spec.claims.Strikes",
+    module = "impl.proofs.spec.claims.Lost",
     public_deps = [
-        "//spec/claims:Strikes",
+        "//spec/claims:Lost",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],

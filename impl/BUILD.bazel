@@ -479,7 +479,6 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
         ":Driver",
-        ":Strikes",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -686,15 +685,6 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
     ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Strikes",
-    src = "Strikes.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "impl.Strikes",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
 )
 

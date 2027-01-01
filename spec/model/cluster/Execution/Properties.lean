@@ -21,12 +21,16 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 public section
 
 -- A cluster answers as `Execute` does, and leaves the same results in the cache, with the outcome of the first worker to finish. After
--- `MAX_LOST_WORKERS` that did not, it is an error, which is not cached. Execute: "`INTERNAL`: An internal error occurred in the execution
--- engine or the worker." `any`, `later` and `i` as in `spec.external.reapi.Execution`.
+-- `MAX_LOST_WORKERS` that did not, it is an error, which is not cached: `FAILED_PRECONDITION`, and no blob is named as missing. That is
+-- our pick: code.proto has "Use `FAILED_PRECONDITION` if the client should not retry until the system state has been explicitly fixed",
+-- and Bazel does not ask again then (`prop_bazel_does_not_ask_again_after_a_failed_precondition_without_details` in
+-- `spec.external.bazel.Execution`). After `INTERNAL`, of which Execute says "An internal error occurred in the execution engine or the
+-- worker.", it asks several times, and the action could take as many workers with it each time. `any`, `later` and `i` as in
+-- `spec.external.reapi.Execution`.
 bool prop_cluster_Execute_is_that_of_the_first_to_finish(action_map ac, blob_map cas,
     ExecuteRequest request, const worker_attempt attempts[], blob_map later,
     GetActionResultRequest any, uint32_t i) {
-  execution_outcome first = { .status = RPC_INTERNAL };
+  execution_outcome first = { .status = RPC_FAILED_PRECONDITION };
   for (uint32_t k = MAX_LOST_WORKERS; k > 0; k -= 1) {
     if (!attempts[k - 1].lost) first = attempts[k - 1].outcome;
   }

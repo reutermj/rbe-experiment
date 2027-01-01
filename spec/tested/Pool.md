@@ -27,15 +27,21 @@ It checks, of whatever happens:
 |---|---|
 | `nodes-wait` | An action for which there are not the machines, nor were of late, is `UNAVAILABLE` at once, and so is one for a platform that never had a worker. One that waits for a machine that went has it if it comes back in time, and is `UNAVAILABLE` once the time for that is over; the next behind it gets the machines that are free as soon as the machine goes. |
 | `workers-back` | When the last worker of a platform has gone, an action that it had, one that waited and one that comes after all wait for the next worker. If none comes in the time, a quarter of an hour unless the test says less, they are `UNAVAILABLE` then, and one that comes later is so at once, until a worker comes. It is the same when the only worker that could run them goes and a smaller one stays, which works on meanwhile: after the time, what comes for the large one is `INVALID_ARGUMENT` at once. If the large one is back in time, what waited for it runs. An action that a line of a worker still runs when that worker was lost and forgotten is `UNAVAILABLE` at once when the line fails. |
-| `not-again` | Once three machines went away while they ran an action, it is not run any more, by any worker, and whoever asks is told so at once. Another action is. Machines that went before the action had begun there do not count. |
+| `lost-workers` | An action whose worker went away three times is `FAILED_PRECONDITION`. Nothing is remembered of it: when it is asked for once more, it runs. An action for several machines that loses one is `UNAVAILABLE`, four times over, and runs when it is asked for again and the machines stay. |
 
-Shown to fail when the code is wrong: with an action that asks for one core of each of its machines and not for all, `pool-alone` fails
-at once, and with nobody told to stop, `group-stopped` does. `nodes-wait` fails if an action is let in without its machines, if nobody
-gives up when the time is over, if machines are not given to the next when a machine goes, and if a machine that went is forgotten at
-once. `not-again` fails if nothing is counted, if what is known is not asked before a run, and if a machine that went before the action
-began there is counted too. `workers-back` fails if an action that comes does not count the workers that went, if a worker that
-goes is not remembered, if nobody is told when the time is over, if the time is never over, if no thread looks whether it is, and
-if an action whose line fails waits again without asking whether a worker could run it.
+Shown to fail when the code is wrong: with an action that asks for one core of each of its machines and not for all,
+`pool-alone` fails at once, and with nobody told to stop, `group-stopped` does. `nodes-wait` fails if an action is let in
+without its machines, if nobody gives up when the time is over, if machines are not given to the next when a machine goes, and
+if a machine that went is forgotten at once. `lost-workers` fails if the action is `INTERNAL` after three workers, if it is
+refused when it is asked for once more after that, and if an action for several machines is refused once three machines went
+away under it. `workers-back` fails if an action that comes does not count the workers that went, if a worker that goes is not
+remembered, if nobody is told when the time is over, if the time is never over, if no thread looks whether it is, and if an
+action whose line fails waits again without asking whether a worker could run it.
+
+`//tests/e2e:bazel_9_lost_workers_test`, and its like for Bazel 10
+([tests/e2e/LostWorkersTest.lean](../../tests/e2e/LostWorkersTest.lean)), has what Bazel makes of `lost-workers`: three workers
+of four are killed while they run one action, and the build fails with the server's message, though a worker is left that would
+run the action if Bazel asked again. It fails if the answer is `INTERNAL`: Bazel asks again then, and the build succeeds.
 
 No test with Bazel has the wait: the time is a quarter of an hour in the server, which has no option to set it, and a test may
 not take that long. The status that Bazel gets is the one that it had for a platform without workers before, and the pool test

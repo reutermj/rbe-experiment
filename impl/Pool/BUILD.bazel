@@ -12,7 +12,6 @@ lean_module(
         "//spec/model/cluster:Execution",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap",
-        "//impl:Strikes",
     ],
     visibility = ["//:__subpackages__"],
 )

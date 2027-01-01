@@ -72,10 +72,10 @@ lean_module(
 )
 
 lean_module(
-    name = "Strikes",
-    src = "Strikes.lean",
+    name = "Lost",
+    src = "Lost.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.claims.Strikes",
+    module = "spec.claims.Lost",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",

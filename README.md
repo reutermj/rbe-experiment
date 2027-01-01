@@ -199,8 +199,11 @@ exec_properties = {
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
 
-An action under which machines go away is not run again and again, however often a client asks, and Bazel asks several times:
-once three machines went away while they ran it, it fails at once for ten minutes, without being run.
+An action that takes its workers down takes three of them in a build, and no more: once three went away while they had it, it
+fails as `FAILED_PRECONDITION`, after which Bazel does not ask again, as it would several times after `INTERNAL`. That is all
+the protection there is. The server remembers nothing of such an action, so another build, or the same one run again, can lose
+three more. And an action for several machines that loses one is `UNAVAILABLE` each time, so it can take a machine with it as
+often as Bazel asks again: five times more, unless `--remote_retries` says otherwise.
 
 **There is no sandbox.** A command runs as the user who started the server or the worker, and can read and
 change all that they can. As there is no authentication either, a server that runs actions listens on

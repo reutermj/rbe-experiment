@@ -47,7 +47,7 @@ A file that decides something belongs in the first group.
 | impl/PlacementTest.lean | test | |
 | impl/Platform.lean | unproved | //impl:pool_test |
 | impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, spec/tested/Pool.md |
-| impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Strikes.lean, spec/claims/Waiting.lean |
+| impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Waiting.lean |
 | impl/PoolFuzzTest.lean | test | |
 | impl/PoolTest.lean | test | |
 | impl/Schedule.lean | proved | spec/claims/Claims.lean |
@@ -63,6 +63,5 @@ A file that decides something belongs in the first group.
 | impl/Storage.lean | proved | spec/claims/Claims.lean |
 | impl/Storage/Threads.lean | proved | spec/claims/Claims.lean |
 | impl/Store.lean | proved | spec/claims/Claims.lean |
-| impl/Strikes.lean | proved | spec/claims/Strikes.lean |
 | impl/Workers.lean | tested | //impl:workers_test |
 | impl/WorkersTest.lean | test | |

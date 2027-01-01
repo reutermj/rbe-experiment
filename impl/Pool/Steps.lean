@@ -4,7 +4,6 @@ public import Std.Data.TreeMap
 public import impl.Execution
 public import impl.Platform
 public import impl.Schedule
-public import impl.Strikes
 public import spec.model.cluster.Execution
 
 /-! What the actions and workers of one platform do, as steps from one `State` to the next. `impl.Pool` takes each with a lock held, and
@@ -100,22 +99,19 @@ def refused (status : rpc_code) (message : String) : Execution.Performed := { ex
 
 def abandoned : Execution.Performed := refused RPC_INTERNAL "nobody waits for this any more"
 
+/-- What an action is told whose worker went away as often as it is tried. Bazel does not ask again after this status, as it names no
+missing blob (`spec.claims.Lost`): after `INTERNAL` it would, and each time the action could take as many workers again. -/
 def tooManyLost (lost : Nat) : Execution.Performed :=
-  { refused RPC_INTERNAL s!"{lost} workers went away while they ran this" with workersWent := true }
+  refused RPC_FAILED_PRECONDITION s!"{lost} workers went away while they ran this"
 
-/-- How a run on a single worker ended, as far as `impl.Strikes` goes. -/
-def endedWith (p : Execution.Performed) : Strikes.Ended := if p.workersWent then .workerWentTooOften else .otherwise
-
-/-- What an action is told that is not run, as machines went away under it too often, and one whose machines are not there. -/
-def notAgain : Execution.Performed :=
-  refused RPC_INTERNAL s!"not run: machines went away while they ran this action, {Strikes.most} times or more, the last less than \
-    {Strikes.window / 60000} minutes ago"
-
+/-- What an action is told whose machines are not there. -/
 def noMachines : Execution.Performed :=
   refused RPC_UNAVAILABLE "there are not the machines that this asks for"
 
-def machineLost : Execution.Performed :=
-  refused RPC_UNAVAILABLE "a machine of this action went away, or it did not get all of its machines"
+def machineLost (why : Option String := none) : Execution.Performed :=
+  refused RPC_UNAVAILABLE <| match why with
+    | none => "a machine of this action went away, or it did not get all of its machines"
+    | some why => s!"a machine of this action went away, or it did not get all of its machines: {why}"
 
 /-- What an action is told if its platform has no worker now, nor had one until of late, and one that waited until no worker that could
 run it was left: one may come, and nothing tells that from one that never will. -/

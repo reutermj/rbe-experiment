@@ -127,9 +127,8 @@ import all spec.claims.Pool.History
 import all impl.proofs.Pool
 import all impl.Nodes
 import all spec.claims.Nodes.History
-import all impl.Strikes
-import all spec.claims.Strikes
-import all impl.proofs.spec.claims.Strikes
+import all spec.claims.Lost
+import all impl.proofs.spec.claims.Lost
 import all spec.claims.Waiting
 import all impl.proofs.spec.claims.Waiting
 import all spec.claims.Combine
@@ -194,7 +193,7 @@ open CStyle.Ext.Api
   impl.proofs.spec.requirements.Placement, impl.Placement, impl.proofs.Placement,
   impl.proofs.Placement.Model, impl.Schedule, spec.claims.Schedule.History, impl.proofs.Schedule,
   impl.Platform, impl.proofs.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
-  impl.Nodes, spec.claims.Nodes.History, impl.Strikes, spec.claims.Strikes, impl.proofs.spec.claims.Strikes,
+  impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,
   spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Shards,

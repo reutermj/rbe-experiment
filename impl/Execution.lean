@@ -287,9 +287,6 @@ structure Performed where
   executed : Messages.Executed
   /-- Whether the command ended with exit code 0: only then is the result to be cached. -/
   succeeded : Bool := false
-  /-- Whether this is the server's own answer that the action's worker went away as often as an action is tried. No worker says so:
-  what a worker sends has no such field. -/
-  workersWent : Bool := false
 deriving Inhabited
 
 private def missing (digests : Array Digest) : Messages.Executed :=

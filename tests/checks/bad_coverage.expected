@@ -1,5 +1,5 @@
-impl/Strikes.lean is tested by //impl:no_such_test, which is no test of that package
-impl/Nodes.lean is unproved by //impl:Strikes, which is no test of that package
+impl/Hex.lean is tested by //impl:no_such_test, which is no test of that package
+impl/Nodes.lean is unproved by //impl:Hex, which is no test of that package
 impl/Pool.lean is not in tests/checks/bad_coverage.md: say what it rests on
 impl/Nodes.lean is in tests/checks/bad_coverage.md twice
 impl/NoSuchFile.lean is in tests/checks/bad_coverage.md, and is no file of the server

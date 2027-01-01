@@ -6,7 +6,7 @@ target that is no test, a file that is there twice, a file that the server does 
 
 | File | Rests on | Where |
 |---|---|---|
-| impl/Strikes.lean | tested | //impl:no_such_test |
-| impl/Nodes.lean | unproved | //impl:Strikes |
+| impl/Hex.lean | tested | //impl:no_such_test |
+| impl/Nodes.lean | unproved | //impl:Hex |
 | impl/Nodes.lean | unproved | //impl:nodes_test |
 | impl/NoSuchFile.lean | test | |

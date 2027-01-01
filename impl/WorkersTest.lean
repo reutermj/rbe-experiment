@@ -124,7 +124,7 @@ def test : IO Unit := do
     check (← s.recv .empty 0 1).isEmpty "the server waits for a silent worker"
     s.close
   let some unlucky := asked | throw (.userError "nothing was asked for")
-  check ((← answer "the action nobody finished" unlucky).status == RPC_INTERNAL) "that has an answer"
+  check ((← answer "the action nobody finished" unlucky).status == RPC_FAILED_PRECONDITION) "that has another answer"
 
   -- One that was gone before it began does not count as lost.
   let mut askedNext := none

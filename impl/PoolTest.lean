@@ -463,11 +463,34 @@ def refusedWithoutMachines : IO Unit := do
   check ((← status "no worker at all" (← run q [("devices", "1 cpu")])).1 == RPC_UNAVAILABLE) "another status without workers"
   check ((← IO.monoMsNow) - before < 2000) "it waited for a worker that is not there"
 
-/-- An action under which machines go away is not run again and again. -/
-def notAgainAndAgain : IO Unit := do
+/-- An action whose worker goes three times is given up, with a status after which Bazel does not ask again. Nothing is remembered of
+it: whoever asks for it once more has it run. -/
+def lostWorkers : IO Unit := do
   let p ← Pool.new
-  let mut y ← machine p "y" ""
-  for i in [0:Strikes.most] do
+  let mut w ← join p "w0" "2 cpu"
+  let t ← run p [("devices", "2 cpu")]
+  for i in [0:MAX_LOST_WORKERS.toNat] do
+    discard <| take s!"worker {i}" w
+    -- The first time no worker is there when this one goes: the action waits for the next, as one that went is remembered.
+    -- After that the next worker is there before this one goes.
+    if i == 0 then w.fail true
+    let next ← join p s!"w{i + 1}" "2 cpu"
+    if i != 0 then w.fail true
+    w := next
+  let (code, message) ← status "three workers went" t
+  check (code == RPC_FAILED_PRECONDITION && message.endsWith "workers went away while they ran this")
+    s!"after three workers: {code} {message}"
+  let again ← run p [("devices", "2 cpu")]
+  discard <| take "the same action, asked for once more" w
+  w.finish done
+  check ((← status "the same action, asked for once more" again).1 == RPC_OK) "it failed when it was asked for once more"
+
+/-- An action for several machines that loses one is `UNAVAILABLE`, however often, so that Bazel asks again: the fifth time the
+machines stay, and it runs. -/
+def lostMachines : IO Unit := do
+  let p ← Pool.new
+  let y ← machine p "y" ""
+  for i in [0:4] do
     let x ← machine p "x" "" s!"x{i}"
     let t ← run p [("nodes", "2")]
     let onX ← take "the machine that will go" x
@@ -478,57 +501,16 @@ def notAgainAndAgain : IO Unit := do
     x.fail true
     y.finish { executed := { status := RPC_ABORTED } }
     check ((← status s!"a machine went, time {i}" t).1 == RPC_UNAVAILABLE) "another status when a machine went"
-  -- The fourth time it is not run: no machine gets it.
   let x ← machine p "x" "" "x-last"
-  let (code, message) ← status "after three machines went" (← run p [("nodes", "2")])
-  check (code == RPC_INTERNAL && message.startsWith "not run") s!"it was run again: {code} {message}"
-  -- Another action is.
-  let other ← run p [("nodes", "1")]
-  let onY ← take "another action" y
-  check (← begun "y" (← begins onY)) "another action did not begin"
-  y.finish { executed := { status := RPC_OK }, succeeded := true }
-  check ((← status "another action" other).1 == RPC_OK) "another action failed"
-  discard <| pure x
-  -- One for a single worker, too: once three have gone under it, the next that asks is told so at once.
-  let q ← Pool.new
-  let mut w ← join q "w0" "2 cpu"
-  let t ← run q [("devices", "2 cpu")]
-  for i in [0:3] do
-    discard <| take s!"worker {i}" w
-    -- The first time no worker is there when this one goes: the action waits for the next, as one that went is remembered.
-    -- After that the next worker is there before this one goes.
-    if i == 0 then w.fail true
-    let next ← join q s!"w{i + 1}" "2 cpu"
-    if i != 0 then w.fail true
-    w := next
-  check ((← status "three workers went" t).1 == RPC_INTERNAL) "another status after three workers"
-  let (code, message) ← status "after three workers went" (← run q [("devices", "2 cpu")])
-  check (code == RPC_INTERNAL && message.startsWith "not run") s!"it was run again: {code} {message}"
-
-/-- A machine that goes before the action began there is no reason not to run the action: it cannot be why. -/
-def notStruckBeforeItBegins : IO Unit := do
-  let p ← Pool.new
-  let y ← machine p "y" ""
-  for i in [0:Strikes.most] do
-    let x ← machine p "x" "" s!"early{i}"
-    let t ← run p [("nodes", "2")]
-    discard <| take "the machine that will go" x
-    -- The other machine has not said that it is ready, and so it has not begun anywhere.
-    x.fail true
-    let onY ← take "the machine that stays" y
-    check (!(← onY.begin)) "it began though a machine had gone"
-    y.finish Pool.Steps.abandoned
-    check ((← status s!"a machine went early, time {i}" t).1 == RPC_UNAVAILABLE) "another status when a machine went early"
-  let x ← machine p "x" "" "early-last"
   let t ← run p [("nodes", "2")]
   let onX ← take "the new machine" x
   let onY ← take "the machine that stayed" y
   let beginsX ← begins onX
   let beginsY ← begins onY
-  check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it was not run after machines went before it began"
+  check ((← begun "x" beginsX) && (← begun "y" beginsY)) "it was not run after machines went"
   x.finish { executed := { status := RPC_OK }, succeeded := true }
   y.finish { executed := { status := RPC_OK }, succeeded := true }
-  check ((← status "after machines went early" t).1 == RPC_OK) "it failed after machines went before it began"
+  check ((← status "after machines went" t).1 == RPC_OK) "it failed after machines went"
 
 /-- What the README has. -/
 def readme : IO Unit := do
@@ -547,8 +529,8 @@ public def main : IO UInt32 := do
     names
     severalMachines
     refusedWithoutMachines
-    notAgainAndAgain
-    notStruckBeforeItBegins
+    lostWorkers
+    lostMachines
     readme
     IO.println "all as expected"
     -- Threads that still wait do not keep the process.

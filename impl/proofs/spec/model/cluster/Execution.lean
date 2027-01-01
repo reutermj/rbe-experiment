@@ -25,7 +25,7 @@ theorem cluster_outcome_spec {S : Type} [CArray S worker_attempt] (a : S) :
     (∃ k, k < 3 ∧ (∀ j, j < k → (attempt a j).lost = true) ∧ (attempt a k).lost = false ∧
       cluster_outcome a = (attempt a k).outcome) ∨
     ((∀ j, j < 3 → (attempt a j).lost = true) ∧
-      cluster_outcome a = { (default : execution_outcome) with status := RPC_INTERNAL }) := by
+      cluster_outcome a = { (default : execution_outcome) with status := RPC_FAILED_PRECONDITION }) := by
   generalize h : cluster_outcome a = r
   apply Id.of_wp_run_eq h
   mvcgen -trivial
@@ -46,7 +46,7 @@ theorem cluster_outcome_spec {S : Type} [CArray S worker_attempt] (a : S) :
 def FirstFrom {S : Type} [CArray S worker_attempt] (a : S) (k : Nat) (o : execution_outcome) : Prop :=
   (∃ l, k ≤ l ∧ l < 3 ∧ (∀ j, k ≤ j → j < l → (attempt a j).lost = true) ∧ (attempt a l).lost = false ∧
     o = (attempt a l).outcome) ∨
-  ((∀ j, k ≤ j → j < 3 → (attempt a j).lost = true) ∧ o = { (default : execution_outcome) with status := RPC_INTERNAL })
+  ((∀ j, k ≤ j → j < 3 → (attempt a j).lost = true) ∧ o = { (default : execution_outcome) with status := RPC_FAILED_PRECONDITION })
 
 theorem cluster_outcome_first {S : Type} [CArray S worker_attempt] {a : S} {o : execution_outcome}
     (h : FirstFrom a 0 o) : cluster_outcome a = o := by

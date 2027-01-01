@@ -3,7 +3,6 @@ module
 public import impl.Pool.Steps
 public import impl.Driver
 public import impl.Nodes
-public import impl.Strikes
 public import spec.claims.Pool.Group
 public import Std.Data.HashMap
 public import Std.Sync.Mutex
@@ -104,8 +103,6 @@ structure _root_.Pool where
   private sites : Std.Mutex (Std.HashMap String Site)
   /-- One result of those of all machines of an action, in their order. -/
   private combine : Array Execution.Performed → IO Execution.Performed
-  /-- The actions under which machines went away. -/
-  private strikes : Std.Mutex Strikes
   /-- For how long a machine or a worker that went is remembered, in milliseconds: tests have less than `Nodes.grace`. -/
   private grace : Nat
 
@@ -123,25 +120,7 @@ def maxAction : Nat := 16384
 such a platform. -/
 def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!)
     (grace : Nat := Nodes.grace) : IO Pool := do
-  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new grace), combine, grace
-           strikes := ← Std.Mutex.new {} }
-
-/-- What an action is known by: its hash. -/
-private def keyOf (action : ByteArray) : ByteArray :=
-  Messages.putDigest .empty { hash := Sha256.hash action, size_bytes := action.size.toInt64 }
-
-/-- A run of an action ended, which is known by its bytes. `Strikes.ended` says what that counts for. -/
-private def ended (p : Pool) (action : ByteArray) (how : Strikes.Ended) : BaseIO Unit := do
-  let key := keyOf action
-  -- The clock is read with the lock, so that the times are in the order of the steps.
-  p.strikes.atomically do
-    let now ← IO.monoMsNow
-    modify (·.ended key how now)
-
-/-- Whether an action is not to run, as too many machines went away under it of late. -/
-private def struck (p : Pool) (action : ByteArray) : BaseIO Bool := do
-  let key := keyOf action
-  p.strikes.atomically do return (← get).out key (← IO.monoMsNow)
+  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new grace), combine, grace }
 
 instance : Inhabited (State Job (BaseIO Unit)) := ⟨{}⟩
 
@@ -310,16 +289,12 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   match verdict with
   | .nobody => return abandoned
   | .lost =>
-    -- If it had begun, it may be why a machine went: `Strikes.counted`.
-    p.ended action (.machineWent (← group.read (·.began == some true)))
     -- The client may ask again, whatever kept the action from its machines: they may be others then.
     let mut why := none
     for (_, job) in ← jobs.get do
       if let some r ← IO.wait job.result.result? then
         if why.isNone && r.executed.status != RPC_OK && !unwanted r then why := some r.executed.message
-    return match why with
-      | some why => refused RPC_UNAVAILABLE s!"{machineLost.executed.message}: {why}"
-      | none => machineLost
+    return machineLost why
   | .all =>
     let mut results := #[]
     for (_, job) in ← jobs.get do
@@ -329,8 +304,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
 
 /-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do, or one that
 went of late may be back. Refused are a platform with properties that no worker ever had, or that has no worker now nor had one of
-late (`Pool.Steps.admit`), an action under which machines went away too often of late (`impl.Strikes`), and one for several machines
-that are not there (`Nodes.State.arrive`), or of which one went while it waited and is not back in time (`Nodes.State.expire`). One
+late (`Pool.Steps.admit`), and an action for several machines that are not there (`Nodes.State.arrive`), or of which one went while
+it waited and is not back in time (`Nodes.State.expire`). One
 that waits is told that no worker is there once none is left that could run it, and the time is over for those that went
 (`Pool.Steps.State.expire`), and so is one whose worker goes when none is left nor remembered that could run it
 (`Pool.Steps.State.reenter`). -/
@@ -342,7 +317,6 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Executi
     | .error e => return refused RPC_INVALID_ARGUMENT e
   let some site ← p.sites.atomically do return (← get)[wanted.key]?
     | return refused RPC_UNAVAILABLE "no worker with these platform properties has come yet"
-  if ← p.struck action then return notAgain
   if let some count := wanted.nodes then return ← site.runOnNodes p caller action wanted count
   let job : Job := { action, result := ← IO.Promise.new }
   let left ← caller.hasLeft
@@ -350,8 +324,6 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Executi
   -- At once if they have left since.
   caller.onLeaving (site.step fun s => ((), s.withdraw id))
   let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
-  -- If it was run as often as it is tried, and each time the worker went, it is not to be tried again soon: `Strikes.counted`.
-  p.ended action (endedWith performed)
   return performed
 
 /-- A worker, for one of its lines. -/

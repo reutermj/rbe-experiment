@@ -24,12 +24,12 @@ typedef lean struct {
 } worker_attempt;
 
 -- What the server takes for the outcome: that of the first worker that finished. `attempts` has what each one makes of it, in the order in
--- which they get it.
+-- which they get it. If none of them finished, the action is given up, as what nothing more can be done about.
 execution_outcome cluster_outcome(const worker_attempt attempts[]) {
   for (uint32_t i = 0; i < MAX_LOST_WORKERS; i += 1) {
     if (!attempts[i].lost) return attempts[i].outcome;
   }
-  execution_outcome none = { .status = RPC_INTERNAL };
+  execution_outcome none = { .status = RPC_FAILED_PRECONDITION };
   return none;
 }
 

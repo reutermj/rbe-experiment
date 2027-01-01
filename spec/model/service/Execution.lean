@@ -107,8 +107,8 @@ typedef struct {
   bool skip_cache_lookup;
 } ExecuteRequest;
 
--- `status` is why the action did not finish. `missing` is set for `RPC_FAILED_PRECONDITION`. Left out: `message`, which is for people, and
--- `server_logs`, which we do not send.
+-- `status` is why the action did not finish. `missing` is set for an action that did not run for lack of a blob, which is
+-- `RPC_FAILED_PRECONDITION`. Left out: `message`, which is for people, and `server_logs`, which we do not send.
 typedef lean struct {
   ActionResult result;
   bool cached_result;
