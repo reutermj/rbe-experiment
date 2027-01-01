@@ -48,6 +48,12 @@ def runOutputs (x : ExceptT Failure (StateM Stored) α) (stored : Stored) :
 def IsSmall (data : ByteArray) : Prop :=
   data.size ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
 
+instance (data : ByteArray) : Decidable (IsSmall data) := by unfold IsSmall; infer_instance
+
+/-- With what an action ends of which a blob is not stored: `INVALID_ARGUMENT` if the blob is too large, which it would be each
+time, and `RESOURCE_EXHAUSTED` if it is not, so that there was no room for it. -/
+def refusalFor (data : ByteArray) : rpc_code := if IsSmall data then RPC_RESOURCE_EXHAUSTED else RPC_INVALID_ARGUMENT
+
 /-- `Shows children stored directory entries`: that the message `directory` says what `entries` are, in their order. Each file is `stored`
 under the digest that it has there. And each directory is in `children`, encoded, as a message that shows in turn what is in it, by name. -/
 inductive Shows (children : List ByteArray) (stored : Stored) :

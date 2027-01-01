@@ -25,3 +25,16 @@ public section
   rw [Bool.eq_iff_iff, h1, h2]
 
 #property prop_FAILED_PRECONDITION_is_not_a_code_after_which_bazel_asks_again by decide
+
+#property prop_bazel_ends_the_build_after_unavailable_alone by
+  intro code
+  simp [prop_bazel_ends_the_build_after_unavailable_alone, bazel_ends_the_build_after, CStyle.CCond.isTrue]
+
+#pins bazel_ends_the_build_after from prop_bazel_ends_the_build_after_unavailable_alone by
+  intro g h code
+  have h1 := h code
+  have h2 := prop_bazel_ends_the_build_after_unavailable_alone.holds code
+  simp only [prop_bazel_ends_the_build_after_unavailable_alone] at h1 h2
+  generalize g code = p, bazel_ends_the_build_after code = q at h1 h2 ⊢
+  simp at h1 h2
+  rw [Bool.eq_iff_iff, h1, h2]

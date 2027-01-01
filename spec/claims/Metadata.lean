@@ -263,12 +263,13 @@ bool prop_a_worker_tells_of_commands_that_exited_or_were_stopped(how_it_finished
 
 -- The action of a command that exited is `OK`, whatever the exit code. One that was stopped for its time is
 -- `DEADLINE_EXCEEDED`, which Bazel shows as a timeout, and one that was stopped for the action's sake `ABORTED`. One that was
--- given up for what it wrote is `RESOURCE_EXHAUSTED`.
+-- given up for what it wrote is `INVALID_ARGUMENT`, whether it wrote more than is kept or left something running that would not
+-- stop writing: it would do so the next time, and `spec.claims.Statuses` says that Bazel does not ask again then.
 bool prop_each_ending_has_its_status(how_it_finished how) {
   if (finished_as(how, EXITED)) return status_it_ends_with(how) == RPC_OK;
   if (finished_as(how, TIMED_OUT)) return status_it_ends_with(how) == RPC_DEADLINE_EXCEEDED;
   if (finished_as(how, STOPPED)) return status_it_ends_with(how) == RPC_ABORTED;
-  return status_it_ends_with(how) == RPC_RESOURCE_EXHAUSTED;
+  return status_it_ends_with(how) == RPC_INVALID_ARGUMENT;
 }
 
 -- A worker is not believed just if its result says something of a run by itself: nothing of such a result goes to a client,

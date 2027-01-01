@@ -2078,7 +2078,7 @@ theorem reenter_members (s : State J W) (id : Nat) :
   unfold State.reenter
   repeat' split
   · exact ⟨rfl, rfl, rfl⟩
-  · have := answer_members s id noWorkers; exact ⟨this.1, this.2.1, congrArg _ this.2.2⟩
+  · have := answer_members s id workersWent; exact ⟨this.1, this.2.1, congrArg _ this.2.2⟩
   · exact enter_members s id
 
 theorem enters_members (ids : List Nat) : ∀ s : State J W,
@@ -2164,7 +2164,7 @@ theorem Good.anyWhy (h : Good s g todo loose) : Good s { g with why := fun _ => 
 
 /-- A job that is nowhere waits again, or is told that no worker could run it. -/
 theorem Good.reenter {id : Nat} (h : Good s g [] (id :: loose))
-    (hwhy : ∀ j : Job J, s.jobs[id]? = some j → s.couldRun j.request = false → g.why (id, j.to, noWorkers)) :
+    (hwhy : ∀ j : Job J, s.jobs[id]? = some j → s.couldRun j.request = false → g.why (id, j.to, workersWent)) :
     Grows (s.reenter id) g loose := by
   obtain ⟨⟨j, hj, -⟩, -⟩ := h.nowhere id (.head _)
   unfold State.reenter
@@ -2176,7 +2176,7 @@ theorem Good.reenter {id : Nat} (h : Good s g [] (id :: loose))
   · exact h.enter
 
 theorem Good.reenters : ∀ {ids : List Nat} {s : State J W} {g : Past J}, Good s g [] (ids ++ loose) →
-    (∀ (i : Nat) (j : Job J), s.jobs[i]? = some j → s.couldRun j.request = false → g.why (i, j.to, noWorkers)) →
+    (∀ (i : Nat) (j : Job J), s.jobs[i]? = some j → s.couldRun j.request = false → g.why (i, j.to, workersWent)) →
     Grows (ids.foldl State.reenter s) g loose
   | [], _, _, h, _ => ⟨_, h⟩
   | id :: _, s, _, h, hw => by
@@ -2312,7 +2312,7 @@ theorem Settled.failing (h : Settled s g) {line : Nat} {l : Line} (hl : s.lines[
 
 theorem Settled.fail (h : Settled s g) (line : Nat) (began : Bool) (now : Nat)
     (hwhy : ∀ (i : Nat) (j : Job J), s.jobs[i]? = some j → (s.fail line began now).couldRun j.request = false →
-      g.why (i, j.to, noWorkers)) :
+      g.why (i, j.to, workersWent)) :
     Steady (s.fail line began now) { g with
       failed := (if began then s.jobOf line else []) ++ g.failed
       lost := (s.lostWith (s.fail line began now) line).toList ++ g.lost } := by
@@ -2335,7 +2335,7 @@ theorem Settled.fail (h : Settled s g) (line : Nat) (began : Bool) (now : Nat)
 
 theorem Settled.look (h : Settled s g) (line : Nat) (wake : W) (gone : Bool) (now : Nat)
     (hwhy : ∀ (i : Nat) (j : Job J), s.jobs[i]? = some j → gone = true →
-      (s.look line wake gone now).2.couldRun j.request = false → g.why (i, j.to, noWorkers)) :
+      (s.look line wake gone now).2.couldRun j.request = false → g.why (i, j.to, workersWent)) :
     Steady (s.look line wake gone now).2 { g with
       lost := (s.lostWith (s.look line wake gone now).2 line).toList ++ g.lost } := by
   have same {t : State J W} (ht : ∀ l : Line, s.lines[line]? = some l → s.members[l.worker]? = none ∨
@@ -2453,8 +2453,8 @@ theorem dismiss_same (s : State J W) (id : Nat) (p : Execution.Performed) :
   · exact ⟨(answer_members _ _ _).1, (answer_members _ _ _).2.1⟩
 
 theorem giveUp_same (s : State J W) : s.giveUp.members = s.members ∧ s.giveUp.lines = s.lines := by
-  have : ∀ (ids : List Nat) (s : State J W), (ids.foldl (·.dismiss · noWorkers) s).members = s.members ∧
-      (ids.foldl (·.dismiss · noWorkers) s).lines = s.lines := by
+  have : ∀ (ids : List Nat) (s : State J W), (ids.foldl (·.dismiss · workersWent) s).members = s.members ∧
+      (ids.foldl (·.dismiss · workersWent) s).lines = s.lines := by
     intro ids; induction ids with
     | nil => exact fun _ => ⟨rfl, rfl⟩
     | cons id ids ih =>
@@ -2533,8 +2533,8 @@ theorem stuck_iff (s : State J W) (id : Nat) :
 
 theorem Good.giveUp (h : Good s g [] loose)
     (hwhy : ∀ (id : Nat) (j : Job J), s.jobs[id]? = some j → j.number ≠ none → s.couldRun j.request = false →
-      g.why (id, j.to, noWorkers)) : Grows s.giveUp g loose :=
-  Good.dismisses noWorkers _ h (fun _ _ h => h) fun id hi j hj hn => by
+      g.why (id, j.to, workersWent)) : Grows s.giveUp g loose :=
+  Good.dismisses workersWent _ h (fun _ _ h => h) fun id hi j hj hn => by
     obtain ⟨x, hx, -, hc⟩ := (stuck_iff s id).mp hi
     obtain rfl : x = j := Option.some.inj (hx.symm.trans hj)
     exact hwhy id x hj hn hc
@@ -2547,7 +2547,7 @@ theorem Good.giveUp_any (h : Good s g [] loose) : ∃ g', Good s.giveUp g' [] lo
 
 theorem Settled.expire (h : Settled s g) (now grace : Nat)
     (hwhy : ∀ (id : Nat) (j : Job J), s.jobs[id]? = some j → j.number ≠ none →
-      (s.forget now grace).couldRun j.request = false → g.why (id, j.to, noWorkers)) : Steady (s.expire now grace) g := by
+      (s.forget now grace).couldRun j.request = false → g.why (id, j.to, workersWent)) : Steady (s.expire now grace) g := by
   obtain ⟨_, -, h⟩ := h
   obtain ⟨_, h⟩ := (h.forget now grace).giveUp hwhy
   exact h.settle
@@ -2563,11 +2563,11 @@ def World.past (w : World J W) (h : History) : Past J :=
   | arrive to wanted _, e => s.admit wanted = .error e.2.2 ∧ e.1 = s.nextJob ∧ e.2.1 = to
   | finish line performed, e => ∃ (l : Line) (work : Work), s.lines[line]? = some l ∧ l.work = some work ∧
     e.1 = work.job ∧ e.2.2 = performed
-  | expire now grace, e => e.2.2 = noWorkers ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧ job.number ≠ none ∧
+  | expire now grace, e => e.2.2 = workersWent ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧ job.number ≠ none ∧
     (s.forget now grace).couldRun job.request = false
-  | fail line began now, e => e.2.2 = noWorkers ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧
+  | fail line began now, e => e.2.2 = workersWent ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧
     (s.fail line began now).couldRun job.request = false
-  | look line wake gone now, e => e.2.2 = noWorkers ∧ gone = true ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧
+  | look line wake gone now, e => e.2.2 = workersWent ∧ gone = true ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧
     (s.look line wake gone now).2.couldRun job.request = false
   | _, _ => False
 
@@ -3064,7 +3064,7 @@ theorem firm_dismiss (s : State J W) (id : Nat) (p : Execution.Performed) : Firm
   · exact .trans (.same fun _ => rfl) (firm_answer _ _ _)
 
 theorem firm_giveUp (s : State J W) : Firm s s.giveUp := by
-  have : ∀ (ids : List Nat) (s : State J W), Firm s (ids.foldl (·.dismiss · noWorkers) s) := by
+  have : ∀ (ids : List Nat) (s : State J W), Firm s (ids.foldl (·.dismiss · workersWent) s) := by
     intro ids; induction ids with
     | nil => exact fun _ => .same fun _ => rfl
     | cons id ids ih => exact fun s => (firm_dismiss s id _).trans (ih _)
@@ -4306,7 +4306,7 @@ theorem giveUp_jobs (s : State J W) (i : Nat) : s.giveUp.jobs[i]? =
 /-- And who is told so: they, and nobody else. -/
 theorem giveUp_out (s : State J W) (e : Nat × J × Execution.Performed) :
     e ∈ s.giveUp.out.filterMap Effect.answered ↔ e ∈ s.out.filterMap Effect.answered ∨
-      ∃ j : Job J, s.jobs[e.1]? = some j ∧ j.number ≠ none ∧ s.couldRun j.request = false ∧ e = (e.1, j.to, noWorkers) := by
+      ∃ j : Job J, s.jobs[e.1]? = some j ∧ j.number ≠ none ∧ s.couldRun j.request = false ∧ e = (e.1, j.to, workersWent) := by
   unfold State.giveUp
   dsimp only
   rw [dismisses_out]
@@ -4343,7 +4343,7 @@ theorem expired (steps : List (Step J W)) (now grace : Nat) :
     (∀ (id : Nat) (job : Job J), next.state.jobs[id]? = some job → job.number ≠ none →
       next.state.couldRun job.request = true) ∧
     ∀ a, a ∈ next.answers ↔ a ∈ (after steps).answers ∨
-      a.2.2 = noWorkers ∧ ∃ job : Job J, s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧ next.state.jobs[a.1]? = none := by
+      a.2.2 = workersWent ∧ ∃ job : Job J, s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧ next.state.jobs[a.1]? = none := by
   intro s next
   have ho : s.out = [] := let ⟨_, h⟩ := after_good steps; h.out
   have hnext : next = (after steps).next (.expire now grace) := after_step steps _
@@ -5034,15 +5034,24 @@ theorem worded_words (lines : List String) (p : Execution.Performed) :
   all_goals rfl
 
 theorem worded_same (lines : List String) (p : Execution.Performed) (h1 : isRefusal noWorkers p = false)
-    (h2 : isRefusal fitsNowhere p = false) : worded lines p = p := by
-  simp [worded, h1, h2]
+    (h2 : isRefusal workersWent p = false) (h3 : isRefusal fitsNowhere p = false) : worded lines p = p := by
+  simp [worded, h1, h2, h3]
 
 theorem worded_refusals (lines : List String) :
-    worded lines noWorkers = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
+    worded lines noWorkers = refused RPC_FAILED_PRECONDITION (noWorkersFor lines) ∧
+      worded lines workersWent = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
       worded lines fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor lines) := by
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · simp [worded, isRefusal, noWorkers, refused]
-  · simp [worded, isRefusal, noWorkers, fitsNowhere, refused]
+  · simp [worded, isRefusal, workersWent, refused]
+  · simp [worded, isRefusal, noWorkers, workersWent, fitsNowhere, refused]
+
+theorem atTime_refusal (now started grace : Nat) : atTime now started grace noWorkers = noWorkersAt now started grace := by
+  simp [atTime, isRefusal]
+
+theorem atTime_same (now started grace : Nat) (p : Execution.Performed) (h : isRefusal noWorkers p = false) :
+    atTime now started grace p = p := by
+  simp [atTime, h]
 
 theorem worded_short (lines : List String) (p : Execution.Performed) :
     (worded lines p).executed.message.length ≤ max p.executed.message.length maxWords := by

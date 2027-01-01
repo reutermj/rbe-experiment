@@ -5,11 +5,12 @@ public import spec.claims.Nodes.History
 public import impl.Pool.Steps
 public import spec.external.bazel.Execution
 
-/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not
-there. One for machines that are not there, nor were of late, is refused at once. A machine that goes is remembered for a while, a
-quarter of an hour, as it may be back: meanwhile actions may wait for it, and after that those give up that cannot do without it.
-That is how Buildbarn treats a platform whose workers went. `Nodes.State.join`, `arrive`, `lose` and `expire` in `impl.Nodes` decide
-it. Each property holds for every argument.
+/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not there.
+One for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no
+machine at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while,
+a quarter of an hour, as it may be back: meanwhile actions may wait for it, and after that those give up that cannot do without it. That
+is how Buildbarn treats a platform whose workers went. `Nodes.State.join`, `arrive`, `lose` and `expire` in `impl.Nodes` decide it. Each
+property holds for every argument.
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then
 while any is remembered; that it remembers them for the time that a property here has (`Pool.new` is given `Nodes.grace`, and tests
@@ -47,9 +48,15 @@ abbrev machine_owner := Option Nat
 
 /-! ## What the properties ask of the Lean code -/
 
-/-- With what status an action is told that there are not its machines, and that its platform has no worker. -/
-def status_without_machines : rpc_code := Pool.Steps.noMachines.executed.status
-def status_without_workers : rpc_code := Pool.Steps.noWorkers.executed.status
+/-- With what status an action is told that there are not its machines, nor were of late, on a platform with these machines.
+Whether the platform has a machine at all, there or remembered. Whether the action is answered as one that comes for a platform
+without workers is: with that status, in those words, with no result, no blob named and nothing to cache. -/
+def status_without_the_machines (s : Nodes.State) : rpc_code := (Pool.Steps.withoutMachines s).executed.status
+def has_or_remembers_a_machine (s : Nodes.State) : Bool := !s.nodes.isEmpty || !s.gone.isEmpty
+def is_refused_as_without_workers (s : Nodes.State) : Bool :=
+  let p := Pool.Steps.withoutMachines s
+  Pool.Steps.isRefusal Pool.Steps.noWorkers p && p.executed.result.isEmpty && !p.executed.cached && p.ran.isNone
+    && p.executed.missing.isEmpty && !p.succeeded
 
 /-- For how long a machine that went is remembered, in milliseconds. -/
 def usual_grace : UInt64 := Nodes.grace.toUInt64
@@ -254,13 +261,13 @@ bool prop_who_is_let_in_waits(machines_state s, uint32_t count, place_type withi
   return waits(after, id) && asks_for(after, id, count, within);
 }
 
--- One that is refused is told so with `UNAVAILABLE`, after which Bazel asks again: the machines may be there by then. It is
--- the same for an action without machines whose platform has no worker, nor had one of late, and for one that waited until no
--- worker was left that could run it, which `refused_without_workers` and `who_waits_for_no_worker_gives_up` in
--- `spec.claims.Claims` are about.
-bool prop_who_is_refused_is_told_unavailable() {
-  if (status_without_workers != RPC_UNAVAILABLE) return false;
-  return status_without_machines == RPC_UNAVAILABLE && bazel_asks_again_after(status_without_machines);
+-- One that is refused while its platform has a machine, there or remembered, is told so with `UNAVAILABLE`, after which Bazel
+-- asks again: the machines that it asks for may be there by then. If the platform has no machine at all, nothing could run the
+-- action, and it is answered as one that comes for a platform without workers: `spec.claims.Statuses` says with what, by how
+-- long the server has been up.
+bool prop_who_is_refused_is_told_unavailable_if_the_platform_has_a_machine(machines_state s) {
+  if (!has_or_remembers_a_machine(s)) return is_refused_as_without_workers(s);
+  return status_without_the_machines(s) == RPC_UNAVAILABLE && bazel_asks_again_after(status_without_the_machines(s));
 }
 
 /-! ## A machine goes -/

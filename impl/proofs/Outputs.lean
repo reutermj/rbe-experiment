@@ -1,6 +1,7 @@
 module
 
 public import spec.claims.Outputs.Model
+import all spec.claims.Statuses.Rules
 
 /-! Proof that what is stored of an action's outputs shows what there was. -/
 
@@ -45,11 +46,14 @@ def Stores (room : ByteArray → Bool) (data : ByteArray) : Prop := IsSmall data
 
 theorem run_store (path : String) (data : ByteArray) (s : Stored) :
     (Stores room data ∧ runOutputs (store (Node.disk room) path data) s = (.ok (digestOf data), (digestOf data, data) :: s)) ∨
-    (¬Stores room data ∧ ∃ why, runOutputs (store (Node.disk room) path data) s = (.error (RPC_RESOURCE_EXHAUSTED, why), s)) := by
+    (¬Stores room data ∧
+      ∃ why, runOutputs (store (Node.disk room) path data) s = (.error (refusalFor data, why), s)) := by
   unfold store
   by_cases hs : data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
   · rw [ite_eq_left hs]
-    exact .inr ⟨fun h => Nat.not_lt.mpr h.1 hs, _, rfl⟩
+    have large : refusalFor data = Statuses.notStored true := by
+      rw [refusalFor, if_neg (fun h : IsSmall data => Nat.not_lt.mpr h hs)]; rfl
+    exact .inr ⟨fun h => Nat.not_lt.mpr h.1 hs, _, by rw [large]; rfl⟩
   · rw [ite_eq_right hs]
     have hs : IsSmall data := Nat.not_lt.mp hs
     cases hr : room data with
@@ -59,7 +63,9 @@ theorem run_store (path : String) (data : ByteArray) (s : Stored) :
         | (a, s) => runOutputs (if a = true then pure (digestOf data) else throw _ : M Digest) s) = _
       rw [hr]; rfl
     | false =>
+      have small : refusalFor data = Statuses.notStored false := by rw [refusalFor, if_pos hs]; rfl
       refine .inr ⟨fun h => by simp [h.2] at hr, s!"no memory for the output '{path}'", ?_⟩
+      rw [small]
       show (match (if room data then (true, (digestOf data, data) :: s) else (false, s) : Bool × Stored) with
         | (a, s) => runOutputs (if a = true then pure (digestOf data) else throw _ : M Digest) s) = _
       rw [hr]; rfl
@@ -74,13 +80,16 @@ theorem store_small (path : String) (data : ByteArray) (s : Stored) :
 theorem run_storeFile (name : String) (data : ByteArray) (executable : Bool) (s : Stored) :
     (Stores room data ∧ runOutputs (storeFile (Node.disk room) name (.file data executable) data.size.toUInt64) s =
       (.ok (digestOf data), (digestOf data, data) :: s)) ∨
-    (¬Stores room data ∧ ∃ why, runOutputs (storeFile (Node.disk room) name (.file data executable) data.size.toUInt64) s =
-      (.error (RPC_RESOURCE_EXHAUSTED, why), s)) := by
+    (¬Stores room data ∧ ∃ why,
+      runOutputs (storeFile (Node.disk room) name (.file data executable) data.size.toUInt64) s =
+        (.error (refusalFor data, why), s)) := by
   unfold storeFile
   split
   · rename_i hs
-    refine .inr ⟨fun h => UInt64.not_lt.mpr (UInt64.le_iff_toNat_le.mpr ?_) hs, _, rfl⟩
-    exact Nat.le_trans (by simpa using Nat.mod_le _ _) h.1
+    have large : ¬IsSmall data := fun h =>
+      UInt64.not_lt.mpr (UInt64.le_iff_toNat_le.mpr (Nat.le_trans (by simpa using Nat.mod_le _ _) h)) hs
+    have code : refusalFor data = Statuses.notStored true := by rw [refusalFor, if_neg large]; rfl
+    exact .inr ⟨fun h => large h.1, _, by rw [code]; rfl⟩
   · exact run_store _ data s
 
 /-! ### Directories -/
@@ -300,13 +309,17 @@ theorem foldlM_error {f : β → α → M β} : ∀ (l : List α) (b : β) (s s'
     · obtain ⟨a, ha, h⟩ := foldlM_error l b₁ s₁ s' e h
       exact ⟨a, List.mem_cons_of_mem _ ha, h⟩
 
-theorem not_ok : RPC_INVALID_ARGUMENT ≠ RPC_OK ∧ RPC_RESOURCE_EXHAUSTED ≠ RPC_OK ∧ RPC_INTERNAL ≠ RPC_OK := by decide
+theorem not_ok : RPC_INVALID_ARGUMENT ≠ RPC_OK ∧ RPC_INTERNAL ≠ RPC_OK := by decide
+
+theorem refusalFor_ne (data : ByteArray) : refusalFor data ≠ RPC_OK := by
+  unfold refusalFor; split <;> decide
 
 theorem storeDirectory_error (top : List (String × Node)) (depth : Nat) : ∀ (path : String) (l : List (String × Node))
     (c : Children) (s s' : Stored) (e : Failure), IsIn top l →
     runOutputs (storeDirectory (Node.disk room) depth path (.directory l) c) s = (.error e, s') → e.1 ≠ RPC_OK ∧
       (¬CanBeOutput depth (.directory l) ∨
-        ∃ below name data executable, IsIn top below ∧ (name, .file data executable) ∈ below ∧ ¬Stores room data) := by
+        ∃ below name data executable, IsIn top below ∧ (name, .file data executable) ∈ below ∧ ¬Stores room data ∧
+          e.1 = refusalFor data) := by
   induction depth with
   | zero => intro path l c s s' e _ h; cases h; exact ⟨not_ok.1, .inl fun h => by cases h⟩
   | succ depth ih =>
@@ -318,14 +331,14 @@ theorem storeDirectory_error (top : List (String × Node)) (depth : Nat) : ∀ (
       cases h with | directory h => exact hn (h _ ha)
     simp only [addEntry, run_look] at h
     cases node with
-    | nothing => cases h; exact ⟨not_ok.2.2, .inl (inside fun h => by cases h)⟩
+    | nothing => cases h; exact ⟨not_ok.2, .inl (inside fun h => by cases h)⟩
     | other => cases h; exact ⟨not_ok.1, .inl (inside fun h => by cases h)⟩
     | symlink target => cases h
     | file data executable =>
       simp only [Node.kind, run_bind] at h
       rcases run_storeFile (room := room) (inOutput path name) data executable s₀ with ⟨-, hf⟩ | ⟨hs, _, hf⟩
       · rw [hf] at h; cases h
-      · rw [hf] at h; cases h; exact ⟨not_ok.2.1, .inr ⟨l, name, data, executable, hl, ha, hs⟩⟩
+      · rw [hf] at h; cases h; exact ⟨refusalFor_ne data, .inr ⟨l, name, data, executable, hl, ha, hs, rfl⟩⟩
     | directory below =>
       simp only [Node.kind, run_bind] at h
       generalize hf : runOutputs (storeDirectory _ _ _ _ _) s₀ = x at h
@@ -338,7 +351,7 @@ theorem storeDirectory_error (top : List (String × Node)) (depth : Nat) : ∀ (
 theorem storeOutputs_error (outputs : List (String × Node)) (before : Messages.Outputs) (s s' : Stored) (e : Failure)
     (h : runOutputs (storeOutputs (Node.disk room) outputs before) s = (.error e, s')) : e.1 ≠ RPC_OK ∧
       ∃ output ∈ outputs, output.2 ≠ .nothing ∧ (¬CanBeOutput maxDepth output.2 ∨
-        ∃ data, IsBlobOf data output.2 ∧ (IsSmall data → room data = false)) := by
+        ∃ data, IsBlobOf data output.2 ∧ (IsSmall data → room data = false) ∧ e.1 = refusalFor data) := by
   have refused {data : ByteArray} (h : ¬Stores room data) (hs : IsSmall data) : room data = false := by
     cases hr : room data with
     | false => rfl
@@ -346,7 +359,7 @@ theorem storeOutputs_error (outputs : List (String × Node)) (before : Messages.
   obtain ⟨⟨path, node⟩, ha, out, s₀, s₁, h⟩ := foldlM_error _ _ _ _ _ h
   simp only [run_look] at h
   suffices H : e.1 ≠ RPC_OK ∧ node ≠ .nothing ∧ (¬CanBeOutput maxDepth node ∨
-      ∃ data, IsBlobOf data node ∧ (IsSmall data → room data = false)) from ⟨H.1, _, ha, H.2⟩
+      ∃ data, IsBlobOf data node ∧ (IsSmall data → room data = false) ∧ e.1 = refusalFor data) from ⟨H.1, _, ha, H.2⟩
   cases node with
   | nothing => cases h
   | other => cases h; exact ⟨not_ok.1, by simp, .inl fun h => by cases h⟩
@@ -355,20 +368,20 @@ theorem storeOutputs_error (outputs : List (String × Node)) (before : Messages.
     simp only [Node.kind, run_bind] at h
     rcases run_storeFile (room := room) path data executable s₀ with ⟨-, hf⟩ | ⟨hs, _, hf⟩
     · rw [hf] at h; cases h
-    · rw [hf] at h; cases h; exact ⟨not_ok.2.1, by simp, .inr ⟨data, rfl, refused hs⟩⟩
+    · rw [hf] at h; cases h; exact ⟨refusalFor_ne data, by simp, .inr ⟨data, rfl, refused hs, rfl⟩⟩
   | directory entries =>
     simp only [Node.kind, run_bind] at h
     generalize hf : runOutputs (storeDirectory _ _ _ _ _) s₀ = x at h
     obtain ⟨e' | ⟨root, c⟩, s₂⟩ := x
     · cases h
       obtain ⟨h1, h2⟩ := storeDirectory_error entries maxDepth path entries {} s₀ _ _ .itself hf
-      exact ⟨h1, by simp, h2.imp id fun ⟨below, name, data, executable, h3, h4, h5⟩ =>
-        ⟨data, .inl ⟨below, name, executable, h3, h4⟩, refused h5⟩⟩
+      exact ⟨h1, by simp, h2.imp id fun ⟨below, name, data, executable, h3, h4, h5, h6⟩ =>
+        ⟨data, .inl ⟨below, name, executable, h3, h4⟩, refused h5, h6⟩⟩
     · simp only [run_bind] at h
       rcases run_store (room := room) path (Messages.encodeTree (Messages.encodeDirectory root) c.all.reverse) s₂ with
         ⟨-, hs⟩ | ⟨hs, _, hs'⟩
       · rw [hs] at h; cases h
       · rw [hs'] at h; cases h
-        exact ⟨not_ok.2.1, by simp, .inr ⟨_, .inr ⟨_, root, c.all.reverse, (storeDirectory_isTree hf).2, rfl⟩, refused hs⟩⟩
+        exact ⟨refusalFor_ne _, by simp, .inr ⟨_, .inr ⟨_, root, c.all.reverse, (storeDirectory_isTree hf).2, rfl⟩, refused hs, rfl⟩⟩
 
 end Execution

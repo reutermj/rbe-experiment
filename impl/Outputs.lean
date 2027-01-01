@@ -3,6 +3,7 @@ module
 public import Std.Data.HashMap
 public import impl.ExecutionMessages
 public import impl.Store
+public import spec.claims.Statuses.Rules
 
 /-! What an action left: the files at the paths it names are stored, with all that is below them if they are directories, and a `Tree` for
 each of those. `m` is what looking at files takes, `IO` in the server, and `π` is what says where one is, a path there.
@@ -54,15 +55,15 @@ abbrev Failure := rpc_code × String
 /-- Stores a blob, unless it is one that a client could not have stored. `path` is for people, as below. -/
 @[inline] def store (path : String) (data : ByteArray) : ExceptT Failure m Digest := do
   if data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat then
-    throw (RPC_RESOURCE_EXHAUSTED, s!"the output '{path}' is larger than max_cas_blob_size_bytes")
+    throw (Statuses.notStored true, s!"the output '{path}' is larger than max_cas_blob_size_bytes")
   let digest := digestOf data
   if ← disk.put digest data then return digest
-  else throw (RPC_RESOURCE_EXHAUSTED, s!"no memory for the output '{path}'")
+  else throw (Statuses.notStored false, s!"no memory for the output '{path}'")
 
 /-- Stores a file. `size` is how large it was: one that is too large is not read. `path` is for people, as below. -/
 @[inline] def storeFile (path : String) (place : π) (size : UInt64) : ExceptT Failure m Digest := do
   if size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64 then
-    throw (RPC_RESOURCE_EXHAUSTED, s!"the output '{path}' is larger than max_cas_blob_size_bytes")
+    throw (Statuses.notStored true, s!"the output '{path}' is larger than max_cas_blob_size_bytes")
   store disk path (← disk.read place)
 
 /-- Sorted by name, as REAPI has directories. -/

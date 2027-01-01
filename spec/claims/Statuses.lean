@@ -1,0 +1,222 @@
+module
+
+public import CStyle
+public import impl.Pool.Steps
+public import spec.claims.Lost
+public import spec.claims.Metadata.Rules
+public import spec.claims.Statuses.Rules
+public import spec.external.bazel.Execution
+
+/-! What is proved of the status that an action ends with where REAPI names none: its platform has no worker, its worker could not
+make its inputs or start its program, or it left more than the server stores. The statuses are those that Buildbarn answers with,
+which `spec.requirements.Execution` has with where they were read. `spec.claims.Statuses.Rules` has the rules, and
+`Pool.Steps.noWorkers` and `Pool.Steps.workersWent` the two answers about a platform, of which `Pool.Steps.noWorkersAt` gives one
+to an action that comes, by how long the server has been up. Each property says the status, whether Bazel
+asks again after it, by `spec.external.bazel.Execution`, and that the answer is no result and nothing to cache.
+
+When each answer is given is not said here. For the two about a platform it is in `spec.claims.Claims`: `refused_without_workers`,
+`who_waits_for_no_worker_gives_up` and `answers_have_a_reason`, which are about steps without a clock, and
+`the_refusal_without_workers_is_given_by_the_time`, which says what is made of their refusal when it is given. That an action which
+was stopped for its time is `DEADLINE_EXCEEDED`, and what the other ways to finish end with, is in `spec.claims.Metadata`, and what
+an action is told whose workers went away while they ran it in `spec.claims.Lost`.
+
+Not proved:
+
+- What Bazel does after an answer, which is another program's doing. `//tests/e2e:bazel_9_statuses_test` and its like for 10 show
+  it for a command that writes too much, which runs once, and for a platform without workers while the server starts, which
+  Bazel asks for six times and then ends the build for.
+- That the times which `Pool.Steps.atTime` is asked with are the clock's now and when the server started: `impl.Pool` reads the
+  clock when it is made, which `impl.Main` does when the server starts, and again before it answers, and hands both on with the
+  time that it remembers a worker for. `impl.PoolTest` has a pool with a short time, before and after it.
+- That the number which these rules are asked with is what the operating system said when it refused. Lean's runtime puts the
+  number into the error that it raises, from libuv for a process and from `errno` for a file, and `Execution.errno` reads it there.
+  `impl.ExecutionTest` has a program that is not there, one that may not be run, a directory, a text that is no program, which
+  the shell runs, arguments that are too long for any program, and two inputs of one name.
+- That `impl.Execution` asks these rules where it cannot start a program or make an input, and answers with what they say:
+  files and processes are between. `spec/tested/Pool.md` says what the tests check of it. Which status an output has that is
+  not stored is proved: `outputs_fail_for_a_reason` and `what_a_command_wrote_is_stored_or_refused_for_a_reason` in
+  `spec.claims.Claims`. `impl.Combine` asks `Statuses.notStored` whether what all machines wrote together is too large, and
+  compares the size itself, as it has no claims yet (`spec/COVERAGE.md`).
+- That what `Pool.Steps.forPlatform` is asked with is what is known of the action's platform: `impl.Pool` has a table of the
+  platforms that ever had a worker, with a lock, and looks the action's up there. And that `Pool.Steps.withoutMachines` is
+  asked with the machines as they are when the action is refused, which are behind another lock. `impl.PoolTest` has both.
+
+No test has a command whose output never ends: the server waits a minute for the end. -/
+
+open CStyle.Ext.Api CStyle.Ext.Lean
+
+public section
+
+/-! ## What the properties ask of the Lean code -/
+
+/-- Whose doing it is that a run came to nothing, and with what the action is answered then. -/
+abbrev whose_doing := Statuses.Whose
+def THE_ACTIONS : whose_doing := .action
+def THE_WORKERS : whose_doing := .worker
+def same_doing (a b : whose_doing) : Bool := a = b
+def status_for (whose : whose_doing) : rpc_code := whose.status
+
+/-- What the operating system said when it refused: the number of an error, or none. -/
+abbrev error_said := Option UInt32
+def gave_the_number (said : error_said) (number : UInt32) : Bool := said == some number
+
+/-- The errors that the rules know by name: the operation is not permitted, there is no such file or directory, the file is no
+program, access is denied, there is a file already, it is a directory. -/
+def EPERM : UInt32 := Statuses.EPERM
+def ENOENT : UInt32 := Statuses.ENOENT
+def ENOEXEC : UInt32 := Statuses.ENOEXEC
+def EACCES : UInt32 := Statuses.EACCES
+def EEXIST : UInt32 := Statuses.EEXIST
+def EISDIR : UInt32 := Statuses.EISDIR
+
+/-- Whose doing it is that a program did not start, and that an input was not made, by what the operating system said. -/
+def why_not_started (said : error_said) : whose_doing := Statuses.notStarted said
+def why_not_made (said : error_said) : whose_doing := Statuses.notMade said
+
+/-- With what an action ends that left an output larger than the server stores, that wrote more than is kept of what a command
+writes, that left something running which would not stop writing to its output, and for whose outputs there is no room now. -/
+def status_of_what_is_not_stored (too_large : Bool) : rpc_code := Statuses.notStored too_large
+def status_after_too_much_written : rpc_code := Metadata.Finished.wroteTooMuch.status
+def status_after_output_without_end : rpc_code := Metadata.Finished.neverQuiet.status
+
+/-- What comes of an action whose run is given up with a status, and the words that say why. Whether an answer has no result:
+none of its own, none that is said to be from the cache, and no run told of which the server would make one. -/
+abbrev words := String
+def answer_when_given_up (status : rpc_code) (why : words) : action_answer := Execution.Performed.gaveUp status why
+def has_no_result (p : action_answer) : Bool := p.executed.result.isEmpty && !p.executed.cached && p.ran.isNone
+
+/-- What was found for the platform of an action, which here is a number. What the action goes on with, if it does. Whether it
+is answered as one that comes for a platform without workers is: with that status, in those words, with no result, no blob named
+and nothing to cache. -/
+abbrev platform_found := Option UInt32
+def found_nothing (found : platform_found) : Bool := found.isNone
+def goes_on_with (found : platform_found) : platform_found := (Pool.Steps.forPlatform found).toOption
+def same_platform_found (a b : platform_found) : Bool := a == b
+def is_answered_as_without_workers (found : platform_found) : Bool :=
+  match Pool.Steps.forPlatform found with
+  | .ok _ => false
+  | .error p => Pool.Steps.isRefusal Pool.Steps.noWorkers p && p.executed.result.isEmpty && !p.executed.cached && p.ran.isNone
+      && p.executed.missing.isEmpty && !p.succeeded
+
+/-- What an action is told that comes for a platform without workers, when the clock says `now`, by a server that started at
+`started` and remembers a worker that went for `grace`, all in milliseconds. Whether the server started less than that time
+before. What an action is told that waited until no worker was left for it. -/
+def answer_without_workers (now started grace : UInt64) : action_answer :=
+  Pool.Steps.noWorkersAt now.toNat started.toNat grace.toNat
+def started_of_late (now started grace : UInt64) : Bool := now.toNat < started.toNat + grace.toNat
+def answer_once_no_worker_is_left : action_answer := Pool.Steps.workersWent
+
+/-! ## A platform without workers -/
+
+-- An action that comes for a platform which has no worker, nor had one of late, while the server has been up for less than the
+-- time that it remembers a worker for, is told so with `UNAVAILABLE`, after which Bazel asks again: the workers may not have
+-- come yet. It is no result, and nothing to cache. Buildbarn answers so for a platform that it has no queue for, "if
+-- bq.now.Before(bq.platformQueueAbsenceHardFailureTime)", which is that time after it started.
+bool prop_who_comes_for_a_platform_without_workers_may_ask_again_while_the_server_starts(uint64_t now, uint64_t started,
+    uint64_t grace) {
+  if (!started_of_late(now, started, grace)) return true;
+  action_answer answer = answer_without_workers(now, started, grace);
+  if (status_of(answer) != RPC_UNAVAILABLE || !bazel_asks_again_after(status_of(answer))) return false;
+  return has_no_result(answer) && !is_to_be_cached(answer);
+}
+
+-- From then on it is refused with `FAILED_PRECONDITION`, and no blob is named as missing. After that Bazel does not ask again,
+-- and the action fails alone: the others of a build with `--keep_going` go on. It is no result, and nothing to cache. Buildbarn
+-- answers so too.
+bool prop_who_comes_for_a_platform_without_workers_is_refused_for_good_after_that(uint64_t now, uint64_t started,
+    uint64_t grace) {
+  if (started_of_late(now, started, grace)) return true;
+  action_answer answer = answer_without_workers(now, started, grace);
+  if (status_of(answer) != RPC_FAILED_PRECONDITION || !names_no_missing_blob(answer)) return false;
+  if (!has_no_result(answer) || is_to_be_cached(answer)) return false;
+  return !bazel_asks_again_after(status_of(answer)) && !bazel_ends_the_build_after(status_of(answer));
+}
+
+-- An action for a platform that nobody ever had is answered as one that comes for a platform without workers, so by the same
+-- times. One for a platform that is known goes on with what was found for it.
+bool prop_a_platform_that_nobody_ever_had_is_one_without_workers(platform_found found) {
+  if (found_nothing(found)) return is_answered_as_without_workers(found);
+  return same_platform_found(goes_on_with(found), found);
+}
+
+-- One that was let in, and waited or ran until no worker was left that could run it, is told so with `UNAVAILABLE`, after which
+-- Bazel asks again: then it is one that comes, and is answered as such. It is no result, and nothing to cache. Buildbarn answers so
+-- for what waits when the queue of a platform goes.
+bool prop_who_waited_until_no_worker_was_left_may_ask_again(void) {
+  action_answer answer = answer_once_no_worker_is_left;
+  if (status_of(answer) != RPC_UNAVAILABLE || !bazel_asks_again_after(status_of(answer))) return false;
+  return has_no_result(answer) && !is_to_be_cached(answer);
+}
+
+/-! ## A worker that cannot do what an action needs -/
+
+-- The numbers that Linux gives these errors, in include/uapi/asm-generic/errno-base.h. All other properties use the names.
+bool prop_errors_have_their_numbers(void) {
+  return EPERM == 1 && ENOENT == 2 && ENOEXEC == 8 && EACCES == 13 && EEXIST == 17 && EISDIR == 21;
+}
+
+-- That a program does not start is the action's doing just if the operating system gave one of five errors: there is no such
+-- file, access is denied or the operation not permitted, it is a directory, or it is no program. These are Buildbarn's: "var
+-- invalidArgumentErrs = []error{exec.ErrNotFound, os.ErrPermission, syscall.EISDIR, syscall.ENOENT, syscall.ENOEXEC}" in
+-- pkg/runner/local_runner_unix.go, of which the first is for a search that the server leaves to the operating system, and the
+-- second is both `EACCES` and `EPERM`. For every other error, and if it gave none, it is the worker's doing: so for arguments
+-- that are too long for any program, too, as it is with Buildbarn. Two of the five do not arrive here, which
+-- `spec.claims.Statuses.Rules` says: a directory is `EACCES`, and a file that is no program is run by `/bin/sh`.
+bool prop_a_program_does_not_start_by_the_actions_doing_for_five_errors(error_said said) {
+  bool one_of_five = gave_the_number(said, ENOENT) || gave_the_number(said, EACCES) || gave_the_number(said, EPERM)
+      || gave_the_number(said, EISDIR) || gave_the_number(said, ENOEXEC);
+  if (one_of_five) return same_doing(why_not_started(said), THE_ACTIONS);
+  return same_doing(why_not_started(said), THE_WORKERS);
+}
+
+-- That an input is not made is the action's doing just if the operating system said that there is a file already: the input root
+-- has two entries of one name in a directory. For every other error, and if it gave none, it is the worker's doing. Buildbarn
+-- does not tell these apart: there every error of the operating system at this point is `UNKNOWN`, after which Bazel asks again.
+bool prop_an_input_is_not_made_by_the_actions_doing_if_something_is_there(error_said said) {
+  if (gave_the_number(said, EEXIST)) return same_doing(why_not_made(said), THE_ACTIONS);
+  return same_doing(why_not_made(said), THE_WORKERS);
+}
+
+-- What is the action's doing is `INVALID_ARGUMENT`, after which Bazel does not ask again: it would come to the same. What is the
+-- worker's doing is `INTERNAL`, after which Bazel asks again, and the build does not end for it.
+bool prop_the_actions_doing_is_told_for_good_and_after_the_workers_bazel_asks_again(void) {
+  rpc_code actions = status_for(THE_ACTIONS);
+  rpc_code workers = status_for(THE_WORKERS);
+  if (actions != RPC_INVALID_ARGUMENT || bazel_asks_again_after(actions)) return false;
+  return workers == RPC_INTERNAL && bazel_asks_again_after(workers) && !bazel_ends_the_build_after(workers);
+}
+
+/-! ## More than the server stores -/
+
+-- An action of which something is not stored, an output or what its command wrote, on one machine or on several together, is
+-- `INVALID_ARGUMENT` if that is larger than the server stores: after that Bazel does not ask again, so the action runs once.
+-- Buildbarn answers so for a blob that its storage cannot hold. If it is not too large, there was no room for it now, and the
+-- action is `RESOURCE_EXHAUSTED`, after which Bazel asks again: there may be room by then. Neither Buildbarn nor Buildfarm has
+-- such an answer.
+bool prop_what_is_not_stored_is_told_for_good_just_if_it_is_too_large(bool too_large) {
+  rpc_code status = status_of_what_is_not_stored(too_large);
+  if (too_large) return status == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status);
+  return status == RPC_RESOURCE_EXHAUSTED && bazel_asks_again_after(status);
+}
+
+-- A command that wrote more to its output than is kept is told for good too. Buildbarn answers so for an action that writes more
+-- than its worker allows all its files together.
+bool prop_too_much_written_is_told_for_good(void) {
+  return status_after_too_much_written == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status_after_too_much_written);
+}
+
+-- And for a command that ended and left something running which would not stop writing to its output: the next time would be
+-- the same, and each time the server waits a minute for the end. Neither Buildbarn nor Buildfarm has such an answer.
+bool prop_output_without_end_is_told_for_good(void) {
+  return status_after_output_without_end == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status_after_output_without_end);
+}
+
+/-! ## What comes of a run that is given up -/
+
+-- An action whose run is given up, for any of these reasons or another, is answered with the status and the words that it is
+-- given up with. It has no result, names no blob as missing, and is nothing to cache.
+bool prop_a_run_that_is_given_up_has_no_result_and_is_not_cached(rpc_code status, words why) {
+  action_answer answer = answer_when_given_up(status, why);
+  if (status_of(answer) != status || !has_no_result(answer)) return false;
+  return names_no_missing_blob(answer) && !is_to_be_cached(answer);
+}

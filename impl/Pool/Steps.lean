@@ -2,6 +2,7 @@ module
 
 public import Std.Data.TreeMap
 public import impl.Execution
+public import impl.Nodes
 public import impl.Platform
 public import impl.Schedule
 public import spec.model.cluster.Execution
@@ -116,10 +117,35 @@ def machineLost (why : Option String := none) : Execution.Performed :=
     | none => "a machine of this action went away, or it did not get all of its machines"
     | some why => s!"a machine of this action went away, or it did not get all of its machines: {why}"
 
-/-- What an action is told if its platform has no worker now, nor had one until of late, and one that waited until no worker that could
-run it was left: one may come, and nothing tells that from one that never will. `worded` has what the client reads, which names the
-platform. -/
-def noWorkers : Execution.Performed := refused RPC_UNAVAILABLE "no worker is there that could run this"
+/-- What an action is told that comes when its platform has no worker, nor had one until of late: it is refused for good, as
+Buildbarn refuses one for a platform that it has no queue for (`spec.requirements.Execution`). `worded` has what the client reads,
+which names the platform. -/
+def noWorkers : Execution.Performed := refused RPC_FAILED_PRECONDITION "no worker is there that could run this"
+
+/-- What an action is told that was let in, and waited or ran until no worker was left that could run it: the client may ask
+again, as it may of Buildbarn when the queue that its action waited in goes. The words are those of `noWorkers`, and `worded`
+has what the client reads. -/
+def workersWent : Execution.Performed := refused RPC_UNAVAILABLE "no worker is there that could run this"
+
+/-- What an action is told that asks for machines which are not there, nor were of late. If the platform has a machine at all, there
+or remembered, the machines that it asks for may come, and it is told `noMachines`. If it has none, nothing could run the action,
+and it is answered like any that comes for a platform without workers. -/
+def withoutMachines (s : Nodes.State) : Execution.Performed :=
+  if s.nodes.isEmpty && s.gone.isEmpty then noWorkers else noMachines
+
+/-- What becomes of an action by what was found for its platform: it goes on with that, and if nothing was found, so that nobody
+ever had such a platform, it is answered like any that comes for a platform without workers. -/
+def forPlatform {α : Type} (found : Option α) : Except Execution.Performed α :=
+  match found with
+  | some site => .ok site
+  | none => .error noWorkers
+
+/-- What an action is told that comes when its platform has no worker, nor had one of late, at the time `now`, by a server that
+started at `started` and remembers a worker that went for `grace`, all in milliseconds. While the server has not been up for
+that long, the workers may not have come yet, and the client may ask again: the answer is that of one that waited. After that it
+is refused for good. Buildbarn has the same time, and compares as here (`spec.requirements.Execution`). -/
+def noWorkersAt (now started grace : Nat) : Execution.Performed :=
+  if now < started + grace then workersWent else noWorkers
 
 /-- `worded` has what the client reads, which names the platform. -/
 def fitsNowhere : Execution.Performed :=
@@ -131,7 +157,7 @@ def tooManyDifferent : Execution.Performed :=
 /-! ## What a client is told
 
 The steps answer for a platform, and do not know which one it is. Whoever asked reads of the properties that their action has, in
-words that say what to do: `impl.Pool` hands each answer to `worded` with them, each in a line, which changes the words of the two
+words that say what to do: `impl.Pool` hands each answer to `worded` with them, each in a line, which changes the words of the three
 answers about a platform's workers and nothing else. The properties are the client's, so only so much of them is repeated. -/
 
 /-- The most characters of platform properties that an answer repeats, and the most that `worded` makes an answer have. -/
@@ -153,8 +179,8 @@ its value in quotes, so a space that is part of one is seen. -/
 def whose (lines : List String) : String :=
   if lines.isEmpty then "without platform properties" else s!"with the platform properties {cut (listed lines)}"
 
-/-- For every case in which the steps say `noWorkers`: the platform never had a worker, or has none now, or has none that is
-large enough, and the action may be one for several machines. -/
+/-- For every case in which the steps say `noWorkers` or `workersWent`: the platform never had a worker, or has none now, or has none
+that is large enough, and the action may be one for several machines. -/
 def noWorkersFor (lines : List String) : String :=
   s!"no worker {whose lines} is there that could run this: start one \
     {if lines.isEmpty then "without --platform" else "with these in --platform"} that has the devices that the action asks for, \
@@ -170,9 +196,14 @@ def isRefusal (refusal p : Execution.Performed) : Bool :=
 
 /-- What whoever asked is told of an answer, given the platform properties that their action has, each in a line. -/
 def worded (lines : List String) (p : Execution.Performed) : Execution.Performed :=
-  if isRefusal noWorkers p then { p with executed := { p.executed with message := noWorkersFor lines } }
+  if isRefusal noWorkers p || isRefusal workersWent p then { p with executed := { p.executed with message := noWorkersFor lines } }
   else if isRefusal fitsNowhere p then { p with executed := { p.executed with message := fitsNowhereFor lines } }
   else p
+
+/-- An answer of the steps, as it is given at that time: `noWorkers` is what `noWorkersAt` says then, and every other answer is as
+it is. The steps have no clock for this, so `impl.Pool` asks here with its own before it answers. -/
+def atTime (now started grace : Nat) (p : Execution.Performed) : Execution.Performed :=
+  if isRefusal noWorkers p then noWorkersAt now started grace else p
 
 variable {J W : Type}
 
@@ -254,7 +285,7 @@ def State.reenter (s : State J W) (id : Nat) : State J W :=
   match s.jobs[id]? with
   | none => s
   | some job =>
-    if !job.unwanted && job.lost < MAX_LOST_WORKERS.toNat && !s.couldRun job.request then s.answer id noWorkers else s.enter id
+    if !job.unwanted && job.lost < MAX_LOST_WORKERS.toNat && !s.couldRun job.request then s.answer id workersWent else s.enter id
 
 /-- A worker is gone, at a time. Its idle lines are to find out, and what no line of it had yet comes back: that is to `reenter`. What
 its other lines have is theirs until they `finish` or `fail`. What it had is remembered for a while. -/
@@ -408,7 +439,7 @@ def State.giveUp (s : State J W) : State J W :=
   let waiting := s.jobs.toList.filter (·.2.number.isSome)
   let hopeless := s.hopeless (waiting.map (·.2.request))
   let stuck := (waiting.filter fun x => hopeless.contains x.2.request).map (·.1)
-  stuck.foldl (·.dismiss · noWorkers) s
+  stuck.foldl (·.dismiss · workersWent) s
 
 /-- It is looked whether the time is over for workers that went, every now and then. Those for which it is are forgotten, and the actions
 that wait for such a one alone give up. What waited behind one of these may start. So an action whose only worker went waits for it

@@ -115,7 +115,7 @@ def Finished.status : Finished → rpc_code
   | .exited => RPC_OK
   | .timedOut => RPC_DEADLINE_EXCEEDED
   | .stopped => RPC_ABORTED
-  | .wroteTooMuch | .neverQuiet => RPC_RESOURCE_EXHAUSTED
+  | .wroteTooMuch | .neverQuiet => RPC_INVALID_ARGUMENT
 
 /-- What a worker hands in for an action, as far as this is about it. -/
 structure Handed where

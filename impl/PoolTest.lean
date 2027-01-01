@@ -65,7 +65,8 @@ def goneWorkers : IO Unit := do
   check ((← status "after a worker had gone" t).1 == RPC_OK) "it failed"
 
   -- But not for ever. Here the time is two seconds: an action that the worker had, one that waited, and one that comes after
-  -- the worker went are all told that no worker is there, and one that comes later is told so at once. Then a worker comes.
+  -- the worker went are all told that no worker is left, and may ask again. One that comes later is refused at once, for good,
+  -- in the same words. Then a worker comes.
   let p ← Pool.new (grace := 2000)
   let only ← join p "only" "1 cpu"
   let had ← run p []
@@ -77,10 +78,13 @@ def goneWorkers : IO Unit := do
   let came ← run p []
   for (what, t) in [("the one that the worker had", had), ("the one that waited", waited), ("the one that came after", came)] do
     let (code, message) ← status what t
-    check (code == RPC_UNAVAILABLE) s!"another status when the workers did not come back: {what}: {code.toInt} {message}"
+    check (code == RPC_UNAVAILABLE && message.contains "no worker without platform properties is there")
+      s!"another status or other words when the workers did not come back: {what}: {code.toInt} {message}"
   check ((← IO.monoMsNow) - went ≥ 2000) "they were answered before the time was over"
   let before ← IO.monoMsNow
-  check ((← status "once the time was over" (← run p [])).1 == RPC_UNAVAILABLE) "another status once the time was over"
+  let (code, message) ← status "once the time was over" (← run p [])
+  check (code == RPC_FAILED_PRECONDITION && message.contains "no worker without platform properties is there")
+    s!"another status or other words once the time was over: {code.toInt} {message}"
   check ((← IO.monoMsNow) - before < 2000) "it waited though the time was over"
   let again ← join p "again" "1 cpu"
   let t ← run p []
@@ -471,11 +475,31 @@ def refusedWithoutMachines : IO Unit := do
   check ((← IO.monoMsNow) - went < 5000) "the next one had its machines only later"
   check (!(← IO.hasFinished all)) "the one for all gave up before the time was over"
   discard <| pure (first, next)
-  -- A platform without any worker refuses at once, too.
-  let q ← Pool.new
+  -- A platform without any worker refuses at once, too, with machines or without. While the pool has not been there for as long
+  -- as it remembers a worker, here three seconds, the workers may not have come yet, and whoever asks may ask again. After that
+  -- they are refused for good. The time is long beside what the three answers take, also if the machine stalls.
+  let q ← Pool.new (grace := 3000)
   let before ← IO.monoMsNow
-  check ((← status "no worker at all" (← run q [("devices", "1 cpu")])).1 == RPC_UNAVAILABLE) "another status without workers"
-  check ((← IO.monoMsNow) - before < 2000) "it waited for a worker that is not there"
+  -- One platform has a worker that is no machine: what asks for machines there is answered as if it had no worker.
+  let plain ← q.join "plain".toUTF8 (Platform.keyOf #[("pool", "plain")]) "1 cpu"
+  let asks := [("no worker at all", [("devices", "1 cpu")]), ("a platform that nobody has", [("pool", "none")]),
+    ("machines where there is none", [("nodes", "2")]), ("machines of a platform that nobody has", [("pool", "none"), ("nodes", "2")]),
+    ("machines of a platform with a worker and no machine", [("pool", "plain"), ("nodes", "2")])]
+  for (what, properties) in asks do
+    let (early, message) ← status s!"{what}, at first" (← run q properties)
+    check (early == RPC_UNAVAILABLE && message.contains "is there that could run this")
+      s!"another status or other words for {what}, at first: {early.toInt} {message}"
+  check ((← IO.monoMsNow) - before < 3000) "it waited for a worker that is not there, or the answers took too long for this story"
+  IO.sleep (3100 - ((← IO.monoMsNow) - before)).toUInt32
+  for (what, properties) in asks do
+    let (late, message) ← status what (← run q properties)
+    check (late == RPC_FAILED_PRECONDITION && message.contains "is there that could run this")
+      s!"another status or other words for {what}, once the pool was there for long: {late.toInt} {message}"
+  discard <| pure plain
+  -- Once a machine is there, what asks for more than there are may ask again, however long the pool has been there.
+  discard <| machine q "only" "spine1/ultra1"
+  let (more, message) ← status "two machines where there is one, late" (← run q [("nodes", "2")])
+  check (more == RPC_UNAVAILABLE && message.contains "there are not the machines") s!"another answer: {more.toInt} {message}"
 
 /-- An action whose worker goes three times is given up, with a status after which Bazel does not ask again. Nothing is remembered of
 it: whoever asks for it once more has it run. -/
@@ -569,7 +593,9 @@ def sharedSetups : IO Unit := do
 /-- Whoever is told that no worker could run their action, or that none has the devices for it, reads which platform properties
 the action has, and what to do: only so much of them as an answer may repeat. -/
 def words : IO Unit := do
-  let p ← Pool.new
+  -- The pool is there for longer than it remembers a worker, so who comes for a platform without workers is refused for good.
+  let p ← Pool.new (grace := 1)
+  IO.sleep 5
   let told (what : String) (properties : List (String × String)) (code : rpc_code) (parts : List String) : IO String := do
     let (status, message) ← status what (← run p properties)
     check (status == code) s!"{what}: status {status.toInt}: {message}"
@@ -577,17 +603,17 @@ def words : IO Unit := do
     check (message.length ≤ Pool.Steps.maxWords && !message.contains "\n") s!"{what}: too long, or more than a line: {message}"
     return message
   -- A platform that never had a worker: the properties are in the action's order, and a space in one is seen.
-  discard <| told "a platform that nobody has" [("arch", "x86"), ("pool", "gpu ")] RPC_UNAVAILABLE
+  discard <| told "a platform that nobody has" [("arch", "x86"), ("pool", "gpu ")] RPC_FAILED_PRECONDITION
     ["no worker with the platform properties \"arch\"=\"x86\", \"pool\"=\"gpu \" is there", "--platform", "exec_properties"]
   -- One that asks for machines reads of them, too.
-  discard <| told "machines of a platform that nobody has" [("pool", "cluster"), ("nodes", "2")] RPC_UNAVAILABLE
+  discard <| told "machines of a platform that nobody has" [("pool", "cluster"), ("nodes", "2")] RPC_FAILED_PRECONDITION
     ["no worker with the platform properties \"pool\"=\"cluster\" is there", "--node"]
-  discard <| told "no properties, and no worker" [] RPC_UNAVAILABLE ["no worker without platform properties is there", "--platform"]
+  discard <| told "no properties, and no worker" [] RPC_FAILED_PRECONDITION ["no worker without platform properties is there", "--platform"]
   -- What is the server's to read is not a property of the platform.
-  let message ← told "a platform that nobody has, with devices" [("pool", "gpu"), ("devices", "1 gpu")] RPC_UNAVAILABLE
+  let message ← told "a platform that nobody has, with devices" [("pool", "gpu"), ("devices", "1 gpu")] RPC_FAILED_PRECONDITION
     ["\"pool\"=\"gpu\" is"]
   check (!message.contains "\"devices\"") s!"what the action asks of a worker's devices is among its platform properties: {message}"
-  let long ← told "long properties" [("pool", "".pushn 'x' 5000)] RPC_UNAVAILABLE ["\"pool\"=\"xxxx", "xxxx... is there"]
+  let long ← told "long properties" [("pool", "".pushn 'x' 5000)] RPC_FAILED_PRECONDITION ["\"pool\"=\"xxxx", "xxxx... is there"]
   check (long.length > Pool.Steps.maxShown) s!"less is repeated than may be: {long}"
   -- A worker that is there, and has less than is asked for.
   discard <| join p "a" "1 cpu"

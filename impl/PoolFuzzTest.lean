@@ -212,22 +212,25 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
   let possible := !(asked.nodes == 3 && within)
   -- An error has a reason. More cores than a worker has would be refused, but each has two. Whoever left may be told that nobody
   -- waits, or what the action came to without them: that it was stopped, or that it did not get its machines. An action for cores
-  -- runs on any machine, so it is told that no worker is there only if none was. Where an action fails on a machine, that machine
-  -- says why, so nobody who stays is told that it was stopped.
+  -- runs on any machine, so it is told that no worker is there only if none was: when it came, which is for good, or while it
+  -- waited, after which it may ask again. Where an action fails on a machine, that machine says why, so nobody who stays is told
+  -- that it was stopped.
+  let noneWas : Option String :=
+    if asked.nodes == 0 then
+      (if leaves || nobody || emptiedSince > 0 then none else some "though whoever asked stayed, and a machine was there all the time")
+    else if leaves || !possible || absent || wentSince > 0 then none
+      else some "though whoever asked stayed, its machines were there, and none went away meanwhile"
   let unfounded : Option String :=
     if status == RPC_OK then none
     else if status == RPC_INTERNAL then (if leaves then none else some "though whoever asked stayed")
-    else if status == RPC_UNAVAILABLE then
-      (if asked.nodes == 0 then
-        (if leaves || nobody || emptiedSince > 0 then none else some "though whoever asked stayed, and a machine was there all the time")
-      else if leaves || !possible || absent || wentSince > 0 then none
-        else some "though whoever asked stayed, its machines were there, and none went away meanwhile")
+    else if status == RPC_UNAVAILABLE then noneWas
     else if status == RPC_ABORTED then
       (if asked.nodes != 0 && leaves then none else some "though whoever asked stayed")
-    -- Only for workers that went, and with no blob named: Bazel would not ask again after it.
+    -- For workers that went, or for a platform that has none, and with no blob named: Bazel would not ask again after it.
     else if status == RPC_FAILED_PRECONDITION then
-      (if asked.nodes == 0 && lost ≥ 3 && performed.executed.missing.isEmpty
-          && performed.executed.message.contains "workers went away while they ran this" then none
+      (if !performed.executed.missing.isEmpty then some "with a blob named as missing"
+        else if performed.executed.message.contains "is there that could run this" then noneWas
+        else if asked.nodes == 0 && lost ≥ 3 && performed.executed.message.contains "workers went away while they ran this" then none
         else some s!"though it is not an action for cores that lost three workers: {lost} went away with it")
     else some "which is no answer to this"
   if let some why := unfounded then

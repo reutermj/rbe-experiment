@@ -109,3 +109,30 @@ bool prop_bazel_asks_again_after_eight_codes(rpc_code code) {
 bool prop_FAILED_PRECONDITION_is_not_a_code_after_which_bazel_asks_again(void) {
   return !bazel_asks_again_after(RPC_FAILED_PRECONDITION);
 }
+
+-- remote/GrpcRemoteExecutor.java, `getOperationResponse`: a status that is not `OK` in the `ExecuteResponse` of a finished
+-- operation is treated like an error of the operation, "if (resp.hasStatus()) { handleStatus(resp.getStatus(), resp); }", whether
+-- the response has a result or not. So `bazel_asks_again_after` is about both. One code differs:
+-- remote/ExecutionStatusException.java turns `DEADLINE_EXCEEDED` in a response into `FAILED_PRECONDITION` for the retrier, and
+-- `handleError` in remote/RemoteSpawnRunner.java reports a timeout then. Read in master at 084219498a.
+
+-- remote/RemoteSpawnRunner.java, `handleError`, which is what becomes of an action that Bazel no longer asks for again: "if
+-- (RemoteRetrierUtils.causedByStatus(exception, Code.UNAVAILABLE)) { status = Status.EXECUTION_FAILED_CATASTROPHICALLY; …
+-- catastrophe = true; }", and for every other code the action alone fails, "status = Status.EXECUTION_FAILED; … catastrophe =
+-- false;". A catastrophe ends the build at once, also with `--keep_going` ("!evaluatorContext.keepGoing(skyKey) ||
+-- builderException.isCatastrophic()" in AbstractParallelEvaluator.java, which is below src/main/java/com/google/devtools/build/skyframe/
+-- and not below lib/): after any other code the other actions of such a build go on. The message that the user reads begins with
+-- "Remote Execution Failure:" and has the code and the server's words (`grpcAwareErrorMessage` in remote/util/Utils.java). This is
+-- so without `--remote_local_fallback`: with it, `execLocallyAndUploadOrFail` in remote/RemoteSpawnRunner.java runs the action
+-- on the client's machine before `handleError` is asked. Read in master at 084219498a alone, and not at the tag 9.0.0. Seen in
+-- runs of 9.4.0 and 10.0.0rc5: `//tests/e2e:bazel_9_statuses_test` and its like for 10 show the catastrophe, for a platform
+-- without workers while the server is new, where another action of that build does not finish. That the others go on after
+-- `FAILED_PRECONDITION` was seen with both when the server answered so there, and no test of ours has it now.
+bool bazel_ends_the_build_after(rpc_code code) {
+  return code == RPC_UNAVAILABLE;
+}
+
+-- That is so of one code alone.
+bool prop_bazel_ends_the_build_after_unavailable_alone(rpc_code code) {
+  return bazel_ends_the_build_after(code) == (code == RPC_UNAVAILABLE);
+}

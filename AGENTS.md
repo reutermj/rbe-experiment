@@ -40,13 +40,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
   function there needs to end, and `spec/model/service/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
-  `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Refused.lean`, `Affinity.lean`, `Metadata.lean`, `Platform.lean`, `Listening.lean`,
-  `Addresses.lean`, `Hex.lean`, `Progress.lean`),
-  and beside them the definitions that only these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`,
-  `Outputs/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, and `Storage/Threads.lean`, which says what
-  threads can do to the storage), and the small functions that decide
-  something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
-  `Platform/Layout.lean`, `Progress/Rules.lean`). The server in `impl/` imports these.
+  `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
+  `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`), and beside them the definitions that only
+  these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`, `Outputs/Model.lean`, the `History.lean` of `Schedule`,
+  `Pool`, `Nodes` and `Shared`, and `Storage/Threads.lean`, which says what threads can do to the storage), and the small
+  functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
+  `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `X86.lean` says what the processor's instructions do.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -116,6 +115,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `spec/claims/Metadata/Rules.lean` makes the times and the name of that, which is proved.
     Before the answer a client is told how far its action is: `spec/claims/Progress/Rules.lean` decides what and when, which
     is proved (`spec/claims/Progress.lean`), `Pool.lean` says what the queue said, and `Grpc.lean` sends it (`Early`).
+    With what status a run is given up where REAPI names none, such as for a program that does not start, is asked of
+    `spec/claims/Statuses/Rules.lean`, by what the operating system said: `spec/claims/Statuses.lean` says what is proved of that.
     `Workers.lean` has other processes run them, over a protocol of our own that it describes.
     Change `version` in it with the protocol. It runs whatever it is
     sent, without a sandbox, so it is allowed at an address of this machine alone. Keep that until there

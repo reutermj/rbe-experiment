@@ -274,6 +274,18 @@ def test : IO Unit := do
   let none ← execute { action_digest := absent 3, skip_cache_lookup := false }
   check (none.status == RPC_FAILED_PRECONDITION && none.missing == #[absent 3]) "a missing action is not named"
 
+  -- An output that is larger than a blob may be is the action's to mend, and is not read. One for which there is no room now may
+  -- be asked for again. The files are made up: one of that size takes long to write.
+  let large : Disk IO Unit := {
+    look := fun _ => return .file (MAX_CAS_BLOB_SIZE_BYTES.toUInt64 + 1) false
+    read := fun _ => throw (.userError "a file that is too large was read"), entries := fun _ => return [], put := fun _ _ => return true }
+  let full : Disk IO Unit := { large with look := fun _ => return .file 1 false, read := fun _ => return "x".toUTF8
+                                          put := fun _ _ => return false }
+  for (name, disk, status) in [("too large", large, RPC_INVALID_ARGUMENT), ("without room", full, RPC_RESOURCE_EXHAUSTED)] do
+    match ← (storeOutputs disk [("out", ())] {}).run with
+    | .error (code, _) => check (code == status) s!"an output {name} is given up with status {code}"
+    | .ok _ => throw (.userError s!"an output {name} was stored")
+
   -- Nothing is made outside of the action's directory.
   let outside := System.FilePath.mk tmp / "outside"
   IO.FS.createDir outside
@@ -288,6 +300,30 @@ def test : IO Unit := do
     let e ← run { arguments := sh "true", root }
     check (e.status == RPC_INVALID_ARGUMENT) s!"accepted {name}"
   check (← outside.readDir).isEmpty "something was made outside"
+  -- Inputs that cannot be made: two of one name are the action's to mend. Whatever else the file system refuses is taken for
+  -- the worker's doing, after which a client may ask again: here a name that is longer than a file's may be.
+  let twice ← run { arguments := sh "true", root := { empty with symlinks := #[("f", "x")], files := #[("f", data, false)] } }
+  check (twice.status == RPC_INVALID_ARGUMENT && twice.message.startsWith "cannot set up the inputs" && twice.result.isEmpty)
+    s!"two inputs of one name: {twice.status} {twice.message}"
+  let unmade ← run { arguments := sh "true", root := { empty with files := #[("".pushn 'n' 300, data, false)] } }
+  check (unmade.status == RPC_INTERNAL && unmade.message.startsWith "cannot set up the inputs" && unmade.result.isEmpty)
+    s!"an input that the file system refuses: {unmade.status} {unmade.message}"
+  -- A program that cannot be started: one that is not there, may not be run or is a directory is the action's to mend. Whatever
+  -- else keeps it from starting is taken for the worker's doing: here arguments that are too long for any program.
+  for (name, job) in ([("a program that is not there", { arguments := ["./nothing"] }),
+      ("a program that may not be run", { arguments := ["./f"], root := { empty with files := #[("f", data, false)] } }),
+      ("a directory for a program", { arguments := ["./d"], root := { empty with directories := #[("d", evil)] } })]
+      : List (String × Job)) do
+    let e ← run job
+    check (e.status == RPC_INVALID_ARGUMENT && e.message.startsWith "cannot run" && e.result.isEmpty)
+      s!"{name}: {e.status} {e.message}"
+  -- A file that may be run and is no program is run by the shell, as `execvp` has it: it is not refused.
+  let script ← store "echo by the shell\n".toUTF8
+  let text ← run { arguments := ["./t"], root := { empty with files := #[("t", script, true)] }, doNotCache := true }
+  check (text.status == RPC_OK && (← log text) == "by the shell\n") s!"a text that is no program: {text.status} {text.message}"
+  let unstarted ← run { arguments := ["/bin/true", "".pushn 'x' 200000] }
+  check (unstarted.status == RPC_INTERNAL && unstarted.message.startsWith "cannot run" && unstarted.result.isEmpty)
+    s!"arguments that are too long: {unstarted.status} {unstarted.message}"
   for path in ["../x", "/x", "a//b", "a/../b", "a/"] do
     check ((← run { arguments := sh "true", outputs := [path] }).status == RPC_INVALID_ARGUMENT) s!"accepted the output {path}"
   for (name, job) in ([("no arguments", { arguments := [] }), ("a missing program", { arguments := ["/nonexistent"] }),
@@ -333,13 +369,14 @@ def test : IO Unit := do
   check (left.status == RPC_OK && (← log left) == "left\n") "waited for what was left running"
   check ((← IO.monoMsNow) - start < 20000) "that took too long"
   let loud ← run { arguments := sh "yes" }
-  check (loud.status == RPC_RESOURCE_EXHAUSTED) "accepted any amount of output"
+  -- One that writes more than is kept would do so again: it is told so for good, and has no result.
+  check (loud.status == RPC_INVALID_ARGUMENT && loud.result.isEmpty && !loud.cached) s!"accepted any amount of output: {loud.status}"
   -- Nor is what fits kept for all of it, if the command is done before we notice.
   -- What a command wrote is there, even if something that it left running holds on to its output.
   let held ← run { arguments := sh "echo hello; setsid sleep 30 & sleep 0.3" }
   check (held.status == RPC_OK && (← log held) == "hello\n") s!"output was lost: {held.status}"
   let cut ← run { arguments := sh "head -c 67200000 /dev/zero; echo tail" }
-  check (cut.status == RPC_RESOURCE_EXHAUSTED) s!"output was cut off: {cut.status}"
+  check (cut.status == RPC_INVALID_ARGUMENT) s!"output was cut off: {cut.status}"
 
   -- The log has the status that the client gets: for `Execute` that is in the message, under a call that is `OK`. Its words are
   -- in the same line, whatever is in them: a client's words may have any length, and characters that a terminal obeys.
@@ -370,7 +407,9 @@ def test : IO Unit := do
   let parts ← has "2 gpu in pair, 1 gpu + 1 cpu"
   check (parts.map List.length == [2, 2] && parts.flatten.eraseDups.length == 4) s!"those are not two parts: {parts}"
   let other ← run { arguments := sh "true", platform := [("os", "other")] }
-  check (other.status == RPC_UNAVAILABLE) s!"accepted a platform that nobody has: {other.status}"
+  -- The server is new, so a worker may still come: whoever asks may ask again.
+  check (other.status == RPC_UNAVAILABLE && other.missing.isEmpty && other.result.isEmpty)
+    s!"accepted a platform that nobody has, or named a blob: {other.status}"
 
   -- An action that says which setup it shares runs like any other, on a worker that has neither property, and its command has the
   -- variable that names its tools. So does the second action of a test, which has the variable and not the tools.

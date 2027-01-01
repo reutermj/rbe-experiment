@@ -15,18 +15,30 @@ Not modelled yet:
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
 - That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many that ask for different devices.
 - Platform properties. `devices` and `within` are what an action needs, by `spec.requirements.Placement`: it is refused with
-  `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a quarter of
-  an hour ago. If no worker is there at all, nor was until then, it is refused with `UNAVAILABLE`, after which Bazel asks again. One that
-  waits for a worker that went has the same answer if that is not back a quarter of an hour after it went, and no other worker could run it.
-  `nodes` and `nodes-within` say on how many machines an action runs at once, and where those are: `spec.claims.Claims` says what is proved
-  of which machines it has, and `spec.claims.Waiting` of whether it may wait for them. `affinity` and `persistentWorkerKey` say which
-  actions share a setup, and no worker has to have them: `spec.claims.Affinity` says what is read of them and of the variable
-  `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action. Nothing
-  is placed by them yet. No worker has any of these six. All others have to be the properties of the worker that runs it, and the call ends
-  with `UNAVAILABLE` until there was one. Which action goes first, and who waits for a worker that went, is in `spec.claims.Claims`.
+  `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a quarter
+  of an hour ago. If no worker is there at all, nor was until then, it is refused with `FAILED_PRECONDITION`, which names no blob: Bazel
+  does not ask again, and that action alone fails. While the server has been up for less than that quarter of an hour, it is `UNAVAILABLE`
+  instead, as the workers may not have come yet. One that waits for a worker that went is `UNAVAILABLE`, after which Bazel asks again, if
+  that is not back a quarter of an hour after it went, and no other worker could run it. `spec.claims.Statuses` says what is proved of the
+  two. `nodes` and `nodes-within` say on how many machines an action runs at once, and where those are: `spec.claims.Claims` says what is
+  proved of which machines it has, and `spec.claims.Waiting` of whether it may wait for them. `affinity` and `persistentWorkerKey` say
+  which actions share a setup, and no worker has to have them: `spec.claims.Affinity` says what is read of them and of the variable
+  `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action.
+  Nothing is placed by them yet. No worker has any of these six. All others have to be the properties of the worker that runs it, and the
+  call ends with `FAILED_PRECONDITION` until there was one, or with `UNAVAILABLE` while the server is new, as above. Which action goes
+  first, and who waits for a worker that went, is in `spec.claims.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
   on, and its result is cached, unless it fails or its worker is lost.
-- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is no memory for its outputs.
+- That a run ends with `INVALID_ARGUMENT` if its command writes more than is kept of its output, or leaves an output that is larger than
+  a blob may be, or something running whose output never ends, and with `RESOURCE_EXHAUSTED` if there is no memory for its outputs. That
+  it ends with `INVALID_ARGUMENT` if its program is not there or may not be run, or if two of its inputs have one name, and with
+  `INTERNAL` for whatever else keeps a worker from making its inputs or starting its program. A file that may be run and is no program
+  is not refused: the server starts programs with `execvp`, through Lean's runtime and libuv, and glibc's hands such a file to
+  `/bin/sh`. So `ENOEXEC` does not arrive here, and neither does `EISDIR`, as a directory is `EACCES` to `execve`. Buildbarn starts
+  programs with Go's, which calls `execve` itself, so there a file that is no program is `INVALID_ARGUMENT`. Four errors are the
+  action's to mend and `INTERNAL` all the same, here as in Buildbarn: arguments that are too long (`E2BIG`), a name that is too long
+  (`ENAMETOOLONG`), a program below something that is no directory (`ENOTDIR`), and links in a circle (`ELOOP`). `spec.claims.Statuses`
+  says what is proved of these.
 - What a result says of its run, REAPI's `ExecutedActionMetadata`, which the model has only as bytes. The result of an action
   whose command exited, or was stopped, names the worker that ran it, in at least one byte and at most 255, and has nine times that
   are in order: `queued`, `worker_start`, `input_fetch_start`, `input_fetch_completed`, `execution_start`, `execution_completed`,
@@ -39,7 +51,82 @@ Not modelled yet:
   after it put the times there
   (`NewCachingBuildExecutor` around `NewTimestampedBuildExecutor` in cmd/bb_worker/main.go, at 06f59ce), and so does Buildfarm
   (worker/ResultReporter.java, at 445bfb7): how either answers from its cache was not read. An action on several machines names
-  one of them. `spec.claims.Metadata` and `spec.claims.Combine` say what is proved of this. -/
+  one of them. `spec.claims.Metadata` and `spec.claims.Combine` say what is proved of this.
+
+## What Buildbarn and Buildfarm answer
+
+Where a run fails for a reason that REAPI gives no status for, the status is the one that Buildbarn and Buildfarm answer with, and
+Buildbarn's where the two differ. Four things were decided where that does not settle it:
+
+- A platform without workers is `UNAVAILABLE` while the server has been up for less than the time that it remembers a worker for,
+  a quarter of an hour, and `FAILED_PRECONDITION` from then on. That is Buildbarn's: its scheduler notes when it is made,
+  "platformQueueAbsenceHardFailureTime: clock.Now().Add(configuration.PlatformQueueWithNoWorkersTimeout)", and answers `UNAVAILABLE`
+  "if bq.now.Before(bq.platformQueueAbsenceHardFailureTime)", so while now is less than its start and that time together, and not
+  when the two are equal. `Pool.Steps.noWorkersAt` compares so.
+- A command that left something running whose output never ends is `INVALID_ARGUMENT`, like one that wrote too much: it would be
+  the same each time, and the server waits a minute for the end. Neither Buildbarn nor Buildfarm has such an answer: Buildbarn's
+  commands write to files, which nobody waits for. A storage without room stays `RESOURCE_EXHAUSTED`, which neither has either.
+- What is the worker's doing is `INTERNAL`. Buildbarn says so where it gives a code, and an error of the operating system that it
+  gives none is `UNKNOWN` there. Buildfarm says `INTERNAL`. Bazel asks again after both. Two inputs of one name are
+  `INVALID_ARGUMENT` here, as for any other input root that is malformed: in Buildbarn they are such an error, so `UNKNOWN`.
+- An action whose worker went away runs again on another, and is `FAILED_PRECONDITION` once as many went as `spec.claims.Lost`
+  says. Buildbarn does not run it again: it is `UNAVAILABLE` there at once, and Bazel asks again.
+
+This is what the two do, read in bb-remote-execution at 06f59ce, bb-storage at 8b8786c and Buildfarm at 445bfb7. Buildbarn's files
+are below `pkg/` of bb-remote-execution unless bb-storage is named, and Buildfarm's below `src/main/java/build/buildfarm/`. What
+Bazel makes of each status is in `spec.external.bazel.Execution`.
+
+Buildbarn's worker puts every failure of a run into the `status` of an `ExecuteResponse` that has a result, which may be empty
+(`NewDefaultExecuteResponse` and `attachErrorToExecuteResponse` in builder/build_executor.go). An error of the operating system that
+nothing gives a code comes out as `UNKNOWN` (`StatusWrap` in bb-storage's pkg/util/status.go). Its scheduler fails the `Execute` call
+itself where it says so below.
+
+- A command that writes much. Buildbarn has no limit for what a command writes to its output: the runner writes it to two files
+  (runner/local_runner.go, `Run`), which are stored like outputs (builder/local_build_executor.go, "Failed to store stdout"). A worker
+  may have a limit for all files of an action, the output among them where its files are the worker's own: more is
+  `INVALID_ARGUMENT`, "File size quota reached" (filesystem/pool/quota_enforcing_file_pool.go, which cmd/bb_worker/main.go puts
+  around each action's files). Buildfarm keeps 100 MiB of each, cuts the rest off with "Output truncated after exceeding limit.", and
+  the action is `OK` (worker/ByteStringWriteReader.java, `getStandardOutputLimit` in worker/shard/ShardWorkerContext.java).
+- An output that is too large to store. Buildbarn answers with what its storage said (builder/output_hierarchy.go, "Failed to store
+  output file"), which is `INVALID_ARGUMENT` for a blob that no block holds: "Blob is %d bytes in size, while this backend is only
+  capable of storing blobs of up to %d bytes in size" (bb-storage, pkg/blobstore/local/old_current_new_location_blob_map.go). Buildfarm
+  answers `FAILED_PRECONDITION` with a violation that is `MISSING`, after which Bazel uploads and asks again, or `INVALID` if it is
+  set up so (`uploadOutputFile` in worker/shard/ShardWorkerContext.java, `errorOperationOutputSizeExceeded` in
+  common/config/Worker.java, `checkPreconditionFailure` in common/Actions.java).
+- A storage that is full: neither has that. Buildbarn's makes room by dropping its oldest block. Nor has either an answer for a
+  command that left something running which holds its output open.
+- A program that cannot be started. Buildbarn tells the action's fault from the worker's by what the operating system said: "code :=
+  codes.Internal", and `InvalidArgument` if the error is one of "exec.ErrNotFound, os.ErrPermission, syscall.EISDIR, syscall.ENOENT,
+  syscall.ENOEXEC" (runner/local_runner.go, "Failed to start process", and runner/local_runner_unix.go). So a program that is not
+  there, or may not be run, or is no program, is `INVALID_ARGUMENT`, and all else, such as that no process can be made, `INTERNAL`.
+  Buildfarm answers `INVALID_ARGUMENT` whatever the error was (`executeNativeProcess` in worker/Executor.java).
+- Inputs that cannot be made. Buildbarn: `INTERNAL` where it makes the directory of the action ("Failed to create build directory" in
+  builder/shared_build_directory_creator.go); below that the error's own code, so `UNKNOWN` for one of the operating system ("Failed to
+  create input root directory" in builder/local_build_executor.go, "Failed to create input directory" in
+  builder/naive_build_directory.go), and `INVALID_ARGUMENT` for a name that is none. Buildfarm: `INTERNAL`, "Error creating exec dir"
+  (worker/InputFetcher.java), in a response without a result.
+- A platform that no worker has. Buildbarn has a queue for a platform from when its first worker comes until a time after its last one
+  went, `PlatformQueueWithNoWorkersTimeout`. An action that comes for a platform without a queue has its call fail with
+  `FAILED_PRECONDITION`, "No workers exist for instance name prefix %#v platform %s", and with `UNAVAILABLE` instead if the scheduler
+  started less than that time ago, as the workers may not have come yet (scheduler/in_memory_build_queue.go, `Execute` and
+  `platformQueueAbsenceHardFailureTime`). One that comes while there is a queue waits, workers or not. When the queue goes, those that
+  wait are `UNAVAILABLE` in a response without a result, "Workers for this instance name, platform and size class disappeared while
+  task was queued" (`sizeClassQueue.remove` there). Buildfarm's queues are set up and not made by workers: an action that none of
+  them takes is `FAILED_PRECONDITION` with a violation that is `INVALID` (`validatePlatform` in shard/instance/ServerInstance.java),
+  and one for a queue without workers waits. Nothing was found there that ends the wait.
+
+Read beside these, and not what ours does in each case:
+
+- A worker that goes while it runs an action. Buildbarn: `UNAVAILABLE` in a response without a result, "Worker %s disappeared while
+  task was executing", and the scheduler does not run it again (`removeStaleWorker` in scheduler/in_memory_build_queue.go). A worker
+  that asks for the action that it has once more is given it again, `WorkerTaskRetryCount` times, and then the action is `INTERNAL`,
+  "Attempted to execute task %d times, but it never completed. This task may cause worker %s to crash." (`getCurrentOrNextTask`
+  there). Buildfarm queues it again, and after too many times answers `FAILED_PRECONDITION` with a violation that is `MISSING`
+  (`putFailedOperation` and `denyActionResponse` in shard/instance/ServerInstance.java).
+- A command that takes longer than its timeout: `DEADLINE_EXCEEDED` in a response with a result, in both ("Failed to run command:
+  context deadline exceeded" in builder/local_build_executor_test.go; `pollingExecution` in worker/Executor.java).
+- An action that asks for more than any worker has. Buildbarn has no devices. Buildfarm: `FAILED_PRECONDITION` with a violation that
+  is `INVALID` for `min-cores` above what it is set up for (`validatePlatform`, as above). -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

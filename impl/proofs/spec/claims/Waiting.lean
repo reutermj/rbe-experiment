@@ -101,8 +101,13 @@ theorem let_in_iff (s : machines_state) (count : UInt32) (within : place_type) :
       simp [same_others, hafter, e1, List.filter_append]
     simp [CStyle.CCond.isTrue, h1, h2, h4, h5, h6]
 
-#property prop_who_is_refused_is_told_unavailable by
-  decide
+#property prop_who_is_refused_is_told_unavailable_if_the_platform_has_a_machine by
+  intro s
+  by_cases h : (s.nodes.isEmpty && s.gone.isEmpty) = true <;>
+    simp_all [prop_who_is_refused_is_told_unavailable_if_the_platform_has_a_machine, has_or_remembers_a_machine,
+      is_refused_as_without_workers, status_without_the_machines, Pool.Steps.withoutMachines, Pool.Steps.isRefusal, Pool.Steps.noWorkers,
+      Pool.Steps.noMachines, Pool.Steps.refused, bazel_asks_again_after, CStyle.CCond.isTrue] <;>
+    first | decide | rfl | (split <;> rfl)
 
 /-! ## A machine goes -/
 

@@ -21,15 +21,15 @@ It checks, of whatever happens:
 | `group-success` | If it is answered as a success, it ran on each machine to its end, and succeeded there. | The successes that the lines counted. |
 | `group-stopped` | Once it fails on one machine, it is stopped on the others within a second. | Where it does not fail it goes on until it is stopped, for five seconds at most, and notes when that was. Where it fails, the time is noted once the pool has heard. |
 | `pool-answers` | Whoever asks has an answer within twenty seconds, also if a machine went away or they left. | Each caller waits for its answer. |
-| `pool-reasons` | Whoever asks and stays is told of an error only for a reason. `UNAVAILABLE`, for cores: no machine was there at some time since they asked. `UNAVAILABLE`, for machines: a machine was away when they asked, or one went before the answer, or there are not the machines that they ask for. `FAILED_PRECONDITION`: it is for cores, and three lines went away while they had this action. No other status but `OK` here, where nothing asks for what no worker has, and no limit is reached. An action for machines is answered as a failure only if it failed on one. | The test chooses where an action fails, and counts each line that goes, and for which action, before the pool hears of it. What the machines said is put together in the order of `spec/claims/Combine/Rules.lean`, by the test: so a failure on one machine is what the action ends with, and not that the others were stopped. |
+| `pool-reasons` | Whoever asks and stays is told of an error only for a reason. `UNAVAILABLE`, for cores: no machine was there at some time since they asked. `FAILED_PRECONDITION` in the words for a platform without workers: the same, for cores and for machines. `UNAVAILABLE`, for machines: a machine was away when they asked, or one went before the answer, or there are not the machines that they ask for. `FAILED_PRECONDITION` in other words: it is for cores, and three lines went away while they had this action. It names no blob. No other status but `OK` here, where nothing asks for what no worker has, and no limit is reached. An action for machines is answered as a failure only if it failed on one. | The test chooses where an action fails, and counts each line that goes, and for which action, before the pool hears of it. What the machines said is put together in the order of `spec/claims/Combine/Rules.lean`, by the test: so a failure on one machine is what the action ends with, and not that the others were stopped. |
 | `pool-nothing-left` | In the end, when no machine goes away any more, each that went is back under its name, and every machine and every core can be had again. | A machine comes again once its lines have ended, and has to be let in. Then one more action for all three machines, which has to succeed, and six for one core each, which have to run all at one time. |
 
 `//impl:pool_test` ([impl/PoolTest.lean](../../impl/PoolTest.lean)) has these as stories, which are run once each:
 
 | Name | Statement |
 |---|---|
-| `nodes-wait` | An action for which there are not the machines, nor were of late, is `UNAVAILABLE` at once, and so is one for a platform that never had a worker. One that waits for a machine that went has it if it comes back in time, and is `UNAVAILABLE` once the time for that is over; the next behind it gets the machines that are free as soon as the machine goes. |
-| `workers-back` | When the last worker of a platform has gone, an action that it had, one that waited and one that comes after all wait for the next worker. If none comes in the time, a quarter of an hour unless the test says less, they are `UNAVAILABLE` then, and one that comes later is so at once, until a worker comes. It is the same when the only worker that could run them goes and a smaller one stays, which works on meanwhile: after the time, what comes for the large one is `INVALID_ARGUMENT` at once. If the large one is back in time, what waited for it runs. An action that a line of a worker still runs when that worker was lost and forgotten is `UNAVAILABLE` at once when the line fails. |
+| `nodes-wait` | An action for which there are not the machines, nor were of late, is `UNAVAILABLE` at once, and stays so, however long the pool has been there, if the platform has a machine. One for a platform that never had a worker, or that has no machine at all if it asks for machines, is answered at once too: with `UNAVAILABLE` while the pool has not been there for as long as it remembers a worker, and with `FAILED_PRECONDITION` after that, in the same words. One that waits for a machine that went has it if it comes back in time, and is `UNAVAILABLE` once the time for that is over; the next behind it gets the machines that are free as soon as the machine goes. |
+| `workers-back` | When the last worker of a platform has gone, an action that it had, one that waited and one that comes after all wait for the next worker. If none comes in the time, a quarter of an hour unless the test says less, they are `UNAVAILABLE` then, and one that comes later is `FAILED_PRECONDITION` at once, in the same words, until a worker comes. It is the same when the only worker that could run them goes and a smaller one stays, which works on meanwhile: after the time, what comes for the large one is `INVALID_ARGUMENT` at once. If the large one is back in time, what waited for it runs. An action that a line of a worker still runs when that worker was lost and forgotten is `UNAVAILABLE` at once when the line fails. |
 | `lost-workers` | An action whose worker went away three times is `FAILED_PRECONDITION`. Nothing is remembered of it: when it is asked for once more, it runs. An action for several machines that loses one is `UNAVAILABLE`, four times over, and runs when it is asked for again and the machines stay. |
 | `answers-name-the-platform` | Whoever is told that no worker is there that could run their action, or that none has the devices for it, reads the platform properties of that action, each with its name and value in quotes, in the action's order, and no property that the server reads itself. Of long properties only a part is repeated, and neither of these answers has more than 500 characters or a second line. |
 | `shared-setups` | An action with `affinity` or `persistentWorkerKey` runs on a worker that has neither, and the line that takes it has what the action says of its key, also if it is for a machine of its own. Its other properties are still the worker's to have. |
@@ -68,9 +68,32 @@ told as the steps gave it, without the properties.
 of four are killed while they run one action, and the build fails with the server's message, though a worker is left that would
 run the action if Bazel asked again. It fails if the answer is `INTERNAL`: Bazel asks again then, and the build succeeds.
 
+`//impl:execution_test` ([impl/ExecutionTest.lean](../../impl/ExecutionTest.lean)) has these as stories, with a worker that runs
+commands and makes files:
+
+| Name | Statement |
+|---|---|
+| `given-up-for-good` | An action is `INVALID_ARGUMENT`, and has no result, if its program is not there, may not be run or is a directory, if two of its inputs have one name, if its command writes more than 64 MiB to its output, and if an output is larger than a blob may be, which is then not read. An action for a platform that no worker has is `UNAVAILABLE` here, where the server is new, names no blob and has no result. A file that may be run and is a text, and no program, is run by the shell. |
+| `given-up-for-now` | An action is `INTERNAL`, and has no result, if the operating system refuses to start its program or to make an input for another reason: the stories have arguments that are too long for any program, and a name that is too long for a file. One for whose output there is no room is `RESOURCE_EXHAUSTED`. |
+
+`given-up-for-good` fails if a command that writes too much is `RESOURCE_EXHAUSTED`, and if an output that is too large is.
+`nodes-wait` fails if a platform that never had a worker is answered without regard to how long the pool has been there, either
+way. `given-up-for-now` fails if a program that does not
+start, or an input that is not made, is `INVALID_ARGUMENT` whatever the operating system said. The output that is too large and
+the one without room are made up, as a file of that size takes long to write: the story asks what stores outputs, with files
+that it describes. No story has a disk that is full, a worker that can make no process, or a command whose output never ends,
+for which the server waits a minute.
+
+`//tests/e2e:bazel_9_statuses_test`, and its like for Bazel 10
+([tests/e2e/StatusesTest.lean](../../tests/e2e/StatusesTest.lean)), has what Bazel makes of two answers. A command that writes
+too much is asked for once, by the server's log, and Bazel shows the server's words: it fails if the answer is one that Bazel
+asks again after. An action for a platform without workers, while the server is new, is asked for six times, and Bazel ends the
+build, which has `--keep_going`, before another action of it is done that takes half a minute: it fails if the answer is
+`FAILED_PRECONDITION` then. No test with Bazel has that answer, which comes a quarter of an hour after the server started.
+
 No test with Bazel has the wait: the time is a quarter of an hour in the server, which has no option to set it, and a test may
-not take that long. The status that Bazel gets is the one that it had for a platform without workers before, and the pool test
-sets the time itself.
+not take that long. So none shows what Bazel makes of the `UNAVAILABLE` that an action has when the time is over, and the pool
+test sets the time itself.
 
 Not checked here: that a line that is woken looks again, other than by the answers coming; what the commands themselves do,
 which `//impl:execution_test` has; and workers over a connection, which `//impl:workers_test` has with threads of the test, and

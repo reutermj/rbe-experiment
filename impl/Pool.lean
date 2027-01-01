@@ -113,6 +113,8 @@ structure _root_.Pool where
   private combine : Array Execution.Performed → IO Execution.Performed
   /-- For how long a machine or a worker that went is remembered, in milliseconds: tests have less than `Nodes.grace`. -/
   private grace : Nat
+  /-- When it was made, by the clock that it asks for all else: the server makes it when it starts. -/
+  private started : Nat
 
 /-- The most platforms, and the longest key of one. -/
 def maxPlatforms : Nat := 1000
@@ -128,7 +130,8 @@ def maxAction : Nat := 16384
 such a platform. -/
 def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!)
     (grace : Nat := Nodes.grace) : IO Pool := do
-  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new grace), combine, grace }
+  return { sites := ← Std.Mutex.new <| (∅ : Std.HashMap String Site).insert "" (← Site.new grace), combine, grace
+           started := ← IO.monoMsNow }
 
 instance : Inhabited (State Job (BaseIO Unit)) := ⟨{}⟩
 
@@ -224,7 +227,7 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   let arrived : Except Execution.Performed Nat ← s.gangs.atomically do
     let g ← get
     -- If there are not the machines for it, nor were until of late, it is refused at once: `Nodes.State.arrive`.
-    let (some id, state) := g.state.arrive count wanted.nodesWithin | return .error noMachines
+    let (some id, state) := g.state.arrive count wanted.nodesWithin | return .error (withoutMachines g.state)
     if state.waiting.length > Nodes.maxWaiting then
       return .error (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines")
     set (← Gangs.grant { g with state, waiting := g.waiting.insert id granted })
@@ -319,7 +322,9 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
 action. -/
 private def runFor (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : Option Affinity.Said)
     (wanted : Platform.Wanted) : IO Execution.Performed := do
-  let some site ← p.sites.atomically do return (← get)[wanted.key]? | return noWorkers
+  let site ← match forPlatform (← p.sites.atomically do return (← get)[wanted.key]?) with
+    | .ok site => pure site
+    | .error refusal => return refusal
   if let some count := wanted.nodes then return ← site.runOnNodes p caller action affinity wanted count
   let job : Job := { action, affinity, result := ← IO.Promise.new, began := caller.heard Progress.onTaken }
   let left ← caller.hasLeft
@@ -332,14 +337,15 @@ private def runFor (p : Pool) (caller : Execution.Caller) (action : ByteArray) (
   let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
   return performed
 
-/-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do, or one that
-went of late may be back. Refused are a platform with properties that no worker ever had, or that has no worker now nor had one of
-late (`Pool.Steps.admit`), and an action for several machines that are not there (`Nodes.State.arrive`), or of which one went while
-it waited and is not back in time (`Nodes.State.expire`). One
-that waits is told that no worker is there once none is left that could run it, and the time is over for those that went
-(`Pool.Steps.State.expire`), and so is one whose worker goes when none is left nor remembered that could run it
-(`Pool.Steps.State.reenter`). Whoever is told so, or that no worker has the devices, reads which platform properties the action has,
-and what to do: `Pool.Steps.worded` has the words, for every answer.
+/-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do, or one
+that went of late may be back. Refused are a platform with properties that no worker ever had, or that has no worker now nor had one
+of late (`Pool.Steps.admit`), both with `Pool.Steps.noWorkers`, or with what `Pool.Steps.atTime` makes of it while the server has
+not been up for as long as a worker that went is remembered, and an action for several machines that are not there
+(`Nodes.State.arrive`, with what `Pool.Steps.withoutMachines` says for the machines of the platform), or of which one went while it
+waited and is not back in time (`Nodes.State.expire`). One that waits is told that no worker is left, with `Pool.Steps.workersWent`,
+once none is left that could run it and the time is over for those that went (`Pool.Steps.State.expire`), and so is one whose worker
+goes when none is left nor remembered that could run it (`Pool.Steps.State.reenter`). Whoever is told so, or that no worker has the
+devices, reads which platform properties the action has, and what to do: `Pool.Steps.worded` has the words, for every answer.
 
 `affinity` is what the action says of the actions that it shares a setup with (`impl.Affinity`), which whoever has its blobs reads. It
 goes with the action to the line that takes it. -/
@@ -352,7 +358,9 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : 
   let wanted ← match Platform.wanted decoded.platform with
     | .ok w => pure w
     | .error e => return refused RPC_INVALID_ARGUMENT e
-  return worded (Platform.linesOf (Platform.forWorkers decoded.platform)) (← p.runFor caller action affinity wanted)
+  let performed ← p.runFor caller action affinity wanted
+  -- A platform without workers is answered otherwise while the server starts: `atTime` says how, and for how long.
+  return worded (Platform.linesOf (Platform.forWorkers decoded.platform)) (atTime (← IO.monoMsNow) p.started p.grace performed)
 
 /-- A worker, for one of its lines. -/
 structure Line where

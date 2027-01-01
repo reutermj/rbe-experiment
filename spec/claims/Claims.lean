@@ -398,7 +398,9 @@ theorem outputs_are_what_was_left (room : ByteArray → Bool)
 
 /-- If they are not, the answer is an error, and that has a reason: something there cannot be an output, or a blob that has to be stored for
 one is too large, or there was no room for it. There may be 4096 directories in one another, more than fit into a path. For a directory, the
-blob is a file in it or any `Tree` that `IsTree` allows for it. -/
+blob is a file in it or any `Tree` that `IsTree` allows for it. For a blob, the status says which it was (`Execution.refusalFor`):
+`INVALID_ARGUMENT` if the blob is too large, and `RESOURCE_EXHAUSTED` if it is not, so that there was no room.
+`spec.claims.Statuses` says what Bazel does after each. -/
 theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
     (left : List (String × Execution.Node)) (before : Messages.Outputs)
     (stored stored' : Execution.Stored) (failure : Execution.Failure)
@@ -407,8 +409,19 @@ theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
     failure.1 ≠ RPC_OK ∧ ∃ output ∈ left, output.2 ≠ .nothing ∧
       (¬Execution.CanBeOutput Execution.maxDepth output.2 ∨
         ∃ data, Execution.IsBlobOf data output.2 ∧
-          (Execution.IsSmall data → room data = false)) :=
+          (Execution.IsSmall data → room data = false) ∧ failure.1 = Execution.refusalFor data) :=
   Execution.storeOutputs_error left before stored stored' failure h
+
+/-- What a command wrote to its standard output and its standard error is a blob that `store` is given: it is stored, under its
+digest, just if it is not too large and there is room, and else the action ends with the status that `Execution.refusalFor` says,
+as for an output, and nothing is stored. -/
+theorem what_a_command_wrote_is_stored_or_refused_for_a_reason (room : ByteArray → Bool) (path : String)
+    (data : ByteArray) (stored : Execution.Stored) :
+    let run := Execution.runOutputs (Execution.store (Execution.Node.disk room) path data) stored
+    (Execution.IsSmall data ∧ room data = true ∧
+        run = (.ok (Execution.digestOf data), (Execution.digestOf data, data) :: stored)) ∨
+      (¬(Execution.IsSmall data ∧ room data = true) ∧ ∃ why, run = (.error (Execution.refusalFor data, why), stored)) :=
+  (Execution.run_store path data stored).imp (fun h => ⟨h.1.1, h.1.2, h.2⟩) id
 
 /-- No blob that `store` stores for an action is too large, whether it fails or not. -/
 theorem stored_outputs_are_not_too_large (room : ByteArray → Bool) (path : String)
@@ -993,7 +1006,7 @@ Left unproved though it could be proved, each for less work and not because it h
   that forgets early would have those give up at once, as `expire` does.
 - Nothing limits how many actions wait, so the part of `expire` that goes through them with the lock takes as long as there are
   many. To close it, it would go through the different requests that wait, of which there are at most `maxDifferent`.
-- `answers_have_a_reason` says of an action that is told `noWorkers` when a worker goes only that no worker could run it
+- `answers_have_a_reason` says of an action that is told `workersWent` when a worker goes only that no worker could run it
   afterwards, and not that the worker which went had it. -/
 
 section Pool
@@ -1281,7 +1294,7 @@ theorem answers_go_to_who_asked (steps : List (Step J W)) (line : Nat) (l : Pool
   finish_answers steps hl hw performed
 
 /-- An action that comes while its platform has no worker, and none that went of late is remembered, is refused, whatever it asks for,
-unless its names are too many, which is another refusal. `spec.claims.Waiting` says with which status. -/
+unless its names are too many, which is another refusal. `spec.claims.Statuses` says with which status. -/
 theorem refused_without_workers (s : Pool.Steps.State J W) (wanted : Platform.Wanted) (request : device_request)
     (names : Platform.Names) (named : s.named wanted.asked.request maxAskedNames = .ok (request, names))
     (none : s.queue.workers = []) (remembered : s.went = []) : s.admit wanted = .error noWorkers :=
@@ -1372,9 +1385,10 @@ theorem who_waits_could_run (steps : List (Step J W)) (id : Nat) (job : Job J)
 - an action is gone after it just if it waited, and no worker could run it of those that are there and those that are remembered
   still: so none gives up while others only have its worker's devices, or while its worker may still be back;
 - so no action waits after it that no such worker could run;
-- each that is gone is told that no worker is there, and nobody else is told anything.
+- each that is gone is told that no worker is left, and nobody else is told anything.
 
-That it is told once is `nothing_is_answered_twice`, and `spec.claims.Waiting` says with which status. -/
+That it is told once is `nothing_is_answered_twice`, and `spec.claims.Statuses` says with which status: it is another than that of
+an action which is refused when it comes. -/
 theorem who_waits_for_no_worker_gives_up (steps : List (Step J W)) (now grace : Nat) :
     let s := (Pool.Steps.after steps).state
     let next := Pool.Steps.after (steps ++ [.expire now grace])
@@ -1384,7 +1398,7 @@ theorem who_waits_for_no_worker_gives_up (steps : List (Step J W)) (now grace : 
     (∀ (id : Nat) (job : Job J), next.state.jobs[id]? = some job → job.number ≠ none →
       next.state.couldRun job.request = true) ∧
     ∀ a, a ∈ next.answers ↔ a ∈ (Pool.Steps.after steps).answers ∨
-      a.2.2 = noWorkers ∧ ∃ job : Job J, s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧
+      a.2.2 = workersWent ∧ ∃ job : Job J, s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧
         next.state.jobs[a.1]? = none :=
   expired steps now grace
 
@@ -1440,7 +1454,7 @@ theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
             ((a.2.2 = noWorkers ∧ s.queue.workers = [] ∧ s.went = []) ∨
               (a.2.2 = fitsNowhere ∧ s.couldRun request = false) ∨
               (a.2.2 = tooManyDifferent ∧ maxDifferent ≤ s.queue.lines.length)))) ∨
-      ∃ job : Job J, a.2.2 = noWorkers ∧ s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧
+      ∃ job : Job J, a.2.2 = workersWent ∧ s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧
         next.state.couldRun job.request = false ∧
         ((∃ now grace, step = .expire now grace ∧ job.number ≠ none) ∨
           (∃ line began now, step = .fail line began now) ∨
@@ -1482,20 +1496,35 @@ theorem a_client_is_told_the_answer_in_other_words (lines : List String) (answer
     worded lines answer = { answer with executed := { answer.executed with message := (worded lines answer).executed.message } } :=
   worded_words lines answer
 
-/-- The words differ for two answers alone: that no worker is there that could run the action, and that none has the devices for it.
-Every other answer is told as it is. An answer is one of the two if it has that status and those words. -/
+/-- The words differ for three answers alone: that no worker is there that could run the action, to one that comes and to one that
+waited, and that none has the devices for it. Every other answer is told as it is. An answer is one of the three if it has that
+status and those words. -/
 theorem other_answers_are_told_as_they_are (lines : List String) (answer : Execution.Performed)
-    (other : ¬(answer.executed.status = RPC_UNAVAILABLE ∧ answer.executed.message = noWorkers.executed.message))
+    (other : ¬(answer.executed.status = RPC_FAILED_PRECONDITION ∧ answer.executed.message = noWorkers.executed.message))
+    (waited : ¬(answer.executed.status = RPC_UNAVAILABLE ∧ answer.executed.message = workersWent.executed.message))
     (another : ¬(answer.executed.status = RPC_INVALID_ARGUMENT ∧ answer.executed.message = fitsNowhere.executed.message)) :
     worded lines answer = answer :=
   worded_same lines answer (by simpa [isRefusal, noWorkers, refused] using other)
-    (by simpa [isRefusal, fitsNowhere, refused] using another)
+    (by simpa [isRefusal, workersWent, refused] using waited) (by simpa [isRefusal, fitsNowhere, refused] using another)
 
-/-- These two are told with the words for the platform, under their own status: each has its own. -/
+/-- These three are told with the words for the platform, under their own status: the two about a platform without workers have
+the same words, and each of the three has a status of its own. -/
 theorem answers_about_workers_have_the_words_for_the_platform (lines : List String) :
-    worded lines noWorkers = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
+    worded lines noWorkers = refused RPC_FAILED_PRECONDITION (noWorkersFor lines) ∧
+      worded lines workersWent = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
       worded lines fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor lines) :=
   worded_refusals lines
+
+/-- What `impl.Pool` makes of an answer of the steps, at the time `now`, if the server started at `started` and remembers a worker
+for `grace`: the refusal of an action that comes for a platform without workers is what `noWorkersAt` says for these times, of
+which `spec.claims.Statuses` has the status before and after. Every other answer is as it is. An answer is that refusal if it has
+its status and its words. -/
+theorem the_refusal_without_workers_is_given_by_the_time (now started grace : Nat) (answer : Execution.Performed) :
+    atTime now started grace noWorkers = noWorkersAt now started grace ∧
+      (¬(answer.executed.status = RPC_FAILED_PRECONDITION ∧ answer.executed.message = noWorkers.executed.message) →
+        atTime now started grace answer = answer) :=
+  ⟨atTime_refusal now started grace, fun other => atTime_same now started grace answer
+    (by simpa [isRefusal, noWorkers, refused] using other)⟩
 
 /-- `listed` is the lines as one: nothing for none, the line for one, and for more the first, a comma, a space and the rest. -/
 theorem listed_is_the_lines_with_commas (first second : String) (rest : List String) :

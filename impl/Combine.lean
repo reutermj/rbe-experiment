@@ -49,11 +49,12 @@ def header (machine count : Nat) : ByteArray := s!"==== machine {machine} of {co
 private abbrev Try := ExceptT (rpc_code × String) IO
 
 private def stored (blobs : Blobs) (what : String) (data : ByteArray) : Try Digest := do
-  if data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat then
-    throw (RPC_RESOURCE_EXHAUSTED, s!"{what} of all machines together is larger than max_cas_blob_size_bytes")
+  let large := data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
   let digest := digestOf data
-  if ← blobs.put digest data then return digest
-  throw (RPC_RESOURCE_EXHAUSTED, s!"no memory for {what} of all machines")
+  if !large then if ← blobs.put digest data then return digest
+  -- With what it ends is `Statuses.notStored`'s to say, as for the outputs of one machine.
+  throw (Statuses.notStored large, if large then s!"{what} of all machines together is larger than max_cas_blob_size_bytes"
+    else s!"no memory for {what} of all machines")
 
 /-- How many bytes at the start of what a test wrote are Bazel's, which it does not show: up to a line of dashes that is one of the first
 three, if the first is the one that Bazel's script writes. -/

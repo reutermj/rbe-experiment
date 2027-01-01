@@ -215,6 +215,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Sync.SharedMutex",
         "@rules_lean//lean/stdlib:Std.Time.DateTime.Timestamp",
         ":Driver",
+        "//spec/claims/Statuses:Rules",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -450,6 +451,7 @@ lean_module(
         ":Store",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap",
+        "//spec/claims/Statuses:Rules",
     ],
     visibility = ["//:__subpackages__"],
 )

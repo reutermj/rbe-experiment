@@ -59,7 +59,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Plain.lean | proved | spec/claims/Claims.lean |
 | impl/Platform.lean | proved | spec/claims/Platform.lean, spec/claims/Affinity.lean, spec/claims/Claims.lean |
 | impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, //impl:progress_test, spec/tested/Pool.md, spec/tested/Progress.md |
-| impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Refused.lean, spec/claims/Waiting.lean |
+| impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Refused.lean, spec/claims/Statuses.lean, spec/claims/Waiting.lean |
 | impl/PoolFuzzTest.lean | test | |
 | impl/PoolTest.lean | test | |
 | impl/ProgressTest.lean | test | |

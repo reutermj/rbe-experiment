@@ -103,6 +103,7 @@ lean_module(
 lean_module(
     name = "Outputs",
     src = "Outputs.lean",
+    all_deps = ["//spec/claims/Statuses:Rules"],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Outputs",
     public_deps = [

@@ -209,3 +209,20 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Statuses",
+    src = "Statuses.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Statuses",
+    public_deps = [
+        ":Lost",
+        "//impl/Pool:Steps",
+        "//spec/claims/Metadata:Rules",
+        "//spec/claims/Statuses:Rules",
+        "//spec/external/bazel:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

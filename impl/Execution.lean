@@ -10,6 +10,7 @@ public import impl.Inputs
 public import impl.Outputs
 public import impl.Platform
 public import impl.Shared
+public import spec.claims.Statuses.Rules
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is `spec.model.service.Execution`. Tested, not
 proved, but for which inputs an action has (`impl.Inputs`), what is stored of its outputs (`impl.Outputs`), and what a client is
@@ -97,6 +98,15 @@ private def mark (readings : IO.Ref Metadata.Readings) (write : Metadata.Reading
   readings.modify (write · time)
 
 /-! ## Inputs -/
+
+/-- The number of the error that the operating system gave, if this is one of its errors: Lean's runtime puts it there. -/
+def errno : IO.Error → Option UInt32
+  | .alreadyExists _ code _ | .otherError code _ | .resourceBusy code _ | .resourceVanished code _
+  | .unsupportedOperation code _ | .hardwareFault code _ | .unsatisfiedConstraints code _ | .illegalOperation code _
+  | .protocolError code _ | .timeExpired code _ | .interrupted _ code _ | .noFileOrDirectory _ code _
+  | .invalidArgument _ code _ | .permissionDenied _ code _ | .resourceExhausted _ code _ | .inappropriateType _ code _
+  | .noSuchThing _ code _ => some code
+  | .unexpectedEof | .userError _ => none
 
 /-- All inputs below a root, or the blobs that are missing. -/
 def inputsOrMissing (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
@@ -215,7 +225,7 @@ private def Worker.run (w : Worker) (args : IO.Process.SpawnArgs) (timeout : Nat
   let args := { args with stdin := .null, stdout := .piped, stderr := .piped, setsid := true }
   let child ← match ← (w.starting.atomically (IO.Process.spawn args) : IO _).toBaseIO with
     | .ok child => pure child
-    | .error e => throw (RPC_INVALID_ARGUMENT, s!"cannot run {args.cmd}: {e}")
+    | .error e => throw ((Statuses.notStarted (errno e)).status, s!"cannot run {args.cmd}: {e}")
   let start ← IO.monoMsNow
   let stdout ← Log.start child.stdout
   let stderr ← Log.start child.stderr
@@ -275,7 +285,7 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
   IO.FS.createDir tmp
   for input in inputs do
     if let .error e ← (w.make root input).toBaseIO then
-      throw (RPC_INVALID_ARGUMENT, s!"cannot set up the inputs: {e}")
+      throw ((Statuses.notMade (errno e)).status, s!"cannot set up the inputs: {e}")
   let cwd := if command.workingDirectory.isEmpty then root else root / command.workingDirectory
   if !(← cwd.isDir) then throw (RPC_INVALID_ARGUMENT, "the working directory is not among the inputs")
   for path in command.outputPaths do
@@ -322,6 +332,9 @@ structure Performed where
   have that: `Executor.execute` puts it there, by `Metadata.made`. -/
   ran : Option Metadata.Ran := none
 deriving Inhabited
+
+/-- What comes of an action whose run is given up: a status and why, no result, and nothing to cache. -/
+def Performed.gaveUp (status : rpc_code) (message : String) : Performed := { executed := { status, message } }
 
 /-- What `Metadata.made` is asked about. -/
 def Performed.handed (p : Performed) : Metadata.Handed :=
@@ -387,7 +400,7 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
              succeeded := finished == .exited && outputs.exitCode == 0, ran }
   match result with
   | .ok performed => return performed
-  | .error (status, message) => return { executed := { status, message } }
+  | .error (status, message) => return .gaveUp status message
 where
   liftExcept {α} (e : Except (rpc_code × String) α) : Try α := ExceptT.mk (pure e)
 
