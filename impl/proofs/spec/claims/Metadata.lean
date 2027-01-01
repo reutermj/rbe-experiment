@@ -208,23 +208,30 @@ end Metadata
   cases how <;> simp [prop_a_worker_tells_of_commands_that_exited_or_were_stopped, finished_as, tells_of_its_run, Finished.tells,
     EXITED, TIMED_OUT, STOPPED]
 
+#property prop_each_ending_has_its_status by
+  intro how
+  cases how <;> simp [prop_each_ending_has_its_status, finished_as, status_of, Finished.status, EXITED, TIMED_OUT, STOPPED,
+    CStyle.CCond.isTrue]
+
 #property prop_a_result_with_its_own_words_is_refused by
   intro queued h
-  obtain ⟨ok, empty, own, ran⟩ := h
-  cases own <;> cases ran <;> cases ok <;> cases empty <;>
+  obtain ⟨own, ran⟩ := h
+  cases own <;> cases ran <;>
     simp [prop_a_result_with_its_own_words_is_refused, worker_is_not_believed, says_something_itself, made]
 
-#property prop_a_result_tells_of_its_run_just_if_there_is_one_and_a_run_is_told by
+#property prop_a_result_tells_of_its_run_just_if_a_run_is_told by
   intro queued h
-  obtain ⟨ok, empty, own, ran⟩ := h
-  cases own <;> cases ran <;> cases ok <;> cases empty <;>
-    simp [prop_a_result_tells_of_its_run_just_if_there_is_one_and_a_run_is_told, CStyle.CCond.isTrue, result_tells_of_a_run,
-      says_something_itself, there_is_a_result, tells_of_a_run, made]
+  obtain ⟨own, ran⟩ := h
+  cases own <;> cases ran <;>
+    simp [prop_a_result_tells_of_its_run_just_if_a_run_is_told, CStyle.CCond.isTrue, result_tells_of_a_run,
+      says_something_itself, tells_of_a_run, made]
 
 #property prop_a_result_tells_what_is_made_of_the_run_told by
   intro queued h told
-  obtain ⟨ok, empty, own, ran⟩ := h
-  cases own <;> cases ran <;> cases ok <;> cases empty <;>
+  obtain ⟨own, ran⟩ := h
+  cases own <;> cases ran <;>
     simp [prop_a_result_tells_what_is_made_of_the_run_told, CStyle.CCond.isTrue, result_tells_of_a_run, result_tells_of,
       tells_of, made] <;>
     (split <;> simp_all)
+
+#witness witness_a_run_that_is_told_is_in_the_result

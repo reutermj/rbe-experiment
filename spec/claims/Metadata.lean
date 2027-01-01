@@ -5,8 +5,8 @@ public import spec.claims.Metadata.Rules
 
 /-! What is proved of what a result says of the run that made it, REAPI's `ExecutedActionMetadata`, by the rules of
 `spec.claims.Metadata.Rules`: what a clock's answer counts as, the times and the worker's name that `Metadata.stamped` makes of
-what the server's clock said and of what the worker tells, what a worker calls itself, of which commands it tells, and what the
-server makes of a worker's result with that (`Metadata.made`). Each property holds for every argument: the first lines say when
+what the server's clock said and of what the worker tells, what a worker calls itself, of which commands it tells and what
+their actions end with, and what the server makes of a worker's result with that (`Metadata.made`). Each property holds for every argument: the first lines say when
 it is about them.
 
 REAPI says what each field is, and requires nothing of them: ExecutedActionMetadata, "The name of the worker which ran the
@@ -16,8 +16,7 @@ filled in: `virtual_execution_duration`, which would be the time of a clock that
 
 Which machine is named for an action that ran on several is in `spec.claims.Combine`.
 
-The properties are about values: a name, nine times, and whether a result is there, is empty, or says something of a run by
-itself. None of them is about bytes, so none rests on how a message is encoded or decoded.
+The properties are about values: a name, nine times, and whether a result says something of a run by itself. None of them is about bytes, so none rests on how a message is encoded or decoded.
 
 Not proved, each for what is between the rules and the result. `spec/tested/Metadata.md` says what the tests check of it:
 
@@ -117,10 +116,10 @@ def TIMED_OUT : how_it_finished := .timedOut
 def STOPPED : how_it_finished := .stopped
 def finished_as (how other : how_it_finished) : Bool := how = other
 def tells_of_its_run (how : how_it_finished) : Bool := how.tells
+def status_of (how : how_it_finished) : rpc_code := how.status
 
-/-- Of what a worker hands in: whether there is a result, which an action that ended `OK` has also without a byte, and any
-other only with bytes; whether that says something of a run by itself; and whether the worker tells of a run, and of this one. -/
-def there_is_a_result (h : handed_in) : Bool := h.ok || !h.empty
+/-- Of what a worker hands in: whether its result says something of a run by itself, and whether the worker tells of a run, and
+of this one. -/
 def says_something_itself (h : handed_in) : Bool := h.own
 def tells_of_a_run (h : handed_in) : Bool := h.ran.isSome
 def tells_of (h : handed_in) (told : run_told) : Bool := h.ran = some told
@@ -143,6 +142,9 @@ def set_back : run_told := { worker := example_name, readings := {
 def behind : run_told := { worker := example_name, readings := {
   workerStart := 101, fetchStart := 102, fetchEnd := 103, executionStart := 104, executionEnd := 2104
   uploadStart := 2105, uploadEnd := 2106, workerCompleted := 2107 } }
+
+/-- What a worker hands in that tells of a run beside a result which says nothing of one. -/
+def plainly_told (told : run_told) : handed_in := { own := false, ran := some told }
 
 /-- A name with an escape in it, as a terminal takes for the start of an order. -/
 def name_with_escape : run_told := { worker := "a\x1b[2Jb", readings := {} }
@@ -258,16 +260,27 @@ bool prop_a_worker_tells_of_commands_that_exited_or_were_stopped(how_it_finished
   return tells_of_its_run(how) == ended;
 }
 
+-- The action of a command that exited is `OK`, whatever the exit code. One that was stopped for its time is
+-- `DEADLINE_EXCEEDED`, which Bazel shows as a timeout, and one that was stopped for the action's sake `ABORTED`. One that was
+-- given up for what it wrote is `RESOURCE_EXHAUSTED`.
+bool prop_each_ending_has_its_status(how_it_finished how) {
+  if (finished_as(how, EXITED)) return status_of(how) == RPC_OK;
+  if (finished_as(how, TIMED_OUT)) return status_of(how) == RPC_DEADLINE_EXCEEDED;
+  if (finished_as(how, STOPPED)) return status_of(how) == RPC_ABORTED;
+  return status_of(how) == RPC_RESOURCE_EXHAUSTED;
+}
+
 -- A worker is not believed just if its result says something of a run by itself: nothing of such a result goes to a client,
 -- whatever else the worker tells. So what a result says of its run is never the worker's own words.
 bool prop_a_result_with_its_own_words_is_refused(uint64_t queued, handed_in h) {
   return worker_is_not_believed(queued, h) == says_something_itself(h);
 }
 
--- The result says something of its run just if the worker is believed, tells of a run, and there is a result: where there
--- is none, none is made of what the worker tells.
-bool prop_a_result_tells_of_its_run_just_if_there_is_one_and_a_run_is_told(uint64_t queued, handed_in h) {
-  bool tells = !says_something_itself(h) && there_is_a_result(h) && tells_of_a_run(h);
+-- The result says something of its run just if the worker is believed and tells of a run: whatever the action ended with,
+-- and also if the worker's result has nothing else. So a command that was stopped for its time and had written nothing has a
+-- result, from which Bazel reads how long it ran.
+bool prop_a_result_tells_of_its_run_just_if_a_run_is_told(uint64_t queued, handed_in h) {
+  bool tells = !says_something_itself(h) && tells_of_a_run(h);
   return result_tells_of_a_run(queued, h) == tells;
 }
 
@@ -276,4 +289,10 @@ bool prop_a_result_tells_of_its_run_just_if_there_is_one_and_a_run_is_told(uint6
 bool prop_a_result_tells_what_is_made_of_the_run_told(uint64_t queued, handed_in h, run_told told) {
   if (!tells_of(h, told) || !result_tells_of_a_run(queued, h)) return true;
   return result_tells_of(queued, h, told);
+}
+
+-- A worker that tells of a run: the result says what is made of that.
+bool witness_a_run_that_is_told_is_in_the_result(void) {
+  handed_in h = plainly_told(behind);
+  return tells_of(h, behind) && result_tells_of_a_run(9000, h) && result_tells_of(9000, h, behind);
 }

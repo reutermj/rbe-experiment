@@ -1,6 +1,7 @@
 module
 
 public import Init
+public import spec.model.service.Rpc
 
 /-! What a result says of the run that made it, REAPI's `ExecutedActionMetadata`: which worker ran the action, and when. Clocks are
 read where the action is, and here is what is made of the readings. `impl.Execution` puts that into the result.
@@ -16,8 +17,9 @@ read where the action is, and here is what is made of the readings. `impl.Execut
   is the name in the result if it has at least one byte and at most `maxName`, and no control character, which a terminal that
   shows it might obey. Otherwise the result says `unnamed`: Bazel takes how long the parts of a run took only from a result that
   names a worker.
-- A result says this of its run once, in what the server makes of it here (`made`), and only if there is a result and its worker
-  told of a run. A worker's result that says something of a run by itself is not believed, whatever else the worker tells.
+- A result says this of its run once, in what the server makes of it here (`made`), whenever its worker told of a run: also
+  the result of a command that was stopped and left nothing, which has this alone. A worker's result that says something of a run
+  by itself is not believed, whatever else the worker tells.
 - `virtual_execution_duration` and `auxiliary_metadata` are never filled in. -/
 
 public section
@@ -108,12 +110,15 @@ def Finished.tells : Finished → Bool
   | .exited | .timedOut | .stopped => true
   | .wroteTooMuch | .neverQuiet => false
 
+/-- What the action of a command that finished so ends with: `RPC_OK` if the command exited, whatever its exit code. -/
+def Finished.status : Finished → rpc_code
+  | .exited => RPC_OK
+  | .timedOut => RPC_DEADLINE_EXCEEDED
+  | .stopped => RPC_ABORTED
+  | .wroteTooMuch | .neverQuiet => RPC_RESOURCE_EXHAUSTED
+
 /-- What a worker hands in for an action, as far as this is about it. -/
 structure Handed where
-  /-- Whether the action ended with the status `OK`: then it has a result, also if that has no bytes. -/
-  ok : Bool
-  /-- Whether the worker's result has no bytes: with another status, there is no result then. -/
-  empty : Bool
   /-- Whether the worker's result says something of a run by itself, or cannot be read. -/
   own : Bool
   /-- What the worker tells of the run, beside the result. -/
@@ -133,7 +138,7 @@ deriving DecidableEq, Inhabited
 def made (queued : UInt64) (h : Handed) : Made :=
   if h.own then .refused
   else match h.ran with
-    | some ran => if h.ok || !h.empty then .stamped (stamped queued ran) else .bare
+    | some ran => .stamped (stamped queued ran)
     | none => .bare
 
 end Metadata

@@ -144,13 +144,14 @@ def test : IO Unit := do
   silent.close
   let (escapes, _, _) ← tells "escapes" { worker := "a\x1b[2Jb", readings := {} }
   check ((escapes.map (·.worker)) == some "unnamed") "a name with an escape is in a result"
-  -- An action that ended with an error and has no result gets none from what its worker tells of a run.
+  -- An action that ended with an error and left nothing has what its worker tells of a run, and that alone.
   let failing ← connect
   let unresulted ← execute "echo no result"
   getsAction failing
   failing.send (frame 6 (putBytes (putNumber .empty 1 13) 6 (encodeMetadata { worker := "failing", readings := {} })))
   let unresulted ← answer "an error with a run" unresulted
-  check (unresulted.status == RPC_INTERNAL && unresulted.result.isEmpty) s!"an error has a result of {unresulted.result.size} bytes"
+  check (unresulted.status == RPC_INTERNAL && ((metadataOf unresulted.result).map (·.worker)) == some "failing"
+      && ((fields unresulted.result).map (·.fields.size)) == some 1) "an error with a run has another result than that run"
   failing.close
   -- A worker that says of its run what does not decode is taken for gone, and the next worker has the action. So is one
   -- whose result says something of a run by itself, whatever it is and whatever the worker tells beside it: a long name
@@ -158,9 +159,12 @@ def test : IO Unit := do
   let itself (metadata : ByteArray) : ByteArray := putBytes .empty 3 (putBytes (putNumber .empty 4 1) 9 metadata)
   let long := itself (encodeMetadata { worker := "".pushn 'x' 300, readings := {} })
   let late := itself (putBytes .empty 2 (putNumber .empty 1 4611686018427387904))
+  -- Of another kind than a message: a number in that field.
+  let number := putBytes .empty 3 (putNumber (putNumber .empty 4 1) 9 7)
   let nothing : Metadata.Ran := { worker := "beside", readings := {} }
   for (what, done) in [("what does not decode", putBytes exited 6 (ByteArray.mk #[0xff])), ("a name by itself", long),
-      ("a time by itself", putBytes late 6 (encodeMetadata nothing)), ("a time by itself alone", late)] do
+      ("a time by itself", putBytes late 6 (encodeMetadata nothing)), ("a time by itself alone", late),
+      ("a number where it would say it", number)] do
     let wrong ← connect
     let retold ← execute s!"echo {what}"
     getsAction wrong

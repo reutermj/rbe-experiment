@@ -32,10 +32,10 @@ Not modelled yet:
   are in order: `queued`, `worker_start`, `input_fetch_start`, `input_fetch_completed`, `execution_start`, `execution_completed`,
   `output_upload_start`, `output_upload_completed`, `worker_completed`. The first is by the server's clock and the others by the
   worker's, which the server's does not change. The name has no control character. A result says this once, and never in a
-  worker's own words: a worker whose result has an `execution_metadata` is not believed. An error without a result has none for
-  it, such as a command that was stopped for its time and had written nothing. `virtual_execution_duration` and
-  `auxiliary_metadata` are not filled in. What is answered from the cache says what was stored, so it is about the run that made
-  the result. Buildbarn stores a result after it put the times there
+  worker's own words: a worker whose result has an `execution_metadata` is not believed. A command that was stopped and had
+  written nothing has a result too, with this alone, as Bazel reads how long a timeout took only from a result. An action whose
+  command did not exit and was not stopped has none. `virtual_execution_duration` and `auxiliary_metadata` are not filled in.
+  What is answered from the cache says what was stored, so it is about the run that made the result. Buildbarn stores a result after it put the times there
   (`NewCachingBuildExecutor` around `NewTimestampedBuildExecutor` in cmd/bb_worker/main.go, at 06f59ce), and so does Buildfarm
   (worker/ResultReporter.java, at 445bfb7): how either answers from its cache was not read. An action on several machines names
   one of them. `spec.claims.Metadata` and `spec.claims.Combine` say what is proved of this. -/

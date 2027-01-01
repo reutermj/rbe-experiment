@@ -79,6 +79,10 @@ def what_the_result_tells (m : machines) (each : runs_told) : run_or_none := tol
 def what_a_machine_tells (each : runs_told) (machine : UInt32) : run_or_none := each[machine.toNat]?.join
 def same_run (a b : run_or_none) : Bool := a = b
 
+/-- Two machines that each tell of a run, by different names, and whether a run is told by the second of these. -/
+def two_tell : runs_told := [some { worker := "first", readings := {} }, some { worker := "second", readings := {} }]
+def is_told_by_the_second (r : run_or_none) : Bool := r.any (·.worker = "second")
+
 /-- Two machines, for examples. -/
 def two_machines (first second : ended_on) : machines := { n := 2, ended := #[first, second] }
 
@@ -170,6 +174,15 @@ bool prop_it_names_the_machine_of_its_status_or_the_first(machines m) {
 bool prop_it_tells_what_the_machine_that_it_names_tells(machines m, runs_told each) {
   if (!machines_valid(m)) return true;
   return same_run(what_the_result_tells(m, each), what_a_machine_tells(each, machine_it_names(m)));
+}
+
+-- An action that ends with the timeout of its second machine tells what that machine tells.
+bool witness_a_timeout_tells_of_its_machine(void) {
+  ended_on stopped = { .status = RPC_ABORTED };
+  ended_on late = { .status = RPC_DEADLINE_EXCEEDED };
+  machines m = two_machines(stopped, late);
+  if (!machines_valid(m) || !is_told_by_the_second(what_a_machine_tells(two_tell, 1))) return false;
+  return is_told_by_the_second(what_the_result_tells(m, two_tell));
 }
 
 /-! ## Examples -/

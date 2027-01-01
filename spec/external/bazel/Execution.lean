@@ -38,6 +38,9 @@ Not modelled yet:
     `execution_completed`, also for a result from the cache (remote/RemoteSpawnCache.java). `--execution_log_json_file` shows
     both. For a result that `Execute` answers from the cache, the four durations are taken too: they are those of the run that
     made it, and not of this build.
+  - `handleError` has a timeout take from `execution_start` to `execution_completed`, and begin at the first, only "if
+    (resp.hasResult())": for a response without a result, Bazel knows neither. So a server has to send a result for a command
+    that it stopped for its time, also if that left nothing.
   - The first two go through `Timestamps.between` and `Timestamps.toMillis` of protobuf's Java library, which throw an
     `IllegalArgumentException` for a `Timestamp` outside what its definition allows (`checkValid`). `exec`, which calls them,
     catches only an `IOException` and a `CredentialHelperException` itself: what becomes of any other was not read, and no

@@ -141,15 +141,20 @@ def test : IO Unit := do
   for _ in [0:2] do
     let refused ← odd.execute (← Caller.new) asked
     check (refused.status == RPC_INTERNAL && refused.result.isEmpty && !refused.cached) s!"own words were believed: {refused.status}"
-  hands.set { executed := { status := RPC_UNAVAILABLE, message := "why" }, ran := some told }
+  hands.set { executed := { status := RPC_UNAVAILABLE, message := "why" } }
   let bare ← odd.execute (← Caller.new) asked
-  check (bare.status == RPC_UNAVAILABLE && bare.result.isEmpty) "an error without a result has one"
+  check (bare.status == RPC_UNAVAILABLE && bare.result.isEmpty) "an error of which no run is told has a result"
   hands.set { executed := { result := plain first }, succeeded := true, ran := some told }
   let believed ← odd.execute (← Caller.new) asked
   check (believed.status == RPC_OK && ((metadataOf believed.result).map (·.worker)) == some "odd") "a plain result is not believed"
-  -- A command that was stopped and wrote nothing leaves no result, so nothing says when it ran.
+  -- A command that was stopped and wrote nothing has a result all the same, which says when it ran and nothing else, and the
+  -- response has it: Bazel reads how long a timeout took from there.
   let mute ← run { arguments := sh "sleep 100", timeout := some 1 }
-  check (mute.status == RPC_DEADLINE_EXCEEDED && mute.result.isEmpty) "a timeout without a result has one"
+  let some silent := metadataOf mute.result | throw (.userError "a timeout that wrote nothing says nothing of its run")
+  check (mute.status == RPC_DEADLINE_EXCEEDED && plain mute == .empty && silent.worker == "tester"
+      && silent.readings.executionEnd - silent.readings.executionStart ≥ 900000000) s!"a silent timeout of {times silent.readings}"
+  let sent := (do metadataOf (← submessage (← fields (encodeExecuteResponse mute)) 1))
+  check (sent == some silent) "the response to a silent timeout has no result that says when it ran"
   let unknown ← run { arguments := ["/nonexistent"] }
   check (unknown.result.isEmpty) "an action that did not run has a result"
   -- The message has each time in its field, and the name, and gives them back, also next to other fields of a result.

@@ -82,7 +82,7 @@ public def main (args : List String) : IO UInt32 :=
       check ((← actionsIn (s.tmp / "one")) == 0) "directories of actions are left"
       -- Bazel gets what each result says of its run, from a worker on another connection: how long the command took there,
       -- also for those that ran again after their worker was killed.
-      let took := logged (← IO.FS.readFile spawns) "executionWallTime"
+      let took := spawnsSay (← IO.FS.readFile spawns) "executionWallTime"
       check (took.length == 12 && took.all sleptTwoSeconds)
         s!"Bazel did not get how long twelve actions ran: {took}"
       IO.println s!"{byOne} and {byTwo} on the two workers; after one was killed, {slowBy "one"} and {slowBy "two"}"

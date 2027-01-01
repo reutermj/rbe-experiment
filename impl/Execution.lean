@@ -317,8 +317,7 @@ deriving Inhabited
 
 /-- What `Metadata.made` is asked about. -/
 def Performed.handed (p : Performed) : Metadata.Handed :=
-  { ok := p.executed.status == RPC_OK, empty := p.executed.result.isEmpty, own := Messages.saysItself p.executed.result
-    ran := p.ran }
+  { own := Messages.saysItself p.executed.result, ran := p.ran }
 
 private def missing (digests : Array Digest) : Messages.Executed :=
   { status := RPC_FAILED_PRECONDITION, message := "blobs are missing", missing := digests }
@@ -368,18 +367,16 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
     -- Whether it tells of the run is `Metadata.Finished.tells`: of a command that exited or was stopped.
     let read ← readings.get
     let ran := if finished.tells then some { worker := w.machine, readings := read } else none
-    match finished with
-    | .wroteTooMuch =>
-      return { executed := { status := RPC_RESOURCE_EXHAUSTED
-                             message := s!"the command wrote more than {maxLog / 1048576} MiB to its output" }, ran }
-    | .neverQuiet =>
-      return { executed := { status := RPC_RESOURCE_EXHAUSTED
-                             message := "something that the command left running goes on writing to its output" }, ran }
-    | .stopped => return { executed := { result, status := RPC_ABORTED, message := "stopped, as the action cannot go on" }, ran }
-    | .timedOut =>
-      return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := stoppedAfter timeout.toNat action.timeout.isSome }
-               ran }
-    | .exited => return { executed := { result }, succeeded := outputs.exitCode == 0, ran }
+    -- What it ends with is `Metadata.Finished.status`, and why is for people. Only a command that exited or was stopped has
+    -- a result.
+    let message := match finished with
+      | .wroteTooMuch => s!"the command wrote more than {maxLog / 1048576} MiB to its output"
+      | .neverQuiet => "something that the command left running goes on writing to its output"
+      | .stopped => "stopped, as the action cannot go on"
+      | .timedOut => stoppedAfter timeout.toNat action.timeout.isSome
+      | .exited => ""
+    return { executed := { result := if finished.tells then result else .empty, status := finished.status, message }
+             succeeded := finished == .exited && outputs.exitCode == 0, ran }
   match result with
   | .ok performed => return performed
   | .error (status, message) => return { executed := { status, message } }
