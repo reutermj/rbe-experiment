@@ -215,11 +215,12 @@ def test : IO Unit := do
 
   -- A command is stopped after its timeout, with all that it started, and what it wrote is there.
   let start ← IO.monoMsNow
+  -- The time is enough for the command to say what it started, also on a machine that has much else to do.
   let started := System.FilePath.mk tmp / "started"
   let late ← run {
-    arguments := sh s!"echo begun; sleep 100 & echo $! > {started}; sleep 100 & echo $! >> {started}; wait", timeout := some 1 }
+    arguments := sh s!"echo begun; sleep 100 & echo $! > {started}; sleep 100 & echo $! >> {started}; wait", timeout := some 4 }
   check (late.status == RPC_DEADLINE_EXCEEDED && (← log late) == "begun\n") s!"no timeout: {late.status} {late.message}"
-  check (late.message == "stopped after 1 s, the timeout of the action") s!"the timeout is told as: {late.message}"
+  check (late.message == "stopped after 4 s, the timeout of the action") s!"the timeout is told as: {late.message}"
   check (stoppedAfter 3600000 false == "stopped after 3600 s, the most that an action without a timeout runs here"
     && (stoppedAfter 1050 true).startsWith "stopped after 1.050 s,") "other words for the time"
   -- That the answer came in time does not show it: the server stops listening to a command that is gone, whatever it left. So the

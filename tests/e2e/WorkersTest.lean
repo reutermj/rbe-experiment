@@ -37,7 +37,7 @@ public def main (args : List String) : IO UInt32 :=
       let child ← IO.Process.spawn {
         cmd := s.rbe, stderr := .piped
         args := #["worker", s!"--server={address}", s!"--directory={s.tmp / name}", "--jobs=1", "--platform=pool=twins", "--node=twin"] }
-      return (child.stderr, child.kill)
+      return (child.stderr, stop child)
     let twins ← ["twin-one", "twin-two"].mapM twin
     try
       let says ← twins.mapM fun t => IO.asTask (prio := .dedicated) t.1.getLine
@@ -47,7 +47,7 @@ public def main (args : List String) : IO UInt32 :=
       check (said.contains "no connection to the server: the server does not take this worker: there is a machine called twin already")
         s!"a worker that is refused says: {said}"
     finally
-      for t in twins do try t.2 catch _ => pure ()
+      for t in twins do t.2
     try
       let first ← bazel "first" #["//..."]
       check (first.log.contains s!"{actions} remote") s!"not every action ran remotely:\n{first.log}"
