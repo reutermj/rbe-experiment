@@ -220,6 +220,23 @@ theorem toNat_small {m : machines} {k : Nat} (h : k < m.n.toNat) : k.toUInt32.to
       have hm : machine_whose_status_it_has m = m.n := by simp [machine_whose_status_it_has, hc]
       simp [hm, machine_it_names, hc, Verdict.names]
 
+#property prop_it_tells_what_the_machine_that_it_names_tells by
+  intro m each
+  simp only [prop_it_tells_what_the_machine_that_it_names_tells]
+  split
+  · rfl
+  · next hv =>
+    have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
+    cases hc : verdict (rules m) with
+    | status k =>
+      obtain ⟨e, he, -⟩ := status_right _ _ hc
+      have hlt : k < m.n.toNat := by
+        have := (List.getElem?_eq_some_iff.mp he).1
+        rwa [rules_length hv] at this
+      obtain ⟨e1, -⟩ := toNat_small hlt
+      simp [same_run, what_the_result_tells, what_a_machine_tells, machine_it_names, told, hc, Verdict.names, e1]
+    | exited c => simp [same_run, what_the_result_tells, what_a_machine_tells, machine_it_names, told, hc, Verdict.names]
+
 #witness witness_a_failure_is_not_hidden
 #witness witness_a_timeout_is_what_it_ended_with
 #witness witness_both_the_same

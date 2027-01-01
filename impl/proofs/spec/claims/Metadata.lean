@@ -18,19 +18,21 @@ theorem le_later_left (a b : UInt64) : a ≤ later a b := by
   · assumption
   · exact UInt64.le_refl a
 
-theorem later_of_le {a b : UInt64} (h : a ≤ b) : later a b = b := by simp [later, h]
+theorem le_later_right (a b : UInt64) : b ≤ later a b := by
+  unfold later
+  split
+  · exact UInt64.le_refl b
+  · next h => exact UInt64.le_of_lt (UInt64.not_le.mp h)
 
-theorem earlier_of_le {a b : UInt64} (h : a ≤ b) : earlier a b = a := by simp [earlier, h]
+theorem later_eq (a b : UInt64) : later a b = b ∨ later a b = a := by
+  unfold later
+  split <;> simp
 
 theorem earlier_le_right (a b : UInt64) : earlier a b ≤ b := by
   unfold earlier
   split
   · assumption
   · exact UInt64.le_refl b
-
-theorem earlier_eq (a b : UInt64) : earlier a b = a ∨ earlier a b = b := by
-  unfold earlier
-  split <;> simp
 
 theorem moment_cases (i : UInt32) (h : i.toNat < 9) :
     i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 := by
@@ -52,22 +54,28 @@ end Metadata
       | exact absurd h (by decide)
       | simp [time_at, stamped, moments, ordered, le_later_left, earlier_le_right]
 
-#property prop_readings_in_order_are_the_times by
+#property prop_a_workers_time_is_its_reading_or_the_time_before by
   intro queued told i
-  simp only [prop_readings_in_order_are_the_times]
+  simp only [prop_a_workers_time_is_its_reading_or_the_time_before]
   split
   · rfl
   · next h =>
-    have h : i.toNat < 9 ∧ readings_are_in_order queued told = true := by
-      simpa [CStyle.CCond.isTrue, MOMENTS, UInt32.lt_iff_toNat_lt] using h
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ :
-        queued ≤ told.readings.workerStart ∧ told.readings.workerStart ≤ told.readings.fetchStart
-        ∧ told.readings.fetchStart ≤ told.readings.fetchEnd ∧ told.readings.fetchEnd ≤ told.readings.executionStart
-        ∧ told.readings.executionStart ≤ told.readings.executionEnd ∧ told.readings.executionEnd ≤ told.readings.uploadStart
-        ∧ told.readings.uploadStart ≤ told.readings.uploadEnd ∧ told.readings.uploadEnd ≤ told.readings.workerCompleted := by
-      simpa [readings_are_in_order, moments, and_assoc] using h.2
-    rcases moment_cases i h.1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      simp [time_at, reading_at, stamped, moments, ordered, later_of_le, earlier_of_le, h1, h2, h3, h4, h5, h6, h7, h8]
+    have h : ¬i = 0 ∧ i.toNat < 9 := by simpa [MOMENTS, UInt32.lt_iff_toNat_lt] using h
+    rcases moment_cases i h.2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact absurd rfl h.1
+    · simp [time_at, reading_at, stamped, moments, ordered]
+    all_goals
+      simp [time_at, reading_at, stamped, moments, ordered]
+      split
+      · next hlt => exact absurd hlt (UInt64.not_lt.mpr (le_later_right _ _))
+      · simp only [Id.run_pure, Bool.or_eq_true, beq_iff_eq]
+        exact later_eq _ _
+
+#property prop_queued_is_the_earlier_of_the_servers_reading_and_the_workers_first by
+  intro queued told
+  simp only [prop_queued_is_the_earlier_of_the_servers_reading_and_the_workers_first]
+  by_cases h : queued ≤ told.readings.workerStart <;>
+    simp [time_at, reading_at, stamped, moments, ordered, earlier, h]
 
 #property prop_the_workers_times_are_its_own by
   intro queued other told i
@@ -80,11 +88,6 @@ end Metadata
       first
       | exact absurd rfl h.1
       | simp [time_at, stamped, moments, ordered]
-
-#property prop_queued_is_the_servers_reading_or_the_workers_first by
-  intro queued told
-  simp only [prop_queued_is_the_servers_reading_or_the_workers_first]
-  rcases earlier_eq queued told.readings.workerStart with h | h <;> simp [time_at, stamped, moments, ordered, h]
 
 #witness witness_a_clock_that_was_set_back
 #witness witness_a_worker_whose_clock_is_behind
@@ -123,30 +126,105 @@ namespace Metadata
 
 theorem unnamed_bytes : unnamed.utf8ByteSize = 7 := by decide
 
-theorem named_within (said : String) : has_bytes_up_to (named said) 255 = true := by
+theorem unnamed_plain : has_no_control_character unnamed = true := by decide
+
+/-- What the claims call a control character is what the rules do. -/
+theorem plain_iff (name : String) : has_no_control_character name = name.toList.all (!isControl ·) := by
+  unfold has_no_control_character
+  congr 1
+  funext c
+  have a : decide (c.val < 32) = decide (c.val.toNat < 32) := decide_eq_decide.mpr UInt32.lt_iff_toNat_lt
+  have b : decide (127 ≤ c.val) = decide (127 ≤ c.val.toNat) := decide_eq_decide.mpr UInt32.le_iff_toNat_le
+  have d : decide (c.val < 160) = decide (c.val.toNat < 160) := decide_eq_decide.mpr UInt32.lt_iff_toNat_lt
+  simp only [isControl, Char.toNat, a, b, d]
+  rw [Bool.eq_iff_iff]
+  simp
+
+theorem named_ok (said : String) :
+    has_bytes_up_to (named said) 255 = true ∧ has_no_control_character (named said) = true := by
   unfold named
   split
-  · next h => simpa [has_bytes_up_to, maxName] using h
-  · simp [has_bytes_up_to, unnamed_bytes]
+  · next h =>
+    refine ⟨?_, by rw [plain_iff]; exact h.2.2⟩
+    simp only [has_bytes_up_to, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨h.1, h.2.1⟩
+  · exact ⟨by simp [has_bytes_up_to, unnamed_bytes], unnamed_plain⟩
+
+theorem named_kept {said : String} (h1 : has_bytes_up_to said 255 = true) (h2 : has_no_control_character said = true) :
+    named said = said := by
+  simp only [has_bytes_up_to, Bool.and_eq_true, decide_eq_true_eq] at h1
+  rw [plain_iff] at h2
+  unfold named
+  rw [if_pos ⟨h1.1, h1.2, h2⟩]
 
 end Metadata
 
-#property prop_a_name_has_1_to_255_bytes by
+#property prop_a_name_in_a_result_is_short_and_plain by
   intro queued told
-  simp [prop_a_name_has_1_to_255_bytes, name_in_result, stamped, named_within]
+  simp [prop_a_name_in_a_result_is_short_and_plain, CStyle.CCond.isTrue, MAX_WORKER_NAME_BYTES, name_in_result, stamped,
+    named_ok]
 
-#property prop_a_name_within_the_limit_is_kept by
+#property prop_a_short_and_plain_name_is_kept by
   intro queued told
-  simp only [prop_a_name_within_the_limit_is_kept]
+  simp only [prop_a_short_and_plain_name_is_kept]
   split
   · rfl
   · next h =>
-    have h : has_bytes_up_to told.worker 255 = true := by simpa [CStyle.CCond.isTrue, name_told] using h
-    simp only [has_bytes_up_to, Bool.and_eq_true, decide_eq_true_eq] at h
-    have h : 1 ≤ told.worker.utf8ByteSize ∧ told.worker.utf8ByteSize ≤ 255 := h
-    have hn : named told.worker = told.worker := by
-      unfold named
-      rw [if_pos (by simpa [maxName] using h)]
-    simp [same_name, name_in_result, name_told, stamped, hn]
+    have h : has_bytes_up_to told.worker 255 = true ∧ has_no_control_character told.worker = true := by
+      simpa [CStyle.CCond.isTrue, MAX_WORKER_NAME_BYTES, name_told] using h
+    simp [same_name, name_in_result, name_told, stamped, named_kept h.1 h.2]
 
 #witness witness_a_name_is_kept
+#witness witness_a_name_with_an_escape_is_not_kept
+
+#property prop_a_clock_reads_what_it_says_or_nothing by
+  intro said nanoseconds
+  simp only [prop_a_clock_reads_what_it_says_or_nothing]
+  cases said with
+  | none => simp [CStyle.CCond.isTrue, said_nothing, reading_of, reading]
+  | some n =>
+    by_cases hn : n < 0
+    · have : ¬0 ≤ n := by omega
+      simp [CStyle.CCond.isTrue, said_nothing, said_before_1970, reading_of, reading, hn, this]
+    · have e1 : (CStyle.CCond.isTrue (said_nothing (some n)) || CStyle.CCond.isTrue (said_before_1970 (some n))) = false := by
+        simp [CStyle.CCond.isTrue, said_nothing, said_before_1970, hn]
+      simp only [e1, Bool.false_eq_true, dite_false]
+      by_cases hs : said_nanoseconds (some n) nanoseconds = true
+      · have e2 : (!CStyle.CCond.isTrue (said_nanoseconds (some n) nanoseconds)) = false := by simp [CStyle.CCond.isTrue, hs]
+        have h : n = (nanoseconds.toNat : Int) := by simpa [said_nanoseconds] using hs
+        have := UInt64.toNat_lt nanoseconds
+        have h0 : (0 : Int) ≤ n := by omega
+        have hlt : n < 18446744073709551616 := by omega
+        have hr : reading (some n) = nanoseconds := by
+          simp only [reading, h0, hlt, and_self, if_true]
+          subst h
+          simp
+        simp [e2, reading_of, hr]
+      · have hs : said_nanoseconds (some n) nanoseconds = false := by simpa using hs
+        simp [CStyle.CCond.isTrue, hs]
+
+#property prop_a_worker_tells_of_commands_that_exited_or_were_stopped by
+  intro how
+  cases how <;> simp [prop_a_worker_tells_of_commands_that_exited_or_were_stopped, finished_as, tells_of_its_run, Finished.tells,
+    EXITED, TIMED_OUT, STOPPED]
+
+#property prop_a_result_with_its_own_words_is_refused by
+  intro queued h
+  obtain ⟨ok, empty, own, ran⟩ := h
+  cases own <;> cases ran <;> cases ok <;> cases empty <;>
+    simp [prop_a_result_with_its_own_words_is_refused, worker_is_not_believed, says_something_itself, made]
+
+#property prop_a_result_tells_of_its_run_just_if_there_is_one_and_a_run_is_told by
+  intro queued h
+  obtain ⟨ok, empty, own, ran⟩ := h
+  cases own <;> cases ran <;> cases ok <;> cases empty <;>
+    simp [prop_a_result_tells_of_its_run_just_if_there_is_one_and_a_run_is_told, CStyle.CCond.isTrue, result_tells_of_a_run,
+      says_something_itself, there_is_a_result, tells_of_a_run, made]
+
+#property prop_a_result_tells_what_is_made_of_the_run_told by
+  intro queued h told
+  obtain ⟨ok, empty, own, ran⟩ := h
+  cases own <;> cases ran <;> cases ok <;> cases empty <;>
+    simp [prop_a_result_tells_what_is_made_of_the_run_told, CStyle.CCond.isTrue, result_tells_of_a_run, result_tells_of,
+      tells_of, made] <;>
+    (split <;> simp_all)

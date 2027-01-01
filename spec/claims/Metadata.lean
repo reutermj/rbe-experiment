@@ -3,43 +3,50 @@ module
 public import CStyle
 public import spec.claims.Metadata.Rules
 
-/-! What is proved of what a result says of the run that made it, REAPI's `ExecutedActionMetadata`: the times, and the worker's
-name, which `Metadata.stamped` in `spec.claims.Metadata.Rules` makes of what the server's clock said and of what the worker tells,
-and what a worker calls itself. Each property holds for every argument: the first lines say when it is about them.
+/-! What is proved of what a result says of the run that made it, REAPI's `ExecutedActionMetadata`, by the rules of
+`spec.claims.Metadata.Rules`: what a clock's answer counts as, the times and the worker's name that `Metadata.stamped` makes of
+what the server's clock said and of what the worker tells, what a worker calls itself, of which commands it tells, and what the
+server makes of a worker's result with that (`Metadata.made`). Each property holds for every argument: the first lines say when
+it is about them.
 
 REAPI says what each field is, and requires nothing of them: ExecutedActionMetadata, "The name of the worker which ran the
 execution.", "When was the action added to the queue.", "When the worker received the action.", and so on for each time. What
-Bazel makes of them is in `spec.external.bazel.Execution`. The order of the times, and the limit of the name, are our rules.
+Bazel makes of them is in `spec.external.bazel.Execution`. The order of the times, and what a name may be, are our rules. Not
+filled in: `virtual_execution_duration`, which would be the time of a clock that the timeout goes by, and `auxiliary_metadata`.
 
 Which machine is named for an action that ran on several is in `spec.claims.Combine`.
 
+The properties are about values: a name, nine times, and whether a result is there, is empty, or says something of a run by
+itself. None of them is about bytes, so none rests on how a message is encoded or decoded.
+
 Not proved, each for what is between the rules and the result. `spec/tested/Metadata.md` says what the tests check of it:
 
-- That the readings are the clock's at these moments: `impl.Execution` reads the clock of the machine that it is on, between
+- That the readings are the clock's at these moments: `impl.Execution` asks the clock of the machine that it is on, between
   reading blobs, writing files and waiting for a process. The clock is the system's for the time of day, which can be set, and
-  Lean's standard library reads it. A clock that cannot be read, or says a time before 1970, counts as not read. `impl.ExecutionTest`
-  has an action that sleeps, whose times are that far apart and lie between two readings of the test's own.
+  Lean's standard library asks it. `impl.ExecutionTest` has an action that sleeps, whose times are that far apart and lie
+  between two readings of the test's own.
 - That the name is the one of the worker that ran the action: `impl.Main` has a worker's names from the arguments of its process
   and from the system, which may not say one, and the worker says what it is called with each result, over a socket if it is
   another process. `impl.WorkersTest` has two workers with names, and an action that each of them is seen to take.
-- That `impl.Execution` and `impl.Workers` hand on what was read and said, ask these rules once for each result, and store the
-  result with what they say: threads, sockets and the storage are between. `impl.ExecutionTest` and `impl.WorkersTest` have
-  that, also for a worker that says times out of order or before the server's, or too long a name.
-- Which results say anything of their run: those of an action whose command exited, or was stopped when its time was over or
-  because the action could not go on. `impl.Execution` has that where it runs the process. An action that was refused, or whose
-  outputs could not be stored, has no result.
-- That a worker which says of its run what does not decode is taken for one that went away, as for all else that it may say
-  wrongly: `impl.Workers` reads that from a socket, and `impl.WorkersTest` has such a worker.
+- That `impl.Execution` and `impl.Workers` hand on what was read and said, ask `Metadata.made` for each result with what is so
+  of it, answer and store what that says and nothing of a worker that it refuses, and take such a worker for one that went
+  away, as for all else that does not decode: threads, sockets and the storage are between. `impl.ExecutionTest` and
+  `impl.WorkersTest` have that, also for workers that say times out of order or before the server's, names that may not be in a
+  result, and results that say something of a run by themselves.
 - That a cached result has what was stored with it. The model has all of a result but its digests as bytes, `rest`, and
   `prop_Execute_answers_with_what_was_cached` in `spec.external.reapi.Execution` says that they are the ones stored. That the
   server's action cache does as the model is in `spec.claims.Claims`. The tests with Bazel see the time of the first run in what
   Bazel gets from the cache.
 
-Left unproved though it could be proved, for less work and not because it has to be so:
+Left unproved though it could be proved, for less work and not because it has to be so, as for every message of `Execute`, which
+`spec/COVERAGE.md` lists as unproved:
 
 - That the message which `impl.ExecutionMessages` encodes has the name and the times in REAPI's fields, and that decoding gives
-  them back. No message of `Execute` has that proved: `spec/COVERAGE.md` lists the file as unproved. `impl.ExecutionTest` encodes
-  and decodes examples, and the tests with Bazel have Bazel read them. -/
+  them back. `impl.ExecutionTest` encodes and decodes examples, and the tests with Bazel have Bazel read them.
+- That `impl.ExecutionMessages` finds an `execution_metadata` in a worker's result whenever a client that decodes the result
+  would, and that a result to which one is added then has just that one. It looks for a field of that number, of any kind, and
+  takes a result that it cannot read for one that has it. `impl.ExecutionTest` and `impl.WorkersTest` have examples, and count
+  the fields of results. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -50,7 +57,19 @@ abbrev run_told := Metadata.Ran
 abbrev worker_name := String
 abbrev node_name := Option String
 
+/-- What a clock answered: nanoseconds since 1970, which may be below 0, or nothing. How a command finished. What a worker hands
+in for an action. -/
+abbrev clock_answer := Option Int
+abbrev how_it_finished := Metadata.Finished
+abbrev handed_in := Metadata.Handed
+
 /-! ## What the properties ask of the Lean code -/
+
+/-- What an answer of a clock counts as. Whether the clock said nothing, a time before 1970, or so many nanoseconds after it. -/
+def reading_of (said : clock_answer) : UInt64 := Metadata.reading said
+def said_nothing (said : clock_answer) : Bool := said.isNone
+def said_before_1970 (said : clock_answer) : Bool := said.any (· < 0)
+def said_nanoseconds (said : clock_answer) (nanoseconds : UInt64) : Bool := said = some (Int.ofNat nanoseconds.toNat)
 
 /-- The nine moments of an action, in the order in which it goes through them: it is given to the workers, a worker takes it,
 begins to get the inputs, has them, starts the command, sees it end, begins to store what it left, has stored it, and is done. In
@@ -67,11 +86,6 @@ def reading_at (queued : UInt64) (told : run_told) (i : UInt32) : UInt64 :=
 /-- The time that the result has for moment `i`. -/
 def time_at (queued : UInt64) (told : run_told) (i : UInt32) : UInt64 :=
   (moments (Metadata.stamped queued told).readings).getD i.toNat 0
-
-/-- Whether no clock said less at a moment than at the one before. -/
-def readings_are_in_order (queued : UInt64) (told : run_told) : Bool :=
-  let all := moments { told.readings with queued }
-  (all.zip (all.drop 1)).all fun pair => pair.1 ≤ pair.2
 
 /-- The seconds of a time since 1970, and the nanoseconds beyond them, as the result's `Timestamp` has them. -/
 def seconds_of (time : UInt64) : UInt64 := Metadata.seconds time
@@ -90,7 +104,36 @@ def is_the_name (machine : node_name) (name : worker_name) : Bool := machine = s
 /-- Whether a name has at least one byte, and at most so many. -/
 def has_bytes_up_to (name : worker_name) (most : UInt64) : Bool := 1 ≤ name.utf8ByteSize && name.utf8ByteSize ≤ most.toNat
 
+/-- Whether none of its characters is one that is to do something: the 32 below the space, of which the escape is one, the one
+that deletes, which is number 127, and the 32 after that. -/
+def has_no_control_character (name : worker_name) : Bool :=
+  name.toList.all fun c => 32 ≤ c.toNat && (c.toNat < 127 || 160 ≤ c.toNat)
+
 def same_name (a b : worker_name) : Bool := a = b
+
+/-- How a command can finish, and whether its worker tells of its run then. -/
+def EXITED : how_it_finished := .exited
+def TIMED_OUT : how_it_finished := .timedOut
+def STOPPED : how_it_finished := .stopped
+def finished_as (how other : how_it_finished) : Bool := how = other
+def tells_of_its_run (how : how_it_finished) : Bool := how.tells
+
+/-- Of what a worker hands in: whether there is a result, which an action that ended `OK` has also without a byte, and any
+other only with bytes; whether that says something of a run by itself; and whether the worker tells of a run, and of this one. -/
+def there_is_a_result (h : handed_in) : Bool := h.ok || !h.empty
+def says_something_itself (h : handed_in) : Bool := h.own
+def tells_of_a_run (h : handed_in) : Bool := h.ran.isSome
+def tells_of (h : handed_in) (told : run_told) : Bool := h.ran = some told
+
+/-- What the server makes of it, for an action that it gave out at `queued`: whether the worker is not believed, whether the
+result says something of its run, and whether it says what `Metadata.stamped` makes of a run that is told, which the properties
+below are about. Once: `Metadata.Made` has one or none. -/
+def worker_is_not_believed (queued : UInt64) (h : handed_in) : Bool := Metadata.made queued h = .refused
+def result_tells_of_a_run (queued : UInt64) (h : handed_in) : Bool := match Metadata.made queued h with
+  | .stamped _ => true
+  | _ => false
+def result_tells_of (queued : UInt64) (h : handed_in) (told : run_told) : Bool :=
+  Metadata.made queued h = .stamped (Metadata.stamped queued told)
 
 /-- Examples: a worker whose clock was set back by an hour while the command ran, and one whose clock is behind the server's. -/
 def example_name : worker_name := "worker-1"
@@ -100,6 +143,19 @@ def set_back : run_told := { worker := example_name, readings := {
 def behind : run_told := { worker := example_name, readings := {
   workerStart := 101, fetchStart := 102, fetchEnd := 103, executionStart := 104, executionEnd := 2104
   uploadStart := 2105, uploadEnd := 2106, workerCompleted := 2107 } }
+
+/-- A name with an escape in it, as a terminal takes for the start of an order. -/
+def name_with_escape : run_told := { worker := "a\x1b[2Jb", readings := {} }
+
+/-! ## The clock -/
+
+-- A clock that cannot be read, or says a time before 1970, counts as one that nobody read, which is 0. What it says else is
+-- the reading. A time too late for 64 bits, some 580 years after 1970, is left open here.
+bool prop_a_clock_reads_what_it_says_or_nothing(clock_answer said, uint64_t nanoseconds) {
+  if (said_nothing(said) || said_before_1970(said)) return reading_of(said) == 0;
+  if (!said_nanoseconds(said, nanoseconds)) return true;
+  return reading_of(said) == nanoseconds;
+}
 
 /-! ## The times -/
 
@@ -113,22 +169,28 @@ bool prop_the_times_are_in_order(uint64_t queued, run_told told, uint32_t i) {
   return time_at(queued, told, i) <= time_at(queued, told, i + 1);
 }
 
--- If the clocks said nothing out of order, every time is what was read for it.
-bool prop_readings_in_order_are_the_times(uint64_t queued, run_told told, uint32_t i) {
-  if (i >= MOMENTS || !readings_are_in_order(queued, told)) return true;
-  return time_at(queued, told, i) == reading_at(queued, told, i);
+-- The rule for the worker's times. When it took the action is as its clock said. Each later time is what its clock said then,
+-- unless the time before it is later: then it is that one. So no time is before its reading, and with a clock that does not go
+-- back each is its reading.
+bool prop_a_workers_time_is_its_reading_or_the_time_before(uint64_t queued, run_told told, uint32_t i) {
+  if (i == 0 || i >= MOMENTS) return true;
+  if (i == 1) return time_at(queued, told, 1) == reading_at(queued, told, 1);
+  if (time_at(queued, told, i) < reading_at(queued, told, i)) return false;
+  return time_at(queued, told, i) == reading_at(queued, told, i) || time_at(queued, told, i) == time_at(queued, told, i - 1);
 }
 
--- The worker's times do not depend on the server's clock: they are the same whatever that said, `queued` or `other`. So how
+-- The rule for the first time. The action was given out when the server's clock said so, or when the worker took it if that
+-- is earlier: the two clocks disagree then, and nothing is known of how long the action waited.
+bool prop_queued_is_the_earlier_of_the_servers_reading_and_the_workers_first(uint64_t queued, run_told told) {
+  uint64_t taken = reading_at(queued, told, 1);
+  return time_at(queued, told, 0) == (queued <= taken ? queued : taken);
+}
+
+-- So the worker's times do not depend on the server's clock: they are the same whatever that said, `queued` or `other`. How
 -- long the worker took for each part is as its own clock measured it, also if the two clocks disagree.
 bool prop_the_workers_times_are_its_own(uint64_t queued, uint64_t other, run_told told, uint32_t i) {
   if (i == 0 || i >= MOMENTS) return true;
   return time_at(queued, told, i) == time_at(other, told, i);
-}
-
--- The action was given out when the server's clock said so, or else when the worker took it: never at a time that nobody read.
-bool prop_queued_is_the_servers_reading_or_the_workers_first(uint64_t queued, run_told told) {
-  return time_at(queued, told, 0) == queued || time_at(queued, told, 0) == time_at(queued, told, 1);
 }
 
 -- A clock that was set back while the command ran: the command is said to have ended when it started, and not before. What
@@ -141,7 +203,6 @@ bool witness_a_clock_that_was_set_back(void) {
 -- A worker whose clock is behind the server's: the command still took the 2000 that the worker measured, and the action is
 -- said to have been given out when the worker took it.
 bool witness_a_worker_whose_clock_is_behind(void) {
-  if (readings_are_in_order(9000, behind) || !readings_are_in_order(100, behind)) return false;
   return time_at(9000, behind, 0) == 101 && time_at(9000, behind, 4) == 104 && time_at(9000, behind, 5) == 2104;
 }
 
@@ -155,24 +216,64 @@ bool prop_a_time_is_a_timestamp(uint64_t time) {
 
 /-! ## The worker's name -/
 
+-- The most bytes of a worker's name in a result. That is our choice: a host's name has fewer.
+const uint64_t MAX_WORKER_NAME_BYTES = 255;
+
 -- A worker calls itself by the name of its machine, if that has one, and else by the name of its host.
 bool prop_a_worker_has_the_name_of_its_machine_or_else_of_its_host(node_name machine, worker_name host, worker_name name) {
   if (has_a_name(machine)) return !is_the_name(machine, name) || same_name(name_of_worker(machine, host), name);
   return same_name(name_of_worker(machine, host), host);
 }
 
--- A name in a result has at least one byte, and at most 255, whatever a worker says that it is called. That is our choice: a
--- host's name has fewer.
-bool prop_a_name_has_1_to_255_bytes(uint64_t queued, run_told told) {
-  return has_bytes_up_to(name_in_result(queued, told), 255);
+-- A name in a result has at least one byte, and no more than it may, and no control character, whatever a worker says that it
+-- is called: what shows the name to somebody is not told anything by it.
+bool prop_a_name_in_a_result_is_short_and_plain(uint64_t queued, run_told told) {
+  worker_name name = name_in_result(queued, told);
+  return has_bytes_up_to(name, MAX_WORKER_NAME_BYTES) && has_no_control_character(name);
 }
 
--- A name that is within that is the one in the result, as the worker said it.
-bool prop_a_name_within_the_limit_is_kept(uint64_t queued, run_told told) {
-  if (!has_bytes_up_to(name_told(told), 255)) return true;
+-- A name that is so is the one in the result, as the worker said it.
+bool prop_a_short_and_plain_name_is_kept(uint64_t queued, run_told told) {
+  if (!has_bytes_up_to(name_told(told), MAX_WORKER_NAME_BYTES) || !has_no_control_character(name_told(told))) return true;
   return same_name(name_in_result(queued, told), name_told(told));
 }
 
 bool witness_a_name_is_kept(void) {
-  return has_bytes_up_to(example_name, 255) && same_name(name_in_result(5000, set_back), example_name);
+  return has_bytes_up_to(example_name, MAX_WORKER_NAME_BYTES) && has_no_control_character(example_name)
+      && same_name(name_in_result(5000, set_back), example_name);
+}
+
+-- One with an escape in it is not.
+bool witness_a_name_with_an_escape_is_not_kept(void) {
+  return !has_no_control_character(name_told(name_with_escape))
+      && !same_name(name_in_result(5000, name_with_escape), name_told(name_with_escape));
+}
+
+/-! ## Which results say it -/
+
+-- A worker tells of the run of a command that exited, or that was stopped, because its time was over or for the action's
+-- sake, and of no other: one that was given up for what it wrote has no result.
+bool prop_a_worker_tells_of_commands_that_exited_or_were_stopped(how_it_finished how) {
+  bool ended = finished_as(how, EXITED) || finished_as(how, TIMED_OUT) || finished_as(how, STOPPED);
+  return tells_of_its_run(how) == ended;
+}
+
+-- A worker is not believed just if its result says something of a run by itself: nothing of such a result goes to a client,
+-- whatever else the worker tells. So what a result says of its run is never the worker's own words.
+bool prop_a_result_with_its_own_words_is_refused(uint64_t queued, handed_in h) {
+  return worker_is_not_believed(queued, h) == says_something_itself(h);
+}
+
+-- The result says something of its run just if the worker is believed, tells of a run, and there is a result: where there
+-- is none, none is made of what the worker tells.
+bool prop_a_result_tells_of_its_run_just_if_there_is_one_and_a_run_is_told(uint64_t queued, handed_in h) {
+  bool tells = !says_something_itself(h) && there_is_a_result(h) && tells_of_a_run(h);
+  return result_tells_of_a_run(queued, h) == tells;
+}
+
+-- Then it says what is made of the run that the worker tells of, with the times and the name as above. `told` is any run: the
+-- first line says that it is the one told.
+bool prop_a_result_tells_what_is_made_of_the_run_told(uint64_t queued, handed_in h, run_told told) {
+  if (!tells_of(h, told) || !result_tells_of_a_run(queued, h)) return true;
+  return result_tells_of(queued, h, told);
 }

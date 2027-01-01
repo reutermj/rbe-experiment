@@ -31,9 +31,14 @@ Not modelled yet:
   whose command exited, or was stopped, names the worker that ran it, in at least one byte and at most 255, and has nine times that
   are in order: `queued`, `worker_start`, `input_fetch_start`, `input_fetch_completed`, `execution_start`, `execution_completed`,
   `output_upload_start`, `output_upload_completed`, `worker_completed`. The first is by the server's clock and the others by the
-  worker's, which the server's does not change. What is answered from the cache says what was stored, so it is about the run that
-  made the result, as Buildbarn and Buildfarm have it. An action on several machines names one of them. `spec.claims.Metadata` and
-  `spec.claims.Combine` say what is proved of this. -/
+  worker's, which the server's does not change. The name has no control character. A result says this once, and never in a
+  worker's own words: a worker whose result has an `execution_metadata` is not believed. An error without a result has none for
+  it, such as a command that was stopped for its time and had written nothing. `virtual_execution_duration` and
+  `auxiliary_metadata` are not filled in. What is answered from the cache says what was stored, so it is about the run that made
+  the result. Buildbarn stores a result after it put the times there
+  (`NewCachingBuildExecutor` around `NewTimestampedBuildExecutor` in cmd/bb_worker/main.go, at 06f59ce), and so does Buildfarm
+  (worker/ResultReporter.java, at 445bfb7): how either answers from its cache was not read. An action on several machines names
+  one of them. `spec.claims.Metadata` and `spec.claims.Combine` say what is proved of this. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

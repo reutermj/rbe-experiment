@@ -57,4 +57,7 @@ def Verdict.names : Verdict → Nat
   | .status machine => machine
   | .exited _ => 0
 
+/-- What the result tells of a run, from what each machine tells of its own, in their order: what the machine tells that it names. -/
+def told {α : Type} (all : List Ended) (each : List (Option α)) : Option α := each[(verdict all).names]?.join
+
 end Combine

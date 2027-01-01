@@ -3,16 +3,13 @@ module
 public import CStyle
 public import spec.model.service.Rpc
 public import spec.claims.Combine.Rules
+public import spec.claims.Metadata.Rules
 
 /-! What is proved of how an action that ran on several machines ended: `Combine.verdict` in `spec.claims.Combine.Rules`, from how it
 ended on each machine. Each property holds for every argument: the first lines say when it is about them.
 
-Not proved: that `impl.Combine` reads how the action ended from the results of the machines, and that the logs and what a test
-left are those of all machines.
-
-Left unproved though it could be proved, for less work and not because it has to be so: that the worker and the times in the
-result are those of the machine that is named here. `impl.Combine` takes them from that machine's result in one line, between
-reading and storing blobs, and `impl.CombineTest` has examples of it. -/
+Not proved: that `impl.Combine` reads how the action ended, and what each machine tells of its run, from the results of the
+machines, and that the logs and what a test left are those of all machines. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -73,6 +70,14 @@ def exit_code_it_has (m : machines) : UInt32 := match verdict (rules m) with
 
 /-- The machine whose worker the result names, with its times (`spec.claims.Metadata`). -/
 def machine_it_names (m : machines) : UInt32 := (verdict (rules m)).names.toUInt32
+
+/-- What each machine tells of its run, in their order, if it tells anything, and what one of them or the result tells. -/
+abbrev runs_told := List (Option Metadata.Ran)
+abbrev run_or_none := Option Metadata.Ran
+
+def what_the_result_tells (m : machines) (each : runs_told) : run_or_none := told (rules m) each
+def what_a_machine_tells (each : runs_told) (machine : UInt32) : run_or_none := each[machine.toNat]?.join
+def same_run (a b : run_or_none) : Bool := a = b
 
 /-- Two machines, for examples. -/
 def two_machines (first second : ended_on) : machines := { n := 2, ended := #[first, second] }
@@ -158,6 +163,13 @@ bool prop_it_names_the_machine_of_its_status_or_the_first(machines m) {
   uint32_t machine = machine_whose_status_it_has(m);
   if (machine < m.n) return machine_it_names(m) == machine;
   return machine_it_names(m) == 0;
+}
+
+-- What the result tells of a run is what that machine tells of its own, and nothing if that machine tells nothing. `each` is
+-- what the machines tell, whatever it is.
+bool prop_it_tells_what_the_machine_that_it_names_tells(machines m, runs_told each) {
+  if (!machines_valid(m)) return true;
+  return same_run(what_the_result_tells(m, each), what_a_machine_tells(each, machine_it_names(m)));
 }
 
 /-! ## Examples -/

@@ -34,6 +34,7 @@ lean_module(
         "//spec/model/service:Rpc",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/claims/Metadata:Rules",
     ],
     visibility = ["//:__subpackages__"],
 )

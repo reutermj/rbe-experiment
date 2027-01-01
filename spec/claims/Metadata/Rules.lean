@@ -13,8 +13,12 @@ read where the action is, and here is what is made of the readings. `impl.Execut
   read its clock for that, or when the worker took it if that is earlier: then nothing is known of how long it waited. So a
   worker that read no clock at all has a result whose times are all 0, which is 1970, and to Bazel a time that is not set.
 - A worker is called by the name of its machine among those that run actions together, if it has one, and else by its host's. That
-  is the name in the result if it has at least one byte and at most `maxName`. Otherwise the result says `unnamed`: Bazel takes
-  how long the parts of a run took only from a result that names a worker. -/
+  is the name in the result if it has at least one byte and at most `maxName`, and no control character, which a terminal that
+  shows it might obey. Otherwise the result says `unnamed`: Bazel takes how long the parts of a run took only from a result that
+  names a worker.
+- A result says this of its run once, in what the server makes of it here (`made`), and only if there is a result and its worker
+  told of a run. A worker's result that says something of a run by itself is not believed, whatever else the worker tells.
+- `virtual_execution_duration` and `auxiliary_metadata` are never filled in. -/
 
 public section
 
@@ -34,6 +38,13 @@ structure Readings where
   uploadEnd : UInt64 := 0
   workerCompleted : UInt64 := 0
 deriving DecidableEq, Inhabited
+
+/-- What a clock's answer counts as: the nanoseconds since 1970 that it said, and 0 if it could not be read (`none`), said a time
+before 1970, or one too late for 64 bits. -/
+def reading (said : Option Int) : UInt64 :=
+  match said with
+  | some nanoseconds => if 0 ≤ nanoseconds ∧ nanoseconds < 18446744073709551616 then nanoseconds.toNat.toUInt64 else 0
+  | none => 0
 
 /-- The later of two times, and the earlier. -/
 def later (a b : UInt64) : UInt64 := if a ≤ b then b else a
@@ -61,11 +72,15 @@ def called (node : Option String) (host : String) : String := node.getD host
 /-- The most bytes of a worker's name. -/
 def maxName : Nat := 255
 
-/-- What a result calls a worker that has no name, or too long a one. -/
+/-- What a result calls a worker that has no name, or one that may not be in a result. -/
 def unnamed : String := "unnamed"
 
+/-- A character that is to do something, and not to be shown: those below the space, the one that deletes, and the 32 after it. -/
+def isControl (c : Char) : Bool := c.val < 32 || (127 ≤ c.val && c.val < 160)
+
 /-- What a result calls a worker that calls itself `said`. -/
-def named (said : String) : String := if 1 ≤ said.utf8ByteSize ∧ said.utf8ByteSize ≤ maxName then said else unnamed
+def named (said : String) : String :=
+  if 1 ≤ said.utf8ByteSize ∧ said.utf8ByteSize ≤ maxName ∧ said.toList.all (!isControl ·) then said else unnamed
 
 /-- A run, as its worker tells it, and as a result has it. -/
 structure Ran where
@@ -77,5 +92,48 @@ deriving DecidableEq, Inhabited
 is the first reading, whatever the worker says of it. -/
 def stamped (queued : UInt64) (ran : Ran) : Ran :=
   { worker := named ran.worker, readings := ordered { ran.readings with queued } }
+
+/-- How a command finished: by itself, or stopped because its time was over or the action could not go on, or given up because it
+wrote too much, or because something that it left running would not stop writing. -/
+inductive Finished where
+  | exited
+  | timedOut
+  | stopped
+  | wroteTooMuch
+  | neverQuiet
+deriving DecidableEq, Inhabited
+
+/-- Whether the worker tells of the run of a command that finished so: of one that exited or was stopped, whose action has a result. -/
+def Finished.tells : Finished → Bool
+  | .exited | .timedOut | .stopped => true
+  | .wroteTooMuch | .neverQuiet => false
+
+/-- What a worker hands in for an action, as far as this is about it. -/
+structure Handed where
+  /-- Whether the action ended with the status `OK`: then it has a result, also if that has no bytes. -/
+  ok : Bool
+  /-- Whether the worker's result has no bytes: with another status, there is no result then. -/
+  empty : Bool
+  /-- Whether the worker's result says something of a run by itself, or cannot be read. -/
+  own : Bool
+  /-- What the worker tells of the run, beside the result. -/
+  ran : Option Ran
+deriving DecidableEq, Inhabited
+
+/-- What the server makes of that. -/
+inductive Made where
+  /-- The worker is not believed: nothing of its result goes to a client. -/
+  | refused
+  /-- The worker's result as it is, which says nothing of a run. -/
+  | bare
+  /-- The worker's result, and with it this once. -/
+  | stamped (ran : Ran)
+deriving DecidableEq, Inhabited
+
+def made (queued : UInt64) (h : Handed) : Made :=
+  if h.own then .refused
+  else match h.ran with
+    | some ran => if h.ok || !h.empty then .stamped (stamped queued ran) else .bare
+    | none => .bare
 
 end Metadata
