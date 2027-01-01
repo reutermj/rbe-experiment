@@ -6,9 +6,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.model.cluster.Cas",
     public_deps = [
-        "//spec/model/service/Cas:History",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/model/service/Cas:Server",
     ],
     visibility = ["//:__subpackages__"],
 )

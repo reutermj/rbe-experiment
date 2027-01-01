@@ -5,7 +5,7 @@ public import impl.proofs.Store
 public import impl.proofs.spec.model.service.Execution
 import all impl.ExecutionMessages
 
-/-! Proof that the walk over an action's inputs answers as the model's `inputs_check`, and finds all inputs. -/
+/-! Proof that the walk over an action's inputs answers as the model's `Inputs.check`, and finds all inputs. -/
 
 @[expose] public section
 
@@ -286,15 +286,15 @@ section
 variable {cas : blob_map} {blob? : Digest → Option ByteArray} (h : Ties cas blob?)
 include h
 
-theorem Ties.has (d : Digest) : cas_has cas d = (blob? d).isSome := by
-  rw [cas_has_eq, stored, h.same, Option.isSome_map]
+theorem Ties.has (d : Digest) : Cas.can_be_read cas d = (blob? d).isSome := by
+  rw [can_be_read_eq, stored, h.same, Option.isSome_map]
 
 theorem Ties.directoryAt {d : Digest} {data : ByteArray} (hd : blob? d = some data) :
     directoryAt cas d = toDirectory data := by
   have hs := h.size d data hd
   rw [_root_.directoryAt, read_whole_eq, stored, h.same, hd, ← h.directory d data hd]
-  show directory_of (blob_drop (toBlob data) 0) = _
-  rw [blob_drop_toBlob data 0 (by omega) (by simp)]
+  show directory_of (Blob.rest (toBlob data) 0) = _
+  rw [rest_of_blob_toBlob data 0 (by omega) (by simp)]
   simp
 
 theorem Ties.childrenAt {d : Digest} {data : ByteArray} {directory : Messages.Directory} (hd : blob? d = some data)
@@ -347,7 +347,7 @@ theorem walked_answers (fits : Size → Bool) (left : Nat) (stack : List (String
         have := Run.unreadable (cas := cas) (d := digest) (ds := stack.map (·.2)) (by simp [h.has, hb])
         simpa using this
       | some data =>
-        have hc : cas_has cas digest = true := by simp [h.has, hb]
+        have hc : Cas.can_be_read cas digest = true := by simp [h.has, hb]
         cases hx : Messages.decodeDirectory data with
         | none =>
           simp only [hx]
@@ -829,7 +829,7 @@ variable (blob? : Digest → Option ByteArray) (fits : Size → Bool) (root : Di
 
 theorem inputs_answer {cas : blob_map} (h : Ties cas blob?) (before : Digest) (old : uint32_t) :
     let r := inputs (m := Id) blob? fits root
-    let m := inputs_check cas root before old
+    let m := Inputs.check cas root before old
     match r.missing[0]? with
     | some d => m.1 = INPUTS_MISSING ∧ m.2.1 = d
     | none => match r.refused with
@@ -840,7 +840,7 @@ theorem inputs_answer {cas : blob_map} (h : Ties cas blob?) (before : Digest) (o
   have hl := inputs_check_limited cas root before old
   rw [show inputs (m := Id) blob? fits root = walked blob? fits 99999 [("", root)] {} from rfl]
   generalize walked blob? fits 99999 [("", root)] {} = r at ha
-  generalize inputs_check cas root before old = m at hl
+  generalize Inputs.check cas root before old = m at hl
   have use {o : Outcome} (hr : ∃ n ≤ 99999 + 1, Run cas [root] o n) : m.1 = o.1 ∧ m.2.1 = o.2.getD before := by
     obtain ⟨n, hn, hr⟩ := hr
     rcases hl with ⟨o', h1, -, h2, h3⟩ | ⟨-, h1⟩

@@ -288,8 +288,8 @@ lean_module(
     module = "impl.Grpc",
     public_deps = [
         ":Http2",
-        "//spec/model/service:Rpc",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/grpc:Status",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -562,8 +562,8 @@ lean_module(
     module = "impl.Sha256",
     public_deps = [
         "//impl/asm/Sha256:Call",
-        "//spec/model/service:Sha256",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/fips:Sha256",
     ],
     visibility = ["//:__subpackages__"],
 )

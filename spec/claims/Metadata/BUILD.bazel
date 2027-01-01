@@ -7,7 +7,7 @@ lean_module(
     module = "spec.claims.Metadata.Rules",
     public_deps = [
         "@rules_lean//lean/stdlib:Init",
-        "//spec/model/service:Rpc",
+        "//spec/external/grpc:Status",
     ],
     visibility = ["//:__subpackages__"],
 )

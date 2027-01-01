@@ -7,7 +7,7 @@ module(
 bazel_dep(name = "cstyle_lean")
 git_override(
     module_name = "cstyle_lean",
-    commit = "11269ac214139cd3fd5f7bf46aa502bd0477dde4",
+    commit = "067d6f75ce2eeb354b2ecdf8c323d3e47178e2dc",
     remote = "https://github.com/reutermj/cstyle-lean",
 )
 

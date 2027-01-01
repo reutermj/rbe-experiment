@@ -22,13 +22,17 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 public section
 
 -- What is stored never takes more memory than the limit, whatever clients do.
+--
+-- Why: our choice, as whoever starts the server says how much memory it may take.
 bool prop_memory_stays_within_the_limit(uint64_t limit, const index_event events[], uint64_t n) {
   storage_index ix = index_new(limit);
   index_run<&ix>(events, n);
   return index_fits(ix, limit);
 }
 
--- No key has two entries, so nothing that was replaced still takes memory. `i` and `j` are any two.
+-- No key has two entries. `i` and `j` are any two places in the index.
+--
+-- Why: so nothing that was replaced still takes memory.
 bool prop_each_key_has_one_entry(uint64_t limit, const index_event events[], uint64_t n,
     uint64_t i, uint64_t j) {
   storage_index ix = index_new(limit);
@@ -37,8 +41,9 @@ bool prop_each_key_has_one_entry(uint64_t limit, const index_event events[], uin
   return !index_key_equal(ix.entries[i].key, ix.entries[j].key);
 }
 
--- What is stored is there afterwards: it is the latest use, which is never evicted, and nothing is refused for lack of space. Only what is
--- larger than the whole limit is refused.
+-- What is no larger than the whole limit is stored, and is there afterwards, with its size. What is larger is refused.
+--
+-- Why: our choice. What is stored is the latest use, which is never evicted, and nothing is refused for lack of space.
 bool prop_put_succeeds_if_it_can_fit(uint64_t limit, const index_event events[], uint64_t n,
     index_key key, uint64_t size) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
@@ -49,7 +54,11 @@ bool prop_put_succeeds_if_it_can_fit(uint64_t limit, const index_event events[],
   return stored && index_has(ix, key) && index_size(ix, key) == size;
 }
 
--- Oldest first: once `gone` was evicted, everything still there, such as `kept`, was used after it.
+-- If something was evicted, such as `gone`, all that is still there, such as `kept`, was used after it.
+--
+-- Why: both SHOULDs above. What was used lately is kept longest.
+--
+-- It also holds if `gone` was never stored: its last use is 0 then, which is before all others.
 bool prop_eviction_is_oldest_first(uint64_t limit, const index_event events[], uint64_t n,
     index_key kept, index_key gone) {
   storage_index ix = index_new(limit);
@@ -58,8 +67,8 @@ bool prop_eviction_is_oldest_first(uint64_t limit, const index_event events[], u
   return index_last_use(limit, events, n, gone) < index_last_use(limit, events, n, kept);
 }
 
--- Something is evicted, and what was used since is not. The limit is 10 and three entries take 4 each: 1, 2, then 1 is used, and 3 stored,
--- each in a group of its own. That evicts 2, and not 1, which is not in the newest group either.
+-- There is a history in which something is evicted, and what was used since is not. The limit is 10 and three entries take 4 each: 1, 2,
+-- then 1 is used, and 3 stored, each in a group of its own. That evicts 2, and not 1, which is not in the newest group either.
 bool witness_the_least_recently_used_is_evicted(void) {
   index_event events[7] = {};
   events[0].kind = INDEX_PUT;
@@ -84,15 +93,15 @@ bool witness_the_least_recently_used_is_evicted(void) {
       && index_last_use(10, events, 7, events[2].key) == 3;
 }
 
--- What was used last is not evicted, and no more groups go than have to. `start` is any event that started a group, counted from 1, or 0
--- for the first group. As long as everything used after it, such as `other`, fits together with something new, that evicts none of it. What
--- the new one replaces does not count. So the property is about one case, which the three lines before the `if` name: a group started at
--- `start`, `other` is there and was used after that, and all that was used after that fits together with the new entry. `bytes` is the
--- size of all that was used after that.
-bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint64_t n,
-    uint64_t start, index_key key, uint64_t size, index_key other) {
-  storage_index ix = index_new(limit);
-  index_run<&ix>(events, n);
+namespace Eviction
+
+-- Whether a group started at an event, counted from 1. At 0, the first one did.
+bool is_start_of_group(const index_event events[], uint64_t n, uint64_t start) {
+  return start == 0 || (start <= n && events[start - 1].kind == INDEX_START_GROUP);
+}
+
+-- The size of all that is in the index after `n` events and was used after the event `start`. What `key` has does not count.
+uint64_t bytes_used_since(const storage_index ix, uint64_t limit, const index_event events[], uint64_t n, uint64_t start, index_key key) {
   uint64_t bytes = 0;
   for (uint64_t i = 0; i < ix.n; i += 1) {
     if (!index_key_equal(ix.entries[i].key, key)
@@ -100,18 +109,34 @@ bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint6
       bytes += ix.entries[i].size;
     }
   }
-  bool group_started = start == 0 || (start <= n && events[start - 1].kind == INDEX_START_GROUP);
-  bool used_since = index_has(ix, other) && index_last_use(limit, events, n, other) > start;
-  bool all_fits = size <= limit && bytes <= limit - size;
+  return bytes;
+}
+
+end Eviction
+
+-- If all that was used since a group started fits together with something new, storing that evicts none of it. `start` is the event at
+-- which the group started, `key` is what is stored, and `other` anything that was used since.
+--
+-- Why: our choice. What was used last stays, and no more groups go than have to.
+--
+-- For example, the limit is 100. `1` was stored with 40 bytes and `2` with 50, then a group started, and `1` was used. So `1` is all that
+-- was used since. It fits together with 20 new bytes, and stays when these are stored. `2` goes.
+--
+-- What `key` had before does not count, as the new entry replaces it.
+bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint64_t n,
+    uint64_t start, index_key key, uint64_t size, index_key other) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
-  if (!group_started || !used_since || !all_fits) return true;
+  storage_index ix = index_new(limit);
+  index_run<&ix>(events, n);
+  if (!Eviction.is_start_of_group(events, n, start)) return true;
+  if (size > limit || Eviction.bytes_used_since(ix, limit, events, n, start, key) > limit - size) return true;
+  if (!index_has(ix, other) || index_last_use(limit, events, n, other) <= start) return true;
   index_put<&ix>(key, size);
   return index_has(ix, other);
 }
 
--- The case of the property is there. 1 and 2 are stored, a group starts with event 3, and 1 is used. So a group started at 3, 1 is there
--- and was used after that, and all that was used after that, the 40 of 1, fits together with the 20 of 3. Storing 3 leaves 1 then, though
--- the group before goes, with 2. The entry evicted is larger than needed.
+-- The example above: 1 and 2 are stored, a group starts with event 3, and 1 is used. Storing 3, with 20 bytes, leaves 1 and evicts 2. That
+-- is larger than it had to be.
 bool witness_the_latest_used_stay(void) {
   index_event events[4] = {};
   events[0].kind = INDEX_PUT;
@@ -129,15 +154,14 @@ bool witness_the_latest_used_stay(void) {
   key.digest.size_bytes = 3;
   storage_index ix = index_new(100);
   index_run<&ix>(events, 4);
-  bool group_started = events[2].kind == INDEX_START_GROUP;
-  bool used_since = index_has(ix, used) && index_last_use(100, events, 4, used) > 3 && index_last_use(100, events, 4, old) <= 3;
-  bool all_fits = index_size(ix, used) == 40 && 40 <= 100 - 20;
+  if (!Eviction.is_start_of_group(events, 4, 3) || Eviction.bytes_used_since(ix, 100, events, 4, 3, key) != 40) return false;
+  if (!index_has(ix, used) || index_last_use(100, events, 4, used) <= 3 || index_last_use(100, events, 4, old) > 3) return false;
   index_put<&ix>(key, 20);
-  return group_started && used_since && all_fits && index_has(ix, used) && !index_has(ix, old) && index_bytes(ix) == 60;
+  return index_has(ix, used) && !index_has(ix, old) && index_bytes(ix) == 60;
 }
 
--- What is replaced does not count: 1 takes 3 and is replaced by one that takes 5, and 2 takes 4.
--- Both were used since the last group started, and fit the limit of 10. An older one goes.
+-- What is replaced does not count. The limit is 10. 1 takes 3 and is replaced by one that takes 5, and 2 takes 4. Both were used since the
+-- last group started, and fit together, so 2 stays. An older one goes.
 bool witness_replacing_evicts_no_latest(void) {
   index_event events[4] = {};
   events[0].kind = INDEX_PUT;
@@ -156,8 +180,9 @@ bool witness_replacing_evicts_no_latest(void) {
   return !index_has(ix, events[0].key) && index_has(ix, events[3].key) && index_bytes(ix) == 9;
 }
 
--- Nothing is evicted needlessly: if something fits, in place of what its key had before, then all others, such as `other`, are still there,
--- and as they were.
+-- If something fits, in place of what its key had before, all others, such as `other`, are still there, and as they were.
+--
+-- Why: our choice. Nothing is evicted needlessly.
 bool prop_nothing_is_evicted_while_it_fits(uint64_t limit, const index_event events[], uint64_t n,
     index_key key, uint64_t size, index_key other) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
@@ -174,7 +199,9 @@ bool prop_nothing_is_evicted_while_it_fits(uint64_t limit, const index_event eve
       && index_bytes(ix) == others + size;
 }
 
--- Storing something may evict others, such as `other`, but does nothing else to them.
+-- If an entry, such as `other`, is there after something else was stored, it was there before, with the same size.
+--
+-- Why: so storing may evict others, but does nothing else to them.
 bool prop_storing_only_evicts_others(uint64_t limit, const index_event events[], uint64_t n,
     index_key key, uint64_t size, index_key other) {
   if (n == 0xffffffffffffffff) return true; -- no room for one more
@@ -189,8 +216,12 @@ bool prop_storing_only_evicts_others(uint64_t limit, const index_event events[],
   return before && index_size(ix, other) == before_size;
 }
 
--- What is refused leaves everything as it was. So do uses, which only say whether the key is there, and starting a group. `other` is any
--- key.
+-- An event that stores nothing leaves every entry as it was, such as `other`. It is one of these:
+-- - Something is too large, and refused.
+-- - A key is used. That says whether the key is there.
+-- - A group starts.
+--
+-- Why: our choice. So reads and lookups never evict anything.
 bool prop_only_storing_evicts(uint64_t limit, const index_event events[], uint64_t n,
     index_event event, index_key other) {
   if (event.kind == INDEX_PUT && event.size <= limit) return true;

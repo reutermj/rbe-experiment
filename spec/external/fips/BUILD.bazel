@@ -1,0 +1,34 @@
+load("@rules_lean//lean:defs.bzl", "lean_module", "lean_test")
+
+lean_test(
+    name = "sha256_test",
+    size = "small",
+    main = ":Sha256Test",
+)
+
+lean_module(
+    name = "Sha256",
+    src = "Sha256.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.fips.Sha256",
+    public_deps = [
+        "//spec/external/fips/Sha256:Spec",
+        "//spec/external/reapi:Blob",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Sha256Test",
+    src = "Sha256Test.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.fips.Sha256Test",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Sha256",
+        "@cstyle_lean//:CStyle",
+    ],
+)

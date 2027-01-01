@@ -22,10 +22,17 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-! ## What the property asks of the Lean code -/
+/-- What comes of an action: what it is answered with. -/
+abbrev action_answer := Execution.Performed
+
+/-- What the machines of an action said of it, if anything. -/
+abbrev said_of_it := Option String
+
+namespace Lost
+
+/-! ## What the properties ask of the Lean code -/
 
 /-- The answer to an action of which so many workers went away, its status, and whether it names no blob as missing. -/
-abbrev action_answer := Execution.Performed
 def answer_after_lost_workers (lost : UInt32) : action_answer := Pool.Steps.tooManyLost lost.toNat
 def status_of (p : action_answer) : rpc_code := p.executed.status
 def names_no_missing_blob (p : action_answer) : Bool := p.executed.missing.isEmpty
@@ -34,25 +41,33 @@ def names_no_missing_blob (p : action_answer) : Bool := p.executed.missing.isEmp
 def is_to_be_cached (p : action_answer) : Bool := p.succeeded
 
 /-- The answer to an action for several machines of which one went away, with what the machines said of it, if anything. -/
-abbrev said_of_it := Option String
-def answer_after_a_lost_machine (why : said_of_it) : action_answer := Pool.Steps.machineLost why
+def answer_after_lost_machine (why : said_of_it) : action_answer := Pool.Steps.machineLost why
+
+end Lost
+
+open Lost
 
 /-! ## The answer -/
 
--- An action whose workers went away is told so with `FAILED_PRECONDITION`, and no blob is named as missing, however many they
--- were. After that Bazel does not ask again: if a blob were named, it would upload and ask, and after `INTERNAL` it would ask
--- several times. Execute: "`FAILED_PRECONDITION`: One or more errors occurred in setting up the action requested, such as a
--- missing input or command or no worker being available. The client may be able to fix the errors and retry." Buildfarm answers
--- so for an action that it has queued again too often (`putFailedOperation` in shard/instance/ServerInstance.java).
-bool prop_who_lost_its_workers_is_told_so_for_good(uint32_t lost) {
+-- An action whose workers went away as often as it is tried is told so with `FAILED_PRECONDITION`, after which Bazel does not ask again.
+-- No blob is named as missing, however many workers went, and it is no result to cache.
+--
+-- Why: our choice, and Buildfarm's, for an action that it has queued again too often (`putFailedOperation` in
+-- shard/instance/ServerInstance.java). If a blob were named, Bazel would upload it and ask again, and after `INTERNAL` it would ask
+-- several times: each time, the action could take as many workers with it. REAPI, Execute: "`FAILED_PRECONDITION`: One or more errors
+-- occurred in setting up the action requested, such as a missing input or command or no worker being available. The client may be able to
+-- fix the errors and retry."
+bool prop_an_action_that_lost_its_workers_is_told_so_for_good(uint32_t lost) {
   action_answer answer = answer_after_lost_workers(lost);
   if (status_of(answer) != RPC_FAILED_PRECONDITION || !names_no_missing_blob(answer) || is_to_be_cached(answer)) return false;
   return !bazel_asks_again_after(status_of(answer));
 }
 
--- An action for several machines of which one went away is told so with `UNAVAILABLE`, whatever the machines said of it. After
--- that Bazel asks again: the machines may be others then. It is no result to keep.
-bool prop_who_lost_a_machine_may_ask_again(said_of_it why) {
-  action_answer answer = answer_after_a_lost_machine(why);
+-- An action for several machines of which one went away is told so with `UNAVAILABLE`, after which Bazel asks again. That is so whatever
+-- the machines said of it, and it is no result to cache.
+--
+-- Why: our choice. The machines may be others the next time.
+bool prop_an_action_that_lost_a_machine_may_ask_again(said_of_it why) {
+  action_answer answer = answer_after_lost_machine(why);
   return status_of(answer) == RPC_UNAVAILABLE && bazel_asks_again_after(status_of(answer)) && !is_to_be_cached(answer);
 }

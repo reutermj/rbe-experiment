@@ -1,6 +1,6 @@
 module
 
-public import spec.model.service.Digest
+public import spec.external.reapi.Digest
 
 /-! A map from digests to blobs, which is not C. In C it would be a hash table, whose layout depends on the order of insertions. A function
 has no layout, so two maps holding the same blobs are equal, however they came to hold them. -/
@@ -8,7 +8,7 @@ has no layout, so two maps holding the same blobs are equal, however they came t
 @[expose] public section
 
 structure blob_map where
-  find : Digest → Option blob
+  find : Digest → Option Blob
 
 instance : Inhabited blob_map := ⟨⟨fun _ => none⟩⟩
 
@@ -19,10 +19,10 @@ def blob_map_empty : blob_map := default
 def blob_map_has (m : blob_map) (d : Digest) : Bool := (m.find d).isSome
 
 /-- The blob `m` holds for `d`, or an empty one. -/
-def blob_map_get (m : blob_map) (d : Digest) : blob := (m.find d).getD default
+def blob_map_get (m : blob_map) (d : Digest) : Blob := (m.find d).getD default
 
 /-- `m`, holding `b` for `d`. -/
-def blob_map_put (m : blob_map) (d : Digest) (b : blob) : blob_map :=
+def blob_map_put (m : blob_map) (d : Digest) (b : Blob) : blob_map :=
   ⟨fun x => if x = d then some b else m.find x⟩
 
 /-- `m`, holding nothing for `d`. -/

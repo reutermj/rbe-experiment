@@ -28,11 +28,6 @@ theorem last_use_lt (limit : uint64_t) (events : S) (n : uint64_t) (a b : index_
       used_after limit events a n.toNat < used_after limit events b n.toNat := by
   rw [UInt64.lt_iff_toNat_lt, index_last_use_eq, index_last_use_eq]
 
-theorem run_next (ix : storage_index) (events : S) {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) :
-    (index_run ix events (n + 1)).2 =
-      (index_apply (index_run ix events n).2 (CArray.get events n.toNat)).2 := by
-  rw [index_run_eq, index_run_eq, next_toNat hn, index_after, event_at_toNat]
-
 end
 
 theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : index_key)
@@ -161,37 +156,39 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
   · simp only [index_put_refused _ _ _ hs, hko]
     cases h1 : index_has ix other <;> simp [hn]
 
-#property prop_the_latest_used_stay by
-  intro limit S _ events n start key size other
-  have held := after limit events n
-  generalize h : prop_the_latest_used_stay limit events n start key size other = r
+/-- The size of what was used since an event, as the loop adds it up. -/
+theorem Eviction.bytes_used_since_eq {S : Type} [CArray S index_event] (limit : uint64_t) (events : S) (n start : uint64_t)
+    (key : index_key)
+    (ix : storage_index) (wf : ix.Wf) :
+    Eviction.bytes_used_since ix limit events n start key = sizes (ix.ents.filter fun e =>
+      e.key != key && decide (start.toNat < used_after limit events e.key n.toNat)) := by
+  generalize h : Eviction.bytes_used_since ix limit events n start key = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
-  | inv1 => fun s => ULift.up ((index_run (index_new limit) events n).2.n.toNat - s.2.2.2.toNat)
+  | inv1 => fun s => ULift.up (ix.n.toNat - s.2.2.2.toNat)
   | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = events ∧ s.2.1 = (index_run (index_new limit) events n).2 ∧ s.2.2.2 ≤ s.2.1.n ∧
-        s.2.2.1 = sizes ((s.2.1.entries.toList.take s.2.2.2.toNat).filter fun e =>
+    | .inl s => ⌜s.1 = ix ∧ s.2.1 = events ∧ s.2.2.2 ≤ s.1.n ∧
+        s.2.2.1 = sizes ((s.1.entries.toList.take s.2.2.2.toNat).filter fun e =>
           e.key != key && decide (start.toNat < used_after limit events e.key n.toNat))⌝
-    | .inr s => ⌜s.1 = events ∧ s.2.1 = (index_run (index_new limit) events n).2 ∧
-        s.2.2.1 = sizes (s.2.1.ents.filter fun e =>
+    | .inr s => ⌜s.2.2.1 = sizes (ix.ents.filter fun e =>
           e.key != key && decide (start.toNat < used_after limit events e.key n.toNat))⌝
   all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 | vc2 =>
     rename_i s _ _ _ _ _ _ i hi _ _ _ _ _ hk _ _ _ hc hinv
     obtain ⟨hv, h0, h1, _, h3⟩ := hinv
-    have hi' : s.2.2.2 < s.2.1.n := by simpa +zetaDelta using hi
-    have hk' : s.2.1.entries[s.2.2.2.toNat]!.key ≠ key := by simpa +zetaDelta [index_key_equal_eq] using hk
+    have hi' : s.2.2.2 < s.1.n := by simpa +zetaDelta using hi
+    have hk' : s.1.entries[s.2.2.2.toNat]!.key ≠ key := by simpa +zetaDelta [index_key_equal_eq] using hk
     have hc' := hc
-    simp +zetaDelta only [gt_iff_lt, h0, UInt64.lt_iff_toNat_lt, index_last_use_eq] at hc'
+    simp +zetaDelta only [gt_iff_lt, h1, UInt64.lt_iff_toNat_lt, index_last_use_eq] at hc'
     obtain ⟨hs, hle⟩ := succ_u64 hi'
     have := UInt64.lt_iff_toNat_lt.mp hi'
-    rw [h1] at this
+    rw [h0] at this
     refine ⟨_, rfl, ?_, h0, h1, hle, ?_⟩
     · simp +zetaDelta [hs] at hv ⊢
       omega
-    · show _ = sizes (List.filter _ (List.take (s.2.2.2 + 1).toNat s.2.1.entries.toList))
-      rw [hs, storage_index.next _ (h1 ▸ held.wf) hi', List.filter_append]
+    · show _ = sizes (List.filter _ (List.take (s.2.2.2 + 1).toNat s.1.entries.toList))
+      rw [hs, storage_index.next _ (h0 ▸ wf) hi', List.filter_append]
       first
       | rw [List.filter_cons_of_pos (by simpa [hk'] using hc'), List.filter_nil, sizes_append, ← h3]
         rfl
@@ -199,54 +196,55 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
   case vc4 =>
     rename_i s _ _ _ _ _ _ i hi _ _ _ _ _ hk _ _ hinv
     obtain ⟨hv, h0, h1, _, h3⟩ := hinv
-    have hi' : s.2.2.2 < s.2.1.n := by simpa +zetaDelta using hi
-    have hk' : s.2.1.entries[s.2.2.2.toNat]!.key = key := by simpa +zetaDelta [index_key_equal_eq] using hk
+    have hi' : s.2.2.2 < s.1.n := by simpa +zetaDelta using hi
+    have hk' : s.1.entries[s.2.2.2.toNat]!.key = key := by simpa +zetaDelta [index_key_equal_eq] using hk
     obtain ⟨hs, hle⟩ := succ_u64 hi'
     have := UInt64.lt_iff_toNat_lt.mp hi'
-    rw [h1] at this
+    rw [h0] at this
     refine ⟨_, rfl, ?_, h0, h1, hle, ?_⟩
     · simp +zetaDelta [hs] at hv ⊢
       omega
-    · show _ = sizes (List.filter _ (List.take (s.2.2.2 + 1).toNat s.2.1.entries.toList))
-      rw [hs, storage_index.next _ (h1 ▸ held.wf) hi', List.filter_append]
+    · show _ = sizes (List.filter _ (List.take (s.2.2.2 + 1).toNat s.1.entries.toList))
+      rw [hs, storage_index.next _ (h0 ▸ wf) hi', List.filter_append]
       rw [List.filter_cons_of_neg (by simp [hk']), List.filter_nil, List.append_nil, ← h3]
   case vc7 =>
     rename_i s _ _ _ _ _ _ i hi hinv
-    obtain ⟨-, h0, h1, h2, h3⟩ := hinv
-    have hi' : s.2.1.n ≤ s.2.2.2 := by simpa +zetaDelta using hi
-    rw [UInt64.le_antisymm h2 hi'] at h3
-    exact ⟨h0, h1, h3⟩
-  case vc8 => exact ⟨trivial, rfl, by simp [UInt64.le_iff_toNat_le], by simp [sizes]⟩
-  case vc9 =>
-    rename_i rr _ _ _ _ _ _ _ _ hhas _ _ _ hn hc hinv
-    obtain ⟨h0, h1, h2⟩ := hinv
-    have hc' : (¬start = 0 → (start ≤ n ∧ (CArray.get events (start - 1).toNat).kind = INDEX_START_GROUP)) ∧
-        start < index_last_use limit events n other ∧ size ≤ limit ∧ rr.2.2.1 ≤ limit - size := by
-      simpa +zetaDelta [CStyle.CCond.isTrue, CStyle.CIndex.toNat, h0, and_assoc] using hc
-    obtain ⟨hg, hlate, hsz, hfit⟩ := hc'
-    have hg : start = 0 ∨ (start ≤ n ∧ (CArray.get events (start - 1).toNat).kind = INDEX_START_GROUP) := by
-      by_cases h : start = 0
-      · exact .inl h
-      · exact .inr (hg h)
-    have hsz : size ≤ (index_run (index_new limit) events n).2.limit := by rw [held.limit]; exact hsz
-    have hhas' : index_has (index_run (index_new limit) events n).2 other = true := by
-      simpa +zetaDelta [CStyle.CCond.isTrue, h1] using hhas
-    rw [h2, h1] at hfit
-    show index_has (index_put rr.2.1 key size).2 other = true
-    rw [h1]
-    obtain ⟨g, p⟩ := held.put_spec (room (by simpa using hn)) key size hsz
-    have hst := started_of (p := fun i => (event_at events i).kind = INDEX_START_GROUP) (n := n) (s := start)
-      (by rcases hg with rfl | ⟨h, -⟩ <;> simp [*]) fun h0' => by
-        rcases hg with rfl | ⟨-, h⟩
-        · exact absurd h0' (by simp)
-        · simpa [event_at] using h
-    refine held.latest_stays p hst hfit hhas' ?_
-    have hlate := UInt64.lt_iff_toNat_lt.mp hlate
-    rwa [index_last_use_eq] at hlate
-  case vc10 =>
-    rename_i hhas _ hn hc hinv
-    simp +zetaDelta [CStyle.CCond.isTrue] at hhas hc
-    simp [hhas] at hc
+    obtain ⟨-, h0, -, h2, h3⟩ := hinv
+    have hi' : s.1.n ≤ s.2.2.2 := by simpa +zetaDelta using hi
+    rw [UInt64.le_antisymm h2 hi', h0] at h3
+    exact h3
+  case vc8 => exact ⟨trivial, trivial, by simp [UInt64.le_iff_toNat_le], by simp [sizes]⟩
+
+#property prop_the_latest_used_stay by
+  intro limit S _ events n start key size other
+  have held := after limit events n
+  simp only [prop_the_latest_used_stay, Eviction.bytes_used_since_eq _ _ _ _ _ _ held.wf]
+  by_cases hn : n = 0xffffffffffffffff
+  · simp [hn]
+  by_cases hg : Eviction.is_start_of_group events n start = true
+  case neg => simp [hg]
+  by_cases hsz : size ≤ limit
+  case neg => simp [hn, hg, show limit < size by simpa using hsz]
+  generalize hb : sizes _ = bytes
+  by_cases hfit : bytes ≤ limit - size
+  case neg => simp [hn, hg, hsz, show limit - size < bytes by simpa using hfit]
+  by_cases hhas : index_has (index_run (index_new limit) events n).2 other = true
+  case neg => simp [hn, hg, hhas]
+  by_cases hlate : start < index_last_use limit events n other
+  case neg => simp [hn, hg, hhas, show index_last_use limit events n other ≤ start by simpa using hlate]
+  have hsz' : size ≤ (index_run (index_new limit) events n).2.limit := by rw [held.limit]; exact hsz
+  obtain ⟨g, p⟩ := held.put_spec (room hn) key size hsz'
+  have hg : start = 0 ∨ (start ≤ n ∧ (CArray.get events (start - 1).toNat).kind = INDEX_START_GROUP) := by
+    simpa [Eviction.is_start_of_group, CStyle.CIndex.toNat] using hg
+  have hst := started_of (p := fun i => (event_at events i).kind = INDEX_START_GROUP) (n := n) (s := start)
+    (by rcases hg with rfl | ⟨h, -⟩ <;> simp [*]) fun h0' => by
+      rcases hg with rfl | ⟨-, h⟩
+      · exact absurd h0' (by simp)
+      · simpa [event_at] using h
+  have stays := held.latest_stays p hst (hb ▸ hfit) hhas (by
+    have := UInt64.lt_iff_toNat_lt.mp hlate
+    rwa [index_last_use_eq] at this)
+  simp [stays]
 
 #property prop_only_storing_evicts by
   intro limit S _ events n event other

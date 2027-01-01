@@ -63,6 +63,8 @@ abbrev clock_answer := Option Int
 abbrev how_it_finished := Metadata.Finished
 abbrev handed_in := Metadata.Handed
 
+namespace Metadata
+
 /-! ## What the properties ask of the Lean code -/
 
 /-- What an answer of a clock counts as. Whether the clock said nothing, a time before 1970, or so many nanoseconds after it. -/
@@ -98,8 +100,8 @@ def name_in_result (queued : UInt64) (told : run_told) : worker_name := (Metadat
 /-- What a worker calls itself whose machine has this name, or none, on a host of this name. -/
 def name_of_worker (machine : node_name) (host : worker_name) : worker_name := Metadata.called machine host
 
-def has_a_name (machine : node_name) : Bool := machine.isSome
-def is_the_name (machine : node_name) (name : worker_name) : Bool := machine = some name
+def has_name (machine : node_name) : Bool := machine.isSome
+def is_name (machine : node_name) (name : worker_name) : Bool := machine = some name
 
 /-- Whether a name has at least one byte, and at most so many. -/
 def has_bytes_up_to (name : worker_name) (most : UInt64) : Bool := 1 ≤ name.utf8ByteSize && name.utf8ByteSize ≤ most.toNat
@@ -109,7 +111,7 @@ that deletes, which is number 127, and the 32 after that. -/
 def has_no_control_character (name : worker_name) : Bool :=
   name.toList.all fun c => 32 ≤ c.toNat && (c.toNat < 127 || 160 ≤ c.toNat)
 
-def same_name (a b : worker_name) : Bool := a = b
+def is_same_name (a b : worker_name) : Bool := a = b
 
 /-- How a command can finish, and whether its worker tells of its run then. -/
 def EXITED : how_it_finished := .exited
@@ -122,17 +124,17 @@ def status_it_ends_with (how : how_it_finished) : rpc_code := how.status
 /-- Of what a worker hands in: whether its result says something of a run by itself, and whether the worker tells of a run, and
 of this one. -/
 def says_something_itself (h : handed_in) : Bool := h.own
-def tells_of_a_run (h : handed_in) : Bool := h.ran.isSome
+def tells_of_run (h : handed_in) : Bool := h.ran.isSome
 def tells_of (h : handed_in) (told : run_told) : Bool := h.ran = some told
 
 /-- What the server makes of it, for an action that it gave out at `queued`: whether the worker is not believed, whether the
 result says something of its run, and whether it says what `Metadata.stamped` makes of a run that is told, which the properties
 below are about. Once: `Metadata.Made` has one or none. -/
-def worker_is_not_believed (queued : UInt64) (h : handed_in) : Bool := Metadata.made queued h = .refused
-def result_tells_of_a_run (queued : UInt64) (h : handed_in) : Bool := match Metadata.made queued h with
+def is_not_believed (queued : UInt64) (h : handed_in) : Bool := Metadata.made queued h = .refused
+def stamps_result (queued : UInt64) (h : handed_in) : Bool := match Metadata.made queued h with
   | .stamped _ => true
   | _ => false
-def result_tells_of (queued : UInt64) (h : handed_in) (told : run_told) : Bool :=
+def stamps_result_with (queued : UInt64) (h : handed_in) (told : run_told) : Bool :=
   Metadata.made queued h = .stamped (Metadata.stamped queued told)
 
 /-- Examples: a worker whose clock was set back by an hour while the command ran, and one whose clock is behind the server's. -/
@@ -150,10 +152,15 @@ def plainly_told (told : run_told) : handed_in := { own := false, ran := some to
 /-- A name with an escape in it, as a terminal takes for the start of an order. -/
 def name_with_escape : run_told := { worker := "a\x1b[2Jb", readings := {} }
 
+end Metadata
+
+open Metadata
+
 /-! ## The clock -/
 
--- A clock that cannot be read, or says a time before 1970, counts as one that nobody read, which is 0. What it says else is
--- the reading. A time too late for 64 bits, some 580 years after 1970, is left open here.
+-- What a clock says is the reading. If it cannot be read, or says a time before 1970, the reading is 0, as if nobody had read it.
+--
+-- Not covered: a time too late for 64 bits, some 580 years after 1970.
 bool prop_a_clock_reads_what_it_says_or_nothing(clock_answer said, uint64_t nanoseconds) {
   if (said_nothing(said) || said_before_1970(said)) return reading_of(said) == 0;
   if (!said_nanoseconds(said, nanoseconds)) return true;
@@ -165,16 +172,19 @@ bool prop_a_clock_reads_what_it_says_or_nothing(clock_answer said, uint64_t nano
 -- How many moments an action has.
 const uint32_t MOMENTS = 9;
 
--- The times of a result are in order, whatever the clocks said: none is before the one of the moment before it. Bazel takes
--- the time between two of them for how long something took.
-bool prop_the_times_are_in_order(uint64_t queued, run_told told, uint32_t i) {
+-- The times of a result are in order, whatever the clocks said: none is before the one of the moment before it. `i` is any moment but the
+-- last.
+--
+-- Why: our choice. Bazel takes the time between two of them for how long something took.
+bool prop_the_times_of_a_result_are_in_order(uint64_t queued, run_told told, uint32_t i) {
   if (i >= MOMENTS - 1) return true;
   return time_at(queued, told, i) <= time_at(queued, told, i + 1);
 }
 
--- The rule for the worker's times. When it took the action is as its clock said. Each later time is what its clock said then,
--- unless the time before it is later: then it is that one. So no time is before its reading, and with a clock that does not go
--- back each is its reading.
+-- The time at which the worker took the action is as its clock said. Each later time is what its clock said then, unless the time before it
+-- is later: then it is that one. For example, readings of 5, 9, 7 and 12 give the times 5, 9, 9 and 12.
+--
+-- Why: our choice. With a clock that does not go back, each time is its reading.
 bool prop_a_workers_time_is_its_reading_or_the_time_before(uint64_t queued, run_told told, uint32_t i) {
   if (i == 0 || i >= MOMENTS) return true;
   if (i == 1) return time_at(queued, told, 1) == reading_at(queued, told, 1);
@@ -182,15 +192,16 @@ bool prop_a_workers_time_is_its_reading_or_the_time_before(uint64_t queued, run_
   return time_at(queued, told, i) == reading_at(queued, told, i) || time_at(queued, told, i) == time_at(queued, told, i - 1);
 }
 
--- The rule for the first time. The action was given out when the server's clock said so, or when the worker took it if that
--- is earlier: the two clocks disagree then, and nothing is known of how long the action waited.
+-- The action was given out when the server's clock said so, or when the worker took it if that is earlier.
+--
+-- Why: our choice. The two clocks disagree if it is earlier, and nothing is known of how long the action waited.
 bool prop_queued_is_the_earlier_of_the_servers_reading_and_the_workers_first(uint64_t queued, run_told told) {
   uint64_t taken = reading_at(queued, told, 1);
   return time_at(queued, told, 0) == (queued <= taken ? queued : taken);
 }
 
--- So the worker's times do not depend on the server's clock: they are the same whatever that said, `queued` or `other`. How
--- long the worker took for each part is as its own clock measured it, also if the two clocks disagree.
+-- So the worker's times do not depend on the server's clock: they are the same whatever that said, `queued` or `other`. How long the worker
+-- took for each part is as its own clock measured it, also if the two clocks disagree.
 bool prop_the_workers_times_are_its_own(uint64_t queued, uint64_t other, run_told told, uint32_t i) {
   if (i == 0 || i >= MOMENTS) return true;
   return time_at(queued, told, i) == time_at(other, told, i);
@@ -209,9 +220,11 @@ bool witness_a_worker_whose_clock_is_behind(void) {
   return time_at(9000, behind, 0) == 101 && time_at(9000, behind, 4) == 104 && time_at(9000, behind, 5) == 2104;
 }
 
+-- Every time is within what protobuf allows for a `Timestamp`, and nothing of it is lost.
+--
+-- Why: protobuf's library throws in Bazel for one that is not within it (`spec.external.bazel.Execution`).
 -- google/protobuf/timestamp.proto, Timestamp, `seconds`: "0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z", whose last second is
--- 253402300799 after 1970, and `nanos`: "Must be between 0 and 999,999,999 inclusive." Every time is within that, with
--- nothing lost of it. Protobuf's library throws in Bazel for a `Timestamp` that is not (`spec.external.bazel.Execution`).
+-- 253402300799 after 1970, and `nanos`: "Must be between 0 and 999,999,999 inclusive."
 bool prop_a_time_is_a_timestamp(uint64_t time) {
   if (seconds_of(time) > 253402300799 || nanos_of(time) > 999999999) return false;
   return seconds_of(time) * 1000000000 + nanos_of(time) == time;
@@ -222,79 +235,85 @@ bool prop_a_time_is_a_timestamp(uint64_t time) {
 -- The most bytes of a worker's name in a result. That is our choice: a host's name has fewer.
 const uint64_t MAX_WORKER_NAME_BYTES = 255;
 
--- A worker calls itself by the name of its machine, if that has one, and else by the name of its host.
+-- If the machine of a worker has a name, for actions on several machines, the worker calls itself by that. If not, by the name of its host.
 bool prop_a_worker_has_the_name_of_its_machine_or_else_of_its_host(node_name machine, worker_name host, worker_name name) {
-  if (has_a_name(machine)) return !is_the_name(machine, name) || same_name(name_of_worker(machine, host), name);
-  return same_name(name_of_worker(machine, host), host);
+  if (has_name(machine)) return !is_name(machine, name) || is_same_name(name_of_worker(machine, host), name);
+  return is_same_name(name_of_worker(machine, host), host);
 }
 
--- A name in a result has at least one byte, and no more than it may, and no control character, whatever a worker says that it
--- is called: what shows the name to somebody is not told anything by it.
+-- A name in a result has at least one byte, no more than it may, and no control character, whatever a worker says that it is called.
+--
+-- Why: our choice. Whatever shows the name to somebody, such as a terminal, is not told to do anything by it.
 bool prop_a_name_in_a_result_is_short_and_plain(uint64_t queued, run_told told) {
   worker_name name = name_in_result(queued, told);
   return has_bytes_up_to(name, MAX_WORKER_NAME_BYTES) && has_no_control_character(name);
 }
 
--- A name that is so is the one in the result, as the worker said it.
-bool prop_a_short_and_plain_name_is_kept(uint64_t queued, run_told told) {
+-- If a worker calls itself by a name that is so, the result has that name.
+bool prop_a_short_and_plain_name_of_a_worker_is_kept(uint64_t queued, run_told told) {
   if (!has_bytes_up_to(name_told(told), MAX_WORKER_NAME_BYTES) || !has_no_control_character(name_told(told))) return true;
-  return same_name(name_in_result(queued, told), name_told(told));
+  return is_same_name(name_in_result(queued, told), name_told(told));
 }
 
 bool witness_a_name_is_kept(void) {
   return has_bytes_up_to(example_name, MAX_WORKER_NAME_BYTES) && has_no_control_character(example_name)
-      && same_name(name_in_result(5000, set_back), example_name);
+      && is_same_name(name_in_result(5000, set_back), example_name);
 }
 
 -- One with an escape in it is not.
 bool witness_a_name_with_an_escape_is_not_kept(void) {
   return !has_no_control_character(name_told(name_with_escape))
-      && !same_name(name_in_result(5000, name_with_escape), name_told(name_with_escape));
+      && !is_same_name(name_in_result(5000, name_with_escape), name_told(name_with_escape));
 }
 
 /-! ## Which results say it -/
 
--- A worker tells of the run of a command that exited, or that was stopped, because its time was over or for the action's
--- sake, and of no other: one that was given up for what it wrote has no result.
+-- If a command exited, or was stopped because its time was over or for the action's sake, the worker tells of its run. If it was given up
+-- for what it wrote, it does not: then there is no result.
 bool prop_a_worker_tells_of_commands_that_exited_or_were_stopped(how_it_finished how) {
   bool ended = finished_as(how, EXITED) || finished_as(how, TIMED_OUT) || finished_as(how, STOPPED);
   return tells_of_its_run(how) == ended;
 }
 
--- The action of a command that exited is `OK`, whatever the exit code. One that was stopped for its time is
--- `DEADLINE_EXCEEDED`, which Bazel shows as a timeout, and one that was stopped for the action's sake `ABORTED`. One that was
--- given up for what it wrote is `INVALID_ARGUMENT`, whether it wrote more than is kept or left something running that would not
--- stop writing: it would do so the next time, and `spec.claims.Statuses` says that Bazel does not ask again then.
-bool prop_each_ending_has_its_status(how_it_finished how) {
+-- What an action ends with, by how its command finished:
+-- - It exited: `OK`, whatever the exit code.
+-- - It was stopped for its time: `DEADLINE_EXCEEDED`, which Bazel shows as a timeout.
+-- - It was stopped for the action's sake: `ABORTED`.
+-- - It was given up for what it wrote: `INVALID_ARGUMENT`. That is so if it wrote more than is kept, and if it left something running that
+--   would not stop writing. It would do so the next time, and `spec.claims.Statuses` says that Bazel does not ask again then.
+bool prop_each_way_in_which_a_command_finishes_has_its_status(how_it_finished how) {
   if (finished_as(how, EXITED)) return status_it_ends_with(how) == RPC_OK;
   if (finished_as(how, TIMED_OUT)) return status_it_ends_with(how) == RPC_DEADLINE_EXCEEDED;
   if (finished_as(how, STOPPED)) return status_it_ends_with(how) == RPC_ABORTED;
   return status_it_ends_with(how) == RPC_INVALID_ARGUMENT;
 }
 
--- A worker is not believed just if its result says something of a run by itself: nothing of such a result goes to a client,
--- whatever else the worker tells. So what a result says of its run is never the worker's own words.
-bool prop_a_result_with_its_own_words_is_refused(uint64_t queued, handed_in h) {
-  return worker_is_not_believed(queued, h) == says_something_itself(h);
+-- If a worker's result says something of a run by itself, the worker is not believed: nothing of the result goes to a client, whatever else
+-- the worker tells. If it does not, the worker is believed.
+--
+-- Why: our choice. So what a result says of its run is never the worker's own words.
+bool prop_a_result_that_tells_of_a_run_by_itself_is_refused(uint64_t queued, handed_in h) {
+  return is_not_believed(queued, h) == says_something_itself(h);
 }
 
--- The result says something of its run just if the worker is believed and tells of a run: whatever the action ended with,
--- and also if the worker's result has nothing else. So a command that was stopped for its time and had written nothing has a
--- result, from which Bazel reads how long it ran.
-bool prop_a_result_tells_of_its_run_just_if_a_run_is_told(uint64_t queued, handed_in h) {
-  bool tells = !says_something_itself(h) && tells_of_a_run(h);
-  return result_tells_of_a_run(queued, h) == tells;
+-- If the worker is believed and tells of a run, the result says something of its run. If one of these is not so, it says nothing.
+--
+-- That does not depend on what the action ended with, nor on whether the worker's result has anything else. So a command that was stopped
+-- for its time and had written nothing has a result, from which Bazel reads how long it ran.
+bool prop_a_result_tells_of_its_run_if_a_run_is_told(uint64_t queued, handed_in h) {
+  bool tells = !says_something_itself(h) && tells_of_run(h);
+  return stamps_result(queued, h) == tells;
 }
 
--- Then it says what is made of the run that the worker tells of, with the times and the name as above. `told` is any run: the
+-- What the result says of its run is made of the run that the worker tells of, with the times and the name as above. `told` is any run: the
 -- first line says that it is the one told.
 bool prop_a_result_tells_what_is_made_of_the_run_told(uint64_t queued, handed_in h, run_told told) {
-  if (!tells_of(h, told) || !result_tells_of_a_run(queued, h)) return true;
-  return result_tells_of(queued, h, told);
+  if (!tells_of(h, told) || !stamps_result(queued, h)) return true;
+  return stamps_result_with(queued, h, told);
 }
 
 -- A worker that tells of a run: the result says what is made of that.
 bool witness_a_run_that_is_told_is_in_the_result(void) {
   handed_in h = plainly_told(behind);
-  return tells_of(h, behind) && result_tells_of_a_run(9000, h) && result_tells_of(9000, h, behind);
+  return tells_of(h, behind) && stamps_result(9000, h) && stamps_result_with(9000, h, behind);
 }

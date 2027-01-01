@@ -6,7 +6,7 @@ defaultTargets = ["RbeExperiment"]
 [[require]]
 name = "cstyle"
 git = "https://github.com/reutermj/cstyle-lean"
-rev = "11269ac214139cd3fd5f7bf46aa502bd0477dde4" # the commit MODULE.bazel pins
+rev = "067d6f75ce2eeb354b2ecdf8c323d3e47178e2dc" # the commit MODULE.bazel pins
 
 [[require]]
 name = "cslib-frontier"

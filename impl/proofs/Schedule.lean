@@ -20,12 +20,12 @@ open Placement
 
 theorem ok_mono {shape : worker_shape} {free more : Array Bool} {request : device_request} {gets : Array UInt32}
     (hm : ∀ d < shape.n_devices.toNat, free[d]! = true → more[d]! = true)
-    (h : placement_ok shape free request gets = true) : placement_ok shape more request gets = true := by
+    (h : Placement.is_good shape free request gets = true) : Placement.is_good shape more request gets = true := by
   rw [ok_iff, takes_only_free_ones_iff] at h ⊢
   exact ⟨fun d hd h0 => ⟨hm d hd (h.1 d hd h0).1, (h.1 d hd h0).2⟩, h.2⟩
 
 theorem ok_free {shape : worker_shape} {free : Array Bool} {request : device_request} {gets : Array UInt32}
-    (h : placement_ok shape free request gets = true) {d : Nat} (hd : d < shape.n_devices.toNat) (h0 : gets[d]! ≠ 0) :
+    (h : Placement.is_good shape free request gets = true) {d : Nat} (hd : d < shape.n_devices.toNat) (h0 : gets[d]! ≠ 0) :
     free[d]! = true := by
   rw [ok_iff, takes_only_free_ones_iff] at h
   exact (h.1 d hd h0).1
@@ -51,7 +51,7 @@ theorem place_none_mono {shape : worker_shape} {free more : Array Bool} {request
 
 theorem couldRun_iff {shape : worker_shape} {request : device_request} (hr : request_valid request = true)
     (hs : shape_valid shape = true) :
-    couldRun shape request = true ↔ ∃ gets : Array UInt32, placement_ok shape (allFree shape) request gets = true := by
+    couldRun shape request = true ↔ ∃ gets : Array UInt32, Placement.is_good shape (allFree shape) request gets = true := by
   simp only [couldRun]
   constructor
   · intro h
@@ -79,7 +79,7 @@ theorem of_waiting (l : Line) (rest back : List Nat) :
 
 /-- Devices that a request could have on a worker of a shape, if nothing else had them. -/
 def Suits (shape : worker_shape) (request : device_request) (gets : Array UInt32) : Prop :=
-  couldRun shape request = true ∧ placement_ok shape (allFree shape) request gets = true
+  couldRun shape request = true ∧ Placement.is_good shape (allFree shape) request gets = true
 
 /-- The same for what is held. -/
 def Fits (workers : List Worker) (request : device_request) (h : Hold) : Prop :=
@@ -233,7 +233,7 @@ theorem started_same (w : Worker) (s : Start) :
   by_cases h : w.id = s.worker.id <;> simp [h, Worker.take]
 
 theorem WorkersOk.start {running : List Start} (h : WorkersOk workers running) {s : Start} (hw : s.worker ∈ workers)
-    (ok : placement_ok s.worker.shape s.worker.free s.request s.gets = true) :
+    (ok : Placement.is_good s.worker.shape s.worker.free s.request s.gets = true) :
     WorkersOk (started workers s) (s :: running) := by
   have free {d : Nat} (hd : d < s.worker.shape.n_devices.toNat) (h0 : s.gets[d]! ≠ 0) : s.worker.holders[d]! = none :=
     (free_iff _ (by rw [h.size _ hw]; exact hd)).mp (ok_free ok hd h0)
@@ -593,7 +593,7 @@ structure Good (q : Queue) (arrived : List (Nat × device_request)) (starts runn
   fresh : ∀ l ∈ q.lines, ∀ a ∈ l.waiting, ∀ s ∈ starts, s.action ≠ a
   once : starts.Pairwise (·.action ≠ ·.action)
   does : ∀ s ∈ starts, (s.action, s.request) ∈ arrived ∧
-    placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true
+    Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true
   ran : ∀ r ∈ running, r ∈ starts
   numbers : arrived.Pairwise (·.1 ≠ ·.1)
   actions : ∀ p ∈ arrived, p.1 < q.nextAction
@@ -852,7 +852,7 @@ theorem Good.started {stuck todo : List Line} (hq : q.lines = stuck ++ l :: todo
   have hl : l ∈ q.lines := by rw [hq]; simp
   have hstuck {m : Line} (hm : m ∈ stuck) : m ∈ q.lines := by rw [hq]; simp [hm]
   have htodo {m : Line} (hm : m ∈ todo) : m ∈ q.lines := by rw [hq]; simp [hm]
-  have ok : placement_ok w.shape w.free l.request gets = true := by
+  have ok : Placement.is_good w.shape w.free l.request gets = true := by
     refine ok_mono (fun d hd h1 => ?_) (place_gives _ _ _ _ hp)
     have hd : d < w.holders.size := by rw [h.workers.size w hw]; exact hd
     exact (free_iff w hd).mpr ((open_iff w holds hd).mp h1).1
@@ -1602,7 +1602,7 @@ theorem Good.arrive (h : Good q arrived starts running left) (request : device_r
     · exact Nat.lt_succ_self _
     · exact Nat.lt_succ_of_lt (h.actions p hp)
   have hd : ∀ s ∈ starts, (s.action, s.request) ∈ (q.nextAction, request) :: arrived ∧
-      placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
+      Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
     fun s hs => ⟨.tail _ (h.does s hs).1, (h.does s hs).2⟩
   simp only [Queue.arrive]
   split
@@ -1960,15 +1960,15 @@ theorem accepts_iff (q : Queue) (request : device_request) : q.accepts request =
   simp [Queue.accepts]
 
 theorem ok_narrow {shape : worker_shape} {free less : Array Bool} {request : device_request} {gets : Array UInt32}
-    (h : placement_ok shape free request gets = true) (hl : ∀ d < shape.n_devices.toNat, gets[d]! ≠ 0 → less[d]! = true) :
-    placement_ok shape less request gets = true := by
+    (h : Placement.is_good shape free request gets = true) (hl : ∀ d < shape.n_devices.toNat, gets[d]! ≠ 0 → less[d]! = true) :
+    Placement.is_good shape less request gets = true := by
   rw [ok_iff, takes_only_free_ones_iff] at h ⊢
   exact ⟨fun d hd h0 => ⟨hl d hd h0, (h.1 d hd h0).2⟩, h.2⟩
 
 /-- If something does with what is free, and nothing does without what is held, then it takes some that is held. -/
 theorem takes_held {w : Worker} (hz : w.holders.size = w.shape.n_devices.toNat) {holds : List Hold} {request : device_request}
     (hr : request_valid request = true) (hs : shape_valid w.shape = true) (hn : place w.shape (w.open holds) request = none)
-    {gets : Array UInt32} (ok : placement_ok w.shape w.free request gets = true) :
+    {gets : Array UInt32} (ok : Placement.is_good w.shape w.free request gets = true) :
     ∃ h ∈ holds, h.worker = w.id ∧ ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ h.gets[d]! ≠ 0 := by
   refine Decidable.byContradiction fun hne => ?_
   have h1 := place_none hs hr hn gets
@@ -1991,7 +1991,7 @@ theorem start_sized (events : List Event) : ∀ s ∈ (after events).queue.start
 theorem oldest_first (events : List Event) {s : Start} (hs : s ∈ (after events).queue.start.2) {action : Nat}
     {request : device_request} (hlt : action < s.action) (h : (after (events ++ [.start])).waits action request)
     (hr : request_valid request = true) (hw : shape_valid s.worker.shape = true) {gets : Array UInt32}
-    (ok : placement_ok s.worker.shape s.worker.free request gets = true) :
+    (ok : Placement.is_good s.worker.shape s.worker.free request gets = true) :
     ∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧ hold.worker = s.worker.id ∧
       ∃ d < s.worker.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 := by
   obtain ⟨l, hl, ha, rfl⟩ := h
@@ -2001,7 +2001,7 @@ theorem oldest_first (events : List Event) {s : Start} (hs : s ∈ (after events
   exact ⟨b.first, k, h2, ⟨b, hb, rfl, h3⟩, h1⟩
 
 theorem starts_do (events : List Event) : ∀ s ∈ (after events).starts, (s.action, s.request) ∈ (after events).arrived ∧
-    placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true := (after_good events).does
+    Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true := (after_good events).does
 
 theorem starts_once (events : List Event) : (after events).starts.Pairwise (·.action ≠ ·.action) := (after_good events).once
 
@@ -2024,7 +2024,7 @@ theorem nothing_forgotten (events : List Event) : ∀ p ∈ (after events).arriv
 theorem waits_for_a_reason (events : List Event) {action : Nat} {request : device_request}
     (h : (after (events ++ [.start])).waits action request) {w : Worker} (hw : w ∈ (after (events ++ [.start])).queue.workers)
     (hr : request_valid request = true) (hs : shape_valid w.shape = true) {gets : Array UInt32}
-    (ok : placement_ok w.shape w.free request gets = true) :
+    (ok : Placement.is_good w.shape w.free request gets = true) :
     ∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧ hold.worker = w.id ∧
       ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 := by
   have hg := after_good (events ++ [.start])
@@ -2106,7 +2106,7 @@ theorem some_hold : 0 < MAX_HOLDS := by decide
 
 theorem holds_fit (events : List Event) {action : Nat} {hold : Hold} (h : (after events).holds action hold) :
     ∃ request, (after events).waits action request ∧ ∃ w ∈ (after events).queue.workers, w.id = hold.worker ∧
-      couldRun w.shape request = true ∧ placement_ok w.shape (allFree w.shape) request hold.gets = true := by
+      couldRun w.shape request = true ∧ Placement.is_good w.shape (allFree w.shape) request hold.gets = true := by
   obtain ⟨l, hl, rfl, hk⟩ := h
   obtain ⟨w, hw, e, h1⟩ := ((after_good events).lines l hl).fits hold hk
   exact ⟨_, ⟨l, hl, first_mem l, rfl⟩, w, hw, e, h1⟩
@@ -2344,7 +2344,7 @@ theorem oldest_waits_for_less (events : List Event) {action : Nat} {hold : Hold}
   obtain ⟨v1, v2⟩ := place_valid hgets
   have hsz := hg'.workers.size w hw
   rw [busy_eq hg'.workers.ids hw h4] at h0
-  have hfree : placement_ok w.shape w.free b.request now.gets = true := ok_narrow h6 fun d hd h => by
+  have hfree : Placement.is_good w.shape w.free b.request now.gets = true := ok_narrow h6 fun d hd h => by
     refine (free_iff w (by rw [hsz]; exact hd)).mpr ?_
     have := List.countP_eq_zero.mp h0 d (List.mem_range.mpr hd)
     simpa [h] using this
@@ -2467,9 +2467,9 @@ theorem what_waits (events : List Event) {action : Nat} {request : device_reques
 theorem find_breaks_none {request : device_request} {able : List Nat} {holds : List Hold} {workers : List Worker}
     (one : request.n_parts = 1) {w : Worker} {gets : Array UInt32} (h : find request able holds none workers = some (w, gets))
     {v : Worker} (hv : v ∈ workers) (ha : v.id ∈ able) {other : Array UInt32}
-    (does : placement_ok v.shape (v.open holds) request other = true)
-    (without : placement_breaks_none v.shape (v.open holds) other = true) (hs : shape_valid v.shape = true) :
-    placement_breaks_none w.shape (w.open holds) gets = true := by
+    (does : Placement.is_good v.shape (v.open holds) request other = true)
+    (without : Placement.breaks_no_group v.shape (v.open holds) other = true) (hs : shape_valid v.shape = true) :
+    Placement.breaks_no_group w.shape (w.open holds) gets = true := by
   obtain ⟨-, -, h1⟩ := (find_some h).resolve_left (fun h => nomatch h)
   obtain ⟨hr, hw⟩ := place_valid h1
   obtain ⟨new, hp⟩ := Option.isSome_iff_exists.mp ((place_spec hs hr).2 ⟨other, does⟩)

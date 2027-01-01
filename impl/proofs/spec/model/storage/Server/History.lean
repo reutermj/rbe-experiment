@@ -26,11 +26,11 @@ def server_after (events : S) (s : server_state) : Nat → server_state
   | 0 => s
   | k + 1 =>
     let s := server_after events s k
-    (server_apply s.1 s.2.1 s.2.2 (CArray.get events k)).2
+    (Server.happen s.1 s.2.1 s.2.2 (CArray.get events k)).2
 
 theorem server_run_eq (events : S) (ix : storage_index) (cas : blob_map) (ac : action_map) (n : uint64_t) :
-    (server_run ix cas ac events n).2 = server_after events (ix, cas, ac) n.toNat := by
-  generalize h : server_run ix cas ac events n = r
+    (Server.run ix cas ac events n).2 = server_after events (ix, cas, ac) n.toNat := by
+  generalize h : Server.run ix cas ac events n = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -83,7 +83,7 @@ structure Good (limit : UInt64) (k : Nat) (s : server_state) : Prop where
   tidy : Tidy limit k s.1
   same : ∀ key, has s key = index_has s.1 key
   /-- The empty blob is always there, so nothing stores it. -/
-  real : ∀ e ∈ s.1.ents, e.key ≠ blob_key (digest_of empty_blob)
+  real : ∀ e ∈ s.1.ents, e.key ≠ Server.blob_key (Digest.of Blob.empty)
 
 theorem total_big {es : List index_entry} (h : ∀ e ∈ es, 256 ≤ e.size.toNat) : 256 * es.length ≤ total es := by
   induction es with
@@ -184,7 +184,7 @@ inductive Effect (stored : index_key → UInt64 → Prop) (s s' : server_state) 
   | use (p : index_key → Bool) (touch : Touch p s.1 s'.1) (same : s'.2 = s.2)
   | put (key : index_key) (size : UInt64) (g : Nat) (big : 256 ≤ size.toNat) (put : Put s.1 key size (true, s'.1) g)
       (same : ∀ k, has s' k = index_has s'.1 k) (stores : stored key size)
-      (new : index_has s.1 key = true → key.is_result = true) (real : key ≠ blob_key (digest_of empty_blob))
+      (new : index_has s.1 key = true → key.is_result = true) (real : key ≠ Server.blob_key (Digest.of Blob.empty))
   | group (eq : s' = ((index_start_group s.1).2, s.2))
 
 theorem Good.next {limit k r s s'} (h : Good limit k s) (hk : k + 1 < 2 ^ 64) (e : Effect r s s') :
@@ -262,29 +262,29 @@ theorem Held.touch {limit k last starts ix p ix'} (h : Held limit k last starts 
 
 /-! ## Each call -/
 
-theorem has_blob (s : server_state) (d : Digest) : has s (blob_key d) = blob_map_has s.2.1 d := rfl
+theorem has_blob (s : server_state) (d : Digest) : has s (Server.blob_key d) = blob_map_has s.2.1 d := rfl
 
-theorem has_result (s : server_state) (d : Digest) : has s (result_key d) = action_map_has s.2.2 d := rfl
+theorem has_result (s : server_state) (d : Digest) : has s (Server.result_key d) = action_map_has s.2.2 d := rfl
 
 /-- What is left after evictions is what the index has, whatever was there before. -/
 theorem dropped_same (ix : storage_index) (hw : ix.Wf) (cas : blob_map) (ac : action_map) (key : index_key) :
-    has (ix, (server_drop_evicted ix cas ac).2) key = index_has ix key := by
+    has (ix, (Server.drop_evicted ix cas ac).2) key = index_has ix key := by
   obtain ⟨h1, h2⟩ := server_drop_evicted_eq ix hw cas ac
   obtain ⟨r, d⟩ := key
   cases r
   · simp only [has, blob_map_has, Bool.false_eq_true, ite_false, h1]
-    show _ = index_has ix (blob_key d)
-    cases index_has ix (blob_key d) <;> rfl
+    show _ = index_has ix (Server.blob_key d)
+    cases index_has ix (Server.blob_key d) <;> rfl
   · simp only [has, action_map_has, ite_true, h2]
-    show _ = index_has ix (result_key d)
-    cases index_has ix (result_key d) <;> rfl
+    show _ = index_has ix (Server.result_key d)
+    cases index_has ix (Server.result_key d) <;> rfl
 
 /-- Something with its overhead fits, or is refused. -/
 def fits (size limit : UInt64) : Prop := size.toNat + 256 ≤ limit.toNat
 
 theorem server_put_spec {limit k ix} (h : Tidy limit k ix) (key : index_key) (size : UInt64) :
-    (fits size limit ∧ 256 ≤ (size + 256).toNat ∧ ∃ g, Put ix key (size + 256) (server_put ix key size) g) ∨
-      (¬ fits size limit ∧ server_put ix key size = (false, ix)) := by
+    (fits size limit ∧ 256 ≤ (size + 256).toNat ∧ ∃ g, Put ix key (size + 256) (Server.put ix key size) g) ∨
+      (¬ fits size limit ∧ Server.put ix key size = (false, ix)) := by
   have hl := UInt64.toNat_lt limit
   have hz := UInt64.toNat_lt size
   have hm : (size + 256).toNat = (size.toNat + 256) % 2 ^ 64 := by
@@ -293,11 +293,11 @@ theorem server_put_spec {limit k ix} (h : Tidy limit k ix) (key : index_key) (si
   · refine .inr ⟨?_, ?_⟩
     · have := UInt64.lt_iff_toNat_lt.mp hs
       unfold fits; omega
-    · simp [server_put, ENTRY_OVERHEAD, hs]
+    · simp [Server.put, ENTRY_OVERHEAD, hs]
   · have h1 := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hs)
     have h2 : (size + 256).toNat = size.toNat + 256 := by omega
-    have h3 : server_put ix key size = index_put ix key (size + 256) := by
-      simp [server_put, ENTRY_OVERHEAD, hs]
+    have h3 : Server.put ix key size = index_put ix key (size + 256) := by
+      simp [Server.put, ENTRY_OVERHEAD, hs]
     rw [h3]
     by_cases hf : size + 256 ≤ ix.limit
     · refine .inl ⟨?_, by omega, h.put _ _ hf⟩
@@ -309,10 +309,10 @@ theorem server_put_spec {limit k ix} (h : Tidy limit k ix) (key : index_key) (si
 
 theorem server_FindMissingBlobs_eq (ix : storage_index) (cas : blob_map) (q : FindMissingBlobsRequest) :
     server_FindMissingBlobs ix cas q =
-      (FindMissingBlobs cas q, (server_use_blobs ix q.blob_digests q.n_blob_digests).2) := rfl
+      (FindMissingBlobs cas q, (Server.use_blobs ix q.blob_digests q.n_blob_digests).2) := rfl
 
 theorem server_Read_eq (ix : storage_index) (cas : blob_map) (q : ReadRequest) (x : ReadResponse) :
-    server_Read ix cas q x = ((Read cas q x).1, (index_use ix (blob_key q.resource)).2, (Read cas q x).2) := rfl
+    server_Read ix cas q x = ((Read cas q x).1, (index_use ix (Server.blob_key q.resource)).2, (Read cas q x).2) := rfl
 
 theorem server_Write_eq {S : Type} [CArray S WriteRequest] (ix : storage_index) (cas : blob_map) (ac : action_map)
     (rs : S) (n : uint32_t) (x : WriteResponse) :
@@ -320,18 +320,18 @@ theorem server_Write_eq {S : Type} [CArray S WriteRequest] (ix : storage_index) 
       let d := (CArray.get rs 0).resource
       let w := Write cas rs n default
       if w.1 ≠ RPC_OK then (w.1, ix, cas, ac, x)
-      else if cas_has cas d then (RPC_OK, (index_use ix (blob_key d)).2, cas, ac, w.2.2)
+      else if Cas.has cas d then (RPC_OK, (index_use ix (Server.blob_key d)).2, cas, ac, w.2.2)
       else
-        let p := server_put ix (blob_key d) d.size_bytes.toUInt64
-        if p.1 then (RPC_OK, p.2, (server_drop_evicted p.2 w.2.1 ac).2.1, (server_drop_evicted p.2 w.2.1 ac).2.2, w.2.2)
+        let p := Server.put ix (Server.blob_key d) d.size_bytes.toUInt64
+        if p.1 then (RPC_OK, p.2, (Server.drop_evicted p.2 w.2.1 ac).2.1, (Server.drop_evicted p.2 w.2.1 ac).2.2, w.2.2)
         else (RPC_RESOURCE_EXHAUSTED, p.2, cas, ac, x) := by
-  by_cases h : write_names_blob rs n = true
+  by_cases h : Upload.names_blob rs n = true
   · simp only [server_Write, h]
     generalize Write cas rs n default = w
     by_cases h1 : w.1 = RPC_OK
-    · by_cases h2 : cas_has cas (CArray.get rs 0).resource = true
+    · by_cases h2 : Cas.has cas (CArray.get rs 0).resource = true
       · simp [h1, h2]
-      · cases h3 : (server_put ix (blob_key (CArray.get rs 0).resource) (CArray.get rs 0).resource.size_bytes.toUInt64).1 <;>
+      · cases h3 : (Server.put ix (Server.blob_key (CArray.get rs 0).resource) (CArray.get rs 0).resource.size_bytes.toUInt64).1 <;>
           simp [h1, h2, h3, CStyle.CCast.cast]
     · simp [h1]
   · have h1 : (Write cas rs n default).1 = RPC_INVALID_ARGUMENT := by simp [Write_eq, h]
@@ -340,8 +340,8 @@ theorem server_Write_eq {S : Type} [CArray S WriteRequest] (ix : storage_index) 
 
 /-- What `GetActionResult` uses, if it gives `r` for the action `d`. -/
 def needs (cas : blob_map) (d : Digest) (r : ActionResult) (key : index_key) : Bool :=
-  decide (key = result_key d) || (r.has_stdout_digest && decide (key = blob_key r.stdout_digest)) ||
-    (r.has_stderr_digest && decide (key = blob_key r.stderr_digest)) ||
+  decide (key = Server.result_key d) || (r.has_stdout_digest && decide (key = Server.blob_key r.stdout_digest)) ||
+    (r.has_stderr_digest && decide (key = Server.blob_key r.stderr_digest)) ||
     blob_in r.output_files r.n_output_files.toNat key ||
     (blob_in r.output_directories r.n_output_directories.toNat key ||
       tree_file_in cas r.output_directories r.n_output_directories.toNat key)
@@ -362,21 +362,21 @@ theorem server_GetActionResult_eq {ix : storage_index} (hw : ix.Wf) (hd : (ix.en
   have found : ∀ r, GetActionResult ac cas q default = (RPC_OK, r) →
       ∃ ix', server_GetActionResult ix cas ac q x = (RPC_OK, ix', r) ∧ Touch (needs cas q.action_digest r) ix ix' := by
     intro r h
-    have t1 := index_use_touch hw hd (result_key q.action_digest)
+    have t1 := index_use_touch hw hd (Server.result_key q.action_digest)
     have t2 : ∃ i, i = (if r.has_stdout_digest then
-        (index_use (index_use ix (result_key q.action_digest)).2 (blob_key r.stdout_digest)).2
-        else (index_use ix (result_key q.action_digest)).2) ∧
-        Touch (fun key => decide (key = result_key q.action_digest) ||
-          (r.has_stdout_digest && decide (key = blob_key r.stdout_digest))) ix i := by
+        (index_use (index_use ix (Server.result_key q.action_digest)).2 (Server.blob_key r.stdout_digest)).2
+        else (index_use ix (Server.result_key q.action_digest)).2) ∧
+        Touch (fun key => decide (key = Server.result_key q.action_digest) ||
+          (r.has_stdout_digest && decide (key = Server.blob_key r.stdout_digest))) ix i := by
       refine ⟨_, rfl, ?_⟩
       cases r.has_stdout_digest
       · exact t1.of_eq (funext fun _ => by simp)
       · exact (t1.and (index_use_touch t1.wf (t1.nodup hd) _)).of_eq (funext fun _ => by simp)
     obtain ⟨i2, e2, t2⟩ := t2
-    have t3 : ∃ i, i = (if r.has_stderr_digest then (index_use i2 (blob_key r.stderr_digest)).2 else i2) ∧
-        Touch (fun key => decide (key = result_key q.action_digest) ||
-          (r.has_stdout_digest && decide (key = blob_key r.stdout_digest)) ||
-          (r.has_stderr_digest && decide (key = blob_key r.stderr_digest))) ix i := by
+    have t3 : ∃ i, i = (if r.has_stderr_digest then (index_use i2 (Server.blob_key r.stderr_digest)).2 else i2) ∧
+        Touch (fun key => decide (key = Server.result_key q.action_digest) ||
+          (r.has_stdout_digest && decide (key = Server.blob_key r.stdout_digest)) ||
+          (r.has_stderr_digest && decide (key = Server.blob_key r.stderr_digest))) ix i := by
       refine ⟨_, rfl, ?_⟩
       cases r.has_stderr_digest
       · exact t2.of_eq (funext fun _ => by simp)
@@ -393,19 +393,19 @@ theorem server_GetActionResult_eq {ix : storage_index} (hw : ix.Wf) (hd : (ix.en
   cases hf : ac.find q.action_digest with
   | none => simpa [hf, h2] using refused
   | some r =>
-    cases hr : cas_has_result cas r
+    cases hr : ActionResult.is_complete cas r
     · simpa [hf, hr, h2] using refused
     · simpa [hf, hr] using found
 
 theorem server_UpdateActionResult_eq (ix : storage_index) (cas : blob_map) (ac : action_map)
     (q : UpdateActionResultRequest) (size : UInt64) (x : ActionResult) :
     server_UpdateActionResult ix cas ac q size x =
-      let p := server_put ix (result_key q.action_digest) size
+      let p := Server.put ix (Server.result_key q.action_digest) size
       let a := action_map_put ac q.action_digest q.action_result
-      if p.1 then (RPC_OK, p.2, (server_drop_evicted p.2 cas a).2.1, (server_drop_evicted p.2 cas a).2.2, q.action_result)
+      if p.1 then (RPC_OK, p.2, (Server.drop_evicted p.2 cas a).2.1, (Server.drop_evicted p.2 cas a).2.2, q.action_result)
       else (RPC_RESOURCE_EXHAUSTED, p.2, cas, ac, x) := by
   simp only [server_UpdateActionResult, UpdateActionResult_eq]
-  cases (server_put ix (result_key q.action_digest) size).1 <;> simp
+  cases (Server.put ix (Server.result_key q.action_digest) size).1 <;> simp
 
 /-! ## Any call -/
 
@@ -417,10 +417,10 @@ def stores (key : index_key) (size limit : UInt64) (key' : index_key) (size' : U
 def event_stores (limit : UInt64) (e : server_event) (key : index_key) (size : UInt64) : Prop :=
   (e.kind = SERVER_WRITE ∧
     let d := (CArray.get e.writes 0).resource
-    stores (blob_key d) d.size_bytes.toUInt64 limit key size) ∨
-  (e.kind = SERVER_UPDATE_RESULT ∧ stores (result_key e.update_result.action_digest) e.result_size limit key size)
+    stores (Server.blob_key d) d.size_bytes.toUInt64 limit key size) ∨
+  (e.kind = SERVER_UPDATE_RESULT ∧ stores (Server.result_key e.update_result.action_digest) e.result_size limit key size)
 
-theorem server_apply_eq (s : server_state) (e : server_event) : (server_apply s.1 s.2.1 s.2.2 e).2 =
+theorem server_apply_eq (s : server_state) (e : server_event) : (Server.happen s.1 s.2.1 s.2.2 e).2 =
     if e.kind = SERVER_FIND_MISSING then ((server_FindMissingBlobs s.1 s.2.1 e.find_missing).2, s.2)
     else if e.kind = SERVER_READ then ((server_Read s.1 s.2.1 e.read default).2.1, s.2)
     else if e.kind = SERVER_WRITE then
@@ -433,7 +433,7 @@ theorem server_apply_eq (s : server_state) (e : server_event) : (server_apply s.
       (r.1, r.2.1, r.2.2.1)
     else if e.kind = SERVER_START_GROUP then ((index_start_group s.1).2, s.2)
     else s := by
-  simp only [server_apply, beq_iff_eq]
+  simp only [Server.happen, beq_iff_eq]
   repeat' split
   all_goals rfl
 
@@ -442,7 +442,7 @@ theorem server_Write_effect {S : Type} [CArray S WriteRequest] {limit k s} (h : 
     (x : WriteResponse) :
     let r := server_Write s.1 s.2.1 s.2.2 rs n x
     let d := (CArray.get rs 0).resource
-    Effect (stores (blob_key d) d.size_bytes.toUInt64 limit) s (r.2.1, r.2.2.1, r.2.2.2.1) := by
+    Effect (stores (Server.blob_key d) d.size_bytes.toUInt64 limit) s (r.2.1, r.2.2.1, r.2.2.2.1) := by
   have nothing : ∀ {r}, Effect r s (s.1, s.2.1, s.2.2) := .use _ (Touch.none h.tidy.wf) rfl
   simp only [server_Write_eq]
   split
@@ -450,23 +450,23 @@ theorem server_Write_effect {S : Type} [CArray S WriteRequest] {limit k s} (h : 
   · split
     · exact .use _ (index_use_touch h.tidy.wf h.tidy.keys _) rfl
     · rename_i h1 h2
-      rcases server_put_spec h.tidy (blob_key (CArray.get rs 0).resource)
+      rcases server_put_spec h.tidy (Server.blob_key (CArray.get rs 0).resource)
         (CArray.get rs 0).resource.size_bytes.toUInt64 with ⟨hf, hb, g, p⟩ | ⟨-, hp⟩
       · rw [ite_eq_left p.ok]
         refine .put _ _ g hb ⟨rfl, p.wf, p.newest, p.limit, p.ents, p.bytes, p.all, p.least⟩ (dropped_same _ p.wf _ _)
           ⟨rfl, rfl, hf⟩ (fun hh => ?_) fun he => ?_
         · rw [← h.same, has_blob] at hh
-          simp [cas_has, hh] at h2
-        · rw [show (CArray.get rs 0).resource = digest_of empty_blob from congrArg index_key.digest he] at h2
+          simp [Cas.has, hh] at h2
+        · rw [show (CArray.get rs 0).resource = Digest.of Blob.empty from congrArg index_key.digest he] at h2
           simp [cas_has_eq, stored] at h2
       · rw [hp]; exact nothing
 
 theorem server_UpdateActionResult_effect {limit k s} (h : Good limit k s) (q : UpdateActionResultRequest)
     (size : UInt64) (x : ActionResult) :
     let r := server_UpdateActionResult s.1 s.2.1 s.2.2 q size x
-    Effect (stores (result_key q.action_digest) size limit) s (r.2.1, r.2.2.1, r.2.2.2.1) := by
+    Effect (stores (Server.result_key q.action_digest) size limit) s (r.2.1, r.2.2.1, r.2.2.2.1) := by
   simp only [server_UpdateActionResult_eq]
-  rcases server_put_spec h.tidy (result_key q.action_digest) size with ⟨hf, hb, g, p⟩ | ⟨-, hp⟩
+  rcases server_put_spec h.tidy (Server.result_key q.action_digest) size with ⟨hf, hb, g, p⟩ | ⟨-, hp⟩
   · rw [ite_eq_left p.ok]
     exact .put _ _ g hb ⟨rfl, p.wf, p.newest, p.limit, p.ents, p.bytes, p.all, p.least⟩ (dropped_same _ p.wf _ _)
       ⟨rfl, rfl, hf⟩ (fun _ => rfl) fun he => by cases he
@@ -480,7 +480,7 @@ theorem Effect.weaken {r r' : index_key → UInt64 → Prop} {s s'} (h : Effect 
   | group eq => exact .group eq
 
 theorem server_apply_effect {limit k s} (h : Good limit k s) (e : server_event) :
-    Effect (event_stores limit e) s (server_apply s.1 s.2.1 s.2.2 e).2 := by
+    Effect (event_stores limit e) s (Server.happen s.1 s.2.1 s.2.2 e).2 := by
   rw [server_apply_eq]
   split
   · exact .use _ (server_use_blobs_touch h.tidy.wf h.tidy.keys _ _) rfl
@@ -508,22 +508,22 @@ theorem Effect.same {limit k r s s'} (h : Good limit k s) (e : Effect r s s') (k
   | put _ _ _ _ _ same => exact same key
   | group eq => subst eq; exact (h.same key).trans (index_has_start_group h.tidy.wf key).symm
 
-theorem Good.start (limit : UInt64) : Good limit 0 (index_new limit, cas_new, ac_new) := by
+theorem Good.start (limit : UInt64) : Good limit 0 (index_new limit, Cas.new, ActionCache.new) := by
   have h : (index_new limit).ents = [] := rfl
   have hw : (index_new limit).Wf := Nat.zero_le _
   refine ⟨⟨hw, rfl, Nat.le_refl _, ?_, ?_, ?_, ?_⟩, fun key => ?_, ?_⟩
   all_goals simp [h]
   rw [Bool.eq_iff_iff, index_has_iff _ _ hw, h]
   cases hr : key.is_result <;>
-    simp [has, hr, action_map_has, blob_map_has, cas_new, ac_new, blob_map_empty, action_map_empty, default]
+    simp [has, hr, action_map_has, blob_map_has, Cas.new, ActionCache.new, blob_map_empty, action_map_empty, default]
 
 theorem good_after {S : Type} [CArray S server_event] (limit : UInt64) (events : S) (k : Nat) (hk : k < 2 ^ 64) :
-    Good limit k (server_after events (index_new limit, cas_new, ac_new) k) := by
+    Good limit k (server_after events (index_new limit, Cas.new, ActionCache.new) k) := by
   induction k with
   | zero => exact Good.start limit
   | succ k ih => exact (ih (by omega)).next hk (server_apply_effect (ih (by omega)) _)
 
 theorem good_run {S : Type} [CArray S server_event] (limit : UInt64) (events : S) (n : uint64_t) :
-    Good limit n.toNat (server_run (index_new limit) cas_new ac_new events n).2 := by
+    Good limit n.toNat (Server.run (index_new limit) Cas.new ActionCache.new events n).2 := by
   rw [server_run_eq]
   exact good_after limit events _ (UInt64.toNat_lt n)

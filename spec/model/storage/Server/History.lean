@@ -26,7 +26,8 @@ typedef lean struct {
   uint64_t result_size;
 } server_event;
 
-void server_apply<storage_index *ix, blob_map *cas, action_map *ac>(server_event event) {
+-- Lets one event happen to a server.
+void Server.happen<storage_index *ix, blob_map *cas, action_map *ac>(server_event event) {
   if (event.kind == SERVER_FIND_MISSING) {
     server_FindMissingBlobs<ix, cas>(event.find_missing);
   } else if (event.kind == SERVER_READ) {
@@ -46,10 +47,10 @@ void server_apply<storage_index *ix, blob_map *cas, action_map *ac>(server_event
   }
 }
 
--- Applies `n` events, in order.
-void server_run<storage_index *ix, blob_map *cas, action_map *ac>(const server_event events[],
+-- Lets `n` events happen to a server, in order.
+void Server.run<storage_index *ix, blob_map *cas, action_map *ac>(const server_event events[],
     uint64_t n) {
   for (uint64_t i = 0; i < n; i += 1) {
-    server_apply<ix, cas, ac>(events[i]);
+    Server.happen<ix, cas, ac>(events[i]);
   }
 }

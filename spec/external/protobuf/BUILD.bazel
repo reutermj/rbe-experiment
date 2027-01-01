@@ -6,7 +6,32 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.protobuf.Encoding",
     public_deps = [
-        "//spec/model/wire:Protobuf",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        ":Coder",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Coder",
+    src = "Coder.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.protobuf.Coder",
+    public_deps = [
+        ":Field",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Field",
+    src = "Field.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.protobuf.Field",
+    public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

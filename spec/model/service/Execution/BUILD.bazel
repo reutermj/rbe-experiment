@@ -1,0 +1,16 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Server",
+    src = "Server.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.model.service.Execution.Server",
+    public_deps = [
+        "//spec/external/reapi/Execution:Server",
+        "//spec/model/service/ActionCache:Server",
+        "//spec/model/service:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

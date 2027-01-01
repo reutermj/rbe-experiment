@@ -210,7 +210,7 @@ private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := c.answering
 private def maxUnhashed : Nat := 1048576
 
 private def Cache.write (c : Cache) : IO Handler := do
-  let upload ← IO.mkRef ({} : Store.Upload)
+  let upload ← IO.mkRef ({} : Store.PartialUpload)
   let answer (upload : Store.Done) : IO Reply := do
     let (code, data) := Store.verdict (← c.has (← c.group) upload.resource) upload
     if code != RPC_OK then

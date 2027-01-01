@@ -36,7 +36,7 @@ def broken (s : worker_shape) (free : Array Bool) (got : Array UInt32) : Nat :=
 def fewestBroken (s : worker_shape) (free : Array Bool) (r : device_request) : Option Nat :=
   (List.range 256).foldl (init := none) fun best set =>
     let got := (Array.range 8).map fun d => if set.testBit d then 1 else 0
-    if !placement_ok s free r got then best else
+    if !Placement.is_good s free r got then best else
     let n := broken s free got
     some (min n (best.getD n))
 
@@ -111,7 +111,7 @@ public def main : IO UInt32 := do
     let r := request (← IO.rand 0 2).toUInt32 parts
     let free ← (Array.range devices.length).mapM fun _ => return decide ((← IO.rand 0 4) > 0)
     check (shape_valid s) "the test made a wrong shape"
-    let ok (got : Array UInt32) : Bool := placement_ok s free r got
+    let ok (got : Array UInt32) : Bool := Placement.is_good s free r got
     let said := s!"case {i}: groups {groups}, devices {devices}, free {free}, within {r.within}, " ++
         s!"parts {parts.map fun p => (p.type, p.demands.map fun d => (d.kind, d.count))}"
     match place s free r with

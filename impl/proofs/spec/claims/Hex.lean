@@ -3,7 +3,7 @@ module
 public import spec.claims.Hex
 import all spec.claims.Hex
 import all impl.Messages
-import all spec.model.service.Sha256
+import all spec.external.fips.Sha256
 public import impl.proofs.Messages
 import all impl.proofs.Messages
 import all CStyle
@@ -51,14 +51,14 @@ theorem byteOf_pack (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) (j : Nat) (hj : j < 8) :
   omega
 
 /-- Which bytes are digits, and what `impl.Hex` makes of one, in the words of the properties. -/
-theorem hexDigit_digit (c : UInt8) : hexDigit c < 16 ↔ is_digit_of_a_hash c = true := by
-  have h : ∀ n : Fin 256, decide (hexDigit (.ofFin n) < 16) = is_digit_of_a_hash (.ofFin n) := by decide +kernel
-  have e : decide (hexDigit c < 16) = is_digit_of_a_hash c := h c.toFin
+theorem hexDigit_digit (c : UInt8) : hexDigit c < 16 ↔ is_digit_of_hash c = true := by
+  have h : ∀ n : Fin 256, decide (hexDigit (.ofFin n) < 16) = is_digit_of_hash (.ofFin n) := by decide +kernel
+  have e : decide (hexDigit c < 16) = is_digit_of_hash c := h c.toFin
   rw [← e]
   simp
 
-theorem value_digit (c : UInt8) (h : is_digit_of_a_hash c = true) : value c = value_of_digit c := by
-  have h' : ∀ n : Fin 256, is_digit_of_a_hash (.ofFin n) = true → value (.ofFin n) = value_of_digit (.ofFin n) := by decide +kernel
+theorem value_digit (c : UInt8) (h : is_digit_of_hash c = true) : value c = value_of_digit c := by
+  have h' : ∀ n : Fin 256, is_digit_of_hash (.ofFin n) = true → value (.ofFin n) = value_of_digit (.ofFin n) := by decide +kernel
   exact h' c.toFin h
 
 /-- Two values as one byte. -/
@@ -69,7 +69,7 @@ theorem two_values (c d : UInt8) : value c <<< 4 ||| value d = 16 * value c + va
   simpa using this
 
 /-- Whether 16 bytes are digits. -/
-theorem hexWord_digits (hex : ByteArray) (i : Nat) : (hexWord hex i).2 < 16 ↔ ∀ k < 16, is_digit_of_a_hash hex[i + k]! = true := by
+theorem hexWord_digits (hex : ByteArray) (i : Nat) : (hexWord hex i).2 < 16 ↔ ∀ k < 16, is_digit_of_hash hex[i + k]! = true := by
   simp only [hexWord, or_lt, hexDigit_digit, and_assoc]
   constructor
   · rintro ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ k hk
@@ -103,8 +103,8 @@ theorem hashAt_some (hex : ByteArray) (i : Nat) :
   rw [hashAt_eq]
   simp only [hashAtSimple, or_lt, and_assoc]
 
-/-- A hash is read just if there are 64 digits. -/
-theorem hashAt_isSome (hex : ByteArray) (i : Nat) : (hashAt hex i).isSome = true ↔ ∀ k < 64, is_digit_of_a_hash hex[i + k]! = true := by
+/-- A hash is read exactly if there are 64 digits. -/
+theorem hashAt_isSome (hex : ByteArray) (i : Nat) : (hashAt hex i).isSome = true ↔ ∀ k < 64, is_digit_of_hash hex[i + k]! = true := by
   rw [hashAt_some]
   simp only [hexWord_digits]
   constructor
@@ -121,8 +121,8 @@ theorem hashAt_isSome (hex : ByteArray) (i : Nat) : (hashAt hex i).isSome = true
       · have := h3 (k - 48) (by omega); rwa [show i + 48 + (k - 48) = i + k by omega] at this
     · simp at h
   · intro h
-    have hd : (∀ k < 16, is_digit_of_a_hash hex[i + k]! = true) ∧ (∀ k < 16, is_digit_of_a_hash hex[i + 16 + k]! = true)
-        ∧ (∀ k < 16, is_digit_of_a_hash hex[i + 32 + k]! = true) ∧ ∀ k < 16, is_digit_of_a_hash hex[i + 48 + k]! = true := by
+    have hd : (∀ k < 16, is_digit_of_hash hex[i + k]! = true) ∧ (∀ k < 16, is_digit_of_hash hex[i + 16 + k]! = true)
+        ∧ (∀ k < 16, is_digit_of_hash hex[i + 32 + k]! = true) ∧ ∀ k < 16, is_digit_of_hash hex[i + 48 + k]! = true := by
       refine ⟨fun k hk => h k (by omega), fun k hk => ?_, fun k hk => ?_, fun k hk => ?_⟩
       · rw [Nat.add_assoc]; exact h (16 + k) (by omega)
       · rw [Nat.add_assoc]; exact h (32 + k) (by omega)
@@ -173,13 +173,13 @@ end Messages
 
 open Messages
 
-#property prop_a_hash_is_read_just_if_there_are_64_digits by
+#property prop_a_hash_is_read_if_there_are_64_digits by
   intro hex start
   have h := hashAt_isSome hex start.toNat
   have e : hash_is_read hex start = are_64_digits hex start := by
     rw [Bool.eq_iff_iff]
     simpa [hash_is_read, are_64_digits] using h
-  simp [prop_a_hash_is_read_just_if_there_are_64_digits, e]
+  simp [prop_a_hash_is_read_if_there_are_64_digits, e]
 
 #property prop_each_byte_of_the_hash_is_two_digits by
   intro hex start k

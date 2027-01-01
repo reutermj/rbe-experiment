@@ -1,10 +1,4 @@
-load("@rules_lean//lean:defs.bzl", "lean_module", "lean_test")
-
-lean_test(
-    name = "sha256_test",
-    size = "small",
-    main = ":Sha256Test",
-)
+load("@rules_lean//lean:defs.bzl", "lean_module")
 
 lean_module(
     name = "ActionCache",
@@ -12,23 +6,11 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.model.service.ActionCache",
     public_deps = [
-        ":ActionResult",
-        ":ByteStream",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "ActionResult",
-    src = "ActionResult.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.model.service.ActionResult",
-    public_deps = [
-        ":Digest",
-        "@cstyle_lean//:CStyle",
-        "@rules_lean//lean/stdlib:Init",
+        ":ActionMap",
+        "//spec/external/reapi/ActionCache:Messages",
+        "//spec/model/service/Cas:Server",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -39,8 +21,8 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.model.service.BlobMap",
     public_deps = [
-        ":Digest",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:Digest",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -53,9 +35,10 @@ lean_module(
     public_deps = [
         ":Capabilities",
         ":Cas",
-        ":Rpc",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Cas:Messages",
+        "//spec/requirements:Upload",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -68,6 +51,7 @@ lean_module(
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Capabilities:Messages",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -79,22 +63,9 @@ lean_module(
     module = "spec.model.service.Cas",
     public_deps = [
         ":BlobMap",
-        ":Digest",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Digest",
-    src = "Digest.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.model.service.Digest",
-    public_deps = [
-        ":Sha256",
-        "@cstyle_lean//:CStyle",
-        "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Cas:Messages",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -106,9 +77,10 @@ lean_module(
     module = "spec.model.service.Execution",
     public_deps = [
         ":ActionCache",
-        "//spec/model/service/Cas:History",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Execution:Messages",
+        "//spec/requirements:Inputs",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -126,39 +98,14 @@ lean_module(
 )
 
 lean_module(
-    name = "Rpc",
-    src = "Rpc.lean",
+    name = "ActionMap",
+    src = "ActionMap.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.model.service.Rpc",
+    module = "spec.model.service.ActionMap",
     public_deps = [
+        "//spec/external/reapi:ActionResult",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Sha256",
-    src = "Sha256.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.model.service.Sha256",
-    public_deps = [
-        "//spec/model/service/Sha256:Spec",
-        "@cstyle_lean//:CStyle",
-        "@rules_lean//lean/stdlib:Init",
-    ],
-    visibility = ["//:__subpackages__"],
-)
-
-lean_module(
-    name = "Sha256Test",
-    src = "Sha256Test.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.model.service.Sha256Test",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
-    visibility = ["//:__subpackages__"],
-    deps = [
-        ":Sha256",
-        "@cstyle_lean//:CStyle",
-    ],
 )

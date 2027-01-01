@@ -1,0 +1,42 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "History",
+    src = "History.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Execution.History",
+    public_deps = [
+        ":Server",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Messages",
+    src = "Messages.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Execution.Messages",
+    public_deps = [
+        "//spec/external/reapi:Action",
+        "//spec/external/reapi:ActionResult",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Server",
+    src = "Server.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Execution.Server",
+    public_deps = [
+        ":Messages",
+        "//spec/external/reapi/ActionCache:Server",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

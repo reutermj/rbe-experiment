@@ -1,7 +1,7 @@
 module
 
 public import Init
-public import spec.model.service.Rpc
+public import spec.external.grpc.Status
 
 /-! What a result says of the run that made it, REAPI's `ExecutedActionMetadata`: which worker ran the action, and when. Clocks are
 read where the action is, and here is what is made of the readings. `impl.Execution` puts that into the result.

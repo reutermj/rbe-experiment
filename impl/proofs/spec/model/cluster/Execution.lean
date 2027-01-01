@@ -3,7 +3,7 @@ module
 public import CStyle
 public import spec.model.cluster.Execution.Properties
 import impl.proofs.spec.model.service.Execution
-import impl.proofs.spec.external.reapi.ActionCache
+import impl.proofs.spec.model.service.ActionCache
 import Std.Tactic.Do
 
 /-! Proves the properties of `spec.model.cluster.Execution.Properties`. The build checks these proofs: review the properties. -/
@@ -76,8 +76,8 @@ theorem before_last {k : UInt32} (h : 0 < k.toNat) : (k - 1).toNat = k.toNat - 1
   UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr h)
 
 #property prop_cluster_Execute_is_that_of_the_first_to_finish by
-  intro ac cas q S _ a later any i
-  generalize h : prop_cluster_Execute_is_that_of_the_first_to_finish ac cas q a later any i = r
+  intro ac cas q S _ a later any
+  generalize h : prop_cluster_Execute_is_that_of_the_first_to_finish ac cas q a later any = r
   apply Id.of_wp_run_eq h
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up s.2.toNat
@@ -98,4 +98,4 @@ theorem before_last {k : UInt32} (h : 0 < k.toNat) : (k - 1).toNat = k.toNat - 1
   case vc5 => exact ⟨by decide, .inr ⟨fun j h1 h2 => absurd h1 (Nat.not_le.mpr h2), rfl⟩⟩
   all_goals
     have ho := cluster_outcome_first ‹FirstFrom a 0 _›
-    simp_all [cluster_Execute, Execute_ran, digest_equal_eq, results_agree_self]
+    simp_all [cluster_Execute, Execute_ran, is_same_digest_eq, same_result_self]

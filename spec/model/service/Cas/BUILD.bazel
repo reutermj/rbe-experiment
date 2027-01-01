@@ -1,11 +1,13 @@
 load("@rules_lean//lean:defs.bzl", "lean_module")
 
 lean_module(
-    name = "History",
-    src = "History.lean",
+    name = "Server",
+    src = "Server.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.model.service.Cas.History",
+    module = "spec.model.service.Cas.Server",
     public_deps = [
+        "//spec/external/reapi/Cas:History",
+        "//spec/external/reapi/Cas:Server",
         "//spec/model/service:ByteStream",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",

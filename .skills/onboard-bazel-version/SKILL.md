@@ -83,7 +83,7 @@ Also check the calls the model leaves out because "Bazel never" makes them or se
 
 ## 5. Change the spec
 
-- Add the version to the table, and a new major version to `bazel_supported` and `bazel_client_of`.
+- Add the version to the table, and a new major version to `Bazel.is_supported` and `Bazel.client_of`.
 - Where versions differ, add a field to `bazel_client`, and set it for each version. Do not compare
   `major` in a property: the property has to read as one rule for all versions.
 - Write a new requirement as a property, for every supported version. If it is one that REAPI makes too,

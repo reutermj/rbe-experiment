@@ -8,7 +8,7 @@ public import impl.proofs.Nodes
 
 /-! Proves the properties of `spec.claims.Waiting`. The build checks these proofs: review the properties. -/
 
-open CStyle.Ext.Api Nodes
+open CStyle.Ext.Api Nodes Waiting
 
 public section
 
@@ -54,28 +54,28 @@ theorem let_in_iff (s : machines_state) (count : UInt32) (within : place_type) :
   simp only [is_let_in, State.arrive]
   split <;> simp_all
 
-#property prop_refused_just_if_the_machines_are_not_there by
+#property prop_an_action_is_let_in_if_its_machines_are_or_were_there by
   intro s count within
-  have h : is_let_in s count within = there_are_or_were_the_machines s count within := by
+  have h : is_let_in s count within = has_or_had_machines_for s count within := by
     rw [let_in_iff, State.couldSoon, find_cleared]
     exact congrArg Option.isSome (find_id _ _ { id := 0, count := count.toNat, within } s.next)
-  simp [prop_refused_just_if_the_machines_are_not_there, CStyle.CCond.isTrue, h]
+  simp [prop_an_action_is_let_in_if_its_machines_are_or_were_there, CStyle.CCond.isTrue, h]
 
-#property prop_who_is_refused_changes_nothing by
+#property prop_an_action_that_is_refused_changes_nothing by
   intro s count within
-  simp only [prop_who_is_refused_changes_nothing]
+  simp only [prop_an_action_that_is_refused_changes_nothing]
   by_cases hc : s.couldSoon { id := s.next, count := count.toNat, within } = true
   · simp [CStyle.CCond.isTrue, let_in_iff, hc]
-  · simp [CStyle.CCond.isTrue, let_in_iff, hc, after_arrival, State.arrive, same_machines, same_waiting, same_next_number]
+  · simp [CStyle.CCond.isTrue, let_in_iff, hc, after_arrival, State.arrive, has_same_machines, has_same_waiting, has_same_next_number]
 
-#property prop_who_is_let_in_waits by
+#property prop_an_action_that_is_let_in_waits by
   intro s count within
-  simp only [prop_who_is_let_in_waits]
+  simp only [prop_an_action_that_is_let_in_waits]
   split
   · rfl
   · next hv =>
     have hv : is_let_in s count within = true ∧ s.next < UInt32.size ∧ ∀ g ∈ s.waiting, g.id < s.next := by
-      simpa [CStyle.CCond.isTrue, numbers_fit, waiting_numbers_are_old] using hv
+      simpa [CStyle.CCond.isTrue, has_numbers_that_fit, has_only_old_numbers] using hv
     have hc : s.couldSoon { id := s.next, count := count.toNat, within } = true := by rw [← let_in_iff]; exact hv.1
     have e1 : (number_of_arrival s).toNat = s.next := by simp [number_of_arrival, Nat.toUInt32, Nat.mod_eq_of_lt hv.2.1]
     have hnone : s.waiting.find? (·.id == s.next) = none :=
@@ -92,22 +92,29 @@ theorem let_in_iff (s : machines_state) (count : UInt32) (within : place_type) :
       rw [List.find?_append, hnone]; simp
     have h2 : waits (after_arrival s count within) (number_of_arrival s) = true := by
       rw [waits_iff, e1, hafter]; exact ⟨_, hfind⟩
-    have h4 : same_machines s (after_arrival s count within) = true := by simp [same_machines, hafter]
+    have h4 : has_same_machines s (after_arrival s count within) = true := by simp [has_same_machines, hafter]
     have h5 : asks_for (after_arrival s count within) (number_of_arrival s) count within = true := by
       unfold asks_for
       simp only [e1, hafter, hfind]
       simp
-    have h6 : same_others s (after_arrival s count within) (number_of_arrival s) = true := by
-      simp [same_others, hafter, e1, List.filter_append]
+    have h6 : has_same_waiting_but s (after_arrival s count within) (number_of_arrival s) = true := by
+      simp [has_same_waiting_but, hafter, e1, List.filter_append]
     simp [CStyle.CCond.isTrue, h1, h2, h4, h5, h6]
 
-#property prop_who_is_refused_is_told_unavailable_if_the_platform_has_a_machine by
+#property prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE by
   intro s
   by_cases h : (s.nodes.isEmpty && s.gone.isEmpty) = true <;>
-    simp_all [prop_who_is_refused_is_told_unavailable_if_the_platform_has_a_machine, has_or_remembers_a_machine,
-      is_refused_as_without_workers, status_without_the_machines, Pool.Steps.withoutMachines, Pool.Steps.isRefusal, Pool.Steps.noWorkers,
+    simp_all [prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE, has_or_remembers_machine,
+      is_refused_as_without_workers, status_without_machines, Pool.Steps.withoutMachines, Pool.Steps.isRefusal, Pool.Steps.noWorkers,
       Pool.Steps.noMachines, Pool.Steps.refused, bazel_asks_again_after, CStyle.CCond.isTrue] <;>
     first | decide | rfl | (split <;> rfl)
+
+#property prop_an_action_refused_by_a_platform_without_machines_has_no_workers by
+  intro s
+  rcases hn : s.nodes with _ | _ <;> rcases hg : s.gone with _ | _ <;>
+    simp [prop_an_action_refused_by_a_platform_without_machines_has_no_workers, has_or_remembers_machine, is_refused_as_without_workers,
+      Pool.Steps.withoutMachines, Pool.Steps.isRefusal, Pool.Steps.noWorkers, Pool.Steps.refused, CStyle.CCond.isTrue, hn, hg]
+  rfl
 
 /-! ## A machine goes -/
 
@@ -126,8 +133,8 @@ theorem join_cases (s : machines_state) (name : String) (location : List String)
 
 /-- Whether a machine is taken, by what `join` looks at. -/
 theorem taken_iff (s : machines_state) (name : String) (location : List String) (gang : Option Nat) :
-    is_taken s name location gang = (!is_there s name && has_room_for_a_machine s && is_in_few_places location) := by
-  simp only [is_taken, State.join, is_there, has_room_for_a_machine, is_in_few_places]
+    is_taken s name location gang = (!is_there s name && has_room_for_machine s && is_in_few_places location) := by
+  simp only [is_taken, State.join, is_there, has_room_for_machine, is_in_few_places]
   by_cases h1 : (s.nodes.any fun x => x.name == name) = true
   · simp [h1, Except.toBool]
   · by_cases h2 : s.nodes.length ≥ maxNodes
@@ -136,12 +143,12 @@ theorem taken_iff (s : machines_state) (name : String) (location : List String) 
       · simp [h1, h2, h3, Except.toBool, Nat.not_le.mpr h3]
       · simp [h1, h2, h3, Except.toBool, Nat.lt_of_not_ge h2, Nat.le_of_not_gt h3]
 
-#property prop_nothing_is_there_at_first by
+#property prop_no_machine_and_no_waiting_action_is_there_at_first by
   decide
 
-#property prop_a_machine_is_taken_just_if_it_is_new_and_there_is_room by
+#property prop_a_machine_is_taken_if_it_is_new_and_there_is_room by
   intro s name location whose
-  simp [prop_a_machine_is_taken_just_if_it_is_new_and_there_is_room, CStyle.CCond.isTrue, taken_iff]
+  simp [prop_a_machine_is_taken_if_it_is_new_and_there_is_room, CStyle.CCond.isTrue, taken_iff]
 
 #property prop_a_machine_that_is_taken_is_there by
   intro s name location whose
@@ -165,19 +172,23 @@ theorem taken_iff (s : machines_state) (name : String) (location : List String) 
       split at hj
       · cases hj
       · cases hj; rfl
-    simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool, after_event, coming, State.then, ht, is_there_as, same_machines_but,
+    simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool, after_event, coming, State.then, ht, is_there_as, has_same_machines_but,
       List.filter_append, hfilter]
 
 #property prop_a_machine_that_is_not_taken_changes_nothing by
   intro s name location whose
   simp only [prop_a_machine_that_is_not_taken_changes_nothing]
   cases hj : s.join name location whose with
-  | error e => simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool, after_event, coming, State.then, same_machines, same_remembered]
+  | error e => simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool, after_event, coming, State.then, has_same_machines, remembers_same]
   | ok t => simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool]
 
-#property prop_nobody_gives_up_when_a_machine_goes by
-  intro s name now
-  simp only [prop_nobody_gives_up_when_a_machine_goes]
+/-- What a machine that goes changes, and what not. -/
+theorem lose_facts (s : machines_state) (name : machine_name) (now : UInt64) :
+    (has_same_waiting s (after_loss s name now) = true ∧ has_same_machines_but s (after_loss s name now) name = true ∧
+      has_same_next_number s (after_loss s name now) = true) ∧
+    (is_there s name = true → is_gone_since s (after_loss s name now) name now = true) ∧
+    (is_there s name = false → remembers_same s (after_loss s name now) = true) ∧
+    (is_there s name = true → has_room_to_remember s = true → remembers_same_but s (after_loss s name now) name = true) := by
   cases hf : s.nodes.find? (·.name == name) with
   | none =>
     have hno : is_there s name = false := by
@@ -189,8 +200,8 @@ theorem taken_iff (s : machines_state) (name : String) (location : List String) 
       List.filter_eq_self.mpr fun n hn => by
         have := List.find?_eq_none.mp hf n hn
         simpa [bne] using this
-    simp [CStyle.CCond.isTrue, hno, after_loss, State.lose, hf, same_machines_but, same_waiting, same_next_number, hfilter,
-      same_remembered]
+    simp [CStyle.CCond.isTrue, hno, after_loss, State.lose, hf, has_same_machines_but, has_same_waiting, has_same_next_number, hfilter,
+      remembers_same]
   | some node =>
     have hname := find_name hf
     have hmem : node ∈ s.nodes := List.mem_of_find?_eq_some hf
@@ -204,21 +215,35 @@ theorem taken_iff (s : machines_state) (name : String) (location : List String) 
     have hgone : is_gone_since s (after_loss s name now) name now = true := by
       simp only [is_gone_since, hafter, List.take_cons hpos, List.any_cons, Bool.or_eq_true, Bool.and_eq_true]
       exact .inl ⟨by simp, List.any_eq_true.mpr ⟨node, hmem, by simp [hname]⟩⟩
-    have h2 : same_machines_but s (after_loss s name now) name = true := by simp [hafter, same_machines_but]
-    have h3 : same_waiting s (after_loss s name now) = true := by simp [hafter, same_waiting]
-    have h4 : same_next_number s (after_loss s name now) = true := by simp [hafter, same_next_number]
-    have h5 : has_room_to_remember s = true → same_remembered_but s (after_loss s name now) name = true := by
+    have h2 : has_same_machines_but s (after_loss s name now) name = true := by simp [hafter, has_same_machines_but]
+    have h3 : has_same_waiting s (after_loss s name now) = true := by simp [hafter, has_same_waiting]
+    have h4 : has_same_next_number s (after_loss s name now) = true := by simp [hafter, has_same_next_number]
+    have h5 : has_room_to_remember s = true → remembers_same_but s (after_loss s name now) name = true := by
       intro hroom
       have hlen : (({ node with gang := none }, now.toNat) :: s.gone.filter (·.1.name != name)).length ≤ maxNodes := by
         have h1 : s.gone.length < maxNodes := by simpa [has_room_to_remember] using hroom
         have h2 := (List.filter_sublist (p := fun (m : Node × Nat) => m.1.name != name) (l := s.gone)).length_le
         simp only [List.length_cons]; omega
       have htake := List.take_of_length_le hlen
-      simp only [same_remembered_but, hafter, htake]
+      simp only [remembers_same_but, hafter, htake]
       simp [List.filter_cons, List.filter_filter, hname]
-    by_cases hroom : has_room_to_remember s = true
-    · simp [CStyle.CCond.isTrue, hthere, hgone, h2, h3, h4, h5 hroom, hroom]
-    · simp [CStyle.CCond.isTrue, hthere, hgone, h2, h3, h4, hroom]
+    exact ⟨⟨h3, h2, h4⟩, fun _ => hgone, (fun h => by rw [hthere] at h; cases h), fun _ => h5⟩
+
+#property prop_no_action_gives_up_when_a_machine_goes by
+  intro s name now
+  obtain ⟨⟨h1, h2, h3⟩, -⟩ := lose_facts s name now
+  simp [prop_no_action_gives_up_when_a_machine_goes, CStyle.CCond.isTrue, h1, h2, h3]
+
+#property prop_a_machine_that_goes_is_remembered by
+  intro s name now
+  have h := (lose_facts s name now).2.1
+  cases a : is_there s name <;> simp_all [prop_a_machine_that_goes_is_remembered, CStyle.CCond.isTrue]
+
+#property prop_machines_that_went_are_remembered_when_another_goes by
+  intro s name now
+  obtain ⟨-, -, h1, h2⟩ := lose_facts s name now
+  cases a : is_there s name <;> cases b : has_room_to_remember s <;>
+    simp_all [prop_machines_that_went_are_remembered_when_another_goes, CStyle.CCond.isTrue]
 
 #property prop_a_machine_that_comes_leaves_the_others_remembered by
   intro s e name
@@ -228,8 +253,8 @@ theorem taken_iff (s : machines_state) (name : String) (location : List String) 
     by_cases hn : n = name
     · subst hn
       rcases join_cases s n location gang with e | e
-      · simp [CStyle.CCond.isTrue, is_coming_of, after_event, e, same_remembered_but]
-      · simp [CStyle.CCond.isTrue, is_coming_of, after_event, e, same_remembered_but, List.filter_filter]
+      · simp [CStyle.CCond.isTrue, is_coming_of, after_event, e, remembers_same_but]
+      · simp [CStyle.CCond.isTrue, is_coming_of, after_event, e, remembers_same_but, List.filter_filter]
     · simp [CStyle.CCond.isTrue, is_coming_of, hn]
   | lose name now => simp [CStyle.CCond.isTrue, is_coming_of]
   | expire now grace => simp [CStyle.CCond.isTrue, is_coming_of]
@@ -246,16 +271,16 @@ theorem taken_iff (s : machines_state) (name : String) (location : List String) 
   | join name location gang => simp [CStyle.CCond.isTrue, is_about_machines]
   | lose name now => simp [CStyle.CCond.isTrue, is_about_machines]
   | expire now grace => simp [CStyle.CCond.isTrue, is_about_machines]
-  | fresh => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.fresh, same_remembered]
+  | fresh => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.fresh, remembers_same]
   | forget name => simp [CStyle.CCond.isTrue, is_about_machines]
   | arrive count within =>
     by_cases hc : s.couldSoon { id := s.next, count, within } = true <;>
-      simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.arrive, same_remembered, hc]
-  | grant => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.grant, same_remembered]
-  | release id => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.release, same_remembered]
+      simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.arrive, remembers_same, hc]
+  | grant => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.grant, remembers_same]
+  | release id => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.release, remembers_same]
 
-#property prop_the_usual_grace_is_a_quarter_of_an_hour by
-  simp [prop_the_usual_grace_is_a_quarter_of_an_hour, CStyle.CCond.isTrue, usual_grace, grace]
+#property prop_a_machine_that_went_is_remembered_for_a_quarter_of_an_hour by
+  simp [prop_a_machine_that_went_is_remembered_for_a_quarter_of_an_hour, CStyle.CCond.isTrue, usual_grace, grace]
 
 /-- The state once machines that went long ago are forgotten. -/
 def recent (s : machines_state) (now grace : Nat) : machines_state := { s with gone := s.gone.filter fun g => now < g.2 + grace }
@@ -267,8 +292,8 @@ theorem expire_eq (s : machines_state) (now grace : Nat) :
 
 theorem remain_iff (s : machines_state) (now grace : UInt64) (id : UInt32) {g : Gang}
     (hf : s.waiting.find? (·.id == id.toNat) = some g) :
-    machines_remain_for s now grace id = (recent s now.toNat grace.toNat).couldSoon g := by
-  simp only [machines_remain_for, hf, Option.any_some, State.couldSoon, recent, went_of_late, decide_eq_true_eq]
+    has_machines_left_for s now grace id = (recent s now.toNat grace.toNat).couldSoon g := by
+  simp only [has_machines_left_for, hf, Option.any_some, State.couldSoon, recent, went_of_late, decide_eq_true_eq]
   exact (find_cleared _ g).symm
 
 theorem find_waiting_of_mem {l : List Gang} (hd : (l.map (·.id)).Nodup) {g : Gang} (hg : g ∈ l) : l.find? (·.id == g.id) = some g := by
@@ -281,10 +306,10 @@ theorem find_waiting_of_mem {l : List Gang} (hd : (l.map (·.id)).Nodup) {g : Ga
     · have hne : x.id ≠ g.id := fun h => hd.1 (List.mem_map.mpr ⟨g, hg, h.symm⟩)
       simp [List.find?_cons, hne, ih hd.2 hg]
 
-theorem gives_up_iff (s : machines_state) (hd : each_waits_once s = true) (now grace : UInt64) (id : UInt32) :
+theorem gives_up_iff (s : machines_state) (hd : has_each_number_once s = true) (now grace : UInt64) (id : UInt32) :
     gives_up s now grace id = true ↔
       ∃ g, s.waiting.find? (·.id == id.toNat) = some g ∧ (recent s now.toNat grace.toNat).couldSoon g = false := by
-  have hd : (s.waiting.map (·.id)).Nodup := by simpa [each_waits_once] using hd
+  have hd : (s.waiting.map (·.id)).Nodup := by simpa [has_each_number_once] using hd
   simp only [gives_up, (expire_eq s _ _).1, List.contains_iff_mem, List.mem_map, List.mem_filter, Bool.not_eq_true']
   constructor
   · rintro ⟨g, ⟨hg, hc⟩, he⟩
@@ -292,14 +317,14 @@ theorem gives_up_iff (s : machines_state) (hd : each_waits_once s = true) (now g
   · rintro ⟨g, hf, hc⟩
     exact ⟨g, ⟨List.mem_of_find?_eq_some hf, hc⟩, by simpa using List.find?_some hf⟩
 
-#property prop_gives_up_just_if_its_machines_are_gone_for_long by
+#property prop_an_action_gives_up_if_its_machines_are_gone_for_long by
   intro s now grace id
-  simp only [prop_gives_up_just_if_its_machines_are_gone_for_long]
+  simp only [prop_an_action_gives_up_if_its_machines_are_gone_for_long]
   split
   · rfl
   · next hd =>
-    have hd : each_waits_once s = true := by simpa [CStyle.CCond.isTrue] using hd
-    have key : gives_up s now grace id = (waits s id && !machines_remain_for s now grace id) := by
+    have hd : has_each_number_once s = true := by simpa [CStyle.CCond.isTrue] using hd
+    have key : gives_up s now grace id = (waits s id && !has_machines_left_for s now grace id) := by
       rw [Bool.eq_iff_iff, gives_up_iff s hd]
       cases hf : s.waiting.find? (·.id == id.toNat) with
       | none =>
@@ -311,9 +336,9 @@ theorem gives_up_iff (s : machines_state) (hd : each_waits_once s = true) (now g
         simp [this, remain_iff s now grace id hf]
     simp [CStyle.CCond.isTrue, key]
 
-theorem waits_after_forgetting (s : machines_state) (hd : each_waits_once s = true) (now grace : UInt64) (id : UInt32) :
+theorem waits_after_forgetting (s : machines_state) (hd : has_each_number_once s = true) (now grace : UInt64) (id : UInt32) :
     waits (after_forgetting s now grace) id = (waits s id && !gives_up s now grace id) := by
-  have hn : (s.waiting.map (·.id)).Nodup := by simpa [each_waits_once] using hd
+  have hn : (s.waiting.map (·.id)).Nodup := by simpa [has_each_number_once] using hd
   rw [Bool.eq_iff_iff]
   simp only [Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, gives_up_iff s hd]
   simp only [waits, after_forgetting, (expire_eq s _ _).2, List.any_eq_true, List.mem_filter, beq_iff_eq]
@@ -331,20 +356,21 @@ theorem waits_after_forgetting (s : machines_state) (hd : each_waits_once s = tr
     | true => rfl
     | false => exact absurd ⟨g, e ▸ find_waiting_of_mem hn hg, by simp [hc]⟩ hno
 
-#property prop_who_gives_up_waits_no_more by
+#property prop_an_action_that_gives_up_waits_no_more by
   intro s now grace id
-  simp only [prop_who_gives_up_waits_no_more]
+  simp only [prop_an_action_that_gives_up_waits_no_more]
   split
   · rfl
   · next hd =>
-    have hd : each_waits_once s = true := by simpa [CStyle.CCond.isTrue] using hd
+    have hd : has_each_number_once s = true := by simpa [CStyle.CCond.isTrue] using hd
     have h := waits_after_forgetting s hd now grace id
     cases hg : gives_up s now grace id <;> simp [CStyle.CCond.isTrue, hg, h]
 
-#property prop_forgetting_changes_nothing_else by
+#property prop_forgetting_machines_leaves_the_others_as_they_were by
   intro s now grace
-  simp [prop_forgetting_changes_nothing_else, CStyle.CCond.isTrue, after_forgetting, (expire_eq s _ _).2, recent, same_machines,
-    remembers_what_went_of_late, went_of_late, still_waiting_in_order, same_next_number]
+  simp [prop_forgetting_machines_leaves_the_others_as_they_were, CStyle.CCond.isTrue, after_forgetting,
+    (expire_eq s _ _).2, recent, has_same_machines,
+    remembers_what_went_of_late, went_of_late, keeps_order_of_waiting, has_same_next_number]
 
 /-! ## What else happens -/
 
@@ -358,19 +384,20 @@ theorem lose_same (s : machines_state) (name : String) (now : Nat) :
   simp only [prop_machines_that_come_and_go_change_no_waiting]
   cases e with
   | join name location gang =>
-    simp [CStyle.CCond.isTrue, after_event, same_waiting, comes_goes_or_takes_a_number, (join_same s name location gang).1]
-  | fresh => simp [CStyle.CCond.isTrue, after_event, State.then, State.fresh, same_waiting, comes_goes_or_takes_a_number]
-  | forget name => simp [CStyle.CCond.isTrue, after_event, State.then, State.forgotten, same_waiting, comes_goes_or_takes_a_number]
+    simp [CStyle.CCond.isTrue, after_event, has_same_waiting, comes_goes_or_takes_number, (join_same s name location gang).1]
+  | fresh => simp [CStyle.CCond.isTrue, after_event, State.then, State.fresh, has_same_waiting, comes_goes_or_takes_number]
+  | forget name => simp [CStyle.CCond.isTrue, after_event, State.then, State.forgotten, has_same_waiting, comes_goes_or_takes_number]
   | lose name now =>
-    simp [CStyle.CCond.isTrue, after_event, State.then, same_waiting, comes_goes_or_takes_a_number, (lose_same s name now).1]
-  | expire now grace => simp [CStyle.CCond.isTrue, comes_goes_or_takes_a_number]
-  | arrive count within => simp [CStyle.CCond.isTrue, comes_goes_or_takes_a_number]
-  | grant => simp [CStyle.CCond.isTrue, comes_goes_or_takes_a_number]
-  | release id => simp [CStyle.CCond.isTrue, comes_goes_or_takes_a_number]
+    simp [CStyle.CCond.isTrue, after_event, State.then, has_same_waiting, comes_goes_or_takes_number, (lose_same s name now).1]
+  | expire now grace => simp [CStyle.CCond.isTrue, comes_goes_or_takes_number]
+  | arrive count within => simp [CStyle.CCond.isTrue, comes_goes_or_takes_number]
+  | grant => simp [CStyle.CCond.isTrue, comes_goes_or_takes_number]
+  | release id => simp [CStyle.CCond.isTrue, comes_goes_or_takes_number]
 
-#property prop_who_is_done_waits_no_more by
+#property prop_an_action_that_is_done_waits_no_more by
   intro s id
-  simp [prop_who_is_done_waits_no_more, CStyle.CCond.isTrue, after_release, State.release, waits, same_others, same_next_number,
+  simp [prop_an_action_that_is_done_waits_no_more, CStyle.CCond.isTrue, after_release, State.release, waits, has_same_waiting_but,
+      has_same_next_number,
     List.filter_filter]
 
 theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll nodes waiting).2.1.Sublist waiting := by
@@ -386,27 +413,27 @@ theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll n
 
 #property prop_giving_machines_leaves_the_others_waiting by
   intro s
-  simp [prop_giving_machines_leaves_the_others_waiting, CStyle.CCond.isTrue, after_giving, State.grant, still_waiting_in_order,
-    same_next_number, grantAll_sublist]
+  simp [prop_giving_machines_leaves_the_others_waiting, CStyle.CCond.isTrue, after_giving, State.grant, keeps_order_of_waiting,
+    has_same_next_number, grantAll_sublist]
 
 #property prop_only_an_action_that_is_let_in_takes_a_number by
   intro s e
   simp only [prop_only_an_action_that_is_let_in_takes_a_number]
   cases e with
   | join name location gang =>
-    simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, (join_same s name location gang).2]
+    simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, (join_same s name location gang).2]
   | lose name now =>
-    simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, (lose_same s name now).2]
+    simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, (lose_same s name now).2]
   | expire now grace =>
-    simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, (expire_eq s now grace).2, recent]
-  | fresh => simp [CStyle.CCond.isTrue, takes_a_number, after_event, next_number_is_later, State.then, State.fresh]
-  | forget name => simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, State.forgotten]
+    simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, (expire_eq s now grace).2, recent]
+  | fresh => simp [CStyle.CCond.isTrue, takes_number, after_event, has_later_next_number, State.then, State.fresh]
+  | forget name => simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, State.forgotten]
   | arrive count within =>
     by_cases hc : s.couldSoon { id := s.next, count, within } = true
-    · simp [CStyle.CCond.isTrue, takes_a_number, after_event, next_number_is_later, State.then, State.arrive, hc]
-    · simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, State.arrive, hc]
-  | grant => simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, State.grant]
-  | release id => simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, State.release]
+    · simp [CStyle.CCond.isTrue, takes_number, after_event, has_later_next_number, State.then, State.arrive, hc]
+    · simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, State.arrive, hc]
+  | grant => simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, State.grant]
+  | release id => simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, State.release]
 
 /-- What is so of the numbers after any history. -/
 structure Numbered (s : machines_state) : Prop where
@@ -463,10 +490,10 @@ theorem after_numbered (events : machines_history) : Numbered (Nodes.after event
 #property prop_numbers_are_of_one_action_after_any_history by
   intro h
   have n := after_numbered h
-  have h1 : each_waits_once (after_history h) = true := by
-    simp only [each_waits_once, after_history]; exact decide_eq_true n.once
-  have h2 : waiting_numbers_are_old (after_history h) = true := by
-    simp only [waiting_numbers_are_old, after_history, List.all_eq_true]; exact fun g hg => decide_eq_true (n.old g hg)
+  have h1 : has_each_number_once (after_history h) = true := by
+    simp only [has_each_number_once, after_history]; exact decide_eq_true n.once
+  have h2 : has_only_old_numbers (after_history h) = true := by
+    simp only [has_only_old_numbers, after_history, List.all_eq_true]; exact fun g hg => decide_eq_true (n.old g hg)
   simp [prop_numbers_are_of_one_action_after_any_history, CStyle.CCond.isTrue, h1, h2]
 
 /-- What is so of the machines that went, after any history. -/
@@ -543,8 +570,8 @@ theorem after_apart (events : machines_history) : Apart (Nodes.after events) := 
 #property prop_no_machine_counts_twice_after_any_history by
   intro h
   have a := after_apart h
-  have h1 : none_is_there_and_gone (after_history h) = true := by
-    simp only [none_is_there_and_gone, after_history, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true']
+  have h1 : counts_no_machine_twice (after_history h) = true := by
+    simp only [counts_no_machine_twice, after_history, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true']
     refine ⟨decide_eq_true a.once, fun m hm => Bool.eq_false_iff.mpr fun hany => ?_⟩
     obtain ⟨n, hn, e⟩ := List.any_eq_true.mp hany
     exact a.apart m hm (List.mem_map.mpr ⟨n, hn, by simpa using e⟩)
@@ -554,15 +581,15 @@ theorem after_apart (events : machines_history) : Apart (Nodes.after events) := 
 #property prop_a_machine_that_is_forgotten_is_remembered_no_more by
   intro s name
   simp [prop_a_machine_that_is_forgotten_is_remembered_no_more, CStyle.CCond.isTrue, after_forgetting_one, State.forgotten,
-    is_remembered, same_remembered_but, same_machines, same_waiting, same_next_number]
+    is_remembered, remembers_same_but, has_same_machines, has_same_waiting, has_same_next_number]
 
 #property prop_a_number_that_is_taken_is_of_no_action_that_waits_after_any_history by
   intro h
   have n := after_numbered h
-  have h1 : taken_number_waits (after_history h) = false := by
-    simp only [taken_number_waits, after_history, State.fresh, List.any_eq_false, beq_iff_eq]
+  have h1 : takes_number_that_waits (after_history h) = false := by
+    simp only [takes_number_that_waits, after_history, State.fresh, List.any_eq_false, beq_iff_eq]
     exact fun g hg e => Nat.lt_irrefl _ (e ▸ n.old g hg)
-  simp [prop_a_number_that_is_taken_is_of_no_action_that_waits_after_any_history, CStyle.CCond.isTrue, h1, next_is_after_the_taken,
+  simp [prop_a_number_that_is_taken_is_of_no_action_that_waits_after_any_history, CStyle.CCond.isTrue, h1, goes_on_after_number_taken,
     State.fresh]
 
 /-- After any history, machines that are found among those that are there are found with some of those that went, too. -/
@@ -581,27 +608,27 @@ theorem found_with_gone (h : machines_history) (g : Gang) (gone : List (Node × 
     exact shallow.gone m (sub.subset hm)
 
 theorem there_are_iff (s : machines_state) (count : UInt32) (within : place_type) (id : Nat) :
-    there_are_the_machines s count within = (find s.nodes (fun _ => true) { id, count := count.toNat, within }).isSome := by
-  rw [there_are_the_machines, ← find_cleared]
+    has_machines_for s count within = (find s.nodes (fun _ => true) { id, count := count.toNat, within }).isSome := by
+  rw [has_machines_for, ← find_cleared]
   exact congrArg Option.isSome (find_id _ _ { id, count := count.toNat, within } 0)
 
-#property prop_who_could_have_machines_is_let_in_after_any_history by
+#property prop_an_action_that_could_have_machines_is_let_in_after_any_history by
   intro h count within
-  have key : there_are_the_machines (after_history h) count within = true → is_let_in (after_history h) count within = true := by
+  have key : has_machines_for (after_history h) count within = true → is_let_in (after_history h) count within = true := by
     intro there
     rw [there_are_iff _ _ _ (after_history h).next] at there
     rw [let_in_iff, State.couldSoon]
     exact found_with_gone h _ _ (List.Sublist.refl _) there
-  simp only [prop_who_could_have_machines_is_let_in_after_any_history]
-  by_cases there : there_are_the_machines (after_history h) count within = true
+  simp only [prop_an_action_that_could_have_machines_is_let_in_after_any_history]
+  by_cases there : has_machines_for (after_history h) count within = true
   · simp [CStyle.CCond.isTrue, there, key there]
   · simp [CStyle.CCond.isTrue, there]
 
-#property prop_who_could_have_machines_does_not_give_up_after_any_history by
+#property prop_an_action_that_could_have_machines_does_not_give_up_after_any_history by
   intro h now grace id count within
-  have once : each_waits_once (after_history h) = true := by
-    simp only [each_waits_once, after_history]; exact decide_eq_true (after_numbered h).once
-  have key : asks_for (after_history h) id count within = true → there_are_the_machines (after_history h) count within = true →
+  have once : has_each_number_once (after_history h) = true := by
+    simp only [has_each_number_once, after_history]; exact decide_eq_true (after_numbered h).once
+  have key : asks_for (after_history h) id count within = true → has_machines_for (after_history h) count within = true →
       gives_up (after_history h) now grace id = false := by
     intro asks there
     refine Bool.eq_false_iff.mpr fun up => ?_
@@ -615,9 +642,9 @@ theorem there_are_iff (s : machines_state) (count : UInt32) (within : place_type
     simp only [State.couldSoon, recent] at no
     rw [after_history, this] at no
     cases no
-  simp only [prop_who_could_have_machines_does_not_give_up_after_any_history]
+  simp only [prop_an_action_that_could_have_machines_does_not_give_up_after_any_history]
   by_cases asks : asks_for (after_history h) id count within = true <;>
-    by_cases there : there_are_the_machines (after_history h) count within = true
+    by_cases there : has_machines_for (after_history h) count within = true
   · simp [CStyle.CCond.isTrue, asks, there, key asks there]
   · simp [CStyle.CCond.isTrue, asks, there]
   · simp [CStyle.CCond.isTrue, asks, there]

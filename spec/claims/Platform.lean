@@ -15,7 +15,7 @@ argument: the first lines say when it is about them.
 A text is words and signs. What they say is written here as functions that go through what is said, an item or a part at a time,
 and give the words that come after it: `past_item`, `past_part` and those that they are made of. They are to be read, as are the
 items themselves and how they are laid out (`spec.claims.Platform.Layout`). The properties say that the server reads a text as
-something just if the words say it.
+something if the words say it, and else does not.
 
 Not proved:
 
@@ -34,10 +34,9 @@ table, which the kernel does not run. So the example of an action that is accept
 when an action is. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
+open Affinity (most_properties most_property_bytes nothing_named)
 
 public section
-
-/-! ## What the properties ask of the Lean code -/
 
 /-- A character, a number that may be any, and a number that may not be there. -/
 abbrev character := Char
@@ -64,10 +63,21 @@ abbrev all_asked := Platform.Asked
 abbrev name_said := Option text
 abbrev whole_asked := Option Platform.Asked
 
+/-- What the server reads of the text of `nodes`, and on how many machines an action is to run, if it says so. -/
+abbrev nodes_read := Except String Nat
+abbrev nodes_said := Option Nat
+
+/-- What the server reads of the text of `--platform`. -/
+abbrev properties_read := Except String names_and_values
+
+namespace Platform
+
+/-! ## What the properties ask of the Lean code -/
+
 /-! ### Words -/
 
 /-- The characters of names, the signs, and blanks: a space, a tab, or the end of a line. -/
-def is_of_a_name (c : character) : Bool := c.isAlphanum || c == '_' || c == '-' || c == '.'
+def is_name_character (c : character) : Bool := c.isAlphanum || c == '_' || c == '-' || c == '.'
 def is_sign (c : character) : Bool := c == '(' || c == ')' || c == ',' || c == '+'
 def is_blank (c : character) : Bool := c.isWhitespace
 
@@ -75,16 +85,16 @@ def is_blank (c : character) : Bool := c.isWhitespace
 def words_of (t : text) (most : UInt64) : words_read := (Platform.tokens t most.toNat).toOption
 
 /-- The most characters of a name, and the most bytes of what a worker says it has and of what an action says. -/
-def most_of_a_name : UInt64 := Platform.maxName.toUInt64
-def most_for_a_worker : UInt64 := Platform.maxItems.toUInt64
-def most_for_an_action : UInt64 := Platform.maxAsked.toUInt64
+def most_of_name : UInt64 := Platform.maxName.toUInt64
+def most_for_worker : UInt64 := Platform.maxItems.toUInt64
+def most_for_action : UInt64 := Platform.maxAsked.toUInt64
 
 def has_more_bytes_than (t : text) (most : UInt64) : Bool := t.utf8ByteSize > most.toNat
 def has_more_characters_than (t : text) (most : UInt64) : Bool := t.length > most.toNat
 def has_no_character (t : text) : Bool := t.length == 0
 
 /-- Whether a text has only characters of names: then it is a name, if it has one at least. -/
-def is_a_name (t : text) : Bool := t.toList.all is_of_a_name
+def is_name (t : text) : Bool := t.toList.all is_name_character
 
 /-- A text, a character, and another text, one after the other. -/
 def with_between (a : text) (c : character) (b : text) : text := a ++ String.singleton c ++ b
@@ -98,7 +108,7 @@ def words_around (a : words_read) (c : character) (b : words_read) : words_read 
   | _, _ => none
 
 def are_refused (w : words_read) : Bool := w.isNone
-def same_words (a b : words_read) : Bool := a == b
+def are_same_words (a b : words_read) : Bool := a == b
 
 /-! ### What words say -/
 
@@ -106,12 +116,12 @@ def same_words (a b : words_read) : Bool := a == b
 be single `_`. -/
 def number_of (word : text) : number_read := Platform.number word
 def number_for_lean (word : text) : number_read := word.toNat?
-def same_number (a b : number_read) : Bool := a == b
-def is_the_number (read : number_read) (n : UInt32) : Bool := read == some n.toNat
+def is_same_number (a b : number_read) : Bool := a == b
+def is_number (read : number_read) (n : UInt32) : Bool := read == some n.toNat
 def is_no_number (read : number_read) : Bool := read.isNone
 
 /-- The most that a number may say there are of something. -/
-def most_of_a_count : how_many := Platform.maxCount
+def most_of_count : how_many := Platform.maxCount
 
 /-- Whether a name ends in a digit. -/
 def ends_in_digit (name : text) : Bool := name.toList.getLast?.any Char.isDigit
@@ -128,10 +138,10 @@ def past_counted (count : how_many) (name : text) (words : text_list) : Option t
   match words with
   | [] => none
   | first :: rest => match number_of first with
-    | none => if count = 1 ∧ first = name ∧ is_a_name name then some rest else none
+    | none => if count = 1 ∧ first = name ∧ is_name name then some rest else none
     | some n => match rest with
       | [] => none
-      | second :: rest => if n = count ∧ n ≤ most_of_a_count ∧ second = name ∧ is_a_name name then some rest else none
+      | second :: rest => if n = count ∧ n ≤ most_of_count ∧ second = name ∧ is_name name then some rest else none
 
 mutual
 
@@ -162,7 +172,7 @@ def past_demands : List (Nat × String) → text_list → Option text_list
 def past_part (part : Platform.Part) (words : text_list) : Option text_list :=
   (past_demands part.demands words).bind fun words => match part.type with
     | none => some words
-    | some type => (past_word "in" words).bind fun words => if is_a_name type then past_word type words else none
+    | some type => (past_word "in" words).bind fun words => if is_name type then past_word type words else none
 
 /-- The words after those that say parts, one at least, with a comma between one and the next. -/
 def past_parts : parts_asked → text_list → Option text_list
@@ -196,7 +206,7 @@ def is_type (read : type_read) (type : text) : Bool := match read with
 /-- The most groups and devices that a worker may have. -/
 def most_groups_and_devices : how_many := Platform.maxSize
 def is_at_most (a b : how_many) : Bool := a ≤ b
-def same_count (a b : how_many) : Bool := a == b
+def is_same_count (a b : how_many) : Bool := a == b
 
 /-- The parts that an action is taken to ask for, and the type that it is taken to name for all, if it is accepted. -/
 def parts_wanted (answer : platform_answer) : parts_asked := match answer with
@@ -208,14 +218,12 @@ def within_wanted (answer : platform_answer) : name_said := match answer with
 
 /-- What the server reads of the text of `nodes`, whether that is this number, and the number that Lean's `String.toNat?` takes
 the text for without the blanks around it. -/
-abbrev nodes_read := Except String Nat
-abbrev nodes_said := Option Nat
 def nodes_of (said : text) : nodes_read := Platform.nodesOf said
 def is_nodes (read : nodes_read) (n : UInt32) : Bool := match read with
   | .ok got => got == n.toNat
   | .error _ => false
 def number_without_blanks_for_lean (said : text) : number_read := said.trimAscii.toString.toNat?
-def the_number (n : UInt32) : number_read := some n.toNat
+def number_as_read (n : UInt32) : number_read := some n.toNat
 
 /-- The most machines that an action may run on. -/
 def most_nodes : UInt32 := Platform.maxNodes.toUInt32
@@ -234,7 +242,7 @@ def says_no_nodes (nodes : nodes_said) : Bool := nodes.isNone
 
 /-- One `cpu`, anywhere, and whether parts are the same. -/
 def one_cpu_anywhere : parts_asked := [{ demands := [(1, "cpu")], type := none }]
-def same_parts (a b : parts_asked) : Bool := a == b
+def are_same_parts (a b : parts_asked) : Bool := a == b
 
 /-- Whether an action that is accepted is to be told which devices it has. -/
 def wants_to_know (answer : platform_answer) : Bool := match answer with
@@ -252,7 +260,7 @@ def value_said (properties : names_and_values) (name : text) : name_said := (pro
 
 /-- Whether a text that may be there can be read, as parts, as a type, and as a number of machines: one that is not there can. -/
 def reads_as_parts (said : name_said) : Bool := said.all fun said => (parts_of said).toOption.isSome
-def reads_as_a_type (said : name_said) : Bool := said.all fun said => (type_of said).toOption.isSome
+def reads_as_type (said : name_said) : Bool := said.all fun said => (type_of said).toOption.isSome
 def reads_as_nodes (said : name_said) : Bool := said.all fun said => (nodes_of said).toOption.isSome
 
 /-- The parts that an action asks for with the text of `devices`: those that it is read as, and one `cpu` anywhere without it. -/
@@ -264,7 +272,7 @@ def parts_asked_with (devices : name_said) : parts_asked := match devices with
 
 /-- Whether parts fit a request: there are at most so many, and each asks for something, of so many kinds at most. Nothing of a
 kind is as good as not to ask for it, and is no kind here. -/
-def fit_a_request (parts : parts_asked) (most_parts most_kinds : UInt32) : Bool :=
+def fit_request (parts : parts_asked) (most_parts most_kinds : UInt32) : Bool :=
   parts.length ≤ most_parts.toNat && parts.all fun part =>
     let kinds := part.demands.filter (·.1 != 0)
     kinds.length ≠ 0 && kinds.length ≤ most_kinds.toNat
@@ -276,11 +284,11 @@ def laid_out (items : items_said) : how_many := (Platform.laid items).placed.len
 
 /-- How many devices a worker has, and whether it has a device of a number. -/
 def devices_laid (items : items_said) : how_many := (Platform.laid items).devices.length
-def is_a_device (items : items_said) (d : UInt32) : Bool := d.toNat < (Platform.laid items).devices.length
+def is_device (items : items_said) (d : UInt32) : Bool := d.toNat < (Platform.laid items).devices.length
 
 /-- How many groups a worker has but the whole worker, and whether it has a group of a number. -/
 def groups_laid (items : items_said) : how_many := (Platform.laid items).groups.length
-def is_a_group (items : items_said) (g : UInt32) : Bool := 1 ≤ g.toNat && g.toNat ≤ (Platform.laid items).groups.length
+def is_group (items : items_said) (g : UInt32) : Bool := 1 ≤ g.toNat && g.toNat ≤ (Platform.laid items).groups.length
 
 /-- The name of the type of a group, and the number of the group that it is in. The first group that a worker says is group 1:
 group 0 is the whole worker. -/
@@ -301,7 +309,7 @@ def devices_of_its_kind_before (items : items_said) (d : UInt32) : how_many :=
   ((Platform.laid items).kinds.take d.toNat).count (kind_of_device items d)
 
 /-- Whether no kind of the devices of a worker ends in a digit. -/
-def no_kind_ends_in_a_digit (items : items_said) : Bool := (Platform.laid items).kinds.all fun kind => !ends_in_digit kind
+def has_no_kind_ending_in_digit (items : items_said) : Bool := (Platform.laid items).kinds.all fun kind => !ends_in_digit kind
 
 /-- How many different kinds of devices there are. -/
 def kinds_said (items : items_said) : how_many := (Platform.laid items).kinds.eraseDups.length
@@ -311,7 +319,7 @@ def kinds_said (items : items_said) : how_many := (Platform.laid items).kinds.er
 /-- The shape that the server makes of what a worker has, with the names that have numbers already. -/
 def shape_with (items : items_said) (names : known_names) : shape_made := Platform.shapeOf items names
 def is_no_shape (made : shape_made) : Bool := made.toOption.isNone
-def the_shape (made : shape_made) : worker_shape := match made with
+def shape_in (made : shape_made) : worker_shape := match made with
   | .ok (shape, _) => shape
   | .error _ => { n_groups := 0, types := #[], parents := #[], n_devices := 0, kinds := #[], homes := #[] }
 def names_with_shape (made : shape_made) : known_names := match made with
@@ -321,7 +329,7 @@ def names_with_shape (made : shape_made) : known_names := match made with
 /-- The request that the server makes of what an action asks for, with the names that have numbers already. -/
 def request_with (asked : all_asked) (names : known_names) : request_made := asked.request names
 def is_no_request (made : request_made) : Bool := made.toOption.isNone
-def the_request (made : request_made) : device_request := match made with
+def request_in (made : request_made) : device_request := match made with
   | .ok (request, _) => request
   | .error _ => { within := 0, n_parts := 0, parts := #[] }
 def names_with_request (made : request_made) : known_names := match made with
@@ -351,7 +359,7 @@ def count_asked (asked : all_asked) (p i : UInt32) : how_many := (((asked_of ask
 def is_so_many (n : UInt32) (count : how_many) : Bool := n.toNat == count
 
 /-- Whether an action asks for no more of any kind than a number can say. -/
-def counts_are_numbers (asked : all_asked) : Bool := asked.parts.all fun part => part.demands.all fun d => d.1 ≤ most_of_a_count
+def counts_are_numbers (asked : all_asked) : Bool := asked.parts.all fun part => part.demands.all fun d => d.1 ≤ most_of_count
 
 /-! ### The names of devices, and whole machines -/
 
@@ -386,13 +394,12 @@ def has_parts_within (all : whole_asked) (parts kinds : UInt32) : Bool := match 
   | none => false
 
 /-- Whether a worker has a device, and whether it has at most so many kinds of them. -/
-def has_a_device (items : items_said) : Bool := (Platform.laid items).devices.length ≠ 0
+def has_device (items : items_said) : Bool := (Platform.laid items).devices.length ≠ 0
 def has_kinds_within (items : items_said) (most : UInt32) : Bool := kinds_said items ≤ most.toNat
 
 /-! ### The properties of a worker -/
 
 /-- What the server reads of the text of `--platform`, and whether that is these properties. -/
-abbrev properties_read := Except String names_and_values
 def properties_said_with (said : text) : properties_read := Platform.readProperties said
 def are_properties (read : properties_read) (properties : names_and_values) : Bool := match read with
   | .ok got => got == properties
@@ -410,14 +417,14 @@ def can_be_written (properties : names_and_values) : Bool :=
 def key_of (properties : names_and_values) : text := Platform.keyOf properties
 
 /-- Whether two have the same names with the same values, each as many times: their order is nothing. -/
-def are_the_same_in_some_order (a b : names_and_values) : Bool :=
+def are_same_in_some_order (a b : names_and_values) : Bool :=
   (a.toList ++ b.toList).all fun p => a.toList.count p == b.toList.count p
 
 /-- The key of the workers that an accepted action is for, and the properties of an action but those that the server reads. -/
 def key_wanted (answer : platform_answer) : text := match answer with
   | .ok wanted => wanted.key
   | .error _ => ""
-def not_for_the_server (properties : names_and_values) : names_and_values := properties.filter fun p =>
+def not_for_server (properties : names_and_values) : names_and_values := properties.filter fun p =>
   ![DEVICES_PROPERTY, WITHIN_PROPERTY, NODES_PROPERTY, NODES_WITHIN_PROPERTY, MODE_PROPERTY, KEY_PROPERTY].contains p.1
 
 /-! ### Examples -/
@@ -445,15 +452,20 @@ def example_two_signs : text := "pool=gpus=2"
 def example_no_name : text := "=gpus"
 def so_many (n : UInt32) : how_many := n.toNat
 
+end Platform
+
+open Platform
+
 /-! ## The numbers -/
 
--- An action runs on 64 machines at most. A name has a hundred characters at most. What a worker says it has is ten thousand
--- bytes at most, and a thousand for what an action says with `devices`, and with `within`. A number says a million at most, and
--- a worker has 1024 groups and devices at most. These are our choices: a text is gone through once, and the groups and devices
--- of a worker are gone through for each action that it might run.
+-- An action runs on 64 machines at most. A name has a hundred characters at most. What a worker says it has is ten thousand bytes at most,
+-- and a thousand for what an action says with `devices`, and with `within`. A number says a million at most, and a worker has 1024 groups
+-- and devices at most.
+--
+-- Why: our choices. A text is gone through once, and the groups and devices of a worker are gone through for each action that it might run.
 bool prop_names_and_texts_have_limits(void) {
-  return most_of_a_name == 100 && most_for_a_worker == 10000 && most_for_an_action == 1000
-      && same_count(most_of_a_count, so_many(1000000)) && same_count(most_groups_and_devices, so_many(1024))
+  return most_of_name == 100 && most_for_worker == 10000 && most_for_action == 1000
+      && is_same_count(most_of_count, so_many(1000000)) && is_same_count(most_groups_and_devices, so_many(1024))
       && most_nodes == 64;
 }
 
@@ -468,53 +480,61 @@ bool prop_a_text_that_is_too_long_is_refused(text t, uint64_t most) {
 -- A text of nothing but the characters of names is one word, itself, if it has a hundred characters at most, and is refused if it
 -- has more. Without a character, it is no words.
 bool prop_a_name_is_one_word(text t, uint64_t most) {
-  if (has_more_bytes_than(t, most) || !is_a_name(t)) return true;
-  if (has_no_character(t)) return same_words(words_of(t, most), no_words);
-  if (has_more_characters_than(t, most_of_a_name)) return are_refused(words_of(t, most));
-  return same_words(words_of(t, most), one_word(t));
+  if (has_more_bytes_than(t, most) || !is_name(t)) return true;
+  if (has_no_character(t)) return are_same_words(words_of(t, most), no_words);
+  if (has_more_characters_than(t, most_of_name)) return are_refused(words_of(t, most));
+  return are_same_words(words_of(t, most), one_word(t));
 }
 
--- A blank or a sign ends the word before it, and a sign is a word by itself: the words of a text with one of them in it are the
--- words before it, the sign, and the words after it. If what is before or after it is refused, so is the whole.
+-- A blank or a sign ends the word before it, and a sign is a word by itself. So the words of a text with one of them in it are the words
+-- before it, the sign if it is one, and the words after it. If what is before or after it is refused, so is the whole.
+--
+-- For example, `2 pair(4 cpu)` has the words `2`, `pair`, `(`, `4`, `cpu` and `)`.
 bool prop_blanks_and_signs_are_between_words(text a, character c, text b, uint64_t most) {
   text whole = with_between(a, c, b);
   if (has_more_bytes_than(whole, most) || (!is_blank(c) && !is_sign(c))) return true;
-  return same_words(words_of(whole, most), words_around(words_of(a, most), c, words_of(b, most)));
+  return are_same_words(words_of(whole, most), words_around(words_of(a, most), c, words_of(b, most)));
 }
 
 -- A text with any other character is refused.
 bool prop_a_text_with_another_character_is_refused(text a, character c, text b, uint64_t most) {
-  if (is_of_a_name(c) || is_blank(c) || is_sign(c)) return true;
+  if (is_name_character(c) || is_blank(c) || is_sign(c)) return true;
   return are_refused(words_of(with_between(a, c, b), most));
 }
 
--- The signs are no characters of names, and neither are blanks: so the three properties above are about different texts.
+-- No sign and no blank is a character of names.
+--
+-- Why: so a character between words is never one of a word too, and the properties above are about different texts.
 bool prop_signs_and_blanks_are_not_of_names(character c) {
   if (!is_blank(c) && !is_sign(c)) return true;
-  return !is_of_a_name(c);
+  return !is_name_character(c);
 }
 
 bool witness_the_words_of_the_example_say_it(void) {
-  return say_items(words_of(example_worker, most_for_a_worker), example_items);
+  return say_items(words_of(example_worker, most_for_worker), example_items);
 }
 
 /-! ## What the words say -/
 
--- A word is a number just if Lean takes it for one, and is that number.
+-- If Lean takes a word for a number, the word is read as that number. Any other word is read as none.
+--
+-- Why: our choice. So `1_000` is a thousand, as in Lean.
 bool prop_a_number_is_what_lean_takes_for_one(text word) {
-  return same_number(number_of(word), number_for_lean(word));
+  return is_same_number(number_of(word), number_for_lean(word));
 }
 
 bool witness_numbers_are_digits_with_single_underscores(void) {
-  return is_the_number(number_of(example_twelve), 12) && is_the_number(number_of(example_thousand), 1000)
+  return is_number(number_of(example_twelve), 12) && is_number(number_of(example_thousand), 1000)
       && is_no_number(number_of(example_two_between)) && is_no_number(number_of(example_one_before))
       && is_no_number(number_of(example_nothing)) && is_no_number(number_of(example_gpu7));
 }
 
--- What a worker says it has is read as items just if its words say these items, all of them, and the items are 1024 groups and
--- devices at most when they are laid out. All else is refused: so a text is read as one thing at most.
+-- What a worker says it has is read as some items if its words say these items and no more, and the items are 1024 groups and devices at
+-- most when they are laid out. If not, it is not read as these.
+--
+-- Why: `items` is any. So a text is read as one thing at most, and a text that says nothing of the kind is refused.
 bool prop_what_a_worker_has_is_read_as_it_is_said(text said, items_said items) {
-  bool says = say_items(words_of(said, most_for_a_worker), items);
+  bool says = say_items(words_of(said, most_for_worker), items);
   return are_items(items_of(said), items) == (says && is_at_most(laid_out(items), most_groups_and_devices));
 }
 
@@ -527,26 +547,29 @@ bool witness_a_kind_that_ends_in_a_digit_is_refused(void) {
   return is_no_items(items_of(example_gpu7)) && !is_no_items(items_of(example_gpu));
 }
 
--- When it is laid out, each group is in one that comes before it, and each device is in a group that there is, which may be the
--- whole worker. `g` is any group and `d` any device.
+-- When it is laid out, each group is in one that comes before it, and each device is in a group that there is, which may be the whole
+-- worker. `g` is any group and `d` any device.
+--
+-- Why: so whoever goes from a device to the group that it is in, and on to the one that that is in, comes to the whole worker.
 bool prop_what_is_laid_out_is_in_groups_before_it(items_said items, uint32_t g, uint32_t d) {
-  if (is_a_group(items, g) && !is_less(place_of_group(items, g), so_many(g))) return false;
-  if (is_a_device(items, d) && !is_at_most(place_of_device(items, d), groups_laid(items))) return false;
+  if (is_group(items, g) && !is_less(place_of_group(items, g), so_many(g))) return false;
+  if (is_device(items, d) && !is_at_most(place_of_device(items, d), groups_laid(items))) return false;
   return true;
 }
 
--- What an action says with `devices` is read as parts just if its words say these parts, all of them.
+-- What an action says with `devices` is read as some parts if its words say these parts and no more. If not, it is not read as these.
 bool prop_what_an_action_asks_for_is_read_as_it_is_said(text said, parts_asked parts) {
-  return are_parts(parts_of(said), parts) == say_parts(words_of(said, most_for_an_action), parts);
+  return are_parts(parts_of(said), parts) == say_parts(words_of(said, most_for_action), parts);
 }
 
 bool witness_the_example_of_an_action_is_read(void) {
   return are_parts(parts_of(example_devices), example_parts);
 }
 
--- What an action says with `within`, or with `nodes-within`, is read as a type just if it is that one word, which is a name.
+-- What an action says with `within`, or with `nodes-within`, is read as a type if it is that one word, and the word is a name. If not, it
+-- is not read as that type.
 bool prop_a_type_is_one_name(text said, text type) {
-  return is_type(type_of(said), type) == (same_words(words_of(said, most_for_an_action), one_word(type)) && is_a_name(type));
+  return is_type(type_of(said), type) == (are_same_words(words_of(said, most_for_action), one_word(type)) && is_name(type));
 }
 
 bool witness_a_type_is_read(void) {
@@ -555,204 +578,284 @@ bool witness_a_type_is_read(void) {
 
 /-! ## What an action says -/
 
--- An action is accepted just if it has a hundred properties at most, in ten thousand bytes, says none of `devices`, `within`,
--- `nodes` and `nodes-within` twice, each of them that it says can be read, `nodes-within` comes with `nodes` and `nodes` without
--- `devices` and `within`, as it has each of its machines to itself, and what it asks for fits a request: at most 8 parts, each
--- of which asks for something, of 16 kinds at most. All else is refused.
-bool prop_an_action_is_accepted_just_if_what_it_says_can_be_read(names_and_values properties) {
-  name_said devices = value_said(properties, DEVICES_PROPERTY);
-  bool twice = is_named_twice(properties, DEVICES_PROPERTY) || is_named_twice(properties, WITHIN_PROPERTY)
-      || is_named_twice(properties, NODES_PROPERTY) || is_named_twice(properties, NODES_WITHIN_PROPERTY);
-  bool read = reads_as_parts(devices) && reads_as_a_type(value_said(properties, WITHIN_PROPERTY))
-      && reads_as_nodes(value_said(properties, NODES_PROPERTY)) && reads_as_a_type(value_said(properties, NODES_WITHIN_PROPERTY));
-  bool alone = is_named(properties, NODES_PROPERTY)
-      ? !is_named(properties, DEVICES_PROPERTY) && !is_named(properties, WITHIN_PROPERTY)
-      : !is_named(properties, NODES_WITHIN_PROPERTY);
-  bool fits = fit_a_request(parts_asked_with(devices), MAX_REQUEST_PARTS, MAX_PART_DEMANDS);
-  return is_accepted(platform_of(properties))
-      == (are_few(properties, most_properties, most_property_bytes) && !twice && read && alone && fits);
+namespace Platform
+
+-- Whether an action says one of `devices`, `within`, `nodes` and `nodes-within` more than once.
+bool says_one_twice(names_and_values properties) {
+  return Affinity.is_named_twice(properties, DEVICES_PROPERTY) || Affinity.is_named_twice(properties, WITHIN_PROPERTY)
+      || Affinity.is_named_twice(properties, NODES_PROPERTY) || Affinity.is_named_twice(properties, NODES_WITHIN_PROPERTY);
 }
 
--- An action with the example of `devices`, within a `quad`, is accepted, and it is not if it says `devices` twice. This follows
--- from the property above, and is not run: what is asked for gets numbers from a hash table, which Lean's kernel does not run.
+-- Whether each of the four that an action says can be read.
+bool can_read_each(names_and_values properties) {
+  return reads_as_parts(value_said(properties, DEVICES_PROPERTY)) && reads_as_type(value_said(properties, WITHIN_PROPERTY))
+      && reads_as_nodes(value_said(properties, NODES_PROPERTY)) && reads_as_type(value_said(properties, NODES_WITHIN_PROPERTY));
+}
+
+-- Whether those of the four that an action says go together: an action with `nodes` says neither `devices` nor `within`, as it has each of
+-- its machines to itself, and one without `nodes` does not say `nodes-within`.
+bool go_together(names_and_values properties) {
+  if (Affinity.is_named(properties, NODES_PROPERTY)) {
+    return !Affinity.is_named(properties, DEVICES_PROPERTY) && !Affinity.is_named(properties, WITHIN_PROPERTY);
+  }
+  return !Affinity.is_named(properties, NODES_WITHIN_PROPERTY);
+}
+
+-- Whether what an action asks for with `devices` fits a request: 8 parts at most, each of which asks for something, of 16 kinds at most.
+bool asks_for_what_fits(names_and_values properties) {
+  return fit_request(parts_asked_with(value_said(properties, DEVICES_PROPERTY)), MAX_REQUEST_PARTS, MAX_PART_DEMANDS);
+}
+
+end Platform
+
+-- An action is accepted if all of this is so, and refused if not:
+-- 1. It has few properties: a hundred at most, in ten thousand bytes.
+-- 2. It says none of `devices`, `within`, `nodes` and `nodes-within` twice.
+-- 3. Each of them that it says can be read.
+-- 4. Those that it says go together.
+-- 5. What it asks for fits a request.
+bool prop_an_action_is_accepted_if_what_it_says_can_be_read(names_and_values properties) {
+  return Affinity.is_accepted(Affinity.platform_of(properties))
+      == (Affinity.are_few(properties, most_properties, most_property_bytes) && !says_one_twice(properties) && can_read_each(properties)
+          && go_together(properties) && asks_for_what_fits(properties));
+}
+
+-- An action with the example of `devices`, within a `quad`, is accepted, and it is not if it says `devices` twice.
+--
+-- Why: it follows from the property above, and shows an action that it accepts. It is no witness, as what is asked for gets numbers from a
+-- hash table, which Lean's kernel does not run.
 bool prop_the_example_of_an_action_is_accepted(void) {
-  names_and_values example = and_named(named(DEVICES_PROPERTY, example_devices), WITHIN_PROPERTY, example_quad);
-  return is_accepted(platform_of(example)) && !is_accepted(platform_of(and_named(example, DEVICES_PROPERTY, example_devices)));
+  names_and_values example = Affinity.and_named(Affinity.named(DEVICES_PROPERTY, example_devices), WITHIN_PROPERTY, example_quad);
+  return Affinity.is_accepted(Affinity.platform_of(example)) && !Affinity.is_accepted(Affinity.platform_of(Affinity.and_named(example,
+      DEVICES_PROPERTY, example_devices)));
 }
 
--- An action that is accepted asks for the parts that the text of its `devices` is read as, and for one `cpu` anywhere if it has
--- no `devices`. `said` is any text.
+-- An action that is accepted asks for the parts that the text of its `devices` is read as. If it has no `devices`, it asks for one `cpu`
+-- anywhere. `said` is any text.
 bool prop_an_action_asks_for_what_devices_says(names_and_values properties, text said) {
-  platform_answer answer = platform_of(properties);
-  if (!is_accepted(answer)) return true;
-  if (!is_named(properties, DEVICES_PROPERTY)) return same_parts(parts_wanted(answer), one_cpu_anywhere);
-  if (!is_named_with(properties, DEVICES_PROPERTY, said)) return true;
+  platform_answer answer = Affinity.platform_of(properties);
+  if (!Affinity.is_accepted(answer)) return true;
+  if (!Affinity.is_named(properties, DEVICES_PROPERTY)) return are_same_parts(parts_wanted(answer), one_cpu_anywhere);
+  if (!Affinity.is_named_with(properties, DEVICES_PROPERTY, said)) return true;
   return are_parts(parts_of(said), parts_wanted(answer));
 }
 
--- And it names for all its parts the type that the text of its `within` is read as, and none if it has no `within`.
+-- An action that is accepted names, for all its parts, the type that the text of its `within` is read as. If it has no `within`, it names
+-- none.
 bool prop_an_action_names_the_type_that_within_says(names_and_values properties, text said) {
-  platform_answer answer = platform_of(properties);
-  if (!is_accepted(answer)) return true;
-  if (!is_named(properties, WITHIN_PROPERTY)) return names_no_type(within_wanted(answer));
-  if (!is_named_with(properties, WITHIN_PROPERTY, said)) return true;
+  platform_answer answer = Affinity.platform_of(properties);
+  if (!Affinity.is_accepted(answer)) return true;
+  if (!Affinity.is_named(properties, WITHIN_PROPERTY)) return names_no_type(within_wanted(answer));
+  if (!Affinity.is_named_with(properties, WITHIN_PROPERTY, said)) return true;
   return is_said_type(type_of(said), within_wanted(answer));
 }
 
--- And it is to be told which devices it has just if it says `devices` or `within`.
+-- An action that is accepted is to be told which devices it has if it says `devices` or `within`, and not if it says neither.
 bool prop_an_action_is_told_its_devices_if_it_says_which(names_and_values properties) {
-  platform_answer answer = platform_of(properties);
-  if (!is_accepted(answer)) return true;
-  return wants_to_know(answer) == (is_named(properties, DEVICES_PROPERTY) || is_named(properties, WITHIN_PROPERTY));
+  platform_answer answer = Affinity.platform_of(properties);
+  if (!Affinity.is_accepted(answer)) return true;
+  return wants_to_know(answer) == (Affinity.is_named(properties, DEVICES_PROPERTY) || Affinity.is_named(properties, WITHIN_PROPERTY));
 }
 
--- What an action says with `nodes` is read as a number of machines just if Lean takes the text for that number, without the
--- blanks around it, and it is from 1 to 64. `n` is any number.
+-- What an action says with `nodes` is read as a number of machines if Lean takes the text, without the blanks around it, for that number,
+-- and the number is from 1 to 64. If not, it is not read as that number. `n` is any number.
 bool prop_nodes_is_a_number_from_1_to_64(text said, uint32_t n) {
-  bool reads = same_number(number_without_blanks_for_lean(said), the_number(n));
+  bool reads = is_same_number(number_without_blanks_for_lean(said), number_as_read(n));
   return is_nodes(nodes_of(said), n) == (reads && n >= 1 && n <= most_nodes);
 }
 
--- An action that is accepted runs on as many machines as the text of its `nodes` is read as, and on one worker if it has no
--- `nodes`. The place that is to have all its machines is of the type that the text of its `nodes-within` is read as.
-bool prop_an_action_has_the_machines_that_nodes_says(names_and_values properties, text said) {
-  platform_answer answer = platform_of(properties);
-  if (!is_accepted(answer)) return true;
-  if (!is_named(properties, NODES_PROPERTY) && !says_no_nodes(nodes_wanted(answer))) return false;
-  if (!is_named(properties, NODES_WITHIN_PROPERTY) && !names_no_type(nodes_within_wanted(answer))) return false;
-  if (is_named_with(properties, NODES_PROPERTY, said) && !is_said_nodes(nodes_of(said), nodes_wanted(answer))) return false;
-  if (is_named_with(properties, NODES_WITHIN_PROPERTY, said) && !is_said_type(type_of(said), nodes_within_wanted(answer))) return false;
-  return true;
+-- An action that is accepted runs on as many machines as the text of its `nodes` is read as. If it has no `nodes`, it runs on one worker,
+-- as any other.
+bool prop_an_action_has_as_many_machines_as_nodes_says(names_and_values properties, text said) {
+  platform_answer answer = Affinity.platform_of(properties);
+  if (!Affinity.is_accepted(answer)) return true;
+  if (!Affinity.is_named(properties, NODES_PROPERTY)) return says_no_nodes(nodes_wanted(answer));
+  if (!Affinity.is_named_with(properties, NODES_PROPERTY, said)) return true;
+  return is_said_nodes(nodes_of(said), nodes_wanted(answer));
+}
+
+-- The place that is to have all its machines is of the type that the text of its `nodes-within` is read as. If it has no `nodes-within`,
+-- they may be anywhere.
+bool prop_an_action_has_its_machines_where_nodes_within_says(names_and_values properties, text said) {
+  platform_answer answer = Affinity.platform_of(properties);
+  if (!Affinity.is_accepted(answer)) return true;
+  if (!Affinity.is_named(properties, NODES_WITHIN_PROPERTY)) return names_no_type(nodes_within_wanted(answer));
+  if (!Affinity.is_named_with(properties, NODES_WITHIN_PROPERTY, said)) return true;
+  return is_said_type(type_of(said), nodes_within_wanted(answer));
 }
 
 /-! ## The properties of a worker -/
 
--- What a worker says with `--platform` is read as properties just if it is these as they are written: each name with `=` and its
--- value, and a comma between one and the next, where no name is empty and neither a name nor a value has a comma or `=`. All
--- else is refused: so a text is read as one thing at most.
+-- What a worker says with `--platform` is read as some properties if it is these as they are written, and they can be written. If not, it
+-- is not read as these, so a text is read as one thing at most.
+--
+-- They are written with `=` between a name and its value, and a comma between one property and the next. They can be written if no name is
+-- empty, and neither a name nor a value has a comma or `=`.
 bool prop_the_properties_of_a_worker_are_read_as_they_are_written(text said, names_and_values properties) {
   return are_properties(properties_said_with(said), properties)
-      == (same_text(said, properties_as_text(properties)) && can_be_written(properties));
+      == (Affinity.is_same_text(said, properties_as_text(properties)) && can_be_written(properties));
 }
 
 bool witness_the_example_of_properties_is_read(void) {
   return are_properties(properties_said_with(example_platform), example_properties)
       && are_properties(properties_said_with(example_nothing), nothing_named)
       && !are_properties(properties_said_with(example_two_signs), nothing_named)
-      && !are_properties(properties_said_with(example_no_name), named(example_nothing, example_gpu));
+      && !are_properties(properties_said_with(example_no_name), Affinity.named(example_nothing, example_gpu));
 }
 
--- Two workers have one key just if they have the same properties, in any order: so they are in one queue just then.
+-- If two workers have the same properties, in any order, they have one key. If they do not, they have two.
+--
+-- Why: workers with one key are in one queue, and run the same actions.
 bool prop_one_key_is_the_same_properties_in_some_order(names_and_values a, names_and_values b) {
-  return same_text(key_of(a), key_of(b)) == are_the_same_in_some_order(a, b);
+  return Affinity.is_same_text(key_of(a), key_of(b)) == are_same_in_some_order(a, b);
 }
 
--- An action that is accepted is for the workers with the key of its properties but those that the server reads: so for those
--- that have just these, in any order.
+-- An action that is accepted is for the workers that have its properties, in any order: all of them but those that the server reads itself,
+-- as `devices`, and no others.
+--
+-- Why: our choice. A worker has what it says with `--platform`, and it does not say what the server reads of an action.
 bool prop_an_action_is_for_the_workers_with_its_other_properties(names_and_values properties) {
-  platform_answer answer = platform_of(properties);
-  if (!is_accepted(answer)) return true;
-  return same_text(key_wanted(answer), key_of(not_for_the_server(properties)));
+  platform_answer answer = Affinity.platform_of(properties);
+  if (!Affinity.is_accepted(answer)) return true;
+  return Affinity.is_same_text(key_wanted(answer), key_of(not_for_server(properties)));
 }
 
 /-! ## The numbers of the queue -/
 
--- The shape that is made of what a worker has is its layout with numbers for names: the whole worker, which is group 0, then its
--- groups in their order, and its devices in theirs. Each group has the number of the name of its type, and each device that of its
--- kind, as the names have them afterwards; and each is in the group that the layout says. `g` is any group and `d` any device.
-bool prop_a_shape_has_the_groups_and_devices_said(items_said items, known_names names, uint32_t g, uint32_t d) {
+-- The shape that is made of what a worker has has as many groups and devices as are laid out, and one group more: the whole worker, which
+-- is group 0 and has no group around it.
+--
+-- Why: the queue reads shapes, in which each name of a type or a kind is a number. This property and the two after it say that the shape is
+-- the layout with numbers for names, in the same order.
+bool prop_a_shape_has_as_many_groups_and_devices_as_said(items_said items, known_names names) {
   shape_made made = shape_with(items, names);
   if (is_no_shape(made)) return true;
-  worker_shape shape = the_shape(made);
-  known_names after = names_with_shape(made);
+  worker_shape shape = shape_in(made);
   if (shape.n_groups != 1 + as_number(groups_laid(items)) || shape.n_devices != as_number(devices_laid(items))) return false;
-  if (shape.types[0] != WHOLE_WORKER || shape.parents[0] != 0) return false;
-  if (g >= 1 && g < shape.n_groups) {
-    if (!is_number_of(after, type_of_group(items, g), shape.types[g])) return false;
-    if (shape.parents[g] != as_number(place_of_group(items, g))) return false;
-  }
-  if (d < shape.n_devices) {
-    if (!is_number_of(after, kind_of_device(items, d), shape.kinds[d])) return false;
-    if (shape.homes[d] != as_number(place_of_device(items, d))) return false;
-  }
-  return true;
+  return shape.types[0] == WHOLE_WORKER && shape.parents[0] == 0;
 }
 
--- The request that is made of what an action asks for has its parts in their order. Each has the number of the type that it
--- names, and for each kind of which it asks for something the number of that kind and how many, in their order; and the request
--- has the number of the type that the action names for all. A type that is not named is the whole worker's. `p` is any part
--- and `i` any kind that it asks for. An action that asks for more of a kind than a number can say is left out: no text says one,
--- and a machine has no more devices than 1024.
-bool prop_a_request_has_what_was_asked(all_asked asked, known_names names, uint32_t p, uint32_t i) {
+-- Each other group of the shape has the number of the name of its type, as the names have it afterwards, and is in the group that the
+-- layout says. `g` is any group.
+bool prop_a_shape_has_the_groups_said(items_said items, known_names names, uint32_t g) {
+  shape_made made = shape_with(items, names);
+  if (is_no_shape(made)) return true;
+  worker_shape shape = shape_in(made);
+  if (g < 1 || g >= shape.n_groups) return true;
+  return is_number_of(names_with_shape(made), type_of_group(items, g), shape.types[g])
+      && shape.parents[g] == as_number(place_of_group(items, g));
+}
+
+-- Each device of the shape has the number of its kind, as the names have it afterwards, and is in the group that the layout says. `d` is
+-- any device.
+bool prop_a_shape_has_the_devices_said(items_said items, known_names names, uint32_t d) {
+  shape_made made = shape_with(items, names);
+  if (is_no_shape(made)) return true;
+  worker_shape shape = shape_in(made);
+  if (d >= shape.n_devices) return true;
+  return is_number_of(names_with_shape(made), kind_of_device(items, d), shape.kinds[d])
+      && shape.homes[d] == as_number(place_of_device(items, d));
+}
+
+-- The request that is made of what an action asks for has as many parts, and the number of the type that the action names for all of them.
+-- If the action names none, that is the whole worker's.
+--
+-- Why: the queue reads requests, in which each name of a type or a kind is a number. This property and the two after it say that the
+-- request is what was asked with numbers for names, in the same order.
+--
+-- Not covered: an action that asks for more of a kind than a number can say. No text says one, and a machine has 1024 devices at most.
+bool prop_a_request_has_as_many_parts_as_asked(all_asked asked, known_names names) {
   request_made made = request_with(asked, names);
   if (is_no_request(made) || !counts_are_numbers(asked)) return true;
-  device_request request = the_request(made);
-  known_names after = names_with_request(made);
-  if (request.n_parts != parts_said(asked) || !is_number_of_type(after, within_said(asked), request.within)) return false;
+  device_request request = request_in(made);
+  return request.n_parts == parts_said(asked) && is_number_of_type(names_with_request(made), within_said(asked), request.within);
+}
+
+-- Each part has the number of the type that it names, and asks for as many kinds as were asked for. If it names none, its type is the whole
+-- worker's. `p` is any part.
+bool prop_a_request_has_the_parts_asked(all_asked asked, known_names names, uint32_t p) {
+  request_made made = request_with(asked, names);
+  if (is_no_request(made) || !counts_are_numbers(asked)) return true;
+  device_request request = request_in(made);
   if (p >= request.n_parts) return true;
-  request_part part = request.parts[p];
-  if (!is_number_of_type(after, type_said(asked, p), part.type) || part.n_demands != kinds_asked(asked, p)) return false;
-  if (i >= part.n_demands) return true;
-  return is_number_of(after, kind_asked(asked, p, i), part.demands[i].kind) && is_so_many(part.demands[i].count, count_asked(asked, p, i));
+  return is_number_of_type(names_with_request(made), type_said(asked, p), request.parts[p].type)
+      && request.parts[p].n_demands == kinds_asked(asked, p);
+}
+
+-- For each kind of which a part asks for something, it has the number of that kind, and how many. `p` is any part and `i` any kind that it
+-- asks for.
+bool prop_a_request_has_the_kinds_asked(all_asked asked, known_names names, uint32_t p, uint32_t i) {
+  request_made made = request_with(asked, names);
+  if (is_no_request(made) || !counts_are_numbers(asked)) return true;
+  device_request request = request_in(made);
+  if (p >= request.n_parts || i >= request.parts[p].n_demands) return true;
+  return is_number_of(names_with_request(made), kind_asked(asked, p, i), request.parts[p].demands[i].kind)
+      && is_so_many(request.parts[p].demands[i].count, count_asked(asked, p, i));
 }
 
 /-! ## The names of devices -/
 
--- A worker is given a name for each of its devices, in the order of the layout, which is that of the numbers above: the name of
--- the kind of the device, and after it how many devices of that kind come before it. So the first `gpu` is `gpu0`.
+-- A worker is given a name for each of its devices, in the order of the layout, which is that of the numbers above. The name is that of the
+-- kind of the device, and after it how many devices of that kind come before it. So the first `gpu` is `gpu0`.
 bool prop_a_device_is_named_by_its_kind_and_its_place(items_said items, uint32_t d) {
-  if (!same_count(names_given(items), devices_laid(items))) return false;
-  if (!is_a_device(items, d)) return true;
-  return same_text(name_of_device(items, d), numbered(kind_of_device(items, d), devices_of_its_kind_before(items, d)));
+  if (!is_same_count(names_given(items), devices_laid(items))) return false;
+  if (!is_device(items, d)) return true;
+  return Affinity.is_same_text(name_of_device(items, d), numbered(kind_of_device(items, d), devices_of_its_kind_before(items, d)));
 }
 
--- No two devices of a worker have one name, if none of their kinds ends in a digit: with such a kind, the number after it could
--- not be told from the kind. `d` and `e` are any two devices.
+-- No two devices of a worker have one name, if none of their kinds ends in a digit. `d` and `e` are any two devices.
+--
+-- Why: an action is told its devices by these names. With a kind that ends in a digit, the number after it could not be told from the kind.
 bool prop_no_two_devices_have_one_name(items_said items, uint32_t d, uint32_t e) {
-  if (!no_kind_ends_in_a_digit(items) || !is_a_device(items, d) || !is_a_device(items, e) || d == e) return true;
-  return !same_text(name_of_device(items, d), name_of_device(items, e));
+  if (!has_no_kind_ending_in_digit(items) || !is_device(items, d) || !is_device(items, e) || d == e) return true;
+  return !Affinity.is_same_text(name_of_device(items, d), name_of_device(items, e));
 }
 
--- And no kind of the devices of what is read ends in a digit: so no two devices of a worker that is read have one name.
+-- No kind of the devices of what is read ends in a digit.
+--
+-- Why: so by the property above, no two devices of a worker that is read have one name.
 bool prop_no_kind_that_is_read_ends_in_a_digit(text said, items_said items) {
   if (!are_items(items_of(said), items)) return true;
-  return no_kind_ends_in_a_digit(items);
+  return has_no_kind_ending_in_digit(items);
 }
 
 bool witness_the_last_gpu_of_the_example_is_gpu7(void) {
-  return same_count(devices_laid(example_items), so_many(16)) && same_count(groups_laid(example_items), so_many(6))
-      && same_text(name_of_device(example_items, 15), example_gpu7) && same_text(type_of_group(example_items, 6), example_pair)
-      && same_count(place_of_group(example_items, 6), so_many(4)) && same_count(place_of_device(example_items, 15), so_many(6));
+  return is_same_count(devices_laid(example_items), so_many(16)) && is_same_count(groups_laid(example_items), so_many(6))
+      && Affinity.is_same_text(name_of_device(example_items, 15), example_gpu7) && Affinity.is_same_text(type_of_group(example_items, 6),
+          example_pair)
+      && is_same_count(place_of_group(example_items, 6), so_many(4)) && is_same_count(place_of_device(example_items, 15), so_many(6));
 }
 
 -- Three groups deep: the second `a` is group 8, its second `b` group 12, and the last `c`, group 14, is in that and has the last
 -- of ten devices, `y7`. The second `x` is device 5, in group 8.
 bool witness_groups_in_groups_in_groups_are_laid_out(void) {
-  return same_count(devices_laid(example_deep), so_many(10)) && same_count(groups_laid(example_deep), so_many(14))
-      && same_count(place_of_group(example_deep, 8), so_many(0)) && same_count(place_of_group(example_deep, 12), so_many(8))
-      && same_count(place_of_group(example_deep, 14), so_many(12)) && same_count(place_of_device(example_deep, 9), so_many(14))
-      && same_count(place_of_device(example_deep, 5), so_many(8)) && same_text(kind_of_device(example_deep, 5), example_x)
-      && same_text(name_of_device(example_deep, 9), example_y7);
+  return is_same_count(devices_laid(example_deep), so_many(10)) && is_same_count(groups_laid(example_deep), so_many(14))
+      && is_same_count(place_of_group(example_deep, 8), so_many(0)) && is_same_count(place_of_group(example_deep, 12), so_many(8))
+      && is_same_count(place_of_group(example_deep, 14), so_many(12)) && is_same_count(place_of_device(example_deep, 9), so_many(14))
+      && is_same_count(place_of_device(example_deep, 5), so_many(8)) && Affinity.is_same_text(kind_of_device(example_deep, 5), example_x)
+      && Affinity.is_same_text(name_of_device(example_deep, 9), example_y7);
 }
 
 /-! ## A whole machine -/
 
--- A machine that takes part in actions on several has a device of a kind that is of this machine alone: machines with different
--- names have different kinds.
+-- A machine that takes part in actions on several has a device that stands for it, of a kind that is of this machine alone: machines with
+-- different names have different kinds, and with one name, one.
 bool prop_the_kind_of_a_machine_is_of_no_other(text a, text b) {
-  return same_text(kind_of_machine(a), kind_of_machine(b)) == same_text(a, b);
+  return Affinity.is_same_text(kind_of_machine(a), kind_of_machine(b)) == Affinity.is_same_text(a, b);
 }
 
--- All devices of a machine can be asked for just if it has one, and at most as many kinds of them as a request has room for.
+-- All devices of a machine can be asked for if it has one, and has no more kinds of them than a request has room for. If not, they cannot.
 bool prop_a_whole_machine_can_be_asked_for_with_few_kinds(items_said has) {
-  return can_be_asked(whole_machine(has)) == (has_a_device(has) && has_kinds_within(has, MAX_REQUEST_PARTS * MAX_PART_DEMANDS));
+  return can_be_asked(whole_machine(has)) == (has_device(has) && has_kinds_within(has, MAX_REQUEST_PARTS * MAX_PART_DEMANDS));
 }
 
--- What asks for a whole machine asks for as many devices of each kind as the machine has, anywhere on it: so for all of them, and
--- an action that has them has the machine to itself. It is in parts that a request has room for. `kind` is any name.
+-- What asks for a whole machine asks for as many devices of each kind as the machine has, anywhere on it, in parts that a request has room
+-- for. `kind` is any name.
+--
+-- Why: an action that has all of a machine's devices has the machine to itself.
 bool prop_a_whole_machine_is_all_of_its_devices(items_said has, text kind) {
   whole_asked all = whole_machine(has);
   if (!can_be_asked(all)) return true;
-  if (!same_count(asked_of_kind(all, kind), devices_of_kind(has, kind))) return false;
+  if (!is_same_count(asked_of_kind(all, kind), devices_of_kind(has, kind))) return false;
   return is_anywhere(all) && has_parts_within(all, MAX_REQUEST_PARTS, MAX_PART_DEMANDS);
 }

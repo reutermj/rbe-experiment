@@ -10,6 +10,7 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
+-- What can happen to an index: something is stored, something is used, and a group starts.
 enum index_event_kind { INDEX_PUT, INDEX_USE, INDEX_START_GROUP };
 
 typedef struct {
@@ -18,7 +19,7 @@ typedef struct {
   uint64_t size; -- for `INDEX_PUT`
 } index_event;
 
--- Applies one event. Whether it used its key: it stored something, or found it.
+-- Applies one event. Whether that used its key: something was stored under it, or it was there.
 bool index_apply<storage_index *ix>(index_event event) {
   if (event.kind == INDEX_PUT) return index_put<ix>(event.key, event.size);
   if (event.kind == INDEX_USE) return index_use<ix>(event.key);
@@ -33,8 +34,7 @@ void index_run<storage_index *ix>(const index_event events[], uint64_t n) {
   }
 }
 
--- Which of the first `n` events used `key` last, counted from 1, in an index that starts out empty.
--- 0 if none did.
+-- Which of the first `n` events used `key` last, counted from 1, in an index that starts out empty. 0 if none did.
 uint64_t index_last_use(uint64_t limit, const index_event events[], uint64_t n, index_key key) {
   storage_index ix = index_new(limit);
   uint64_t last = 0;

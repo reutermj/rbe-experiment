@@ -60,7 +60,7 @@ variable {S : Type} [CArray S Digest]
 
 /-- Whether a key is that of one of the first `k` blobs. -/
 def blob_in (ds : S) (k : Nat) (key : index_key) : Bool :=
-  decide (∃ i : uint32_t, i.toNat < k ∧ key = blob_key (CArray.getU ds (UInt32.toUSize i)))
+  decide (∃ i : uint32_t, i.toNat < k ∧ key = Server.blob_key (CArray.getU ds (UInt32.toUSize i)))
 
 /-- Something is among the first `k + 1` if it is among the first `k`, or it is the next. -/
 theorem exists_one_more {p : uint32_t → Prop} (k : uint32_t) :
@@ -77,14 +77,14 @@ theorem exists_one_more {p : uint32_t → Prop} (k : uint32_t) :
 
 theorem blob_in_succ (ds : S) (k : uint32_t) (key : index_key) :
     blob_in ds (k.toNat + 1) key =
-      (blob_in ds k.toNat key || decide (key = blob_key (CArray.getU ds (UInt32.toUSize k)))) := by
+      (blob_in ds k.toNat key || decide (key = Server.blob_key (CArray.getU ds (UInt32.toUSize k)))) := by
   rw [Bool.eq_iff_iff, Bool.or_eq_true, blob_in, blob_in, decide_eq_true_iff, decide_eq_true_iff,
     decide_eq_true_iff]
   exact exists_one_more k
 
 theorem server_use_blobs_touch {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.map (·.key)).Nodup) (ds : S)
-    (n : uint32_t) : Touch (blob_in ds n.toNat) ix (server_use_blobs ix ds n).2 := by
-  generalize h : server_use_blobs ix ds n = r
+    (n : uint32_t) : Touch (blob_in ds n.toNat) ix (Server.use_blobs ix ds n).2 := by
+  generalize h : Server.use_blobs ix ds n = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -117,7 +117,7 @@ theorem server_use_blobs_touch {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.
     simp [blob_in]
 
 /-- The tree that a digest names, as far as it can be read. -/
-def tree_at (cas : blob_map) (d : Digest) : tree_files := tree_of (read_whole cas d default).2
+def tree_at (cas : blob_map) (d : Digest) : tree_files := tree_of (Cas.read_whole cas d default).2
 
 /-- Whether a key is that of a file in one of the first `k` trees. -/
 def tree_file_in (cas : blob_map) (ds : S) (k : Nat) (key : index_key) : Bool :=
@@ -135,9 +135,9 @@ theorem tree_file_in_succ (cas : blob_map) (ds : S) (k : uint32_t) (key : index_
 theorem server_use_trees_touch {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.map (·.key)).Nodup)
     (cas : blob_map) (ds : S) (n : uint32_t) :
     Touch (fun key => blob_in ds n.toNat key || tree_file_in cas ds n.toNat key) ix
-      (server_use_trees ix cas ds n).2 := by
+      (Server.use_trees ix cas ds n).2 := by
   have h0 := server_use_blobs_touch hw hd ds n
-  generalize h : server_use_trees ix cas ds n = r
+  generalize h : Server.use_trees ix cas ds n = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -175,17 +175,17 @@ end
 
 /-- What is left of the map after the first `k` entries, if only what they name is kept. -/
 def blobs_of (ix : storage_index) (cas : blob_map) (k : Nat) : blob_map :=
-  ⟨fun d => if ∃ e ∈ ix.entries.toList.take k, e.key = blob_key d then some (blob_map_get cas d) else none⟩
+  ⟨fun d => if ∃ e ∈ ix.entries.toList.take k, e.key = Server.blob_key d then some (blob_map_get cas d) else none⟩
 
 /-- The same for results. -/
 def results_of (ix : storage_index) (ac : action_map) (k : Nat) : action_map :=
-  ⟨fun d => if ∃ e ∈ ix.entries.toList.take k, e.key = result_key d then some (action_map_get ac d) else none⟩
+  ⟨fun d => if ∃ e ∈ ix.entries.toList.take k, e.key = Server.result_key d then some (action_map_get ac d) else none⟩
 
-theorem blob_key_iff (key : index_key) (d : Digest) : key = blob_key d ↔ key.is_result = false ∧ d = key.digest := by
-  cases key; simp [show blob_key d = ⟨false, d⟩ from rfl, eq_comm]
+theorem blob_key_iff (key : index_key) (d : Digest) : key = Server.blob_key d ↔ key.is_result = false ∧ d = key.digest := by
+  cases key; simp [show Server.blob_key d = ⟨false, d⟩ from rfl, eq_comm]
 
-theorem result_key_iff (key : index_key) (d : Digest) : key = result_key d ↔ key.is_result = true ∧ d = key.digest := by
-  cases key; simp [show result_key d = ⟨true, d⟩ from rfl, eq_comm]
+theorem result_key_iff (key : index_key) (d : Digest) : key = Server.result_key d ↔ key.is_result = true ∧ d = key.digest := by
+  cases key; simp [show Server.result_key d = ⟨true, d⟩ from rfl, eq_comm]
 
 theorem blobs_of_next (ix : storage_index) (hw : ix.Wf) (cas : blob_map) {i : UInt64} (hi : i < ix.n) :
     blobs_of ix cas (i.toNat + 1) =
@@ -215,8 +215,8 @@ theorem results_of_next (ix : storage_index) (hw : ix.Wf) (ac : action_map) {i :
     by_cases hd : d = e.key.digest <;> simp [or_and_right, exists_or, result_key_iff, hr, hd]
 
 theorem server_drop_evicted_of (ix : storage_index) (hw : ix.Wf) (cas : blob_map) (ac : action_map) :
-    (server_drop_evicted ix cas ac).2 = (blobs_of ix cas ix.n.toNat, results_of ix ac ix.n.toNat) := by
-  generalize h : server_drop_evicted ix cas ac = r
+    (Server.drop_evicted ix cas ac).2 = (blobs_of ix cas ix.n.toNat, results_of ix ac ix.n.toNat) := by
+  generalize h : Server.drop_evicted ix cas ac = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -263,16 +263,16 @@ theorem server_drop_evicted_of (ix : storage_index) (hw : ix.Wf) (cas : blob_map
     exact ⟨h2, h3⟩
   case vc6 =>
     refine ⟨by simp [UInt64.le_iff_toNat_le], ?_, ?_⟩
-    · simp [blobs_of, cas_new, blob_map_empty]; rfl
-    · simp [results_of, ac_new, action_map_empty]; rfl
+    · simp [blobs_of, Cas.new, blob_map_empty]; rfl
+    · simp [results_of, ActionCache.new, action_map_empty]; rfl
   case vc7 =>
     rename_i hinv
     exact Prod.ext hinv.1 hinv.2
 
-/-- What `server_drop_evicted` keeps. -/
+/-- What `Server.drop_evicted` keeps. -/
 theorem server_drop_evicted_eq (ix : storage_index) (hw : ix.Wf) (cas : blob_map) (ac : action_map) :
-    let r := server_drop_evicted ix cas ac
-    (∀ d, r.2.1.find d = if index_has ix (blob_key d) then some (blob_map_get cas d) else none) ∧
-      ∀ d, r.2.2.find d = if index_has ix (result_key d) then some (action_map_get ac d) else none := by
+    let r := Server.drop_evicted ix cas ac
+    (∀ d, r.2.1.find d = if index_has ix (Server.blob_key d) then some (blob_map_get cas d) else none) ∧
+      ∀ d, r.2.2.find d = if index_has ix (Server.result_key d) then some (action_map_get ac d) else none := by
   simp only [server_drop_evicted_of ix hw, blobs_of, results_of, index_has_iff _ _ hw]
   exact ⟨fun _ => rfl, fun _ => rfl⟩

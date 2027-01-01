@@ -352,7 +352,7 @@ def stoppedAfter (ms : Nat) (own : Bool) : String :=
   let seconds := if ms % 1000 == 0 then s!"{ms / 1000}" else s!"{ms / 1000}.{(toString (1000 + ms % 1000)).drop 1}"
   s!"stopped after {seconds} s, {if own then "the timeout of the action" else "the most that an action without a timeout runs here"}"
 
-/-- An action that may run: what the model's `execute_start` asks of one before the cache. -/
+/-- An action that may run: what the model's `Execution.start` asks of one before the cache. -/
 private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Messages.Action := do
   let some action := Messages.decodeAction data | throw (RPC_INVALID_ARGUMENT, "malformed action")
   if let .error e := Platform.wanted action.platform then throw (RPC_INVALID_ARGUMENT, e)
@@ -362,9 +362,9 @@ private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Mess
       s!"the timeout of the action is not between 0 and {MAX_TIMEOUT_SECONDS} seconds, the most that one may run here")
   return action
 
-/-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and the run. The command finds `devices` in
-a variable, `RBE_DEVICES`, unless there is nothing in it, and `env`, which is what `impl.Pool` says of the machines of an action that runs
-on several. Once `stopped` says so, the command is ended, and the action was `RPC_ABORTED`. -/
+/-- Runs an encoded action, whatever is cached: the second half of the model's `Execution.start`, and the run. The command finds `devices`
+in a variable, `RBE_DEVICES`, unless there is nothing in it, and `env`, which is what `impl.Pool` says of the machines of an action that
+runs on several. Once `stopped` says so, the command is ended, and the action was `RPC_ABORTED`. -/
 def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : String := "")
     (env : Array (String × String) := #[]) (stopped : BaseIO Bool := pure false) : IO Performed := do
   let readings ← IO.mkRef ({ workerStart := ← clock } : Metadata.Readings)
@@ -427,7 +427,7 @@ def Executor.new (cache : Cache) (run : Caller → ByteArray → Option Affinity
     (note : String → IO Unit := fun _ => pure ()) : IO Executor :=
   return { cache, run, note, count := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
 
-/-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and `execute_finish`, in the same order.
+/-- `Execute`, but for encoding the answer. The steps are those of the model's `Execution.start` and `Execution.finish`, in the same order.
 The model has no keys of actions that share a setup: what an action says of that is read once nothing is cached for it. -/
 def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest) : IO Messages.Executed := do
   let c := e.cache

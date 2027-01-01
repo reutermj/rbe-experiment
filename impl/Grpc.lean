@@ -1,7 +1,7 @@
 module
 
 public import impl.Http2
-public import spec.model.service.Rpc
+public import spec.external.grpc.Status
 
 /-! gRPC over HTTP/2, the server side (https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md). Without compression, which no client
 may use before the server says it supports it. Tested, not proved. -/

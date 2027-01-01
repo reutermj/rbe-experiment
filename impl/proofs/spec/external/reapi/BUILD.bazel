@@ -3,29 +3,39 @@ load("@rules_lean//lean:defs.bzl", "lean_module")
 lean_module(
     name = "ActionCache",
     src = "ActionCache.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    meta_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs:Rules",
+    ],
     module = "impl.proofs.spec.external.reapi.ActionCache",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/reapi:ActionCache",
+        "//impl/proofs:Rules",
+        "//spec/model/service/ActionCache:Server",
     ],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//impl/proofs/spec/model/service:ActionCache",
-        "//impl/proofs/spec/model/service:Cas",
+        "//impl/proofs/spec/model/service/ActionCache:Server",
+        "@rules_lean//lean/stdlib:Std.Tactic.Do",
     ],
 )
 
 lean_module(
     name = "Capabilities",
     src = "Capabilities.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    meta_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs:Rules",
+    ],
     module = "impl.proofs.spec.external.reapi.Capabilities",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/reapi:Capabilities",
+        "//impl/proofs:Rules",
+        "//spec/model/service:Capabilities",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -33,32 +43,53 @@ lean_module(
 lean_module(
     name = "Cas",
     src = "Cas.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    meta_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs:Rules",
+    ],
     module = "impl.proofs.spec.external.reapi.Cas",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/reapi:Cas",
+        "//impl/proofs:Rules",
     ],
     visibility = ["//:__subpackages__"],
-    deps = ["//impl/proofs/spec/model/service:Cas"],
+    deps = [
+        "//impl/proofs/spec/model/service:Cas",
+        "@rules_lean//lean/stdlib:Std.Tactic.Do",
+    ],
 )
 
 lean_module(
     name = "Execution",
     src = "Execution.lean",
-    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    meta_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs:Rules",
+    ],
     module = "impl.proofs.spec.external.reapi.Execution",
     public_deps = [
-        "//impl/proofs/spec/model/service:Execution",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/reapi:Execution",
+        "//impl/proofs/spec/model/service/Execution:Server",
+        "//impl/proofs:Rules",
+        "//spec/model/service/Execution:Server",
     ],
     visibility = ["//:__subpackages__"],
-    deps = [
-        ":ActionCache",
-        "//impl/proofs/spec/model/service:ActionCache",
-        "//impl/proofs/spec/model/service:Cas",
+    deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
+)
+
+lean_module(
+    name = "Upload",
+    src = "Upload.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.external.reapi.Upload",
+    public_deps = [
+        "//spec/external/reapi:Upload",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
     ],
+    visibility = ["//:__subpackages__"],
 )

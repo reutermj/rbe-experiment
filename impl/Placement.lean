@@ -209,8 +209,8 @@ not valid, which it does not tell apart: ask `request_valid` first. -/
 def place (shape : worker_shape) (free : Array Bool) (request : device_request) : Option (Array UInt32) :=
   if !request_valid request || !shape_valid shape then none else (Problem.new shape free request).solve
 
-/-- Whether an action that gets these devices leaves all groups whole that were: `placement_breaks_none` in `spec.requirements.Placement`. A
-device is in no whole group just if the one that it is in directly is not whole. -/
+/-- Whether an action that gets these devices leaves all groups whole that were: `Placement.breaks_no_group` in
+`spec.requirements.Placement`. A device is in no whole group if the one that it is in directly is not whole, and only then. -/
 def leavesWhole (shape : worker_shape) (free : Array Bool) (request : device_request) (gets : Array UInt32) : Bool :=
   let p := Problem.new shape free request
   let taken := p.count ((Array.range p.devices).map fun d => p.around (p.home d)) fun d => !p.free d

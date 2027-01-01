@@ -1,46 +1,56 @@
 module
 
 public import CStyle
-public import spec.model.service.Capabilities
+public import spec.external.reapi.Capabilities.Messages
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-! What REAPI requires of `GetCapabilities`, of a server that runs actions and of one that does not. What is ours to choose is in
-`spec.requirements.Capabilities`. -/
+/-! # REAPI's rules for GetCapabilities
 
--- DigestFunction.Value and SymlinkAbsolutePathStrategy.Value: the numbers that REAPI gives them.
--- All other properties use the names.
-bool prop_capabilities_have_their_numbers(void) {
-  return DIGEST_FUNCTION_UNKNOWN == 0 && DIGEST_FUNCTION_SHA256 == 1
-      && SYMLINK_ABSOLUTE_PATH_DISALLOWED == 1
-      && SYMLINK_ABSOLUTE_PATH_ALLOWED == 2;
+What REAPI requires of what every server says of itself. `response` is the answer of any server to `GetCapabilities`. -/
+
+-- The first version that a server speaks is not after the last one.
+--
+-- REAPI, ServerCapabilities: "Earliest non-deprecated RE API version supported." and "Latest RE API version supported."
+bool prop_GetCapabilities_versions_are_in_order(ServerCapabilities response) {
+  return SemVer.is_at_least(response.high_api_version, response.low_api_version);
 }
 
--- ServerCapabilities: "Earliest non-deprecated RE API version supported." and "Latest RE API version supported."
--- So the first is not after the second.
-bool prop_GetCapabilities_versions_are_in_order(bool execution) {
-  ServerCapabilities response = GetCapabilities(execution);
-  return semver_at_least(response.high_api_version, response.low_api_version);
-}
-
--- SymlinkAbsolutePathStrategy.Value has `DISALLOWED` and `ALLOWED`. `UNKNOWN` is an "Invalid value."
-bool prop_GetCapabilities_knows_its_symlink_strategy(bool execution) {
-  uint32_t strategy = GetCapabilities(execution).cache_capabilities.symlink_absolute_path_strategy;
+-- A server says whether it allows symlinks to absolute paths: `DISALLOWED` or `ALLOWED`, and nothing else.
+--
+-- REAPI, SymlinkAbsolutePathStrategy.Value, has no others. `UNKNOWN` is an "Invalid value."
+bool prop_GetCapabilities_knows_its_symlink_strategy(ServerCapabilities response) {
+  uint32_t strategy = response.cache_capabilities.symlink_absolute_path_strategy;
   return strategy == SYMLINK_ABSOLUTE_PATH_DISALLOWED || strategy == SYMLINK_ABSOLUTE_PATH_ALLOWED;
 }
 
--- ExecutionCapabilities, `digest_function`: "It MUST be set to a value other than UNKNOWN." And `digest_functions`: "If this field is set,
--- it MUST also contain digest_function."
-bool prop_GetCapabilities_names_a_digest_function(bool execution) {
-  ServerCapabilities response = GetCapabilities(execution);
+-- A server that says something of execution names a digest function for it.
+--
+-- REAPI, ExecutionCapabilities, `digest_function`: "It MUST be set to a value other than UNKNOWN."
+bool prop_GetCapabilities_names_a_digest_function(ServerCapabilities response) {
   if (!response.has_execution_capabilities) return true;
-  ExecutionCapabilities run = response.execution_capabilities;
-  if (run.digest_function == DIGEST_FUNCTION_UNKNOWN) return false;
-  if (run.n_digest_functions == 0) return true;
-  for (uint32_t i = 0; i < run.n_digest_functions; i += 1) {
-    if (run.digest_functions[i] == run.digest_function) return true;
+  return response.execution_capabilities.digest_function != DIGEST_FUNCTION_UNKNOWN;
+}
+
+namespace Capabilities
+
+-- Whether a list of `n` digest functions has one of them.
+bool lists_function(const uint32_t digest_functions[], uint32_t n, uint32_t digest_function) {
+  for (uint32_t i = 0; i < n; i += 1) {
+    if (digest_functions[i] == digest_function) return true;
   }
   return false;
+}
+
+end Capabilities
+
+-- If the server also gives a list of digest functions for execution, the one that it names is in the list.
+--
+-- REAPI, ExecutionCapabilities, `digest_functions`: "If this field is set, it MUST also contain digest_function."
+bool prop_GetCapabilities_lists_the_digest_function_that_it_names(ServerCapabilities response) {
+  ExecutionCapabilities run = response.execution_capabilities;
+  if (!response.has_execution_capabilities || run.n_digest_functions == 0) return true;
+  return Capabilities.lists_function(run.digest_functions, run.n_digest_functions, run.digest_function);
 }

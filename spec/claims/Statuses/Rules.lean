@@ -1,7 +1,7 @@
 module
 
 public import Init
-public import spec.model.service.Rpc
+public import spec.external.grpc.Status
 
 /-! With what an action ends whose run came to nothing for a reason that REAPI gives no status for: the worker could not make its
 inputs or start its program, or what it left is more than the server stores. The status is the one that Buildbarn answers with:

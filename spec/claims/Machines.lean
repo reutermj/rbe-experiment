@@ -11,16 +11,16 @@ first:
 
     spine1/leaf3/ultra2
 
-Each machine is one device. The places that machines say are the groups, and a machine is in the group of a place just if it says
-that place. An action for machines within a `leaf` asks for so many devices in one group of that type. So
+Each machine is one device. The places that machines say are the groups. If a machine says a place, it is in the group of that place, and
+if it does not, it is not. An action for machines within a `leaf` asks for so many devices in one group of that type. So
 `spec.requirements.Placement` says which machines do for it, and `machines_do` and `machines_are_found` in `spec.claims.Claims` that
 those are found.
 
 A place is told from others by all that is said before it, with its own name: `spine1/leaf3` and `spine2/leaf3` are two places. The
 groups are in the order of `Nodes.places`, of which the second property says what is in it and not in which order. The numbers of
-the types are left open: only that two places have one number just if they are of one type, and that a request has that number.
-Which group is directly in which is left open too: what is said is which machines are in a group, as nothing else is asked of
-groups.
+the types are left open. What is said of them is that places of one type have one number, that places of different types do not, and
+that a request has the number of its type. Which group is directly in which is left open too: what is said is which machines are in a
+group, as nothing else is asked of groups.
 
 Each property holds for every argument: the first lines say when it is about them. Those about numbers are about machines and places
 that are fewer than a number of 32 bits can count. The last property says that this is so of the machines that are there after any
@@ -33,12 +33,14 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-! ## What the properties ask of the Lean code -/
-
 /-- A place with all that it is in, the largest first, which is also where a machine says it is. Then where each machine says it
 is, in the order of the machines. -/
 abbrev place_said := List String
 abbrev locations_said := List place_said
+
+namespace Machines
+
+/-! ## What the properties ask of the Lean code -/
 
 /-- How many machines there are, and where one says it is: nowhere if there is no such machine. The first is machine 0. -/
 def machines_said (said : locations_said) : how_many := said.length
@@ -50,17 +52,17 @@ def can_be_counted (said : locations_said) : Bool := said.length + (said.map (·
 /-- Whether a machine that is at a location says a place: it is in it, so its location begins with the place. Then whether some
 machine does. Nowhere is no place. -/
 def says_place (location p : place_said) : Bool := p.isPrefixOf location
-def is_said_by_a_machine (said : locations_said) (p : place_said) : Bool := !p.isEmpty && said.any fun l => says_place l p
+def is_said_by_machine (said : locations_said) (p : place_said) : Bool := !p.isEmpty && said.any fun l => says_place l p
 
 /-- The places that the server has for machines: how many they are, and whether one is among them. -/
 def places_there (said : locations_said) : how_many := (Nodes.places said).length
-def is_among_the_places (said : locations_said) (p : place_said) : Bool := (Nodes.places said).contains p
+def is_among_places (said : locations_said) (p : place_said) : Bool := (Nodes.places said).contains p
 
 /-- Whether a group is that of a place, and which place: the first place is group 1, as group 0 is all machines. Whether two
 places are the same. -/
-def is_group_of_a_place (said : locations_said) (g : UInt32) : Bool := 1 ≤ g.toNat && g.toNat ≤ (Nodes.places said).length
+def is_group_of_place (said : locations_said) (g : UInt32) : Bool := 1 ≤ g.toNat && g.toNat ≤ (Nodes.places said).length
 def place_with_number (said : locations_said) (g : UInt32) : place_said := ((Nodes.places said)[g.toNat - 1]?).getD []
-def same_place (a b : place_said) : Bool := a == b
+def is_same_place (a b : place_said) : Bool := a == b
 
 /-- The type of a name as the server has it, and of a place, which is that of its own name. -/
 def type_of_name (name : text) : text := Nodes.typeOf name
@@ -101,74 +103,89 @@ def example_r2d : text := "r2d"
 def example_in_a_leaf : place_type := some "leaf"
 def example_in_a_rack : place_type := some "rack"
 
+end Machines
+
+open Machines
+
 /-! ## Places -/
 
--- The type of a place is its name without the digits at its end: that of a name which does not end in a digit is the name, and
--- a digit more at the end changes nothing. `c` is any character.
-bool prop_the_type_of_a_name_is_it_without_the_digits_at_its_end(text name, character c) {
-  if (!ends_in_digit(name) && !same_text(type_of_name(name), name)) return false;
+-- The type of a place is its name without the digits at its end. For example, "ultra2" is an "ultra". So the type of a name that does not
+-- end in a digit is the name, and a digit more at the end changes nothing. `c` is any character.
+bool prop_the_type_of_a_place_is_its_name_without_the_digits_at_its_end(text name, character c) {
+  if (!Platform.ends_in_digit(name) && !Affinity.is_same_text(type_of_name(name), name)) return false;
   if (!is_digit(c)) return true;
-  return same_text(type_of_name(with_at_its_end(name, c)), type_of_name(name));
+  return Affinity.is_same_text(type_of_name(with_at_its_end(name, c)), type_of_name(name));
 }
 
 bool witness_an_ultra2_is_an_ultra(void) {
-  return same_text(type_of_name(example_ultra2_name), example_ultra) && same_text(type_of_name(example_r2d2), example_r2d);
+  return Affinity.is_same_text(type_of_name(example_ultra2_name), example_ultra) && Affinity.is_same_text(type_of_name(example_r2d2),
+      example_r2d);
 }
 
--- The places are just those that some machine says, each of them once: so two machines that say the same place are in one
--- place, and no place is there that no machine is in. `p` is any place, and `g` and `h` are any two groups.
-bool prop_the_places_are_those_that_machines_say(locations_said said, place_said p, uint32_t g, uint32_t h) {
-  if (is_among_the_places(said, p) != is_said_by_a_machine(said, p)) return false;
-  if (!is_group_of_a_place(said, g) || !is_group_of_a_place(said, h) || g == h) return true;
-  return !same_place(place_with_number(said, g), place_with_number(said, h));
+-- If some machine says a place, it is among the places that the server has, and if none does, it is not. `p` is any place.
+bool prop_the_places_are_those_that_machines_say(locations_said said, place_said p) {
+  return is_among_places(said, p) == is_said_by_machine(said, p);
+}
+
+-- Each place is there once: so two machines that say the same place are in one group. `g` and `h` are any two groups.
+bool prop_each_place_has_one_group(locations_said said, uint32_t g, uint32_t h) {
+  if (!is_group_of_place(said, g) || !is_group_of_place(said, h) || g == h) return true;
+  return !is_same_place(place_with_number(said, g), place_with_number(said, h));
 }
 
 /-! ## The machines as devices -/
 
--- The shape that is made of machines is a valid one, with a device for each machine, in their order, and a group for each place
--- after group 0. Every machine is in group 0, and in the group of a place just if it says that place: so the machines of a
--- group are those that are in its place, and those of a place in another are in the group of that one too. `g` is any group
--- and `d` any machine.
-bool prop_a_machine_is_in_the_groups_of_the_places_that_it_says(locations_said said, uint32_t g, uint32_t d) {
+-- The shape that is made of machines is a valid one. It has a device for each machine, and a group for each place, after group 0.
+bool prop_machines_are_a_valid_shape(locations_said said) {
   if (!can_be_counted(said)) return true;
   worker_shape shape = machines_shape(said);
   if (!shape_valid(shape)) return false;
-  if (shape.n_groups != 1 + as_number(places_there(said)) || shape.n_devices != as_number(machines_said(said))) return false;
-  if (d >= shape.n_devices) return true;
+  return shape.n_groups == 1 + Platform.as_number(places_there(said)) && shape.n_devices == Platform.as_number(machines_said(said));
+}
+
+-- Every machine is in group 0, which is all machines. If it says a place, it is in the group of that place, and if it does not, it is not.
+-- So a machine in a place is also in the groups of the places around it. `g` is any group, and `d` any machine.
+bool prop_a_machine_is_in_the_groups_of_the_places_that_it_says(locations_said said, uint32_t g, uint32_t d) {
+  worker_shape shape = machines_shape(said);
+  if (!can_be_counted(said) || d >= shape.n_devices) return true;
   if (!in_group(shape, d, 0)) return false;
-  if (!is_group_of_a_place(said, g)) return true;
+  if (!is_group_of_place(said, g)) return true;
   return in_group(shape, d, g) == says_place(location_of_machine(said, d), place_with_number(said, g));
 }
 
--- The group of a place has a number for its type, which is not that of all machines. Two places have one number just if they
--- are of one type. `g` and `h` are any two groups of places.
-bool prop_places_have_one_number_just_if_they_are_of_one_type(locations_said said, uint32_t g, uint32_t h) {
-  if (!can_be_counted(said) || !is_group_of_a_place(said, g) || !is_group_of_a_place(said, h)) return true;
+-- If two places are of one type, their groups have one number for it, and if they are not, they have different ones. The number is never
+-- that of all machines. `g` and `h` are any two groups of places.
+bool prop_places_have_one_number_if_they_are_of_one_type(locations_said said, uint32_t g, uint32_t h) {
+  if (!can_be_counted(said) || !is_group_of_place(said, g) || !is_group_of_place(said, h)) return true;
   worker_shape shape = machines_shape(said);
   if (shape.types[g] == WHOLE_WORKER) return false;
-  bool one_type = same_text(type_of_place(place_with_number(said, g)), type_of_place(place_with_number(said, h)));
+  bool one_type = Affinity.is_same_text(type_of_place(place_with_number(said, g)), type_of_place(place_with_number(said, h)));
   return (shape.types[g] == shape.types[h]) == one_type;
 }
 
 /-! ## What an action asks of them -/
 
--- The request for machines is one part, which asks for so many devices of the kind that every machine is. They may be anywhere
--- if the action names no type. If it names one, they are to be in one group of a number that is not that of all machines, and
--- that a place has just if it is of that type: so of no place, if there is none of the type. `g` is any group of a place and `d`
--- any machine.
-bool prop_a_request_asks_for_machines_in_a_place_of_the_type(locations_said said, uint32_t count, place_type within,
-    uint32_t g, uint32_t d) {
+-- The request for machines has one part, which asks for so many devices of the kind that every machine is. `d` is any machine.
+bool prop_a_request_for_machines_asks_for_as_many_as_told(locations_said said, uint32_t count, place_type within, uint32_t d) {
   if (!can_be_counted(said)) return true;
   worker_shape shape = machines_shape(said);
   device_request request = machines_request(said, count, within);
   if (request.within != WHOLE_WORKER || request.n_parts != 1) return false;
   request_part part = request.parts[0];
   if (part.n_demands != 1 || part.demands[0].count != count) return false;
-  if (d < shape.n_devices && part.demands[0].kind != shape.kinds[d]) return false;
+  return d >= shape.n_devices || part.demands[0].kind == shape.kinds[d];
+}
+
+-- If the action names no type of a place, its machines may be anywhere. If it names one, they are to be in one group whose type has a
+-- certain number. The group of a place has that number if the place is of the type that is named, and if it is not, it has another.
+-- So if there is no place of the type, no group will do. `g` is any group of a place.
+bool prop_a_request_for_machines_asks_for_a_place_of_the_type_told(locations_said said, uint32_t count, place_type within, uint32_t g) {
+  if (!can_be_counted(said)) return true;
+  request_part part = machines_request(said, count, within).parts[0];
   if (says_no_type(within)) return part.type == WHOLE_WORKER;
   if (part.type == WHOLE_WORKER) return false;
-  if (!is_group_of_a_place(said, g)) return true;
-  return (part.type == shape.types[g]) == says_type(within, type_of_place(place_with_number(said, g)));
+  if (!is_group_of_place(said, g)) return true;
+  return (part.type == machines_shape(said).types[g]) == says_type(within, type_of_place(place_with_number(said, g)));
 }
 
 /-! ## After any history -/
@@ -190,16 +207,16 @@ bool prop_machines_can_be_counted_after_any_history(machines_history h) {
 bool witness_the_example_of_machines_is_in_its_places(void) {
   worker_shape shape = machines_shape(example_machines);
   if (!can_be_counted(example_machines) || shape.n_devices != 4 || shape.n_groups != 10) return false;
-  if (!is_among_the_places(example_machines, example_other_leaf1) || is_among_the_places(example_machines, example_no_leaf)) return false;
+  if (!is_among_places(example_machines, example_other_leaf1) || is_among_places(example_machines, example_no_leaf)) return false;
   uint32_t spine = 0;
   uint32_t leaf1 = 0;
   uint32_t leaf2 = 0;
   uint32_t other = 0;
   for (uint32_t g = 1; g < shape.n_groups; g += 1) {
-    if (same_place(place_with_number(example_machines, g), example_spine1)) spine = g;
-    if (same_place(place_with_number(example_machines, g), example_leaf1)) leaf1 = g;
-    if (same_place(place_with_number(example_machines, g), example_leaf2)) leaf2 = g;
-    if (same_place(place_with_number(example_machines, g), example_other_leaf1)) other = g;
+    if (is_same_place(place_with_number(example_machines, g), example_spine1)) spine = g;
+    if (is_same_place(place_with_number(example_machines, g), example_leaf1)) leaf1 = g;
+    if (is_same_place(place_with_number(example_machines, g), example_leaf2)) leaf2 = g;
+    if (is_same_place(place_with_number(example_machines, g), example_other_leaf1)) other = g;
   }
   if (spine == 0 || leaf1 == 0 || leaf2 == 0 || other == 0) return false;
   if (!in_group(shape, 2, leaf2) || !in_group(shape, 2, spine) || in_group(shape, 2, leaf1)) return false;

@@ -49,7 +49,7 @@ theorem named_with_iff (all : names_and_values) (name value : String) :
 
 /-! ## Who is refused -/
 
-/-- `modeOf` refuses just if `affinity` is there twice, or with another value. -/
+/-- `modeOf` refuses exactly if `affinity` is there twice, or with another value. -/
 theorem modeOf_error (properties : names_and_values) :
     (∃ e, modeOf properties = .error e) ↔
       (2 ≤ (valuesOf properties modeName).length ∨ ∃ x ∈ valuesOf properties modeName, x.2 ≠ "preferred" ∧ x.2 ≠ "exclusive") := by
@@ -78,7 +78,7 @@ theorem modeOf_ok {properties : names_and_values} {mode : Mode} (h : modeOf prop
       · simp [h1, h2] at h
   · rw [ho] at h; cases h
 
-/-- `pathsOf` refuses just if the variable is there twice, or names too much. -/
+/-- `pathsOf` refuses exactly if the variable is there twice, or names too much. -/
 theorem pathsOf_error (variables : names_and_values) :
     (∃ e, pathsOf variables = .error e) ↔
       (2 ≤ (valuesOf variables toolsName).length ∨
@@ -111,7 +111,7 @@ theorem pathsOf_ok {variables : names_and_values} {paths : Option (List String)}
       · cases h; rfl
   · rw [ho] at h; cases h
 
-/-- `asks` refuses just if one of its parts does. -/
+/-- `asks` refuses exactly if one of its parts does. -/
 theorem asks_error (properties variables : names_and_values) :
     (∃ e, asks properties variables = .error e) ↔
       ((∃ e, modeOf properties = .error e) ∨ (∃ e, only "property" properties keyName = .error e)
@@ -152,11 +152,11 @@ theorem only_modes_iff (properties : names_and_values) :
     · exact .inl (.inl (decide_eq_true hn))
 
 theorem within_iff (variables : names_and_values) :
-    tools_are_within variables most_bytes most_paths = true ↔
+    has_tools_within variables most_bytes most_paths = true ↔
       ∀ x ∈ valuesOf variables toolsName, x.2.utf8ByteSize ≤ maxBytes ∧ (x.2.splitOn ":").length ≤ maxPaths := by
   have hb : most_bytes.toNat = maxBytes := by decide
   have hp : most_paths.toNat = maxPaths := by decide
-  simp only [tools_are_within, valuesOf, List.all_eq_true, List.mem_filter, beq_iff_eq, Bool.or_eq_true, Bool.and_eq_true,
+  simp only [has_tools_within, valuesOf, List.all_eq_true, List.mem_filter, beq_iff_eq, Bool.or_eq_true, Bool.and_eq_true,
     decide_eq_true_eq, TOOLS_VARIABLE, toolsName, paths_in, hb, hp]
   constructor
   · rintro h x ⟨hx, hn⟩
@@ -191,7 +191,7 @@ theorem key_refused (properties : names_and_values) :
 
 theorem paths_refused (variables : names_and_values) :
     (∃ e, pathsOf variables = .error e) ↔
-      (is_named_twice variables TOOLS_VARIABLE = true ∨ tools_are_within variables most_bytes most_paths = false) := by
+      (is_named_twice variables TOOLS_VARIABLE = true ∨ has_tools_within variables most_bytes most_paths = false) := by
   rw [pathsOf_error, tools_name, twice_iff, ← Bool.not_eq_true, within_iff]
   simp only [Classical.not_forall]
   constructor
@@ -232,9 +232,9 @@ theorem entry_eq (d : Messages.Directory) (name : String) :
         d.files.toList = some file := hf
     simp [this]
 
-#property prop_nothing_is_found_without_a_name by
+#property prop_a_path_without_names_leads_nowhere by
   intro blobs directory
-  simp [prop_nothing_is_found_without_a_name, is_nothing, found_at, no_names, find, pure, Id.run]
+  simp [prop_a_path_without_names_leads_nowhere, is_nothing, found_at, no_names, find, pure, Id.run]
 
 theorem found_one (blobs : blob_source) (directory : Digest) (name : String) :
     found_at blobs directory [name] = entry_called blobs directory name := by
@@ -246,10 +246,10 @@ theorem found_one (blobs : blob_source) (directory : Digest) (name : String) :
     | some d => simp [bind, pure, hd, entry_eq]
   exact h
 
-#property prop_a_name_is_what_its_directory_calls_so by
+#property prop_a_path_of_one_name_leads_to_what_the_directory_calls_so by
   intro blobs directory name
   have h := found_one blobs directory name
-  simp [prop_a_name_is_what_its_directory_calls_so, h, same_found, one_name]
+  simp [prop_a_path_of_one_name_leads_to_what_the_directory_calls_so, h, is_same_found, one_name]
 
 theorem found_below (blobs : blob_source) (directory : Digest) (name : String) (rest : List String) (h : rest ≠ []) :
     found_at blobs directory (name :: rest) =
@@ -267,15 +267,15 @@ theorem found_below (blobs : blob_source) (directory : Digest) (name : String) (
     simp only [bind, pure, hd, hr, Option.bind_some, lookup_pairs, Bool.false_eq_true, ite_false]
     cases d.directories.toList.find? (·.1 == name) <;> rfl
 
-#property prop_more_names_lead_through_a_directory by
+#property prop_a_path_of_more_names_leads_through_a_directory by
   intro blobs directory name rest
-  simp only [prop_more_names_lead_through_a_directory]
+  simp only [prop_a_path_of_more_names_leads_through_a_directory]
   by_cases h1 : rest = []
   · simp [CStyle.CCond.isTrue, h1, is_no_name]
   · have h := found_below blobs directory name rest h1
     cases hb : directory_called blobs directory name with
     | none => simp [CStyle.CCond.isTrue, is_no_name, h1, is_nothing, name_and, h, hb]
-    | some below => simp [CStyle.CCond.isTrue, is_no_name, h1, is_nothing, name_and, h, hb, same_found, the_digest]
+    | some below => simp [CStyle.CCond.isTrue, is_no_name, h1, is_nothing, name_and, h, hb, is_same_found, digest_found]
 
 #witness witness_two_names_without_a_directory
 
@@ -628,7 +628,7 @@ theorem tools_found {blobs : blob_source} {root : Digest} {variables : names_and
 theorem tools_missing {blobs : blob_source} {root : Digest} {variables : names_and_values} {paths : Option (List String)}
     {value : String} (h : pathsOf variables = .ok paths)
     (hn : ¬is_named variables TOOLS_VARIABLE = true ∨
-      (is_named_with variables TOOLS_VARIABLE value = true ∧ one_is_missing blobs root (paths_in value) = true)) :
+      (is_named_with variables TOOLS_VARIABLE value = true ∧ lacks_one blobs root (paths_in value) = true)) :
     toolsOf blobs root paths = none := by
   rcases pathsOf_ok h with ⟨rfl, _⟩ | ⟨one, hv', rfl⟩
   · rfl
@@ -638,15 +638,15 @@ theorem tools_missing {blobs : blob_source} {root : Digest} {variables : names_a
       rw [tools_name, hv'] at hx
       rw [List.mem_singleton.mp hx] at hv
       simp only [toolsOf, Option.bind_some, hv]
-      unfold one_is_missing paths_in at hm
+      unfold lacks_one paths_in at hm
       exact allFound_none _ (by rw [List.any_map]; exact hm)
 
 /-! ## The properties -/
 
-#property prop_the_most_paths_are_1000_in_100000_bytes by
+#property prop_a_test_names_1000_tools_in_100000_bytes_at_most by
   decide
 
-#property prop_the_most_directories_are_1000_of_4_MiB_and_a_command_has_1_MiB by
+#property prop_tools_are_looked_up_in_1000_directories_of_4_MiB_and_a_command_of_1_MiB by
   decide
 
 theorem readTooMuch_iff (l : List Digest) : are_too_much l most_directories most_directory_bytes = !readFits l := by
@@ -671,24 +671,24 @@ theorem readLeads_iff {blobs : blob_source} {root : Digest} {variables : names_a
   · simp [hv, tooMuchFor]
   · simp [hv, tooMuchFor, readTooMuch_iff, paths_in]
 
-#property prop_refused_just_if_said_wrongly by
+#property prop_an_action_is_refused_if_it_says_its_affinity_wrongly by
   intro blobs properties variables root
-  simp only [prop_refused_just_if_said_wrongly]
+  simp only [prop_an_action_is_refused_if_it_says_its_affinity_wrongly]
   have hE : (∃ e, asks properties variables = .error e) ↔
       ((is_named_twice properties MODE_PROPERTY || is_named_twice properties KEY_PROPERTY
           || is_named_twice variables TOOLS_VARIABLE)
-        || (!names_only_modes properties || !tools_are_within variables most_bytes most_paths)) = true := by
+        || (!names_only_modes properties || !has_tools_within variables most_bytes most_paths)) = true := by
     rw [asks_error, mode_refused, key_refused, paths_refused]
     generalize is_named_twice properties MODE_PROPERTY = a
     generalize is_named_twice properties KEY_PROPERTY = b
     generalize is_named_twice variables TOOLS_VARIABLE = c
     generalize names_only_modes properties = d
-    generalize tools_are_within variables most_bytes most_paths = e
+    generalize has_tools_within variables most_bytes most_paths = e
     cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> simp
   have key : is_refused (what_is_said blobs properties variables root) =
       (((is_named_twice properties MODE_PROPERTY || is_named_twice properties KEY_PROPERTY
           || is_named_twice variables TOOLS_VARIABLE)
-        || (!names_only_modes properties || !tools_are_within variables most_bytes most_paths))
+        || (!names_only_modes properties || !has_tools_within variables most_bytes most_paths))
         || leads_through_too_much blobs variables root) := by
     rw [said_eq]
     cases ha : asks properties variables with
@@ -696,46 +696,46 @@ theorem readLeads_iff {blobs : blob_source} {root : Digest} {variables : names_a
     | ok a =>
       have hne : ((is_named_twice properties MODE_PROPERTY || is_named_twice properties KEY_PROPERTY
           || is_named_twice variables TOOLS_VARIABLE)
-        || (!names_only_modes properties || !tools_are_within variables most_bytes most_paths)) = false := by
+        || (!names_only_modes properties || !has_tools_within variables most_bytes most_paths)) = false := by
         refine Bool.eq_false_iff.mpr fun hx => ?_
         obtain ⟨e, he⟩ := hE.mpr hx
         rw [ha] at he
         cases he
       rw [hne, readLeads_iff (asks_ok ha).2.2]
       cases ht : tooMuchFor blobs root a.paths <;> simp [is_refused, ht]
-  simp [CStyle.CCond.isTrue, key]
+  simp [CStyle.CCond.isTrue, key, says_something_twice, Bool.or_assoc]
 
 #witness witness_another_mode_is_refused
 
-#property prop_who_says_it_wrongly_is_told_invalid_argument by
+#property prop_an_action_that_says_its_affinity_wrongly_is_INVALID_ARGUMENT by
   decide
 
 theorem tools_key {blobs : blob_source} {properties variables : names_and_values} {root : Digest} {value : String}
     {digests : List Digest} (h1 : ¬is_refused (what_is_said blobs properties variables root) = true)
     (h2 : is_named_with variables TOOLS_VARIABLE value = true) (h3 : found_are blobs root (paths_in value) digests = true) :
-    has_the_key_of_tools (what_is_said blobs properties variables root) (hash_of (what_is_hashed digests)) = true := by
+    has_key_of_tools (what_is_said blobs properties variables root) (hash_of (what_is_hashed digests)) = true := by
   obtain ⟨a, ha, hx⟩ := said_ok h1
   obtain ⟨_, _, hp⟩ := asks_ok ha
   rw [hx, tools_found hp h2 h3]
-  simp [has_the_key_of_tools, Asks.say, Asks.key, hash_of, what_is_hashed]
+  simp [has_key_of_tools, Asks.say, Asks.key, hash_of, what_is_hashed]
 
 theorem sent_key {blobs : blob_source} {properties variables : names_and_values} {root : Digest} {value key : String}
     (h1 : ¬is_refused (what_is_said blobs properties variables root) = true)
     (h2 : is_named_with properties KEY_PROPERTY key = true)
     (h3 : ¬is_named variables TOOLS_VARIABLE = true ∨
-      (is_named_with variables TOOLS_VARIABLE value = true ∧ one_is_missing blobs root (paths_in value) = true)) :
-    has_the_key_sent (what_is_said blobs properties variables root) key = true := by
+      (is_named_with variables TOOLS_VARIABLE value = true ∧ lacks_one blobs root (paths_in value) = true)) :
+    has_key_sent (what_is_said blobs properties variables root) key = true := by
   obtain ⟨a, ha, hx⟩ := said_ok h1
   obtain ⟨_, hs, hp⟩ := asks_ok ha
   rw [key_name] at h2
   rw [hx, tools_missing hp h3]
-  simp [has_the_key_sent, Asks.say, Asks.key, only_with hs h2]
+  simp [has_key_sent, Asks.say, Asks.key, only_with hs h2]
 
 theorem no_key {blobs : blob_source} {properties variables : names_and_values} {root : Digest} {value : String}
     (h1 : ¬is_refused (what_is_said blobs properties variables root) = true)
     (h2 : ¬is_named properties KEY_PROPERTY = true)
     (h3 : ¬is_named variables TOOLS_VARIABLE = true ∨
-      (is_named_with variables TOOLS_VARIABLE value = true ∧ one_is_missing blobs root (paths_in value) = true)) :
+      (is_named_with variables TOOLS_VARIABLE value = true ∧ lacks_one blobs root (paths_in value) = true)) :
     has_no_key (what_is_said blobs properties variables root) = true := by
   obtain ⟨a, ha, hx⟩ := said_ok h1
   obtain ⟨_, hs, hp⟩ := asks_ok ha
@@ -763,9 +763,9 @@ theorem named_value {all : names_and_values} {name : String} (h : is_named all n
       exact .inr this
 
 /-- Where nothing is missing, what is at the paths is `digests_at`. -/
-theorem at_digests {blobs : blob_source} {root : Digest} {paths : List String} (h : ¬one_is_missing blobs root paths = true) :
+theorem at_digests {blobs : blob_source} {root : Digest} {paths : List String} (h : ¬lacks_one blobs root paths = true) :
     found_are blobs root paths (digests_at blobs root paths) = true := by
-  unfold one_is_missing at h
+  unfold lacks_one at h
   unfold found_are digests_at
   refine decide_eq_true ?_
   induction paths with
@@ -776,20 +776,50 @@ theorem at_digests {blobs : blob_source} {root : Digest} {paths : List String} (
     | none => exact absurd (by simp [hf]) h
     | some d => simp only [List.map_cons, List.filterMap_cons, hf, ih h1]
 
-#property prop_an_action_has_the_key_of_its_tools_or_else_bazels_or_none by
+#property prop_an_action_with_tools_has_the_key_of_its_tools by
   intro blobs properties variables root
-  simp only [prop_an_action_has_the_key_of_its_tools_or_else_bazels_or_none]
+  simp only [prop_an_action_with_tools_has_the_key_of_its_tools]
   by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
-  · simp [CStyle.CCond.isTrue, h1]
+  · simp [CStyle.CCond.isTrue, has_its_tools, h1]
   · by_cases h3 : is_named variables TOOLS_VARIABLE = true
-    · by_cases h5 : one_is_missing blobs root (paths_in (value_of variables TOOLS_VARIABLE)) = true
+    · by_cases h5 : lacks_one blobs root (paths_in (value_of variables TOOLS_VARIABLE)) = true
       · by_cases h2 : is_named properties KEY_PROPERTY = true
-        · simp [CStyle.CCond.isTrue, h1, h2, h3, h5, sent_key h1 (named_value h2) (.inr ⟨named_value h3, h5⟩)]
-        · simp [CStyle.CCond.isTrue, h1, h2, h3, h5, no_key h1 h2 (.inr ⟨named_value h3, h5⟩)]
-      · simp [CStyle.CCond.isTrue, h1, h3, h5, tools_key h1 (named_value h3) (at_digests h5)]
+        · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, h5, sent_key h1 (named_value h2) (.inr ⟨named_value h3, h5⟩)]
+        · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, h5, no_key h1 h2 (.inr ⟨named_value h3, h5⟩)]
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h3, h5, tools_key h1 (named_value h3) (at_digests h5)]
     · by_cases h2 : is_named properties KEY_PROPERTY = true
-      · simp [CStyle.CCond.isTrue, h1, h2, h3, sent_key (value := "") h1 (named_value h2) (.inl h3)]
-      · simp [CStyle.CCond.isTrue, h1, h2, h3, no_key (value := "") h1 h2 (.inl h3)]
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, sent_key (value := "") h1 (named_value h2) (.inl h3)]
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, no_key (value := "") h1 h2 (.inl h3)]
+
+#property prop_an_action_without_tools_has_the_key_that_bazel_sent by
+  intro blobs properties variables root
+  simp only [prop_an_action_without_tools_has_the_key_that_bazel_sent]
+  by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
+  · simp [CStyle.CCond.isTrue, has_its_tools, h1]
+  · by_cases h3 : is_named variables TOOLS_VARIABLE = true
+    · by_cases h5 : lacks_one blobs root (paths_in (value_of variables TOOLS_VARIABLE)) = true
+      · by_cases h2 : is_named properties KEY_PROPERTY = true
+        · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, h5, sent_key h1 (named_value h2) (.inr ⟨named_value h3, h5⟩)]
+        · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, h5, no_key h1 h2 (.inr ⟨named_value h3, h5⟩)]
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h3, h5, tools_key h1 (named_value h3) (at_digests h5)]
+    · by_cases h2 : is_named properties KEY_PROPERTY = true
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, sent_key (value := "") h1 (named_value h2) (.inl h3)]
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, no_key (value := "") h1 h2 (.inl h3)]
+
+#property prop_an_action_without_tools_or_a_sent_key_has_no_key by
+  intro blobs properties variables root
+  simp only [prop_an_action_without_tools_or_a_sent_key_has_no_key]
+  by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
+  · simp [CStyle.CCond.isTrue, has_its_tools, h1]
+  · by_cases h3 : is_named variables TOOLS_VARIABLE = true
+    · by_cases h5 : lacks_one blobs root (paths_in (value_of variables TOOLS_VARIABLE)) = true
+      · by_cases h2 : is_named properties KEY_PROPERTY = true
+        · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, h5, sent_key h1 (named_value h2) (.inr ⟨named_value h3, h5⟩)]
+        · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, h5, no_key h1 h2 (.inr ⟨named_value h3, h5⟩)]
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h3, h5, tools_key h1 (named_value h3) (at_digests h5)]
+    · by_cases h2 : is_named properties KEY_PROPERTY = true
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, sent_key (value := "") h1 (named_value h2) (.inl h3)]
+      · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, no_key (value := "") h1 h2 (.inl h3)]
 
 #witness witness_bazels_key_is_used
 #witness witness_affinity_alone_is_no_key
@@ -817,9 +847,9 @@ theorem exclusive_iff {blobs : blob_source} {properties variables : names_and_va
     simp only [is_exclusive, decide_eq_true_eq, hmode s hs]
     exact modeOf_ok hm
 
-#property prop_exclusive_just_if_it_says_so by
+#property prop_a_key_is_exclusive_if_the_action_says_so by
   intro blobs properties variables root
-  simp only [prop_exclusive_just_if_it_says_so]
+  simp only [prop_a_key_is_exclusive_if_the_action_says_so]
   by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
   · simp [CStyle.CCond.isTrue, h1]
   · by_cases h2 : has_no_key (what_is_said blobs properties variables root) = true
@@ -828,28 +858,28 @@ theorem exclusive_iff {blobs : blob_source} {properties variables : names_and_va
 
 #witness witness_exclusive_and_not
 
-theorem same_answer_self (a : affinity_answer) : same_answer a a = true := by
-  cases a <;> simp [same_answer]
+theorem same_answer_self (a : affinity_answer) : is_same_answer a a = true := by
+  cases a <;> simp [is_same_answer]
 
-#property prop_an_action_says_what_its_command_does by
+#property prop_the_affinity_of_an_action_is_what_its_properties_command_and_inputs_say by
   intro blobs action
-  have h : what_an_action_says blobs action =
+  have h : what_action_says blobs action =
       what_is_said blobs (properties_of action) (variables_of blobs action) (root_of action) := by
     have hm : most_command_bytes.toNat = maxCommandBytes := by decide
     have hs : action.command.size_bytes.toUInt64.toNat = saidSize action.command := rfl
-    unfold what_an_action_says Affinity.read what_is_said variables_of properties_of root_of
+    unfold what_action_says Affinity.read what_is_said variables_of properties_of root_of
     rw [hm, hs]
     by_cases hl : saidSize action.command > maxCommandBytes
     · simp [hl, bind, pure]
     · simp only [hl, bind, pure, Bool.false_eq_true, ite_false]
       cases (blobs action.command).bind Messages.decodeCommand <;> rfl
-  simp [prop_an_action_says_what_its_command_does, h, same_answer_self]
+  simp [prop_the_affinity_of_an_action_is_what_its_properties_command_and_inputs_say, h, same_answer_self]
 
-#property prop_the_log_tells_what_was_read by
+#property prop_the_log_tells_what_was_read_of_an_actions_affinity by
   intro a b
-  simp only [prop_the_log_tells_what_was_read]
+  simp only [prop_the_log_tells_what_was_read_of_an_actions_affinity]
   rcases a with _ | _ | ⟨_ | _, _ | _⟩ <;> rcases b with _ | _ | ⟨_ | _, _ | _⟩ <;>
-    simp [CStyle.CCond.isTrue, is_refused, has_no_key, has_a_key_sent, is_exclusive, same_text, log_of, logged]
+    simp [CStyle.CCond.isTrue, is_refused, has_no_key, has_any_key_sent, is_exclusive, is_same_text, log_of, logged]
 
 /-! ## What is hashed -/
 
@@ -1024,15 +1054,15 @@ theorem byRank_ext : ∀ {a b : List Digest}, ByRank a → ByRank b → (∀ x, 
         omega
       · exact hz'
 
-theorem sameMembers_iff (a b : List Digest) : same_members a b = true ↔ ∀ x, x ∈ a ↔ x ∈ b := by
-  simp only [same_members, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem]
+theorem sameMembers_iff (a b : List Digest) : has_same_members a b = true ↔ ∀ x, x ∈ a ↔ x ∈ b := by
+  simp only [has_same_members, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem]
   constructor
   · rintro ⟨h1, h2⟩ x; exact ⟨h1 x, h2 x⟩
   · intro h; exact ⟨fun x hx => (h x).mp hx, fun x hx => (h x).mpr hx⟩
 
-#property prop_what_is_hashed_says_which_digests by
+#property prop_what_is_hashed_for_tools_says_which_digests by
   intro a b
-  have key : same_bytes (what_is_hashed a) (what_is_hashed b) = same_members a b := by
+  have key : are_same_bytes (what_is_hashed a) (what_is_hashed b) = has_same_members a b := by
     rw [Bool.eq_iff_iff, sameMembers_iff]
     constructor
     · intro h
@@ -1043,12 +1073,12 @@ theorem sameMembers_iff (a b : List Digest) : same_members a b = true ↔ ∀ x,
       rw [← mem_onceDigest x a, ← mem_onceDigest x b, ho]
     · intro h
       have ho : once a = once b := byRank_ext (byRank_once a) (byRank_once b) fun x => by rw [mem_onceDigest, mem_onceDigest]; exact h x
-      simp [same_bytes, what_is_hashed, hashed, ho]
-  simp [prop_what_is_hashed_says_which_digests, key]
+      simp [are_same_bytes, what_is_hashed, hashed, ho]
+  simp [prop_what_is_hashed_for_tools_says_which_digests, key]
 
 /-! ## What a worker has to have -/
 
-/-- An action is accepted just if it is within the limits, and what it is placed by makes sense. -/
+/-- An action is accepted exactly if it is within the limits, and what it is placed by makes sense. -/
 theorem accepted_iff (properties : names_and_values) :
     is_accepted (platform_of properties) = true ↔
       (Platform.withinLimits properties = .ok () ∧
@@ -1098,7 +1128,7 @@ theorem forPlacing_without (properties : names_and_values) :
             rw [hl1] at h1
             rw [hl2, forPlacing_without, forWorkers_without] at h2
             exact Except.ok.inj (h1.symm.trans h2)
-      simp [CStyle.CCond.isTrue, is_accepted, same_platform, this]
+      simp [CStyle.CCond.isTrue, is_accepted, is_same_platform, this]
 
 theorem sum_filter_le {α : Type} (l : List α) (f : α → Bool) (g : α → Nat) : ((l.filter f).map g).sum ≤ (l.map g).sum := by
   induction l with
@@ -1133,7 +1163,7 @@ theorem few_without {properties : names_and_values} (h : Platform.withinLimits p
   rw [Array.toList_filter]
   exact sum_filter_le _ _ _
 
-#property prop_a_hundred_properties_in_ten_thousand_bytes by
+#property prop_an_action_has_100_properties_in_10000_bytes_at_most by
   decide
 
 #property prop_properties_with_affinity_are_accepted_as_without_if_they_are_few by
@@ -1151,12 +1181,12 @@ theorem named_any (all : names_and_values) (name : String) : is_named all name =
 
 #property prop_no_worker_says_what_actions_say by
   intro properties
-  have key : worker_is_refused properties =
+  have key : refuses_worker properties =
       ((is_named properties MODE_PROPERTY || is_named properties KEY_PROPERTY) ||
         (is_named properties DEVICES_PROPERTY || is_named properties WITHIN_PROPERTY || is_named properties NODES_PROPERTY
           || is_named properties NODES_WITHIN_PROPERTY)) := by
-    have hl : worker_is_refused properties = true ↔ ∃ x ∈ properties.toList, Platform.ours.contains x.1 = true := by
-      unfold worker_is_refused Platform.refusedOfWorker
+    have hl : refuses_worker properties = true ↔ ∃ x ∈ properties.toList, Platform.ours.contains x.1 = true := by
+      unfold refuses_worker Platform.refusedOfWorker
       cases h1 : (properties.toList.any fun p => Platform.placing.contains p.1) with
       | true =>
         simp only [ite_true, Option.isSome_some, true_iff]

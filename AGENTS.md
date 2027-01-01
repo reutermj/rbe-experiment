@@ -15,30 +15,31 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 
 ## Layout
 
-- `spec/external/reapi/`: what the Remote Execution API requires, as properties.
+- `spec/external/reapi/`: what the Remote Execution API requires, as properties about any server, which the files `Server.lean` in
+  `Cas/`, `ActionCache/` and `Execution/` define. `impl/proofs/Rules.lean` has the commands that prove them of one.
 - `spec/external/bazel/`: what Bazel requires beyond REAPI, as properties that cite its source. They hold for
   every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
   releases the source was read. The `onboard-bazel-version` skill adds one.
 - `spec/requirements/`: what we require of the server ourselves, as properties: what REAPI only says it SHOULD do, our
   picks where it leaves them to us, what we do not support, what is evicted, and which calls count as uses.
-- `spec/external/grpc/`: the numbers of gRPC's status codes.
-- `Helpers.lean` files, below these: what the helpers mean that the properties are written with.
-- `spec/external/protobuf/`: what protobuf's encoding guide requires of the wire format, as properties.
-- `spec/model/wire/`: decoding and encoding messages.
+- `spec/external/grpc/`: gRPC's status codes and their numbers.
+- `spec/external/protobuf/`: what protobuf's encoding guide requires of whatever reads or writes the wire format, which `Coder.lean`
+  defines, as properties.
+- `spec/model/wire/`: our functions that decode and encode messages.
 - `spec/model/service/`: the executable model of what clients see, one logical server.
 - `spec/model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot
   see it, and `spec/model/service/` lets a server evict anything. `Server.lean` has both: the calls, on a store
   with a limit.
-- `spec/model/cluster/`: the same calls over several hosts, proved to look like the one server: the CAS in
+- `spec/model/cluster/`: the same calls over several hosts, proved to look like the one server and to follow the same rules: the CAS in
   shards, as with `--shards`, and `Execute` on workers.
-- `spec/model/service/Sha256/Spec.lean`: SHA-256, copied from
+- `spec/external/fips/Sha256/Spec.lean`: SHA-256, copied from
   [cslib-frontier](https://github.com/cslib-community/cslib-frontier) so that nothing else has to load
   Mathlib, which cslib-frontier uses. `Sha256/Standard.lean` proves the copy equal to the original, and
-  only `tests/checks/` imports it. `spec/model/service/Sha256.lean` converts to and from the C types.
+  only `tests/checks/` imports it. `spec/external/fips/Sha256.lean` converts to and from the C types.
 - `impl/proofs/`: proofs, and nothing else. The proofs about `spec/a/B.lean` are in `impl/proofs/spec/a/B.lean`, and
   those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that some theorems of
   `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
-  function there needs to end, and `spec/model/service/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
+  function there needs to end, and `spec/external/fips/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`), and beside them the definitions that only
@@ -224,7 +225,7 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
   `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
 - After changing a package's version, run `lake update` and `./bazel run @lake_lock//:lock`. Lean,
   rules_lean, cstyle-lean, cslib-frontier and Kraken have to agree on the Lean version.
-- Import nothing of Mathlib or cslib-frontier outside `spec/model/service/Sha256/Standard.lean`: it is about
+- Import nothing of Mathlib or cslib-frontier outside `spec/external/fips/Sha256/Standard.lean`: it is about
   950 modules, which every file above would load and the server would link.
 - For the editor, download the built Mathlib modules that file needs, which otherwise compile for a
   while, then build the rest:

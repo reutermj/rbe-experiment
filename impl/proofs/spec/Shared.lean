@@ -29,17 +29,6 @@ theorem succ_u64 {i n : UInt64} (hi : i < n) : (i + 1).toNat = i.toNat + 1 ∧ i
   have h : (i + 1).toNat = i.toNat + 1 := by rw [UInt64.toNat_add]; simp; omega
   exact ⟨h, UInt64.le_iff_toNat_le.mpr (by omega)⟩
 
-/-- C compares bytes as `int`s, which says the same. -/
-theorem byte_cast_inj {a b : UInt8} (h : (CStyle.CCast.cast a : Int32) = CStyle.CCast.cast b) :
-    a = b := by
-  have key : ∀ x : Fin 256, (CStyle.CCast.cast (UInt8.ofNat x.val) : Int32).toInt = x.val := by
-    decide +kernel
-  have ha := key ⟨a.toNat, UInt8.toNat_lt a⟩
-  have hb := key ⟨b.toNat, UInt8.toNat_lt b⟩
-  simp only [UInt8.ofNat_toNat] at ha hb
-  rw [h, hb] at ha
-  exact UInt8.toNat_inj.mp (by omega)
-
 theorem bytes_get_modify (a : ByteArray) (i j : Nat) (f : UInt8 → UInt8) (hj : j < a.size) :
     CArray.get (CArray.modify a i f) j = if i = j then f (CArray.get a j) else CArray.get a j := by
   have hd (b : ByteArray) (k : Nat) : b.get! k = b.data[k]! := by cases b; rfl

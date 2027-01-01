@@ -59,7 +59,7 @@ namespace Claims
 /-! ## SHA-256 -/
 
 /-- The server's SHA-256 is the spec's, for every blob whose size is that of its data. -/
-theorem hash_is_sha256 (b : blob) (hb : b.size.toNat = b.data.size) :
+theorem hash_is_sha256 (b : Blob) (hb : b.size.toNat = b.data.size) :
     Sha256.hash b.data = sha256 b :=
   Sha256.hash_eq b hb
 
@@ -180,7 +180,7 @@ theorem instructions_are_those_listed (text : String) :
 
 /-- `FindMissingBlobs`: the model lists the digests that the server does, in the same order. `has` is what the server looks up. -/
 theorem FindMissingBlobs_is_the_models (cas : blob_map) (has : Digest → Bool)
-    (hhas : ∀ d, has d = cas_has cas d) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
+    (hhas : ∀ d, has d = Cas.has cas d) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
     let r := FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 }
     r.missing_blob_digests.toList.take r.n_missing_blob_digests.toNat =
       (ds.filter (!has ·)).toList := by
@@ -191,7 +191,7 @@ theorem FindMissingBlobs_is_the_models (cas : blob_map) (has : Digest → Bool)
 /-- `Read`: the same status, and the same bytes on success. `b` is the blob that the server found. -/
 theorem Read_is_the_models (cas : blob_map) (q : ReadRequest) (out : ReadResponse)
     (b : Option ByteArray)
-    (hb : (if q.resource = digest_of empty_blob then some empty_blob else cas.find q.resource) =
+    (hb : (if q.resource = Digest.of Blob.empty then some Blob.empty else cas.find q.resource) =
       b.map toBlob)
     (hsize : ∀ data, b = some data → data.size < 2 ^ 63) :
     Read cas q out = ((Store.readFrom b q).1,
@@ -207,8 +207,8 @@ for the blob; the server may not, and answers `RESOURCE_EXHAUSTED`. -/
 theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes))
     (out : WriteResponse) (hn : rs.size < 2 ^ 32)
     (hs : (rs.toList.map fun r => r.2.toByteArray.size).sum < 2 ^ 63) :
-    let u := (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done
-    let r := Store.verdict (cas_has cas u.resource) u
+    let u := (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.PartialUpload)).done
+    let r := Store.verdict (Cas.has cas u.resource) u
     Write cas (rs.map message) rs.size.toUInt32 out =
       (r.1, match r.2 with
         | none => cas
@@ -219,7 +219,7 @@ theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes)
     (Store.bytesAfter_size (rs.map message) ▸ by
       simpa [Function.comp_def, message, toBlob] using hs)
   rw [Array.foldl_map, Array.size_map] at h
-  simp only [Store.Upload.add_eq]
+  simp only [Store.PartialUpload.add_eq]
   exact h
 
 /-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read` relies on. The only other blobs that come
@@ -227,12 +227,12 @@ into the storage are those of actions, for which there is `stored_outputs_are_no
 -/
 theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × Bytes))
     (data : ByteArray)
-    (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.Upload)).done).2 =
+    (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.PartialUpload)).done).2 =
       some data) :
     data.size ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat := by
   refine Store.verdict_size is (rs.map message) data ?_
   rw [Array.foldl_map]
-  simp only [Store.Upload.add_eq] at h
+  simp only [Store.PartialUpload.add_eq] at h
   exact h
 
 /-! ## Answers of the action cache
@@ -255,7 +255,7 @@ theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
       if r.1.1 = RPC_OK then
         ActionCache.toModel r.1.2 = some result ∧
-          ∀ d, result_refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
+          ∀ d, ActionResult.refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
       else result = out :=
   ActionCache.get_is_the_models hcas hall ac q out found hac hn
 
@@ -326,7 +326,7 @@ are written in are in `spec.claims.Storage.Threads`. -/
 theorem overhead_is_the_models : Storage.overhead = ENTRY_OVERHEAD.toNat := rfl
 
 /-- The entries of a part are spoken of as a list, `Entries.toList`, with the keys of the model. A table has keys of its own inside, so
-that list is made from it: an entry is in the list just if looking its key up in the table finds it. -/
+that list is made from it. Looking a key up in the table finds an entry if the list has it, and only then. -/
 theorem entries_are_what_lookups_find (es : Entries) (key : index_key) (e : Entry) :
     (key, e) ∈ es.toList ↔ es[key]? = some e :=
   Entries.mem_toList_iff_getElem?_eq_some
@@ -343,8 +343,8 @@ theorem memory_stays_within_the_limit {n : Nat} {place : Digest → Fin n} {limi
   Storage.memory_within_the_limit h
 
 /-- For calls that come one after another, there is one history of the model's index, with groups started in between, that the storage
-follows: after the first `k` calls, for every `k`, it has just the entries that the index has `upTo k` events into that history. So what
-`spec.requirements.Eviction` says of which entries are there, and of what one more call does to them, holds for it. -/
+follows: after the first `k` calls, for every `k`, it has the entries that the index has `upTo k` events into that history, and no others.
+So what `spec.requirements.Eviction` says of which entries are there, and of what one more call does to them, holds for it. -/
 theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UInt64)
     (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64) :
     ∃ (events : Array index_event) (upTo : Nat → Nat), ∀ k ≤ ops.length,
@@ -419,14 +419,14 @@ Not proved:
   has a reason then, unless it is `tooLarge`.
 - That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties` assumes. -/
 
-/-- The walk ends as the model's `inputs_check` does: with all inputs, or with a blob missing, or because the inputs are invalid. Which
+/-- The walk ends as the model's `Inputs.check` does: with all inputs, or with a blob missing, or because the inputs are invalid. Which
 blob it names first is left open: `missing_inputs_are_named` says that each one named is missing, and needed. It may also find them too
 large, which the model does not know of: the next two theorems say when. -/
 theorem inputs_are_the_models (cas : blob_map) (blob? : Digest → Option ByteArray)
     (hcas : Execution.Ties cas blob?) (fits : Execution.Size → Bool) (root before : Digest)
     (old : uint32_t) :
     let found := Execution.inputs (m := Id) blob? fits root
-    let model := inputs_check cas root before old
+    let model := Inputs.check cas root before old
     match found.missing[0]? with
     | some _ => model.1 = INPUTS_MISSING
     | none => match found.refused with
@@ -524,9 +524,9 @@ theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
           (Execution.IsSmall data → room data = false) ∧ failure.1 = Execution.refusalFor data) :=
   Execution.storeOutputs_error left before stored stored' failure h
 
-/-- What a command wrote to its standard output and its standard error is a blob that `store` is given: it is stored, under its
-digest, just if it is not too large and there is room, and else the action ends with the status that `Execution.refusalFor` says,
-as for an output, and nothing is stored. -/
+/-- What a command wrote to its standard output and its standard error is a blob that `store` is given. If it is not too large and there is
+room, it is stored under its digest. If not, nothing is stored, and the action ends with the status that `Execution.refusalFor` says, as for
+an output. -/
 theorem what_a_command_wrote_is_stored_or_refused_for_a_reason (room : ByteArray → Bool) (path : String)
     (data : ByteArray) (stored : Execution.Stored) :
     let run := Execution.runOutputs (Execution.store (Execution.Node.disk room) path data) stored
@@ -583,7 +583,7 @@ theorem kept_inputs_are_what_was_asked_for (ops : List Shared.Op) (digest : Dige
 /-- What the server gives an action does, and says so for each device. -/
 theorem place_gives_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
     (given : Array UInt32) (h : Placement.place shape free request = some given) :
-    placement_ok shape free request given = true ∧ given.size = shape.n_devices.toNat :=
+    Placement.is_good shape free request given = true ∧ given.size = shape.n_devices.toNat :=
   ⟨Placement.place_gives shape free request given h, Placement.place_size h⟩
 
 /-- For a valid request it gives none only if there are none that do: such an action never waits while it would fit. With all devices
@@ -592,7 +592,7 @@ we look for. -/
 theorem place_finds_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
     (hs : shape_valid shape = true) (hr : request_valid request = true)
     (h : Placement.place shape free request = none) (given : Array UInt32) :
-    placement_ok shape free request given = false :=
+    Placement.is_good shape free request given = false :=
   Placement.place_none hs hr h given
 
 /-- If an action asks for a single part, then it takes no device from a group that is whole, if it can do without on that worker. So a GPU
@@ -605,9 +605,9 @@ theorem one_part_leaves_whole_groups_whole (shape : worker_shape) (free : Array 
     (request : device_request) (hs : shape_valid shape = true) (hr : request_valid request = true)
     (one : request.n_parts = 1) (given : Array UInt32)
     (h : Placement.place shape free request = some given)
-    (other : Array UInt32) (does : placement_ok shape free request other = true)
-    (without : placement_breaks_none shape free other = true) :
-    placement_breaks_none shape free given = true :=
+    (other : Array UInt32) (does : Placement.is_good shape free request other = true)
+    (without : Placement.breaks_no_group shape free other = true) :
+    Placement.breaks_no_group shape free given = true :=
   Placement.place_breaks_none hs hr one h does without
 
 /-- A worker with four GPUs, of kind 7: a quad, of type 1, of two pairs, of type 2. -/
@@ -633,7 +633,7 @@ theorem examples_of_devices :
         parts := #[gpusIn WHOLE_WORKER 1, gpusIn WHOLE_WORKER 1] }
     let pair : device_request := { within := WHOLE_WORKER, n_parts := 1, parts := #[gpusIn 2 2] }
     let ok (free : Array Bool) (request : device_request) (given : Array UInt32) :=
-      placement_ok fourGpus free request given
+      Placement.is_good fourGpus free request given
     let all := #[true, true, true, true]
     let halves := #[true, false, true, false]
     shape_valid fourGpus = true ∧ request_valid twoPairs = true ∧ request_valid (mixed 2) = true ∧
@@ -648,8 +648,8 @@ theorem examples_of_devices :
 in the first does not. With none taken, any breaks some. -/
 theorem examples_of_whole_groups :
     let breaks (free : Array Bool) (given : Array UInt32) (group : UInt32) :=
-      placement_breaks_group fourGpus free given group
-    let none (free : Array Bool) (given : Array UInt32) := placement_breaks_none fourGpus free given
+      Placement.breaks_group fourGpus free given group
+    let none (free : Array Bool) (given : Array UInt32) := Placement.breaks_no_group fourGpus free given
     let three := #[false, true, true, true]
     let all := #[true, true, true, true]
     breaks three #[0, 0, 0, 1] 3 = true ∧ breaks three #[0, 0, 0, 1] 1 = false ∧
@@ -672,7 +672,7 @@ theorem examples_of_kinds :
       { within := WHOLE_WORKER, n_parts := 1
         parts := #[{ type := WHOLE_WORKER, n_demands := demands.size.toUInt32, demands }] }
     let ok (request : device_request) (given : Array UInt32) :=
-      placement_ok worker #[true, true, true, true] request given
+      Placement.is_good worker #[true, true, true, true] request given
     let both := asks #[demand 3 1, demand 7 1]
     let twice := asks #[demand 7 1, demand 7 1]
     ok both #[1, 0, 1, 0] = true ∧ ok both #[1, 1, 0, 0] = false ∧ ok both #[1, 0, 0, 0] = false ∧
@@ -695,7 +695,7 @@ open Schedule
 /-- What starts came with that request, and gets devices of its worker that do for it. -/
 theorem starts_get_what_they_asked_for (events : List Event) : ∀ s ∈ (after events).starts,
     (s.action, s.request) ∈ (after events).arrived ∧
-    placement_ok s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
+    Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
   starts_do events
 
 /-- What waits came with that request, has not left, and has not started: so nothing holds up others that nobody wants any more. -/
@@ -764,7 +764,7 @@ theorem nothing_waits_without_a_reason (events : List Event) (action : Nat)
     (h : (after (events ++ [.start])).waits action request)
     (w : Worker) (hw : w ∈ (after (events ++ [.start])).queue.workers)
     (hr : request_valid request = true) (hs : shape_valid w.shape = true)
-    (gets : Array UInt32) (ok : placement_ok w.shape w.free request gets = true) :
+    (gets : Array UInt32) (ok : Placement.is_good w.shape w.free request gets = true) :
     ∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧
       hold.worker = w.id ∧ ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 :=
   waits_for_a_reason events h hw hr hs ok
@@ -801,7 +801,7 @@ theorem what_is_held_does (events : List Event) (action : Nat) (hold : Hold)
     ∃ request, (after events).waits action request ∧
       ∃ w ∈ (after events).queue.workers, w.id = hold.worker ∧
         couldRun w.shape request = true ∧
-        placement_ok w.shape (allFree w.shape) request hold.gets = true :=
+        Placement.is_good w.shape (allFree w.shape) request hold.gets = true :=
   holds_fit events h
 
 /-- No younger action gets a device that is held. This is for one that was overtaken often enough before this `start`: if it is so only
@@ -865,7 +865,7 @@ theorem the_oldest_goes_first (events : List Event) (s : Start)
     (hs : s ∈ (after events).queue.start.2) (action : Nat) (request : device_request)
     (older : action < s.action) (h : (after (events ++ [.start])).waits action request)
     (hr : request_valid request = true) (hw : shape_valid s.worker.shape = true)
-    (gets : Array UInt32) (ok : placement_ok s.worker.shape s.worker.free request gets = true) :
+    (gets : Array UInt32) (ok : Placement.is_good s.worker.shape s.worker.free request gets = true) :
     ∃ oldest hold, oldest < action ∧ (after (events ++ [.start])).holds oldest hold ∧
       hold.worker = s.worker.id ∧
       ∃ d < s.worker.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 :=
@@ -880,9 +880,9 @@ theorem one_part_goes_where_groups_stay_whole (request : device_request) (able :
     (holds : List Hold) (workers : List Worker) (one : request.n_parts = 1)
     (w : Worker) (gets : Array UInt32) (h : find request able holds none workers = some (w, gets))
     (v : Worker) (hv : v ∈ workers) (ha : v.id ∈ able) (hs : shape_valid v.shape = true)
-    (other : Array UInt32) (does : placement_ok v.shape (v.open holds) request other = true)
-    (without : placement_breaks_none v.shape (v.open holds) other = true) :
-    placement_breaks_none w.shape (w.open holds) gets = true :=
+    (other : Array UInt32) (does : Placement.is_good v.shape (v.open holds) request other = true)
+    (without : Placement.breaks_no_group v.shape (v.open holds) other = true) :
+    Placement.breaks_no_group w.shape (w.open holds) gets = true :=
   find_breaks_none one h hv ha does without hs
 
 /-- What `open` says of a worker. -/
@@ -902,7 +902,7 @@ theorem accepts_what_could_run (events : List Event) (request : device_request) 
 theorem couldRun_says_if_it_could (shape : worker_shape) (request : device_request)
     (hs : shape_valid shape = true) (hr : request_valid request = true) :
     couldRun shape request = true ↔
-      ∃ gets : Array UInt32, placement_ok shape (allFree shape) request gets = true :=
+      ∃ gets : Array UInt32, Placement.is_good shape (allFree shape) request gets = true :=
   couldRun_iff hr hs
 
 /-- That a device is free means that no action which runs has it. -/
@@ -945,7 +945,7 @@ of those that `gets` has, and they are different ones. -/
 theorem machines_do (nodes : List Node) (free : Node → Bool) (g : Gang) (names : List String)
     (few : nodes.length ≤ maxNodes) (unlike : (nodes.map (·.name)).Nodup) (h : find nodes free g = some names) :
     names.Nodup ∧ names.length = g.count ∧
-    ∃ gets, placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+    ∃ gets, Placement.is_good (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
         (requestOf (nodes.map (·.location)) g.count g.within) gets = true ∧
       names = named nodes gets :=
   ⟨find_nodup unlike h, find_count (Nat.lt_of_le_of_lt few few_enough) h, find_gives h⟩
@@ -957,7 +957,7 @@ theorem machines_are_found (nodes : List Node) (free : Node → Bool) (g : Gang)
     (many : nodes.length ≤ 2 * maxNodes) (shallow : ∀ n ∈ nodes, n.location.length ≤ maxDepth)
     (asks : g.count ≠ 0) (few : g.count ≤ nodes.length) (h : find nodes free g = none)
     (gets : Array UInt32) :
-    placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+    Placement.is_good (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
       (requestOf (nodes.map (·.location)) g.count g.within) gets = false :=
   find_none many shallow asks few h gets
 
@@ -976,7 +976,7 @@ theorem machines_that_are_there_are_found (events : List Nodes.Event) (soon : Bo
     (asks : g.count ≠ 0) :
     let nodes := (Nodes.after events).nodes ++ if soon then (Nodes.after events).gone.map (·.1) else []
     g.count ≤ nodes.length → find nodes free g = none → ∀ gets : Array UInt32,
-      placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+      Placement.is_good (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
         (requestOf (nodes.map (·.location)) g.count g.within) gets = false := by
   intro nodes few h gets
   obtain ⟨h1, h2, h3, h4⟩ := machines_are_within_limits events
@@ -1130,7 +1130,7 @@ variable {J W : Type}
 /-- The queue is one of the section "Which action runs next", with a `start` after all else that happened. So all that is said there holds
 of it, and an action that waits has a reason to. One more step only adds to what happened: so what is said there of all that ever started,
 as how many overtook an action, is said of all steps together. What waits there are the actions that say so, by their numbers and with their
-requests, its workers are those that are there, and what runs is just what they have: so a device is free again once its action is done, and
+requests, its workers are those that are there, and what runs is what they have: so a device is free again once its action is done, and
 not before. What a worker that was lost still has did start, on that worker. -/
 theorem pool_follows_the_queue : ∃ events : List (Step J W) → List Schedule.Event,
     (∀ steps step, ∃ more, events (steps ++ [step]) = events steps ++ more) ∧ ∀ steps,
@@ -1180,9 +1180,9 @@ theorem arrive_gives_its_number (steps : List (Step J W)) (to : J) (wanted : Pla
         (Pool.Steps.after steps).arrived :=
   arrive_gives steps to wanted left
 
-/-- Whoever asked hears that their action waits just if it has no answer after the step in which it arrived: it is there then,
-and waits or has a worker, as `every_action_is_somewhere` says. One that was refused, or that nobody wanted any more when it
-came, hears the answer alone. `arriveAndHear` is the step as `impl.Pool` takes it: `arrive`, which `arrive_gives_its_number` is
+/-- If an action has no answer after the step in which it arrived, whoever asked hears that it waits: it is there then, and waits or has a
+worker, as `every_action_is_somewhere` says. If it has one, as it was refused, or nobody wanted it any more when it came, they hear the
+answer alone. `arriveAndHear` is the step as `impl.Pool` takes it: `arrive`, which `arrive_gives_its_number` is
 about, with what is heard of it. -/
 theorem who_arrives_hears_that_it_waits_unless_answered (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted)
     (left : Bool) :
@@ -1258,8 +1258,8 @@ theorem only_looking_makes_a_line_idle (steps : List (Step J W)) (step : Step J 
     (Pool.Steps.after steps).state.Idle line wake ∨ ∃ gone now, step = .look line wake gone now :=
   idle_new steps step h
 
-/-- No two workers call themselves the same. A line has one worker as long as it is there, and that calls itself one thing. So lines have
-the same worker just if they joined with the same token. -/
+/-- No two workers call themselves the same. A line has one worker as long as it is there, and that calls itself one thing. So lines
+that joined with the same token have the same worker, and others do not. -/
 theorem workers_are_who_they_say (steps : List (Step J W)) (step : Step J W) :
     let s := (Pool.Steps.after steps).state
     let next := (Pool.Steps.after (steps ++ [step])).state
@@ -1494,8 +1494,8 @@ theorem who_waits_could_run (steps : List (Step J W)) (id : Nat) (job : Job J)
 
 /-- When it is looked whether the time is over for workers that went, at the time `now`:
 - those that went `grace` or longer ago are forgotten, and the others are remembered still;
-- an action is gone after it just if it waited, and no worker could run it of those that are there and those that are remembered
-  still: so none gives up while others only have its worker's devices, or while its worker may still be back;
+- an action that waited is gone after it if no worker could run it, of those that are there and those that are remembered still, and no
+  other action is: so none gives up while others only have its worker's devices, or while its worker may still be back;
 - so no action waits after it that no such worker could run;
 - each that is gone is told that no worker is left, and nobody else is told anything.
 

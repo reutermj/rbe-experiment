@@ -168,9 +168,9 @@ end
 
 /-- An array of digests, as a C function searches it. -/
 theorem contain_mem (ds : Array Digest) (hn : ds.size < 2 ^ 32) (d : Digest) :
-    digests_contain ds ds.size.toUInt32 d = true ↔ d ∈ ds := by
+    Digest.is_among ds ds.size.toUInt32 d = true ↔ d ∈ ds := by
   have hs : ds.size.toUInt32.toNat = ds.size := by simp; omega
-  rw [digests_contain_array, hs, Array.mem_iff_getElem]
+  rw [has_digest_array, hs, Array.mem_iff_getElem]
   constructor
   · rintro ⟨i, hi, h⟩; exact ⟨i, hi, by rwa [getElem!_pos _ i hi] at h⟩
   · rintro ⟨i, hi, h⟩; exact ⟨i, hi, by rwa [getElem!_pos _ i hi]⟩
@@ -198,26 +198,26 @@ theorem Ties.empty : (blob? Store.emptyDigest).isSome := by
   have := h.same Store.emptyDigest
   rw [Store.emptyDigest_eq, if_pos rfl] at this
   rw [Store.emptyDigest_eq]
-  cases hb : blob? (digest_of empty_blob) <;> simp [hb] at this ⊢
+  cases hb : blob? (Digest.of Blob.empty) <;> simp [hb] at this ⊢
 
-theorem Ties.has (d : Digest) : cas_has cas d = (blob? d).isSome := by
+theorem Ties.has (d : Digest) : Cas.has cas d = (blob? d).isSome := by
   rw [cas_has_eq, stored, h.same, Option.isSome_map]
 
-theorem Ties.tree_at {d : Digest} {data : ByteArray} (hd : blob? d = some data) (x : blob) :
-    tree_of (read_whole cas d x).2 = toTree data := by
+theorem Ties.tree_at {d : Digest} {data : ByteArray} (hd : blob? d = some data) (x : Blob) :
+    tree_of (Cas.read_whole cas d x).2 = toTree data := by
   have hs := h.size d data hd
   rw [read_whole_eq, stored, h.same, hd, ← h.tree d data hd]
-  show tree_of (blob_drop (toBlob data) 0) = _
-  rw [blob_drop_toBlob data 0 (by omega) (by simp)]
+  show tree_of (Blob.rest (toBlob data) 0) = _
+  rw [rest_of_blob_toBlob data 0 (by omega) (by simp)]
   simp
 
 theorem Ties.has_all (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
-    cas_has_all cas ds ds.size.toUInt32 = ds.all fun d => (blob? d).isSome := by
+    Cas.can_all_be_read cas ds ds.size.toUInt32 = ds.all fun d => (blob? d).isSome := by
   rw [Bool.eq_iff_iff, cas_has_all_iff]
   simp only [h.has]
   exact all_index (p := fun d => (blob? d).isSome) ds hn
 
-theorem Ties.has_tree (d : Digest) : cas_has_tree cas d = treeThere blob? d := by
+theorem Ties.has_tree (d : Digest) : Tree.is_complete cas d = treeThere blob? d := by
   rw [cas_has_tree_eq cas d default, h.has, treeThere]
   cases hd : blob? d with
   | none => rfl
@@ -231,11 +231,11 @@ theorem Ties.has_tree (d : Digest) : cas_has_tree cas d = treeThere blob? d := b
 theorem Ties.has_result {data : ByteArray} {r : Messages.ResultBlobs} {result : ActionResult}
     (hr : Messages.actionResultBlobs data = some r) (hm : toModel data = some result)
     (hf : r.files.size < 2 ^ 32) (ht : r.trees.size < 2 ^ 32) :
-    cas_has_result cas result = allThere blob? r := by
+    ActionResult.is_complete cas result = allThere blob? r := by
   rw [toModel, hr] at hm
   cases hm
-  have h1 : cas_has_all_trees cas r.trees r.trees.size.toUInt32 = r.trees.all (treeThere blob?) := by
-    rw [Bool.eq_iff_iff, cas_has_all_trees_iff]
+  have h1 : Tree.are_complete cas r.trees r.trees.size.toUInt32 = r.trees.all (treeThere blob?) := by
+    rw [Bool.eq_iff_iff, are_complete_iff]
     simp only [h.has_tree]
     exact all_index r.trees ht
   rw [cas_has_result_eq, allThere, h1, h.has_all r.files hf]
@@ -246,7 +246,7 @@ theorem Ties.has_result {data : ByteArray} {r : Messages.ResultBlobs} {result : 
 theorem Ties.refers {data : ByteArray} {r : Messages.ResultBlobs} {result : ActionResult}
     (hr : Messages.actionResultBlobs data = some r) (hm : toModel data = some result)
     (hf : r.files.size < 2 ^ 32) (ht : r.trees.size < 2 ^ 32) (ha : allThere blob? r = true)
-    (d : Digest) (hd : result_refers_to cas result d = true) :
+    (d : Digest) (hd : ActionResult.refers_to cas result d = true) :
     d ∈ r.files ∨ r.stdout = some d ∨ r.stderr = some d ∨ ∃ t ∈ r.trees, d = t ∨
       ∃ files, (blob? t).bind Messages.treeFiles = some files ∧ d ∈ files := by
   rw [toModel, hr] at hm
@@ -277,7 +277,7 @@ theorem Ties.refers {data : ByteArray} {r : Messages.ResultBlobs} {result : Acti
       rw [h.tree_at hb, toTree] at hd
       show ∃ files, Messages.treeFiles data = some files ∧ _
       cases hx : Messages.treeFiles data with
-      | none => rw [hx] at hd; simp [digests_contain_zero] at hd
+      | none => rw [hx] at hd; simp [has_digest_zero] at hd
       | some files =>
         rw [hx] at hd
         exact ⟨files, rfl, (contain_mem files (h.files t data files hb hx) d).mp hd⟩
@@ -291,7 +291,7 @@ theorem get_is_the_models {hasAll : Array Digest → StateM (List Digest) Bool} 
     let r := (get (recorded blob?) hasAll (find found)).run []
     ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
       if r.1.1 = RPC_OK then toModel r.1.2 = some result ∧
-          ∀ d, result_refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
+          ∀ d, ActionResult.refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
       else result = out := by
   have h0 : RPC_NOT_FOUND ≠ RPC_OK := by decide
   rw [GetActionResult_eq, hac]

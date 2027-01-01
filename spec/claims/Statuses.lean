@@ -47,27 +47,32 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-! ## What the properties ask of the Lean code -/
-
-/-- Whose doing it is that a run came to nothing, and with what the action is answered then. -/
+/-- Whose doing it is that a run came to nothing. -/
 abbrev whose_doing := Statuses.Whose
+
+/-- The action's doing, or the worker's. -/
 def THE_ACTIONS : whose_doing := .action
 def THE_WORKERS : whose_doing := .worker
-def same_doing (a b : whose_doing) : Bool := a = b
-def status_for (whose : whose_doing) : rpc_code := whose.status
 
 /-- What the operating system said when it refused: the number of an error, or none. -/
 abbrev error_said := Option UInt32
-def gave_the_number (said : error_said) (number : UInt32) : Bool := said == some number
 
-/-- The errors that the rules know by name: the operation is not permitted, there is no such file or directory, the file is no
-program, access is denied, there is a file already, it is a directory. -/
-def EPERM : UInt32 := Statuses.EPERM
-def ENOENT : UInt32 := Statuses.ENOENT
-def ENOEXEC : UInt32 := Statuses.ENOEXEC
-def EACCES : UInt32 := Statuses.EACCES
-def EEXIST : UInt32 := Statuses.EEXIST
-def EISDIR : UInt32 := Statuses.EISDIR
+/-- The words of an answer that say why. -/
+abbrev words := String
+
+/-- What was found for the platform of an action, if anything: here, a number. -/
+abbrev platform_found := Option UInt32
+
+namespace Statuses
+
+/-! ## What the properties ask of the Lean code -/
+
+/-- Whether two are the same, and with what the action is answered then. -/
+def is_same_doing (a b : whose_doing) : Bool := a = b
+def status_for (whose : whose_doing) : rpc_code := whose.status
+
+/-- Whether the operating system gave this number. -/
+def gave_number (said : error_said) (number : UInt32) : Bool := said == some number
 
 /-- Whose doing it is that a program did not start, and that an input was not made, by what the operating system said. -/
 def why_not_started (said : error_said) : whose_doing := Statuses.notStarted said
@@ -81,17 +86,15 @@ def status_after_output_without_end : rpc_code := Metadata.Finished.neverQuiet.s
 
 /-- What comes of an action whose run is given up with a status, and the words that say why. Whether an answer has no result:
 none of its own, none that is said to be from the cache, and no run told of which the server would make one. -/
-abbrev words := String
 def answer_when_given_up (status : rpc_code) (why : words) : action_answer := Execution.Performed.gaveUp status why
 def has_no_result (p : action_answer) : Bool := p.executed.result.isEmpty && !p.executed.cached && p.ran.isNone
 
-/-- What was found for the platform of an action, which here is a number. What the action goes on with, if it does. Whether it
-is answered as one that comes for a platform without workers is: with that status, in those words, with no result, no blob named
+/-- Whether nothing was found for the platform of an action. What the action goes on with, if it does. Whether it is answered as one
+that comes for a platform without workers is: with that status, in those words, with no result, no blob named
 and nothing to cache. -/
-abbrev platform_found := Option UInt32
 def found_nothing (found : platform_found) : Bool := found.isNone
 def goes_on_with (found : platform_found) : platform_found := (Pool.Steps.forPlatform found).toOption
-def same_platform_found (a b : platform_found) : Bool := a == b
+def is_same_platform (a b : platform_found) : Bool := a == b
 def is_answered_as_without_workers (found : platform_found) : Bool :=
   match Pool.Steps.forPlatform found with
   | .ok _ => false
@@ -106,117 +109,141 @@ def answer_without_workers (now started grace : UInt64) : action_answer :=
 def started_of_late (now started grace : UInt64) : Bool := now.toNat < started.toNat + grace.toNat
 def answer_once_no_worker_is_left : action_answer := Pool.Steps.workersWent
 
+end Statuses
+
+open Statuses
+
 /-! ## A platform without workers -/
 
--- An action that comes for a platform which has no worker, nor had one of late, while the server has been up for less than the
--- time that it remembers a worker for, is told so with `UNAVAILABLE`, after which Bazel asks again: the workers may not have
--- come yet. It is no result, and nothing to cache. Buildbarn answers so for a platform that it has no queue for, "if
+-- An action comes for a platform that has no worker, nor had one of late, and the server has been up for less than the time that it
+-- remembers a worker for. Then the action is told so with `UNAVAILABLE`, after which Bazel asks again. It is no result, and nothing to
+-- cache.
+--
+-- Why: our choice, and Buildbarn's. The workers may not have come yet. Buildbarn answers so for a platform that it has no queue for "if
 -- bq.now.Before(bq.platformQueueAbsenceHardFailureTime)", which is that time after it started.
-bool prop_who_comes_for_a_platform_without_workers_may_ask_again_while_the_server_starts(uint64_t now, uint64_t started,
+bool prop_an_action_for_a_platform_without_workers_may_ask_again_while_the_server_starts(uint64_t now, uint64_t started,
     uint64_t grace) {
   if (!started_of_late(now, started, grace)) return true;
   action_answer answer = answer_without_workers(now, started, grace);
-  if (status_of(answer) != RPC_UNAVAILABLE || !bazel_asks_again_after(status_of(answer))) return false;
-  return has_no_result(answer) && !is_to_be_cached(answer);
+  if (Lost.status_of(answer) != RPC_UNAVAILABLE || !bazel_asks_again_after(Lost.status_of(answer))) return false;
+  return has_no_result(answer) && !Lost.is_to_be_cached(answer);
 }
 
--- From then on it is refused with `FAILED_PRECONDITION`, and no blob is named as missing. After that Bazel does not ask again,
--- and the action fails alone: the others of a build with `--keep_going` go on. It is no result, and nothing to cache. Buildbarn
--- answers so too.
-bool prop_who_comes_for_a_platform_without_workers_is_refused_for_good_after_that(uint64_t now, uint64_t started,
+-- From then on such an action is refused with `FAILED_PRECONDITION`, and no blob is named as missing. After that Bazel does not ask again,
+-- and the action fails alone: the others of a build with `--keep_going` go on. It is no result, and nothing to cache.
+--
+-- Why: our choice, and Buildbarn's.
+bool prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the_start(uint64_t now, uint64_t started,
     uint64_t grace) {
   if (started_of_late(now, started, grace)) return true;
   action_answer answer = answer_without_workers(now, started, grace);
-  if (status_of(answer) != RPC_FAILED_PRECONDITION || !names_no_missing_blob(answer)) return false;
-  if (!has_no_result(answer) || is_to_be_cached(answer)) return false;
-  return !bazel_asks_again_after(status_of(answer)) && !bazel_ends_the_build_after(status_of(answer));
+  if (Lost.status_of(answer) != RPC_FAILED_PRECONDITION || !Lost.names_no_missing_blob(answer)) return false;
+  if (!has_no_result(answer) || Lost.is_to_be_cached(answer)) return false;
+  return !bazel_asks_again_after(Lost.status_of(answer)) && !bazel_ends_build_after(Lost.status_of(answer));
 }
 
--- An action for a platform that nobody ever had is answered as one that comes for a platform without workers, so by the same
--- times. One for a platform that is known goes on with what was found for it.
+-- An action for a platform that nobody ever had is answered as one that comes for a platform without workers. So the two properties above
+-- say what it is told. One for a platform that is known goes on with what was found for it.
 bool prop_a_platform_that_nobody_ever_had_is_one_without_workers(platform_found found) {
   if (found_nothing(found)) return is_answered_as_without_workers(found);
-  return same_platform_found(goes_on_with(found), found);
+  return is_same_platform(goes_on_with(found), found);
 }
 
--- One that was let in, and waited or ran until no worker was left that could run it, is told so with `UNAVAILABLE`, after which
--- Bazel asks again: then it is one that comes, and is answered as such. It is no result, and nothing to cache. Buildbarn answers so
--- for what waits when the queue of a platform goes.
-bool prop_who_waited_until_no_worker_was_left_may_ask_again(void) {
+-- An action that was let in, and waited or ran until no worker was left that could run it, is told so with `UNAVAILABLE`, after which
+-- Bazel asks again. It is no result, and nothing to cache.
+--
+-- Why: our choice, and Buildbarn's, for what waits when the queue of a platform goes. When Bazel asks again, the action is one that comes,
+-- and the properties above say what it is told.
+bool prop_an_action_that_waited_until_no_worker_was_left_may_ask_again(void) {
   action_answer answer = answer_once_no_worker_is_left;
-  if (status_of(answer) != RPC_UNAVAILABLE || !bazel_asks_again_after(status_of(answer))) return false;
-  return has_no_result(answer) && !is_to_be_cached(answer);
+  if (Lost.status_of(answer) != RPC_UNAVAILABLE || !bazel_asks_again_after(Lost.status_of(answer))) return false;
+  return has_no_result(answer) && !Lost.is_to_be_cached(answer);
 }
 
 /-! ## A worker that cannot do what an action needs -/
 
--- The numbers that Linux gives these errors, in include/uapi/asm-generic/errno-base.h. All other properties use the names.
-bool prop_errors_have_their_numbers(void) {
-  return EPERM == 1 && ENOENT == 2 && ENOEXEC == 8 && EACCES == 13 && EEXIST == 17 && EISDIR == 21;
-}
-
--- That a program does not start is the action's doing just if the operating system gave one of five errors: there is no such
--- file, access is denied or the operation not permitted, it is a directory, or it is no program. These are Buildbarn's: "var
--- invalidArgumentErrs = []error{exec.ErrNotFound, os.ErrPermission, syscall.EISDIR, syscall.ENOENT, syscall.ENOEXEC}" in
--- pkg/runner/local_runner_unix.go, of which the first is for a search that the server leaves to the operating system, and the
--- second is both `EACCES` and `EPERM`. For every other error, and if it gave none, it is the worker's doing: so for arguments
--- that are too long for any program, too, as it is with Buildbarn. Two of the five do not arrive here, which
--- `spec.claims.Statuses.Rules` says: a directory is `EACCES`, and a file that is no program is run by `/bin/sh`.
+-- If a program does not start, that is the action's doing for five errors of the operating system: there is no such file, access is denied,
+-- the operation is not permitted, it is a directory, or it is no program. For every other error, and if it gave none, it is the worker's
+-- doing: so also for arguments that are too long for any program.
+--
+-- Why: our choice, and Buildbarn's: "var invalidArgumentErrs = []error{exec.ErrNotFound, os.ErrPermission, syscall.EISDIR, syscall.ENOENT,
+-- syscall.ENOEXEC}" in pkg/runner/local_runner_unix.go. The first is for a search that the server leaves to the operating system, and the
+-- second is both `EACCES` and `EPERM`.
+--
+-- Two of the five do not arrive here, which `spec.claims.Statuses.Rules` says: a directory is `EACCES`, and a file that is no program is
+-- run by `/bin/sh`.
 bool prop_a_program_does_not_start_by_the_actions_doing_for_five_errors(error_said said) {
-  bool one_of_five = gave_the_number(said, ENOENT) || gave_the_number(said, EACCES) || gave_the_number(said, EPERM)
-      || gave_the_number(said, EISDIR) || gave_the_number(said, ENOEXEC);
-  if (one_of_five) return same_doing(why_not_started(said), THE_ACTIONS);
-  return same_doing(why_not_started(said), THE_WORKERS);
+  bool one_of_five = gave_number(said, ENOENT) || gave_number(said, EACCES) || gave_number(said, EPERM)
+      || gave_number(said, EISDIR) || gave_number(said, ENOEXEC);
+  if (one_of_five) return is_same_doing(why_not_started(said), THE_ACTIONS);
+  return is_same_doing(why_not_started(said), THE_WORKERS);
 }
 
--- That an input is not made is the action's doing just if the operating system said that there is a file already: the input root
--- has two entries of one name in a directory. For every other error, and if it gave none, it is the worker's doing. Buildbarn
--- does not tell these apart: there every error of the operating system at this point is `UNKNOWN`, after which Bazel asks again.
+-- If an input is not made because there is a file already, that is the action's doing: the input root has two entries of one name in a
+-- directory. For every other error, and if the operating system gave none, it is the worker's doing.
+--
+-- Why: our choice. Buildbarn does not tell these apart: there every error of the operating system at this point is `UNKNOWN`, after which
+-- Bazel asks again.
 bool prop_an_input_is_not_made_by_the_actions_doing_if_something_is_there(error_said said) {
-  if (gave_the_number(said, EEXIST)) return same_doing(why_not_made(said), THE_ACTIONS);
-  return same_doing(why_not_made(said), THE_WORKERS);
+  if (gave_number(said, EEXIST)) return is_same_doing(why_not_made(said), THE_ACTIONS);
+  return is_same_doing(why_not_made(said), THE_WORKERS);
 }
 
--- What is the action's doing is `INVALID_ARGUMENT`, after which Bazel does not ask again: it would come to the same. What is the
--- worker's doing is `INTERNAL`, after which Bazel asks again, and the build does not end for it.
-bool prop_the_actions_doing_is_told_for_good_and_after_the_workers_bazel_asks_again(void) {
-  rpc_code actions = status_for(THE_ACTIONS);
-  rpc_code workers = status_for(THE_WORKERS);
-  if (actions != RPC_INVALID_ARGUMENT || bazel_asks_again_after(actions)) return false;
-  return workers == RPC_INTERNAL && bazel_asks_again_after(workers) && !bazel_ends_the_build_after(workers);
+-- What is the action's doing is `INVALID_ARGUMENT`, after which Bazel does not ask again.
+--
+-- Why: it would come to the same the next time.
+bool prop_a_failure_by_the_actions_doing_is_told_for_good(void) {
+  return status_for(THE_ACTIONS) == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status_for(THE_ACTIONS));
+}
+
+-- What is the worker's doing is `INTERNAL`, after which Bazel asks again, and does not end the build.
+--
+-- Why: the worker may do better the next time, or another worker may.
+bool prop_a_failure_by_the_workers_doing_makes_bazel_ask_again(void) {
+  rpc_code status = status_for(THE_WORKERS);
+  return status == RPC_INTERNAL && bazel_asks_again_after(status) && !bazel_ends_build_after(status);
 }
 
 /-! ## More than the server stores -/
 
--- An action of which something is not stored, an output or what its command wrote, on one machine or on several together, is
--- `INVALID_ARGUMENT` if that is larger than the server stores: after that Bazel does not ask again, so the action runs once.
--- Buildbarn answers so for a blob that its storage cannot hold. If it is not too large, there was no room for it now, and the
--- action is `RESOURCE_EXHAUSTED`, after which Bazel asks again: there may be room by then. Neither Buildbarn nor Buildfarm has
--- such an answer.
-bool prop_what_is_not_stored_is_told_for_good_just_if_it_is_too_large(bool too_large) {
-  rpc_code status = status_of_what_is_not_stored(too_large);
-  if (too_large) return status == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status);
+-- An action of which something is larger than the server stores, an output or what its command wrote, is `INVALID_ARGUMENT`, after which
+-- Bazel does not ask again. It is the same for an action on several machines if what they left is too large together.
+--
+-- Why: our choice, and Buildbarn's for a blob that its storage cannot hold. So the action runs once, and not for each time that Bazel asks.
+bool prop_an_action_that_leaves_too_large_an_output_is_told_so_for_good(void) {
+  rpc_code status = status_of_what_is_not_stored(true);
+  return status == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status);
+}
+
+-- If what is not stored is not too large, the action is `RESOURCE_EXHAUSTED`, after which Bazel asks again.
+--
+-- Why: our choice. There was no room for it now, and there may be by then. Neither Buildbarn nor Buildfarm has such an answer.
+bool prop_an_action_without_room_for_its_output_makes_bazel_ask_again(void) {
+  rpc_code status = status_of_what_is_not_stored(false);
   return status == RPC_RESOURCE_EXHAUSTED && bazel_asks_again_after(status);
 }
 
--- A command that wrote more to its output than is kept is told for good too. Buildbarn answers so for an action that writes more
--- than its worker allows all its files together.
-bool prop_too_much_written_is_told_for_good(void) {
+-- An action whose command wrote more to its output than is kept is `INVALID_ARGUMENT`, after which Bazel does not ask again.
+--
+-- Why: our choice. Buildbarn answers so for an action that writes more than its worker allows all its files together.
+bool prop_an_action_whose_command_writes_too_much_is_told_so_for_good(void) {
   return status_after_too_much_written == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status_after_too_much_written);
 }
 
--- And for a command that ended and left something running which would not stop writing to its output: the next time would be
--- the same, and each time the server waits a minute for the end. Neither Buildbarn nor Buildfarm has such an answer.
-bool prop_output_without_end_is_told_for_good(void) {
+-- An action whose command ended and left something running that would not stop writing to its output is `INVALID_ARGUMENT` too.
+--
+-- Why: our choice. The next time would be the same, and each time the server waits a minute for the end. Neither Buildbarn nor Buildfarm
+-- has such an answer.
+bool prop_an_action_whose_output_does_not_end_is_told_so_for_good(void) {
   return status_after_output_without_end == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status_after_output_without_end);
 }
 
 /-! ## What comes of a run that is given up -/
 
--- An action whose run is given up, for any of these reasons or another, is answered with the status and the words that it is
--- given up with. It has no result, names no blob as missing, and is nothing to cache.
+-- An action whose run is given up, for any of these reasons or another, is answered with the status that it is given up with. It has no
+-- result, names no blob as missing, and is nothing to cache. `why` is any words.
 bool prop_a_run_that_is_given_up_has_no_result_and_is_not_cached(rpc_code status, words why) {
   action_answer answer = answer_when_given_up(status, why);
-  if (status_of(answer) != status || !has_no_result(answer)) return false;
-  return names_no_missing_blob(answer) && !is_to_be_cached(answer);
+  if (Lost.status_of(answer) != status || !has_no_result(answer)) return false;
+  return Lost.names_no_missing_blob(answer) && !Lost.is_to_be_cached(answer);
 }

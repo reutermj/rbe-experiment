@@ -1,6 +1,7 @@
 module
 
 public import CStyle
+public import spec.external.protobuf.Field
 
 /-! Protobuf's wire format: varints, and the fields a message is made of. Messages build on these.
 
@@ -14,6 +15,7 @@ public section
 -- The most bytes a varint has: 64 bits, 7 to a byte.
 const uint32_t VARINT_MAX_SIZE = 10;
 
+-- Reads a varint. It is not valid if it ends with the data, has more bytes than it may, or says more than 64 bits.
 bool varint_decode(const uint8_t data[], uint64_t n, uint64_t *pos, uint64_t *value) {
   uint64_t p = *pos;
   uint64_t v = 0;
@@ -52,24 +54,6 @@ void varint_encode(uint8_t out[], uint64_t *pos, uint64_t value) {
   out[*pos] = (uint8_t)value;
   *pos += 1;
 }
-
-enum wire_type {
-  WIRE_VARINT = 0,
-  WIRE_I64 = 1,
-  WIRE_LEN = 2,
-  WIRE_SGROUP = 3,
-  WIRE_EGROUP = 4,
-  WIRE_I32 = 5
-};
-
--- One field of a message, which protobuf calls a record.
-typedef struct {
-  uint64_t number;
-  uint64_t wire_type;
-  uint64_t start; -- where its payload starts in `data`; for `WIRE_LEN`, after the length
-  uint64_t size;  -- the payload's bytes
-  uint64_t value; -- for `WIRE_VARINT`, the payload decoded
-} pb_field;
 
 -- The largest field number, 2^29 - 1.
 const uint64_t FIELD_NUMBER_MAX = 536870911;

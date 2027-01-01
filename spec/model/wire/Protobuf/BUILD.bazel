@@ -1,0 +1,15 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Coder",
+    src = "Coder.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.model.wire.Protobuf.Coder",
+    public_deps = [
+        "//spec/external/protobuf:Coder",
+        "//spec/model/wire:Protobuf",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -1,12 +1,12 @@
 load("@rules_lean//lean:defs.bzl", "lean_module")
 
 lean_module(
-    name = "Helpers",
-    src = "Helpers.lean",
+    name = "Messages",
+    src = "Messages.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.external.reapi.Capabilities.Helpers",
+    module = "spec.external.reapi.Capabilities.Messages",
     public_deps = [
-        "//spec/model/service:Capabilities",
+        "//spec/external/reapi:SemVer",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

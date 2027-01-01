@@ -2,7 +2,7 @@ module
 
 public import impl.Sha256
 public import impl.proofs.asm.Sha256
-import all spec.model.service.Sha256
+import all spec.external.fips.Sha256
 
 /-! Proof that `Sha256.Stream` computes `sha256`. The spec works on natural numbers and lists, kept below `2 ^ 32` by masks; each lemma
 takes one of its functions to ours. -/
@@ -356,7 +356,7 @@ theorem Stream.Of.finish {s : Stream} {l : List UInt8} (h : s.Of l) :
   simp only [nats, State.list, List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil,
     wordBytes_eq, List.map_append, fins_ofFin]
 
-theorem blob_bytes_eq (b : blob) (h : b.size.toNat = b.data.size) :
+theorem blob_bytes_eq (b : Blob) (h : b.size.toNat = b.data.size) :
     blob_bytes b = fins b.data.data.toList := by
   apply List.ext_getElem
   · simp [blob_bytes, fins, h]
@@ -368,20 +368,20 @@ theorem blob_bytes_eq (b : blob) (h : b.size.toNat = b.data.size) :
     simp
 
 /-- The hash in progress of `b`'s bytes ends in `sha256 b`, whatever pieces they came in. -/
-theorem Stream.Of.finish_eq {s : Stream} {b : blob} (h : s.Of b.data.data.toList)
+theorem Stream.Of.finish_eq {s : Stream} {b : Blob} (h : s.Of b.data.data.toList)
     (hb : b.size.toNat = b.data.size) : s.finish = sha256 b := by
   rw [h.finish]
   unfold sha256
   rw [blob_bytes_eq b hb]
 
 /-- The state after the blocks of `b`'s bytes gives `sha256 b`. -/
-theorem State.Of.finishAll_eq {s : State} {b : blob} (h : s.Of b.data.data.toList)
+theorem State.Of.finishAll_eq {s : State} {b : Blob} (h : s.Of b.data.data.toList)
     (hb : b.size.toNat = b.data.size) : finishAll s b.data = sha256 b := by
   refine Stream.Of.finish_eq ⟨h, ?_, rfl⟩ hb
   simp only [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop, size_eq]
   rw [List.take_of_length_le (by simp)]
 
-theorem hash_eq (b : blob) (hb : b.size.toNat = b.data.size) : hash b.data = sha256 b :=
+theorem hash_eq (b : Blob) (hb : b.size.toNat = b.data.size) : hash b.data = sha256 b :=
   Stream.Of.finish_eq (by simpa using Stream.Of.empty.update b.data) hb
 
 theorem Asm.offers_iff (text : String) :

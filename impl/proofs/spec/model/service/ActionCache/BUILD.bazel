@@ -1,0 +1,41 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Cas",
+    src = "Cas.lean",
+    meta_deps = [
+        "//impl/proofs:Rules",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    module = "impl.proofs.spec.model.service.ActionCache.Cas",
+    public_deps = [
+        "//impl/proofs:Rules",
+        "//spec/external/reapi:Cas",
+        "//spec/model/service/ActionCache:Server",
+        "//spec/requirements:Cas",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Server",
+        "//impl/proofs/spec/external/reapi:Cas",
+        "//impl/proofs/spec/requirements:Cas",
+    ],
+)
+
+lean_module(
+    name = "Server",
+    src = "Server.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.model.service.ActionCache.Server",
+    public_deps = [
+        "//impl/proofs/spec/model/service:ActionCache",
+        "//impl/proofs/spec/model/service:Cas",
+        "//spec/external/reapi:ActionCache",
+        "//spec/model/service/ActionCache:Server",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -31,10 +31,10 @@ lean_module(
     module = "spec.claims.Combine",
     public_deps = [
         "//spec/claims/Combine:Rules",
-        "//spec/model/service:Rpc",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/claims/Metadata:Rules",
+        "//spec/external/grpc:Status",
     ],
     visibility = ["//:__subpackages__"],
 )

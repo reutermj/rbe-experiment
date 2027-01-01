@@ -28,9 +28,9 @@ theorem forall_next {P : Nat → Prop} {n : Nat} (h : ∀ i < n, P i) (hn : P n)
 theorem next_mod {d n : Nat} (h : d < n) (hn : n < 4294967296) : (d + 1) % 4294967296 = d + 1 := Nat.mod_eq_of_lt (by omega)
 
 theorem part_gets_eq (shape : worker_shape) (given : Array UInt32) (part kind : UInt32) :
-    (part_gets shape given part kind).toNat = (List.range shape.n_devices.toNat).countP fun d =>
+    (Placement.part_gets shape given part kind).toNat = (List.range shape.n_devices.toNat).countP fun d =>
       given[d]! == part + 1 && shape.kinds[d]! == kind := by
-  generalize h : part_gets shape given part kind = r
+  generalize h : Placement.part_gets shape given part kind = r
   apply Id.of_wp_run_eq h
   have hn := UInt32.toNat_lt shape.n_devices
   mvcgen -trivial
@@ -65,10 +65,10 @@ theorem part_gets_eq (shape : worker_shape) (given : Array UInt32) (part kind : 
   case vc7 => assumption
 
 theorem takes_only_free_ones_iff (shape : worker_shape) (free : Array Bool) (request : device_request) (given : Array UInt32) :
-    placement_takes_only_free_ones shape free request given = true ↔ ∀ d < shape.n_devices.toNat, given[d]! ≠ 0 →
+    Placement.takes_only_free_ones shape free request given = true ↔ ∀ d < shape.n_devices.toNat, given[d]! ≠ 0 →
       free[d]! = true ∧ given[d]!.toNat ≤ request.n_parts.toNat ∧
         part_asks request.parts[(given[d]! - 1).toNat]! shape.kinds[d]! ≠ 0 := by
-  generalize h : placement_takes_only_free_ones shape free request given = r
+  generalize h : Placement.takes_only_free_ones shape free request given = r
   apply Id.of_wp_run_eq h
   have hn := UInt32.toNat_lt shape.n_devices
   mvcgen -trivial
@@ -175,9 +175,9 @@ theorem in_group_iff (p : Problem) (shape : worker_shape) (hpar : ∀ g, 0 < g �
     rw [← hinv, UInt32.toNat_inj]
 
 theorem is_in_group_iff (shape : worker_shape) (request : device_request) (given : Array UInt32) (part group : UInt32) :
-    placement_is_in_group shape request given part group = true ↔ ∀ d < shape.n_devices.toNat,
+    Placement.is_in_group shape request given part group = true ↔ ∀ d < shape.n_devices.toNat,
       (if part = request.n_parts then given[d]! ≠ 0 else given[d]! = part + 1) → in_group shape d.toUInt32 group = true := by
-  generalize h : placement_is_in_group shape request given part group = r
+  generalize h : Placement.is_in_group shape request given part group = r
   apply Id.of_wp_run_eq h
   have hn := UInt32.toNat_lt shape.n_devices
   mvcgen -trivial
@@ -213,19 +213,19 @@ theorem is_in_group_iff (shape : worker_shape) (request : device_request) (given
       grind
 
 theorem is_together_iff (shape : worker_shape) (request : device_request) (given : Array UInt32) (part type : UInt32) :
-    placement_is_together shape request given part type = true ↔ ∃ g < shape.n_groups.toNat, shape.types[g]! = type ∧
-      placement_is_in_group shape request given part g.toUInt32 = true := by
-  generalize h : placement_is_together shape request given part type = r
+    Placement.is_together shape request given part type = true ↔ ∃ g < shape.n_groups.toNat, shape.types[g]! = type ∧
+      Placement.is_in_group shape request given part g.toUInt32 = true := by
+  generalize h : Placement.is_together shape request given part type = r
   apply Id.of_wp_run_eq h
   have hn := UInt32.toNat_lt shape.n_groups
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up (shape.n_groups.toNat - s.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
     | .inl s => ⌜s.1 = none ∧ s.2.1 = given ∧ s.2.2.toNat ≤ shape.n_groups.toNat ∧ ∀ g < s.2.2.toNat, shape.types[g]! = type →
-      placement_is_in_group shape request given part g.toUInt32 = false⌝
+      Placement.is_in_group shape request given part g.toUInt32 = false⌝
     | .inr s => ⌜(s.1 = none ∧ ∀ g < shape.n_groups.toNat, shape.types[g]! = type →
-      placement_is_in_group shape request given part g.toUInt32 = false) ∨ (s.1 = some true ∧
-      ∃ g < shape.n_groups.toNat, shape.types[g]! = type ∧ placement_is_in_group shape request given part g.toUInt32 = true)⌝
+      Placement.is_in_group shape request given part g.toUInt32 = false) ∨ (s.1 = some true ∧
+      ∃ g < shape.n_groups.toNat, shape.types[g]! = type ∧ Placement.is_in_group shape request given part g.toUInt32 = true)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 =>
     rename_i hv _ _ hc hinv
@@ -499,20 +499,20 @@ theorem request_valid_spec {request : device_request} (h : request_valid request
     · exact ⟨h3, h2⟩
 
 theorem part_gets_iff (shape : worker_shape) (part : request_part) (given : Array UInt32) (p : UInt32) :
-    part_gets_what_it_asks_for shape part given p = true ↔ ∀ i < part.n_demands.toNat,
-      part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind := by
+    Placement.part_gets_what_it_asks_for shape part given p = true ↔ ∀ i < part.n_demands.toNat,
+      Placement.part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind := by
   have hn := UInt32.toNat_lt part.n_demands
-  generalize h : part_gets_what_it_asks_for shape part given p = r
+  generalize h : Placement.part_gets_what_it_asks_for shape part given p = r
   apply Id.of_wp_run_eq h
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up (part.n_demands.toNat - s.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
     | .inl s => ⌜s.1 = none ∧ s.2.1 = given ∧ ∀ i < s.2.2.toNat,
-        part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind⌝
+        Placement.part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind⌝
     | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < part.n_demands.toNat,
-        part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind)
+        Placement.part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind)
         ∨ (s.1 = none ∧ s.2.1 = given ∧ ∀ i < part.n_demands.toNat,
-        part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind)⌝
+        Placement.part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 =>
     rename_i hc hinv
@@ -536,19 +536,20 @@ theorem part_gets_iff (shape : worker_shape) (part : request_part) (given : Arra
     all_goals simpa using h2
 
 theorem gives_iff (shape : worker_shape) (request : device_request) (given : Array UInt32) :
-    placement_gives_what_was_asked_for shape request given = true ↔ ∀ i < request.n_parts.toNat,
-      part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true := by
+    Placement.gives_what_was_asked_for shape request given = true ↔ ∀ i < request.n_parts.toNat,
+      Placement.part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true := by
   have hn := UInt32.toNat_lt request.n_parts
-  generalize h : placement_gives_what_was_asked_for shape request given = r
+  generalize h : Placement.gives_what_was_asked_for shape request given = r
   apply Id.of_wp_run_eq h
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up (request.n_parts.toNat - s.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = given ∧ ∀ i < s.2.2.toNat, part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true⌝
+    | .inl s => ⌜s.1 = none ∧ s.2.1 = given ∧ ∀ i < s.2.2.toNat,
+        Placement.part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true⌝
     | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat,
-        part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true)
+        Placement.part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true)
         ∨ (s.1 = none ∧ s.2.1 = given ∧ ∀ i < request.n_parts.toNat,
-        part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true)⌝
+        Placement.part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 =>
     rename_i hc hinv
@@ -572,22 +573,22 @@ theorem gives_iff (shape : worker_shape) (request : device_request) (given : Arr
     all_goals simpa using h2
 
 theorem ok_iff (shape : worker_shape) (free : Array Bool) (request : device_request) (given : Array UInt32) :
-    placement_ok shape free request given = true ↔ placement_takes_only_free_ones shape free request given = true ∧
-      placement_gives_what_was_asked_for shape request given = true ∧
-      (∀ i < request.n_parts.toNat, placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true) ∧
-      placement_is_together shape request given request.n_parts request.within = true := by
+    Placement.is_good shape free request given = true ↔ Placement.takes_only_free_ones shape free request given = true ∧
+      Placement.gives_what_was_asked_for shape request given = true ∧
+      (∀ i < request.n_parts.toNat, Placement.is_together shape request given i.toUInt32 request.parts[i]!.type = true) ∧
+      Placement.is_together shape request given request.n_parts request.within = true := by
   have hn := UInt32.toNat_lt request.n_parts
-  generalize h : placement_ok shape free request given = r
+  generalize h : Placement.is_good shape free request given = r
   apply Id.of_wp_run_eq h
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up (request.n_parts.toNat - s.2.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
     | .inl s => ⌜s.1 = none ∧ s.2.1 = request ∧ s.2.2.1 = given ∧ ∀ i < s.2.2.2.toNat,
-        placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true⌝
+        Placement.is_together shape request given i.toUInt32 request.parts[i]!.type = true⌝
     | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat,
-        placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true)
+        Placement.is_together shape request given i.toUInt32 request.parts[i]!.type = true)
         ∨ (s.1 = none ∧ s.2.1 = request ∧ s.2.2.1 = given ∧ ∀ i < request.n_parts.toNat,
-        placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true)⌝
+        Placement.is_together shape request given i.toUInt32 request.parts[i]!.type = true)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 => rename_i h; intro h1; simp [h] at h1
   case vc2 => rename_i h; intro _ h1; simp [h] at h1
@@ -628,10 +629,10 @@ theorem ok_iff (shape : worker_shape) (free : Array Bool) (request : device_requ
 /-! ## The two ways to say it -/
 
 theorem breaks_group_iff (shape : worker_shape) (free : Array Bool) (given : Array UInt32) (group : UInt32) :
-    placement_breaks_group shape free given group = true ↔
+    Placement.breaks_group shape free given group = true ↔
       (∀ d < shape.n_devices.toNat, in_group shape d.toUInt32 group = true → free[d]! = true) ∧
       ∃ d < shape.n_devices.toNat, in_group shape d.toUInt32 group = true ∧ given[d]! ≠ 0 := by
-  generalize h : placement_breaks_group shape free given group = r
+  generalize h : Placement.breaks_group shape free given group = r
   apply Id.of_wp_run_eq h
   have hn := UInt32.toNat_lt shape.n_devices
   mvcgen -trivial
@@ -675,18 +676,18 @@ theorem breaks_group_iff (shape : worker_shape) (free : Array Bool) (given : Arr
       | exact ⟨fun h => (by cases h), fun h => by have := h.1 d hd h2; rw [h3] at this; cases this⟩
 
 theorem breaks_none_iff (shape : worker_shape) (free : Array Bool) (given : Array UInt32) :
-    placement_breaks_none shape free given = true ↔ ∀ g < shape.n_groups.toNat,
-      placement_breaks_group shape free given g.toUInt32 = false := by
-  generalize h : placement_breaks_none shape free given = r
+    Placement.breaks_no_group shape free given = true ↔ ∀ g < shape.n_groups.toNat,
+      Placement.breaks_group shape free given g.toUInt32 = false := by
+  generalize h : Placement.breaks_no_group shape free given = r
   apply Id.of_wp_run_eq h
   have hn := UInt32.toNat_lt shape.n_groups
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up (shape.n_groups.toNat - s.2.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
     | .inl s => ⌜s.1 = none ∧ s.2.1 = free ∧ s.2.2.1 = given ∧ s.2.2.2.toNat ≤ shape.n_groups.toNat ∧ ∀ g < s.2.2.2.toNat,
-      placement_breaks_group shape free given g.toUInt32 = false⌝
-    | .inr s => ⌜(s.1 = none ∧ ∀ g < shape.n_groups.toNat, placement_breaks_group shape free given g.toUInt32 = false) ∨
-      (s.1 = some false ∧ ∃ g < shape.n_groups.toNat, placement_breaks_group shape free given g.toUInt32 = true)⌝
+      Placement.breaks_group shape free given g.toUInt32 = false⌝
+    | .inr s => ⌜(s.1 = none ∧ ∀ g < shape.n_groups.toNat, Placement.breaks_group shape free given g.toUInt32 = false) ∨
+      (s.1 = some false ∧ ∃ g < shape.n_groups.toNat, Placement.breaks_group shape free given g.toUInt32 = true)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 =>
     rename_i hv _ _ hinv
@@ -768,13 +769,13 @@ theorem group_has (hs : shape_valid shape = true) {d g : Nat} (hd : d < shape.n_
   rfl
 
 theorem gets_eq (given : Array UInt32) (i : Nat) (k : UInt32) :
-    (part_gets shape given i.toUInt32 k).toNat = (Problem.new shape free request).gets (given[·]!) i k := by
+    (Placement.part_gets shape given i.toUInt32 k).toNat = (Problem.new shape free request).gets (given[·]!) i k := by
   rw [part_gets_eq]
   refine List.countP_congr fun d _ => ?_
   simp [Problem.new]
 
 theorem together_iff (hs : shape_valid shape = true) (given : Array UInt32) (part type : UInt32) :
-    placement_is_together shape request given part type = true ↔ ∃ g < shape.n_groups.toNat, shape.types[g]! = type ∧
+    Placement.is_together shape request given part type = true ↔ ∃ g < shape.n_groups.toNat, shape.types[g]! = type ∧
       ∀ d < shape.n_devices.toNat, (if part = request.n_parts then given[d]! ≠ 0 else given[d]! = part + 1) →
         (Problem.new shape free request).climb g ((Problem.new shape free request).home d) = g := by
   rw [is_together_iff]
@@ -782,9 +783,9 @@ theorem together_iff (hs : shape_valid shape = true) (given : Array UInt32) (par
   rw [is_in_group_iff]
   exact forall_congr' fun d => imp_congr_right fun hd => imp_congr_right fun _ => group_has hs hd hg
 
-/-- What `placement_ok` asks for is what the search solves. -/
+/-- What `Placement.is_good` asks for is what the search solves. -/
 theorem ok_iff_does (hs : shape_valid shape = true) (hr : request_valid request = true) (given : Array UInt32) :
-    placement_ok shape free request given = true ↔ (Problem.new shape free request).Does (given[·]!) := by
+    Placement.is_good shape free request given = true ↔ (Problem.new shape free request).Does (given[·]!) := by
   have hn := (request_valid_spec hr).1
   have hne {i : Nat} (hi : i < request.n_parts.toNat) : i.toUInt32 ≠ request.n_parts := fun h => by
     have := congrArg UInt32.toNat h
@@ -844,8 +845,8 @@ theorem ok_iff_does (hs : shape_valid shape = true) (hr : request_valid request 
       exact ⟨g, h5, h6, fun d hd h => h7 d hd (by rw [if_pos rfl] at h; exact h)⟩
 
 theorem place_spec (hs : shape_valid shape = true) (hr : request_valid request = true) :
-    (∀ given, place shape free request = some given → placement_ok shape free request given = true) ∧
-      ((∃ given : Array UInt32, placement_ok shape free request given = true) → (place shape free request).isSome) := by
+    (∀ given, place shape free request = some given → Placement.is_good shape free request given = true) ∧
+      ((∃ given : Array UInt32, Placement.is_good shape free request given = true) → (place shape free request).isSome) := by
   obtain ⟨h1, h2⟩ := solve_right (new_valid (free := free) hs hr)
   have h3 : place shape free request = (Problem.new shape free request).solve := by simp [place, hs, hr]
   rw [h3]
@@ -853,7 +854,7 @@ theorem place_spec (hs : shape_valid shape = true) (hr : request_valid request =
     fun ⟨given, h⟩ => h2 ⟨_, (ok_iff_does hs hr given).mp h⟩⟩
 
 theorem loose_iff (hs : shape_valid shape = true) (given : Array UInt32) :
-    placement_breaks_none shape free given = true ↔ ∀ d < shape.n_devices.toNat, given[d]! ≠ 0 →
+    Placement.breaks_no_group shape free given = true ↔ ∀ d < shape.n_devices.toNat, given[d]! ≠ 0 →
       (Problem.new shape free request).isLoose d = true := by
   obtain ⟨-, -, hh⟩ := shape_valid_spec hs
   have htaken {g : Nat} (hg : g < shape.n_groups.toNat) : (Problem.new shape free request).taken g = 0 ↔
@@ -878,7 +879,7 @@ theorem loose_iff (hs : shape_valid shape = true) (given : Array UInt32) :
       ((group_has (free := free) (request := request) hs hd hg).mp h2) ((htaken hg).mpr h1)
 
 theorem leavesWhole_iff (hs : shape_valid shape = true) (given : Array UInt32) :
-    leavesWhole shape free request given = true ↔ placement_breaks_none shape free given = true := by
+    leavesWhole shape free request given = true ↔ Placement.breaks_no_group shape free given = true := by
   obtain ⟨-, -, hh⟩ := shape_valid_spec hs
   rw [loose_iff (request := request) hs, leavesWhole]
   simp only [List.all_eq_true, List.mem_range]
@@ -888,15 +889,15 @@ theorem leavesWhole_iff (hs : shape_valid shape = true) (given : Array UInt32) :
 
 theorem place_breaks_none (hs : shape_valid shape = true) (hr : request_valid request = true) (hp : request.n_parts = 1)
     {given : Array UInt32} (h : place shape free request = some given) {other : Array UInt32}
-    (ho : placement_ok shape free request other = true) (hn : placement_breaks_none shape free other = true) :
-    placement_breaks_none shape free given = true := by
+    (ho : Placement.is_good shape free request other = true) (hn : Placement.breaks_no_group shape free other = true) :
+    Placement.breaks_no_group shape free given = true := by
   have h1 : place shape free request = (Problem.new shape free request).solve := by simp [place, hs, hr]
   refine (loose_iff (request := request) hs given).mpr ?_
   exact solve_neat (new_valid hs hr) (congrArg UInt32.toNat hp) (h1 ▸ h) ((ok_iff_does hs hr other).mp ho)
     ((loose_iff hs other).mp hn)
 
 theorem place_gives (shape : worker_shape) (free : Array Bool) (request : device_request) (given : Array UInt32)
-    (h : place shape free request = some given) : placement_ok shape free request given = true := by
+    (h : place shape free request = some given) : Placement.is_good shape free request given = true := by
   by_cases hv : (!request_valid request || !shape_valid shape) = true
   · simp [place, hv] at h
   · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hv
@@ -922,7 +923,7 @@ theorem place_size (h : place shape free request = some given) : given.size = sh
       · rw [← Option.some.inj h, give_size]; simp [Problem.new]
 
 theorem place_none (hs : shape_valid shape = true) (hr : request_valid request = true)
-    (h : place shape free request = none) (given : Array UInt32) : placement_ok shape free request given = false := by
+    (h : place shape free request = none) (given : Array UInt32) : Placement.is_good shape free request given = false := by
   refine Bool.eq_false_iff.mpr fun hg => ?_
   have := (place_spec hs hr).2 ⟨given, hg⟩
   rw [h] at this; cases this

@@ -1,51 +1,80 @@
 module
 
 import CStyle
+meta import impl.proofs.Rules
 import all impl.proofs.spec.Shared
+import all spec.external.protobuf.Field
+import all spec.external.protobuf.Coder
 import all spec.model.wire.Protobuf
+import all spec.model.wire.Protobuf.Coder
 import all impl.proofs.spec.model.wire.Protobuf
+import all impl.proofs.spec.model.wire.Protobuf.Coder
 import all spec.external.protobuf.Encoding
 import all impl.proofs.spec.external.protobuf.Encoding
-import all spec.model.service.Sha256
-import all spec.model.service.Sha256.Spec
-import all spec.model.service.Sha256.Standard
-import all spec.model.service.Digest
+import all spec.requirements.Encoding
+import all impl.proofs.spec.requirements.Encoding
+import all spec.external.fips.Sha256
+import all spec.external.fips.Sha256.Spec
+import all spec.external.fips.Sha256.Standard
+import all spec.external.reapi.Blob
+import all spec.external.reapi.Digest
+import all spec.external.reapi.Upload
+import all spec.requirements.Upload
+import all impl.proofs.spec.external.reapi.Upload
+import all spec.external.reapi.Cas.Messages
+import all spec.external.reapi.Cas.Server
+import all spec.external.reapi.Cas.History
 import all spec.model.service.BlobMap
-import all spec.model.service.Rpc
 import all spec.external.grpc.Status
-import all impl.proofs.spec.external.grpc.Status
 import all spec.model.service.Cas
 import all spec.model.service.ByteStream
-import all spec.model.service.Cas.History
+import all spec.model.service.Cas.Server
 import all impl.proofs.spec.model.service.Cas
 import all spec.model.cluster.Cas
 import all impl.proofs.spec.model.cluster.Cas
+import all impl.proofs.spec.model.cluster.Cas.Rules
 import all spec.model.cluster.Cas.Properties
 import all spec.external.reapi.Cas
 import all impl.proofs.spec.external.reapi.Cas
-import all spec.external.reapi.Cas.Helpers
-import all impl.proofs.spec.external.reapi.Cas.Helpers
-import all spec.model.service.Capabilities
-import all spec.model.service.ActionResult
+import all spec.external.reapi.Tree
+import all spec.external.reapi.ActionResult
+import all spec.external.reapi.ActionCache.Messages
+import all spec.external.reapi.ActionCache.Server
+import all spec.external.reapi.ActionCache.History
+import all spec.model.service.ActionMap
 import all spec.model.service.ActionCache
+import all spec.model.service.ActionCache.Server
+import all impl.proofs.spec.model.service.ActionCache.Server
+import all impl.proofs.spec.model.service.ActionCache.Cas
 import all impl.proofs.spec.model.service.ActionCache
 import all spec.model.service.Execution
 import all impl.proofs.spec.model.service.Execution
+import all spec.external.reapi.Action
+import all spec.external.reapi.Execution.Messages
+import all spec.external.reapi.Execution.Server
+import all spec.external.reapi.Execution.History
+import all spec.model.service.Execution.Server
+import all impl.proofs.spec.model.service.Execution.Server
 import all spec.external.reapi.Execution
 import all impl.proofs.spec.external.reapi.Execution
 import all spec.external.bazel.Execution
 import all impl.proofs.spec.external.bazel.Execution
 import all spec.requirements.Execution
 import all impl.proofs.spec.requirements.Execution
-import all spec.requirements.Execution.Helpers
-import all impl.proofs.spec.requirements.Execution.Helpers
+import all spec.requirements.Inputs
+import all impl.proofs.spec.requirements.Inputs
+import all spec.requirements.Workers
+import all impl.proofs.spec.requirements.Workers
+import all spec.requirements.Operations
+import all impl.proofs.spec.requirements.Operations
 import all spec.model.cluster.Execution
 import all spec.model.cluster.Execution.Properties
 import all impl.proofs.spec.model.cluster.Execution
+import all spec.external.reapi.SemVer
+import all spec.external.reapi.Capabilities.Messages
 import all spec.external.reapi.Capabilities
+import all spec.model.service.Capabilities
 import all impl.proofs.spec.external.reapi.Capabilities
-import all spec.external.reapi.Capabilities.Helpers
-import all impl.proofs.spec.external.reapi.Capabilities.Helpers
 import all spec.external.reapi.ActionCache
 import all impl.proofs.spec.external.reapi.ActionCache
 import all spec.external.bazel.Capabilities
@@ -63,21 +92,15 @@ import all impl.proofs.spec.model.storage.Server.History
 import all spec.requirements.Eviction
 import all impl.proofs.spec.requirements.Eviction
 import all impl.proofs.spec.requirements.Eviction.Witnesses
-import all spec.requirements.Eviction.Helpers
-import all impl.proofs.spec.requirements.Eviction.Helpers
 import all spec.requirements.Uses
 import all impl.proofs.spec.requirements.Uses
 import all impl.proofs.spec.requirements.Uses.Witnesses
-import all spec.requirements.Uses.Helpers
-import all impl.proofs.spec.requirements.Uses.Helpers
 import all spec.requirements.Capabilities
 import all impl.proofs.spec.requirements.Capabilities
 import all spec.requirements.Cas
 import all impl.proofs.spec.requirements.Cas
 import all spec.requirements.ActionCache
 import all impl.proofs.spec.requirements.ActionCache
-import all spec.requirements.ActionCache.Helpers
-import all impl.proofs.spec.requirements.ActionCache.Helpers
 import all spec.assumptions.LeanObject
 import all impl.asm.Sha256
 import all impl.asm.Sha256.Plain
@@ -193,32 +216,43 @@ import all impl.Socket
 import all impl.Workers
 
 /-! Builds only if every declaration of these modules depends on Lean's standard axioms alone, so that no proof is missing (`sorry`) or
-trusts compiled code, and if every `prop_` function is proved by `#property` and every `witness_` one by `#witness`.
-
-And only if the properties say enough: if no other function satisfies them, for each function they call but the exceptions listed here. An
-exception is a function whose C has to be read, or that has too few properties so far. -/
+trusts compiled code, and if every `prop_` function is proved by `#property` and every `witness_` one by `#witness`. -/
 
 open CStyle.Ext.Api
 
-#check_api impl.proofs.spec.Shared, spec.model.wire.Protobuf, impl.proofs.spec.model.wire.Protobuf,
+#check_api impl.proofs.spec.Shared, spec.external.protobuf.Field, spec.external.protobuf.Coder,
+  spec.model.wire.Protobuf, spec.model.wire.Protobuf.Coder,
+  impl.proofs.spec.model.wire.Protobuf, impl.proofs.spec.model.wire.Protobuf.Coder,
   spec.external.protobuf.Encoding, impl.proofs.spec.external.protobuf.Encoding,
-  spec.model.service.Sha256, spec.model.service.Sha256.Spec, spec.model.service.Sha256.Standard,
-  spec.model.service.Digest, spec.model.service.BlobMap, spec.model.service.Rpc,
-  spec.external.grpc.Status, impl.proofs.spec.external.grpc.Status, spec.model.service.Cas,
-  spec.model.service.ByteStream, spec.model.service.Cas.History, impl.proofs.spec.model.service.Cas,
-  spec.model.cluster.Cas, impl.proofs.spec.model.cluster.Cas, spec.model.cluster.Cas.Properties,
-  spec.external.reapi.Cas, impl.proofs.spec.external.reapi.Cas, spec.external.reapi.Cas.Helpers,
-  impl.proofs.spec.external.reapi.Cas.Helpers, spec.model.service.Capabilities,
-  spec.model.service.ActionResult, spec.model.service.ActionCache,
+  spec.requirements.Encoding, impl.proofs.spec.requirements.Encoding,
+  spec.external.fips.Sha256, spec.external.fips.Sha256.Spec, spec.external.fips.Sha256.Standard,
+  spec.external.reapi.Blob, spec.external.reapi.Digest, spec.external.reapi.Upload, spec.requirements.Upload,
+  impl.proofs.spec.external.reapi.Upload, spec.external.reapi.Cas.Messages, spec.external.reapi.Cas.Server,
+  spec.external.reapi.Cas.History,
+  spec.model.service.BlobMap,
+  spec.external.grpc.Status, spec.model.service.Cas,
+  spec.model.service.ByteStream, spec.model.service.Cas.Server, impl.proofs.spec.model.service.Cas,
+  spec.model.cluster.Cas, impl.proofs.spec.model.cluster.Cas, impl.proofs.spec.model.cluster.Cas.Rules, spec.model.cluster.Cas.Properties,
+  spec.external.reapi.Cas, impl.proofs.spec.external.reapi.Cas,
+  spec.model.service.Capabilities,
+  spec.external.reapi.Tree, spec.external.reapi.ActionResult, spec.external.reapi.ActionCache.Messages,
+  spec.external.reapi.ActionCache.Server, spec.external.reapi.ActionCache.History,
+  spec.model.service.ActionMap, spec.model.service.ActionCache,
+  spec.model.service.ActionCache.Server,
+  impl.proofs.spec.model.service.ActionCache.Server, impl.proofs.spec.model.service.ActionCache.Cas,
   impl.proofs.spec.model.service.ActionCache, spec.model.service.Execution,
-  impl.proofs.spec.model.service.Execution, spec.external.reapi.Execution,
-  impl.proofs.spec.external.reapi.Execution, spec.requirements.Execution.Helpers,
-  impl.proofs.spec.requirements.Execution.Helpers, spec.requirements.Execution,
-  impl.proofs.spec.requirements.Execution, spec.external.bazel.Execution,
+  impl.proofs.spec.model.service.Execution, spec.external.reapi.Action, spec.external.reapi.Execution.Messages,
+  spec.external.reapi.Execution.Server, spec.external.reapi.Execution.History, spec.model.service.Execution.Server,
+  impl.proofs.spec.model.service.Execution.Server, spec.external.reapi.Execution,
+  impl.proofs.spec.external.reapi.Execution,
+  spec.requirements.Execution,
+  impl.proofs.spec.requirements.Execution, spec.requirements.Inputs, impl.proofs.spec.requirements.Inputs,
+  spec.requirements.Workers, impl.proofs.spec.requirements.Workers, spec.requirements.Operations,
+  impl.proofs.spec.requirements.Operations, spec.external.bazel.Execution,
   impl.proofs.spec.external.bazel.Execution, spec.model.cluster.Execution,
   spec.model.cluster.Execution.Properties, impl.proofs.spec.model.cluster.Execution,
-  spec.external.reapi.Capabilities, impl.proofs.spec.external.reapi.Capabilities,
-  spec.external.reapi.Capabilities.Helpers, impl.proofs.spec.external.reapi.Capabilities.Helpers,
+  spec.external.reapi.SemVer, spec.external.reapi.Capabilities.Messages, spec.external.reapi.Capabilities,
+  impl.proofs.spec.external.reapi.Capabilities,
   spec.external.reapi.ActionCache, impl.proofs.spec.external.reapi.ActionCache,
   spec.external.bazel.Capabilities, impl.proofs.spec.external.bazel.Capabilities,
   spec.external.bazel.ActionCache, impl.proofs.spec.external.bazel.ActionCache,
@@ -227,14 +261,12 @@ open CStyle.Ext.Api
   impl.proofs.spec.model.storage.Server, spec.model.storage.Server.History,
   impl.proofs.spec.model.storage.Server.History, spec.requirements.Eviction,
   impl.proofs.spec.requirements.Eviction, impl.proofs.spec.requirements.Eviction.Witnesses,
-  spec.requirements.Eviction.Helpers, impl.proofs.spec.requirements.Eviction.Helpers,
   spec.requirements.Uses, impl.proofs.spec.requirements.Uses,
-  impl.proofs.spec.requirements.Uses.Witnesses, spec.requirements.Uses.Helpers,
-  impl.proofs.spec.requirements.Uses.Helpers, spec.requirements.Capabilities,
+  impl.proofs.spec.requirements.Uses.Witnesses,
+  spec.requirements.Capabilities,
   impl.proofs.spec.requirements.Capabilities, spec.requirements.Cas,
   impl.proofs.spec.requirements.Cas, spec.requirements.ActionCache,
-  impl.proofs.spec.requirements.ActionCache, spec.requirements.ActionCache.Helpers,
-  impl.proofs.spec.requirements.ActionCache.Helpers, spec.assumptions.LeanObject, impl.asm.Sha256,
+  impl.proofs.spec.requirements.ActionCache, spec.assumptions.LeanObject, impl.asm.Sha256,
   impl.asm.Sha256.Plain, impl.asm.Sha256.Call, spec.claims.Assembly.Steps, impl.proofs.asm.Words,
   impl.proofs.asm.Machine, impl.proofs.asm.Sha256, impl.Bytes, impl.proofs.Bytes, impl.Sha256.Blocks,
   impl.Sha256, impl.proofs.Sha256, impl.Hex, impl.proofs.Hex, impl.Messages, impl.proofs.Messages,
@@ -267,65 +299,18 @@ open CStyle.Ext.Api
 #check_api impl.Cache, impl.Combine, impl.Driver, impl.Execution, impl.ExecutionMessages, impl.Files, impl.Frames, impl.Grpc,
   impl.Hpack, impl.HpackTables, impl.Http2, impl.Main, impl.Pool, impl.ShardServer, impl.Socket, impl.Workers
 
--- What an encoder's caller has to see to, and the size of a buffer: they are part of what the properties say.
-#check_pins spec.external.protobuf.Encoding except varint_fits, buffer_size
+-- Our model of one store, that of the shards of a cluster, and that of one server with an action cache follow REAPI's rules for the CAS,
+-- and ours: each property about any server, in these files, is proved of each.
+#check_rules spec.external.reapi.Cas, spec.requirements.Cas of blob_map, cluster_store, one_server
 
--- gRPC's numbers.
-#check_pins spec.external.grpc.Status except
-  RPC_OK, RPC_CANCELLED, RPC_UNKNOWN, RPC_INVALID_ARGUMENT, RPC_DEADLINE_EXCEEDED, RPC_NOT_FOUND, RPC_RESOURCE_EXHAUSTED,
-  RPC_FAILED_PRECONDITION, RPC_ABORTED, RPC_OUT_OF_RANGE, RPC_UNIMPLEMENTED, RPC_INTERNAL, RPC_UNAVAILABLE
+-- Our model of one server follows the rules for the action cache.
+#check_rules spec.external.reapi.ActionCache, spec.external.bazel.ActionCache, spec.requirements.ActionCache of one_server
 
--- The exceptions, in this order:
--- - Constants, whose numbers `spec.external.grpc.Status` and `spec.external.reapi.Capabilities` say, or that are free, and the
---   spec of SHA-256.
--- - Helpers that only put a call or a value together, whose C has to be read.
--- - The calls, whose answers REAPI leaves open in part, and what only histories show.
--- - What is still to be pinned: a wrong one may satisfy every property.
--- `cluster_Execute` is all said by `Execute`, but for what `results_agree_at` leaves open.
--- `cas_has` is part of `Read`, so `prop_cas_has_says_if_it_can_be_read` cannot pin it.
--- Nothing at all is known of `tree_of`, `action_of`, `command_of` and `directory_of`, which are `opaque`: this does not list them.
-#check_pins spec.external.reapi.Cas, spec.external.reapi.Cas.Helpers, spec.model.cluster.Cas.Properties, spec.external.reapi.Capabilities,
-  spec.external.reapi.ActionCache, spec.external.bazel.Capabilities, spec.external.bazel.ActionCache, spec.requirements.Cas,
-  spec.external.reapi.Capabilities.Helpers, spec.requirements.Capabilities, spec.requirements.ActionCache,
-  spec.requirements.ActionCache.Helpers, spec.external.reapi.Execution, spec.requirements.Execution, spec.requirements.Execution.Helpers,
-  spec.external.bazel.Execution, spec.model.cluster.Execution.Properties except
-  RPC_OK, RPC_INVALID_ARGUMENT, RPC_NOT_FOUND, RPC_FAILED_PRECONDITION, RPC_OUT_OF_RANGE,
-  RPC_UNIMPLEMENTED, DIGEST_FUNCTION_UNKNOWN, DIGEST_FUNCTION_SHA256,
-  SYMLINK_ABSOLUTE_PATH_DISALLOWED, SYMLINK_ABSOLUTE_PATH_ALLOWED,
-  CAS_WRITE, CAS_EVICT, NUM_SHARDS, INPUTS_COMPLETE, INPUTS_MISSING, INPUTS_INVALID,
-  MAX_INPUT_DIRECTORIES,
-  MAX_TIMEOUT_SECONDS, MAX_LOST_WORKERS, RPC_INTERNAL, sha256,
-  RPC_CANCELLED, RPC_UNKNOWN, RPC_DEADLINE_EXCEEDED, RPC_ABORTED, RPC_UNAVAILABLE, RPC_RESOURCE_EXHAUSTED,
-  digest_of, empty_blob, read_whole, write_names_blob, bazel_supported,
-  bazel_client_of, cas_has,
-  FindMissingBlobs, Read, Write, cas_new, cas_evict, cas_run,
-  GetActionResult, UpdateActionResult, ac_new, ac_evict, GetCapabilities,
-  Execute, WaitExecution, cluster_Execute,
-  cluster_FindMissingBlobs, cluster_Read, cluster_Write, cluster_evict, cluster_run,
-  bazel_common_version
+-- And those for running actions.
+#check_rules spec.external.reapi.Execution, spec.external.bazel.Execution, spec.requirements.Execution of one_server
 
--- Limits, and what properties speak of for valid workers alone. `placement_ok`, `placement_breaks_none` and what they are made of are not
--- in any property: `spec.claims.Claims` is about them, and their C has to be read.
-#check_pins spec.requirements.Placement except MAX_REQUEST_PARTS, MAX_PART_DEMANDS, shape_valid, in_group
+-- What our server answers to `GetCapabilities` follows REAPI's rules, Bazel's and ours.
+#check_rules spec.external.reapi.Capabilities, spec.external.bazel.Capabilities, spec.requirements.Capabilities of GetCapabilities
 
--- Constants; then what is only pinned as far as one can see it in an index (`index_has`, `index_size` and `index_bytes`), and what the
--- properties about eviction leave open: which of the oldest go. A wrong one may satisfy every property. `digest_equal` is pinned by
--- `spec.external.reapi.Cas.Helpers`.
-#check_pins spec.requirements.Eviction, spec.requirements.Eviction.Helpers except
-  INDEX_PUT, INDEX_USE, INDEX_START_GROUP,
-  index_new, index_run, index_last_use, index_apply, index_put, index_use, index_start_group
-
--- The exceptions, in this order:
--- - Constants. `ENTRY_OVERHEAD` was measured, and `spec.claims.Claims` says that the server has the same.
--- - Helpers that only put a call or a value together, whose C has to be read.
--- - The calls and histories of `spec.model.service`, as above.
--- - The index and the server's calls and histories. `spec.requirements.Uses` says what each call answers,
---   stores and uses, and what may go. It leaves open how much more than necessary goes at once.
-#check_pins spec.requirements.Uses, spec.requirements.Uses.Helpers except
-  RPC_OK, RPC_RESOURCE_EXHAUSTED, ENTRY_OVERHEAD, SERVER_FIND_MISSING, SERVER_READ, SERVER_WRITE,
-  SERVER_GET_RESULT, SERVER_UPDATE_RESULT, SERVER_START_GROUP,
-  digest_of, empty_blob, read_whole, action_map_has, action_map_get,
-  FindMissingBlobs, Read, Write, GetActionResult, UpdateActionResult, cas_new, ac_new,
-  index_new, index_start_group,
-  server_FindMissingBlobs, server_Read, server_Write, server_GetActionResult,
-  server_UpdateActionResult, server_apply, server_run
+-- Our functions for the wire format follow protobuf's rules, and ours.
+#check_rules spec.external.protobuf.Encoding, spec.requirements.Encoding of our_coder

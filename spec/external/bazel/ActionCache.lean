@@ -1,9 +1,11 @@
 module
 
 public import CStyle
-public import spec.model.service.ActionCache
+public import spec.external.reapi.ActionCache
 
-/-! What Bazel needs of the action cache, beyond what REAPI requires. The versions are those of `spec.external.bazel.Capabilities`, and the
+/-! # Bazel's rules for the action cache
+
+What Bazel needs of the action cache, beyond what REAPI requires. The versions are those of `spec.external.bazel.Capabilities`, and the
 properties are the same for all. Files are below `src/main/java/com/google/devtools/build/lib/`.
 
 Left out on purpose: `--experimental_remote_cache_ttl` in remote/options/CommonRemoteOptions.java, 3 hours by default, is "The guaranteed
@@ -17,11 +19,16 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- remote/GrpcCacheClient.java, `handleStatus`: on `NOT_FOUND`, "Return null to indicate that it was a cache miss."
--- Any other error is a failure of the cache, which Bazel warns of. So there is no other answer than `OK` and `NOT_FOUND`.
-bool prop_bazel_gets_only_OK_or_NOT_FOUND(action_map ac, blob_map cas,
-    GetActionResultRequest request) {
+open cas_server action_cache_server
+
+variable {Server : Type} [action_cache_server Server]
+
+-- Looking up a result answers `OK` or `NOT_FOUND`, and nothing else.
+--
+-- Why: any other error is a failure of the cache, which Bazel warns of. remote/GrpcCacheClient.java, `handleStatus`: on `NOT_FOUND`,
+-- "Return null to indicate that it was a cache miss."
+bool prop_bazel_gets_only_OK_or_NOT_FOUND(Server server, GetActionResultRequest request) {
   ActionResult result = {};
-  rpc_code status = GetActionResult<&ac, &cas>(request, &result);
+  rpc_code status = GetActionResult<&server>(request, &result);
   return status == RPC_OK || status == RPC_NOT_FOUND;
 }

@@ -6,8 +6,6 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.requirements.ActionCache",
     public_deps = [
-        "//spec/model/service/Cas:History",
-        "//spec/model/service:ActionCache",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/reapi:ActionCache",
@@ -24,6 +22,7 @@ lean_module(
         "//spec/model/service:Capabilities",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:Capabilities",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -34,9 +33,12 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.requirements.Cas",
     public_deps = [
-        "//spec/model/service/Cas:History",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        ":Upload",
+        "//spec/external/reapi/Cas:History",
+        "//spec/external/reapi:Cas",
+        "//spec/model/service:Capabilities",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -60,11 +62,10 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.requirements.Execution",
     public_deps = [
-        "//spec/model/cluster:Execution",
-        "//spec/model/service:Execution",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
-        "//spec/external/reapi:ActionCache",
+        ":Inputs",
+        "//spec/external/reapi:Execution",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -92,6 +93,72 @@ lean_module(
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/reapi:ActionCache",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Upload",
+    src = "Upload.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Upload",
+    public_deps = [
+        "//spec/external/reapi:Upload",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Encoding",
+    src = "Encoding.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Encoding",
+    public_deps = [
+        "//spec/external/protobuf:Encoding",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Inputs",
+    src = "Inputs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Inputs",
+    public_deps = [
+        "//spec/external/reapi:Action",
+        "//spec/external/reapi:Cas",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Operations",
+    src = "Operations.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Operations",
+    public_deps = [
+        "//spec/model/service:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Workers",
+    src = "Workers.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.requirements.Workers",
+    public_deps = [
+        "//spec/model/cluster:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
 )

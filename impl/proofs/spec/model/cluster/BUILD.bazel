@@ -27,7 +27,7 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//impl/proofs/spec/external/reapi:ActionCache",
+        "//impl/proofs/spec/model/service:ActionCache",
         "//impl/proofs/spec/model/service:Execution",
         "@rules_lean//lean/stdlib:Std.Tactic.Do",
     ],

@@ -20,16 +20,19 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- A cluster answers as `Execute` does, and leaves the same results in the cache, with the outcome of the first worker to finish. After
--- `MAX_LOST_WORKERS` that did not, it is an error, which is not cached: `FAILED_PRECONDITION`, and no blob is named as missing. That is
--- our pick: code.proto has "Use `FAILED_PRECONDITION` if the client should not retry until the system state has been explicitly fixed",
--- and Bazel does not ask again then, as no blob is named (`prop_FAILED_PRECONDITION_is_not_a_code_after_which_bazel_asks_again` in
--- `spec.external.bazel.Execution`). After `INTERNAL`, of which Execute says "An internal error occurred in the execution engine or the
--- worker.", it asks several times, and the action could take as many workers with it each time. `any`, `later` and `i` as in
--- `spec.external.reapi.Execution`.
+-- A cluster answers as `Execute` of one server does with the outcome of the first worker to finish, and leaves the same results in the
+-- cache. If none of the first `MAX_LOST_WORKERS` finished, it answers `FAILED_PRECONDITION`, names no blob as missing, and caches nothing.
+--
+-- Why: `FAILED_PRECONDITION` is our choice. code.proto has "Use `FAILED_PRECONDITION` if the client should not retry until the system state
+-- has been explicitly fixed", and Bazel does not ask again then, as no blob is named
+-- (`prop_FAILED_PRECONDITION_is_not_a_code_after_which_bazel_asks_again` in `spec.external.bazel.Execution`). After `INTERNAL`, of which
+-- Execute says "An internal error occurred in the execution engine or the worker.", it asks several times, and the action could take as
+-- many workers with it each time.
+--
+-- `any` and `later` are as in `spec.external.reapi.Execution`.
 bool prop_cluster_Execute_is_that_of_the_first_to_finish(action_map ac, blob_map cas,
     ExecuteRequest request, const worker_attempt attempts[], blob_map later,
-    GetActionResultRequest any, uint32_t i) {
+    GetActionResultRequest any) {
   execution_outcome first = { .status = RPC_FAILED_PRECONDITION };
   for (uint32_t k = MAX_LOST_WORKERS; k > 0; k -= 1) {
     if (!attempts[k - 1].lost) first = attempts[k - 1].outcome;
@@ -43,12 +46,12 @@ bool prop_cluster_Execute_is_that_of_the_first_to_finish(action_map ac, blob_map
   if (ran != ran_one || response.status != one.status) return false;
   if (response.cached_result != one.cached_result) return false;
   if (response.has_missing != one.has_missing) return false;
-  if (!digest_equal(response.missing, one.missing)) return false;
-  if (!results_agree_at(response.result, one.result, i)) return false;
+  if (!Digest.is_same(response.missing, one.missing)) return false;
+  if (!ActionResult.is_same(response.result, one.result)) return false;
 
   ActionResult result = {};
   rpc_code status = GetActionResult<&ac, &later>(any, &result);
   ActionResult result_one = {};
   return GetActionResult<&ac_one, &later>(any, &result_one) == status
-      && results_agree_at(result, result_one, i);
+      && ActionResult.is_same(result, result_one);
 }

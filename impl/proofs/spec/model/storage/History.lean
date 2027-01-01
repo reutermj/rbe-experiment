@@ -19,13 +19,6 @@ theorem room {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : n.toNat + 1 < 2 ^ 
   have h2 : n.toNat ≠ 18446744073709551615 := fun h => hn (UInt64.toNat_inj.mp h)
   omega
 
-theorem next_toNat {n : uint64_t} (hn : n ≠ 0xffffffffffffffff) : (n + 1).toNat = n.toNat + 1 := by
-  have h1 := UInt64.toNat_lt n
-  have h2 : n.toNat ≠ 18446744073709551615 := fun h => hn (UInt64.toNat_inj.mp h)
-  rw [UInt64.toNat_add]
-  simp
-  omega
-
 /-- Whether event `s`, counted from 1, is one of the first `k` and started a group, if `p` says which do, counted from 0. The first group
 starts at 0. -/
 def started (p : Nat → Prop) (k s : Nat) : Prop := s = 0 ∨ ∃ i < k, s = i + 1 ∧ p i

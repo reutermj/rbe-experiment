@@ -14,7 +14,7 @@ import all spec.model.service.Capabilities
 
 /-! Proves the properties of `spec.claims.Listening`. The build checks these proofs: review the properties. -/
 
-open CStyle.Ext.Api Setup
+open CStyle.Ext.Api Setup Listening
 
 public section
 
@@ -69,7 +69,7 @@ theorem mapM_ok {α β : Type} {g : α → Except String β} {o : Option α} {r 
     | error e => simp [Option.mapM, hg, Functor.map, Except.map] at h
     | ok b => exact ⟨a, b, rfl, hg, by simpa [Option.mapM, hg, bind, Except.bind, Functor.map, Except.map] using h.symm⟩
 
-/-- Just when an address is taken. -/
+/-- Exactly when an address is taken. -/
 theorem addressOf_iff {name value : String} {thisMachine : Bool} {place : UInt32 × UInt16} :
     addressOf name value thisMachine = .ok place ↔
       Shards.readAddress value = some place ∧ (thisMachine = true → (place.1 >>> 24 == 127) = true) := by
@@ -103,7 +103,7 @@ theorem addressOf_toBool (name value : String) (thisMachine : Bool) :
       have : addressOf name value thisMachine = .ok place := addressOf_iff.mpr ⟨hr, fun ht => by subst ht; simpa using h⟩
       simp [this, Except.toBool]
 
-/-- Just when a list of addresses is taken. -/
+/-- Exactly when a list of addresses is taken. -/
 theorem addresses_iff {name : String} : ∀ {values : List String} {places : List (UInt32 × UInt16)},
     values.mapM (addressOf name · true) = .ok places ↔
       values.mapM Shards.readAddress = some places ∧ ∀ place ∈ places, (place.1 >>> 24 == 127) = true
@@ -208,11 +208,11 @@ theorem toBool_ok {α : Type} {x : Except String α} {a : α} (h : x = .ok a) : 
 theorem toBool_error {α : Type} {x : Except String α} {e : String} (h : x = .error e) : x.toBool = false := by rw [h]; rfl
 
 /-- Whether the memory is taken, in the words of the properties. -/
-theorem memoryOf_toBool (f : program_flags) : (memoryOf f).toBool = memory_is_good f := by
+theorem memoryOf_toBool (f : program_flags) : (memoryOf f).toBool = has_good_memory f := by
   cases hl : f.lookup "--memory" with
   | none =>
     rw [toBool_ok (memoryOf_none hl)]
-    simp only [memory_is_good, MEMORY, hl]
+    simp only [has_good_memory, MEMORY, hl]
   | some text =>
     have hs := fun bytes => memoryOf_some hl (bytes := bytes)
     cases ht : Platform.number text with
@@ -220,11 +220,11 @@ theorem memoryOf_toBool (f : program_flags) : (memoryOf f).toBool = memory_is_go
       cases hb : memoryOf f with
       | error e =>
         rw [← hb, toBool_error hb]
-        simp only [memory_is_good, MEMORY, hl, number_of, ht, Option.any_none]
+        simp only [has_good_memory, MEMORY, hl, Platform.number_of, ht, Option.any_none]
       | ok bytes => obtain ⟨gib, h, -⟩ := (hs bytes).mp hb; rw [ht] at h; cases h
     | some gib =>
-      have hgood : memory_is_good f = decide (gib * 1073741824 > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat) := by
-        unfold memory_is_good
+      have hgood : has_good_memory f = decide (gib * 1073741824 > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat) := by
+        unfold has_good_memory
         rw [show f.lookup MEMORY = some text from hl]
         show (Platform.number text).any _ = _
         rw [ht, Option.any_some]
@@ -243,14 +243,14 @@ theorem memoryOf_toBool (f : program_flags) : (memoryOf f).toBool = memory_is_go
 
 /-- The memory that is taken fits the largest blob, and is what the flag says. -/
 theorem memoryOf_fits {f : program_flags} {bytes : Nat} (h : memoryOf f = .ok bytes) :
-    fits_the_largest_blob (some bytes) = true ∧ memory_is_as_told f (some bytes) = true := by
+    fits_largest_blob (some bytes) = true ∧ is_memory_told f (some bytes) = true := by
   cases hl : f.lookup "--memory" with
   | none =>
     rw [memoryOf_none hl] at h
     cases h
-    refine ⟨?_, by simp only [memory_is_as_told, MEMORY, hl, Option.all_some]⟩
+    refine ⟨?_, by simp only [is_memory_told, MEMORY, hl, Option.all_some]⟩
     have hd : defaultMemory * 1073741824 ≥ 1073741824 := by simp only [defaultMemory]; omega
-    rw [fits_the_largest_blob, Option.all_some, largest_blob]
+    rw [fits_largest_blob, Option.all_some, largest_blob]
     exact decide_eq_true hd
   | some text =>
     obtain ⟨gib, ht, hg, rfl⟩ := (memoryOf_some hl).mp h
@@ -258,16 +258,16 @@ theorem memoryOf_fits {f : program_flags} {bytes : Nat} (h : memoryOf f = .ok by
     have e1 : gib * 1073741824 / 1073741824 = gib := by omega
     have e2 : gib * 1073741824 % 1073741824 = 0 := by omega
     constructor
-    · rw [fits_the_largest_blob, Option.all_some]
+    · rw [fits_largest_blob, Option.all_some]
       exact decide_eq_true (by omega)
-    · simp only [memory_is_as_told, MEMORY, hl, Option.all_some, e1, e2, number_of, ht, decide_true, Bool.and_self]
+    · simp only [is_memory_told, MEMORY, hl, Option.all_some, e1, e2, Platform.number_of, ht, decide_true, Bool.and_self]
 
 theorem ok_of_toBool {α : Type} {x : Except String α} (h : x.toBool = true) : ∃ a, x = .ok a := by
   cases x with
   | ok a => exact ⟨a, rfl⟩
   | error e => cases h
 
-/-- Just when a place is taken, and what it is then. -/
+/-- Exactly when a place is taken, and what it is then. -/
 theorem placeOf_iff {name said : String} {thisMachine : Bool} {place : Place} :
     placeOf name said thisMachine = .ok place ↔ place.said = said ∧ addressOf name said thisMachine = .ok (place.address, place.port) := by
   obtain ⟨said', address, port⟩ := place
@@ -299,7 +299,7 @@ theorem mapM_ofList : ∀ l : List (List Char), (l.map String.ofList).mapM Shard
     rw [List.map_cons, List.mapM_cons, List.mapM_cons, mapM_ofList rest]
     simp [Shards.readAddress]
 
-/-- Just when shards are taken, and what they are then. -/
+/-- Exactly when shards are taken, and what they are then. -/
 theorem shardsOf_iff {names : String} {shards : String × List (UInt32 × UInt16)} :
     shardsOf names = .ok shards ↔ shards.1 = names ∧ Shards.readNames names = some shards.2
       ∧ ∀ place ∈ shards.2, (place.1 >>> 24 == 127) = true := by
@@ -318,7 +318,7 @@ theorem shardsOf_iff {names : String} {shards : String × List (UInt32 × UInt16
     · rintro ⟨rfl, rfl⟩; exact ⟨rfl, h1, h2⟩
     · rintro ⟨rfl, h, -⟩; rw [h1] at h; cases h; exact ⟨rfl, rfl⟩
 
-/-- What is made of a value that may not be there is taken just if the value is not there, or what is made of it is taken. -/
+/-- What is made of a value that may not be there is taken exactly if the value is not there, or what is made of it is taken. -/
 theorem mapM_toBool {α β : Type} (g : α → Except String β) (o : Option α) : (o.mapM g).toBool = o.all fun a => (g a).toBool := by
   cases o with
   | none => rfl
@@ -330,7 +330,7 @@ def sense (f : program_flags) : Bool :=
     && !((f.lookup "--execute").isNone && ["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any
       (fun name => (f.lookup name).isSome))
 
-/-- Just when a server is taken, and what it is then. -/
+/-- Exactly when a server is taken, and what it is then. -/
 theorem server_iff {f : program_flags} {s : Server} : server f = .ok s ↔ sense f = true
     ∧ placeOf "--listen" ((f.lookup "--listen").getD defaultListen) ((f.lookup "--execute").isSome || (f.lookup "--workers").isSome)
       = .ok s.clients
@@ -395,7 +395,7 @@ theorem server_ok {f : program_flags} {s : Server} (h : server f = .ok s) :
     · rw [e2] at hf; cases hf
       exact (shardsOf_iff.mp e3).2.2 place hp
 
-/-- Just when a shard is taken, and what it is then. -/
+/-- Exactly when a shard is taken, and what it is then. -/
 theorem shard_iff {f : program_flags} {s : Shard} : shard f = .ok s ↔
     ∃ said, f.lookup "--listen" = some said ∧ placeOf "--listen" said true = .ok s.listen ∧ memoryOf f = .ok s.memory := by
   obtain ⟨listen, memory⟩ := s
@@ -417,7 +417,7 @@ theorem shard_ok {f : program_flags} {s : Shard} (h : shard f = .ok s) :
   obtain ⟨said, h1, h2, -⟩ := shard_iff.mp h
   exact ⟨said, h1, (placeOf_iff.mp h2).2⟩
 
-/-- Just when a worker is taken, and what it is then. -/
+/-- Exactly when a worker is taken, and what it is then. -/
 theorem worker_iff {f : program_flags} {s : Worker} : worker f = .ok s ↔
     ∃ said, f.lookup "--server" = some said ∧ f.lookup "--directory" = some s.directory ∧ s.directory ≠ ""
       ∧ addressOf "--server" said true = .ok (s.address, s.port) ∧ memoryOf f = .ok s.memory := by
@@ -458,16 +458,16 @@ theorem worker_ok {f : program_flags} {s : Worker} (h : worker f = .ok s) :
 
 /-- Whether each part of a server's flags is taken, in the words of the properties. -/
 theorem listen_toBool (f : program_flags) (here : Bool) :
-    (placeOf "--listen" ((f.lookup "--listen").getD defaultListen) here).toBool = server_listen_is_good f here := by
+    (placeOf "--listen" ((f.lookup "--listen").getD defaultListen) here).toBool = has_good_place_to_listen f here := by
   rw [placeOf_toBool, addressOf_toBool]
-  simp [server_listen_is_good, LISTEN, USUAL_LISTEN, defaultListen, are_of_this_machine]
+  simp [has_good_place_to_listen, LISTEN, USUAL_LISTEN, defaultListen, are_of_this_machine]
 
 theorem here_toBool (f : program_flags) (name flag : String) :
-    ((f.lookup flag).mapM (placeOf name · true)).toBool = (!has_flag f flag || names_an_address_here f flag) := by
+    ((f.lookup flag).mapM (placeOf name · true)).toBool = (!has_flag f flag || names_address_here f flag) := by
   rw [mapM_toBool]
   cases hl : f.lookup flag with
   | none => simp [has_flag, hl]
-  | some said => simp [has_flag, hl, names_an_address_here, placeOf_toBool, addressOf_toBool, are_of_this_machine]
+  | some said => simp [has_flag, hl, names_address_here, placeOf_toBool, addressOf_toBool, are_of_this_machine]
 
 theorem shardsOf_toBool (names : String) :
     (shardsOf names).toBool = (Shards.readNames names).any fun places => are_of_this_machine (places.map (·.1)) := by
@@ -519,12 +519,12 @@ theorem server_toBool (f : program_flags) : (server f).toBool = (sense f
 
 /-- Whether a flag is an address of this machine, by whether that is taken. -/
 theorem here_iff (f : program_flags) (name flag : String) :
-    names_an_address_here f flag = true ↔ ∃ said place, f.lookup flag = some said ∧ addressOf name said true = .ok place := by
+    names_address_here f flag = true ↔ ∃ said place, f.lookup flag = some said ∧ addressOf name said true = .ok place := by
   cases hl : f.lookup flag with
-  | none => simp [names_an_address_here, hl]
+  | none => simp [names_address_here, hl]
   | some said =>
     have := addressOf_toBool name said true
-    simp only [names_an_address_here, hl, Option.bind_some, are_of_this_machine]
+    simp only [names_address_here, hl, Option.bind_some, are_of_this_machine]
     constructor
     · intro h
       obtain ⟨place, hp⟩ := ok_of_toBool (x := addressOf name said true) (by rw [this]; simpa using h)
@@ -535,7 +535,7 @@ theorem here_iff (f : program_flags) (name flag : String) :
       simpa using this
 
 /-- Whether a shard is taken. -/
-theorem shard_toBool (f : program_flags) : (shard f).toBool = (names_an_address_here f LISTEN && memory_is_good f) := by
+theorem shard_toBool (f : program_flags) : (shard f).toBool = (names_address_here f LISTEN && has_good_memory f) := by
   rw [Bool.eq_iff_iff, Bool.and_eq_true, ← memoryOf_toBool, here_iff f "--listen"]
   constructor
   · intro h
@@ -549,7 +549,7 @@ theorem shard_toBool (f : program_flags) : (shard f).toBool = (names_an_address_
 
 /-- Whether a worker is taken. -/
 theorem worker_toBool (f : program_flags) : (worker f).toBool =
-    (names_an_address_here f SERVER && has_flag f DIRECTORY && !has_no_value f DIRECTORY && memory_is_good f) := by
+    (names_address_here f SERVER && has_flag f DIRECTORY && !has_no_value f DIRECTORY && has_good_memory f) := by
   rw [Bool.eq_iff_iff]
   simp only [Bool.and_eq_true, ← memoryOf_toBool, here_iff f "--server"]
   constructor
@@ -572,38 +572,41 @@ end Setup
 
 /-! ## A server -/
 
-#property prop_a_server_is_taken_just_if_its_flags_are_good by
+#property prop_a_server_is_taken_if_its_flags_are_good by
   intro f
-  have h : server_flags_are_refused (server_for f) = !(server f).toBool := rfl
-  simp only [prop_a_server_is_taken_just_if_its_flags_are_good, h, server_toBool, listen_toBool, here_toBool, memoryOf_toBool,
+  have h : refuses_server (server_for f) = !(server f).toBool := rfl
+  simp only [prop_a_server_is_taken_if_its_flags_are_good, h, server_toBool, listen_toBool, here_toBool, memoryOf_toBool,
     shards_toBool]
   have e1 : (f.lookup "--execute").isSome = has_flag f EXECUTE := rfl
   have e2 : (f.lookup "--workers").isSome = has_flag f WORKERS := rfl
   have e3 : (f.lookup "--execute" == some "") = has_no_value f EXECUTE := rfl
   have e4 : (["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any fun name => (f.lookup name).isSome)
-      = names_a_machine f := rfl
+      = names_machine f := rfl
   have e5 : (f.lookup "--execute").isNone = !has_flag f EXECUTE := by simp [has_flag, EXECUTE]
-  simp only [sense, e1, e2, e3, e4, e5]
+  simp only [make_sense_for_server, have_good_places_for_server, sense, e1, e2, e3, e4, e5]
   have e6 : has_flag f "--workers" = has_flag f WORKERS := rfl
-  have e7 : names_an_address_here f "--workers" = names_an_address_here f WORKERS := rfl
+  have e7 : names_address_here f "--workers" = names_address_here f WORKERS := rfl
   rw [e6, e7]
+  have hv : has_flag f EXECUTE = false → has_no_value f EXECUTE = false := by
+    cases hl : f.lookup EXECUTE <;> simp [has_flag, has_no_value, hl]
   simp only [CStyle.CCond.isTrue, id]
-  generalize server_listen_is_good f (has_flag f EXECUTE || has_flag f WORKERS) = c
+  revert hv
+  generalize has_good_place_to_listen f (has_flag f EXECUTE || has_flag f WORKERS) = c
   generalize has_flag f EXECUTE = a, has_flag f WORKERS = b
-  generalize has_no_value f EXECUTE = d, names_a_machine f = e, memory_is_good f = m,
-    names_an_address_here f WORKERS = w, has_flag f SHARDS = x, names_addresses_here f SHARDS = y
+  generalize has_no_value f EXECUTE = d, names_machine f = e, has_good_memory f = m,
+    names_address_here f WORKERS = w, has_flag f SHARDS = x, names_addresses_here f SHARDS = y
   cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases m <;> cases w <;> cases x <;> cases y <;> simp
 
 #property prop_a_server_is_as_its_flags_say by
   intro f
   simp only [prop_a_server_is_as_its_flags_say]
   cases hs : server f with
-  | error e => simp [server_for, hs, server_directory_is_told, server_places_are_told, server_places_are_as_written, Except.toOption]
+  | error e => simp [server_for, hs, has_directory_told, has_places_told, has_places_as_written, Except.toOption]
   | ok s =>
     obtain ⟨-, h1, h2, -, h4, h5⟩ := server_iff.mp hs
     obtain ⟨c1, c2⟩ := placeOf_iff.mp h1
     have c3 := (addressOf_iff.mp c2).1
-    have t1 : server_directory_is_told f (.ok s) = true := by simp [server_directory_is_told, Except.toOption, EXECUTE, h5]
+    have t1 : has_directory_told f (.ok s) = true := by simp [has_directory_told, Except.toOption, EXECUTE, h5]
     have w : s.workers.map (·.said) = f.lookup WORKERS ∧ s.workers.all is_as_written = true := by
       rcases mapM_ok h2 with ⟨e1, e2⟩ | ⟨said, b, e1, e3, e2⟩
       · simp [e1, e2, WORKERS]
@@ -614,21 +617,21 @@ end Setup
       · simp [e1, e2, SHARDS]
       · obtain ⟨d1, d2, -⟩ := shardsOf_iff.mp e3
         simp [e1, e2, SHARDS, d1, d2]
-    have t2 : server_places_are_told f (.ok s) = true := by
-      simp [server_places_are_told, Except.toOption, c1, w.1, sh.1, LISTEN, USUAL_LISTEN, defaultListen]
-    have t3 : server_places_are_as_written (.ok s) = true := by
-      simp [server_places_are_as_written, Except.toOption, is_as_written, c1, c3, w.2, sh.2]
+    have t2 : has_places_told f (.ok s) = true := by
+      simp [has_places_told, Except.toOption, c1, w.1, sh.1, LISTEN, USUAL_LISTEN, defaultListen]
+    have t3 : has_places_as_written (.ok s) = true := by
+      simp [has_places_as_written, Except.toOption, is_as_written, c1, c3, w.2, sh.2]
     simp [server_for, hs, t1, t2, t3, CStyle.CCond.isTrue]
 
-#property prop_a_server_answers_Execute_just_if_it_runs_actions by
+#property prop_a_server_answers_Execute_if_it_runs_actions by
   intro f
   cases hs : server f <;>
-    simp [prop_a_server_answers_Execute_just_if_it_runs_actions, server_for, hs, runs_actions_itself, has_workers, answers_Execute,
+    simp [prop_a_server_answers_Execute_if_it_runs_actions, server_for, hs, runs_actions_itself, has_workers, answers_Execute,
       Except.toOption, Server.runsActions]
 
-#property prop_who_runs_actions_listens_on_this_machine_alone by
+#property prop_a_server_that_runs_actions_listens_on_this_machine_alone by
   intro f
-  simp only [prop_who_runs_actions_listens_on_this_machine_alone]
+  simp only [prop_a_server_that_runs_actions_listens_on_this_machine_alone]
   cases hs : server f with
   | error e => simp [server_for, hs, server_listens_at, are_of_this_machine]
   | ok s =>
@@ -685,76 +688,99 @@ end Setup
     obtain ⟨said, -, ha⟩ := worker_ok hs
     simpa [CStyle.CCond.isTrue, worker_for, hs, worker_connects_to, are_of_this_machine, Except.toOption] using (addressOf_ok ha).2 rfl
 
-#property prop_a_shard_is_taken_just_if_its_flags_are_good by
+#property prop_a_shard_is_taken_if_its_flags_are_good by
   intro f
-  have h1 : shard_flags_are_refused (shard_for f) = !(shard f).toBool := rfl
-  have t1 : shard_is_as_told f (shard_for f) = true := by
-    cases hs : shard f with
-    | error e => simp [shard_for, hs, shard_is_as_told, Except.toOption]
-    | ok s =>
-      obtain ⟨said, e1, e2, -⟩ := shard_iff.mp hs
-      obtain ⟨d1, d2⟩ := placeOf_iff.mp e2
-      simp [shard_for, hs, shard_is_as_told, Except.toOption, LISTEN, e1, d1, is_as_written, (addressOf_iff.mp d2).1]
-  simp only [prop_a_shard_is_taken_just_if_its_flags_are_good, h1, shard_toBool, t1, CStyle.CCond.isTrue, id]
-  generalize names_an_address_here f LISTEN = a, memory_is_good f = m
+  have h : refuses_shard (shard_for f) = !(shard f).toBool := rfl
+  simp only [prop_a_shard_is_taken_if_its_flags_are_good, h, shard_toBool]
+  generalize names_address_here f LISTEN = a, has_good_memory f = m
   cases a <;> cases m <;> simp
 
-#property prop_a_worker_is_taken_just_if_its_flags_are_good by
+#property prop_a_shard_is_as_its_flags_say by
   intro f
-  have h2 : worker_flags_are_refused (worker_for f) = !(worker f).toBool := rfl
-  have t2 : worker_is_as_told f (worker_for f) = true := by
-    cases hs : worker f with
-    | error e => simp [worker_for, hs, worker_is_as_told, Except.toOption]
-    | ok s =>
-      obtain ⟨said, e1, e2, -, e4, -⟩ := worker_iff.mp hs
-      simp [worker_for, hs, worker_is_as_told, Except.toOption, SERVER, DIRECTORY, e1, e2, (addressOf_iff.mp e4).1]
-  simp only [prop_a_worker_is_taken_just_if_its_flags_are_good, h2, worker_toBool, t2, CStyle.CCond.isTrue, id]
-  generalize names_an_address_here f SERVER = b, memory_is_good f = m, has_flag f DIRECTORY = d, has_no_value f DIRECTORY = e
+  simp only [prop_a_shard_is_as_its_flags_say]
+  cases hs : shard f with
+  | error e => simp [shard_for, hs, is_shard_told, Except.toOption]
+  | ok s =>
+    obtain ⟨said, e1, e2, -⟩ := shard_iff.mp hs
+    obtain ⟨d1, d2⟩ := placeOf_iff.mp e2
+    simp [shard_for, hs, is_shard_told, Except.toOption, LISTEN, e1, d1, is_as_written, (addressOf_iff.mp d2).1]
+
+#property prop_a_worker_is_taken_if_its_flags_are_good by
+  intro f
+  have h : refuses_worker_flags (worker_for f) = !(worker f).toBool := rfl
+  simp only [prop_a_worker_is_taken_if_its_flags_are_good, h, worker_toBool]
+  generalize names_address_here f SERVER = b, has_good_memory f = m, has_flag f DIRECTORY = d, has_no_value f DIRECTORY = e
   cases b <;> cases m <;> cases d <;> cases e <;> simp
+
+#property prop_a_worker_is_as_its_flags_say by
+  intro f
+  simp only [prop_a_worker_is_as_its_flags_say]
+  cases hs : worker f with
+  | error e => simp [worker_for, hs, is_worker_told, Except.toOption]
+  | ok s =>
+    obtain ⟨said, e1, e2, -, e4, -⟩ := worker_iff.mp hs
+    simp [worker_for, hs, is_worker_told, Except.toOption, SERVER, DIRECTORY, e1, e2, (addressOf_iff.mp e4).1]
 
 /-! ## Memory -/
 
-#property prop_the_memory_fits_the_largest_blob_and_is_as_told by
-  intro f
-  have a : fits_the_largest_blob (server_memory (server_for f)) = true ∧ memory_is_as_told f (server_memory (server_for f)) = true := by
+namespace Setup
+
+/-- The memory of each role fits the largest blob, and is as its flag says. -/
+theorem memory_good (f : program_flags) :
+    (fits_largest_blob (server_memory (server_for f)) = true ∧ is_memory_told f (server_memory (server_for f)) = true)
+      ∧ (fits_largest_blob (shard_memory (shard_for f)) = true ∧ is_memory_told f (shard_memory (shard_for f)) = true)
+      ∧ (fits_largest_blob (worker_memory (worker_for f)) = true ∧ is_memory_told f (worker_memory (worker_for f)) = true) := by
+  have a : fits_largest_blob (server_memory (server_for f)) = true ∧ is_memory_told f (server_memory (server_for f)) = true := by
     cases hs : server f with
-    | error e => simp [server_for, hs, server_memory, Except.toOption, fits_the_largest_blob, memory_is_as_told]
+    | error e => simp [server_for, hs, server_memory, Except.toOption, fits_largest_blob, is_memory_told]
     | ok s => simpa [server_for, hs, server_memory, Except.toOption] using memoryOf_fits (server_iff.mp hs).2.2.2.1
-  have b : fits_the_largest_blob (shard_memory (shard_for f)) = true ∧ memory_is_as_told f (shard_memory (shard_for f)) = true := by
+  have b : fits_largest_blob (shard_memory (shard_for f)) = true ∧ is_memory_told f (shard_memory (shard_for f)) = true := by
     cases hs : shard f with
-    | error e => simp [shard_for, hs, shard_memory, Except.toOption, fits_the_largest_blob, memory_is_as_told]
+    | error e => simp [shard_for, hs, shard_memory, Except.toOption, fits_largest_blob, is_memory_told]
     | ok s =>
       obtain ⟨said, -, -, h⟩ := shard_iff.mp hs
       simpa [shard_for, hs, shard_memory, Except.toOption] using memoryOf_fits h
-  have c : fits_the_largest_blob (worker_memory (worker_for f)) = true ∧ memory_is_as_told f (worker_memory (worker_for f)) = true := by
+  have c : fits_largest_blob (worker_memory (worker_for f)) = true ∧ is_memory_told f (worker_memory (worker_for f)) = true := by
     cases hs : worker f with
-    | error e => simp [worker_for, hs, worker_memory, Except.toOption, fits_the_largest_blob, memory_is_as_told]
+    | error e => simp [worker_for, hs, worker_memory, Except.toOption, fits_largest_blob, is_memory_told]
     | ok s =>
       obtain ⟨said, -, -, -, -, h⟩ := worker_iff.mp hs
       simpa [worker_for, hs, worker_memory, Except.toOption] using memoryOf_fits h
-  simp [prop_the_memory_fits_the_largest_blob_and_is_as_told, CStyle.CCond.isTrue, a.1, a.2, b.1, b.2, c.1, c.2]
+  exact ⟨a, b, c⟩
+
+end Setup
+
+#property prop_the_memory_of_a_server_shard_or_worker_fits_the_largest_blob by
+  intro f
+  obtain ⟨a, b, c⟩ := memory_good f
+  simp [prop_the_memory_of_a_server_shard_or_worker_fits_the_largest_blob, CStyle.CCond.isTrue, a.1, b.1, c.1]
+
+#property prop_the_memory_of_a_server_shard_or_worker_is_as_told by
+  intro f
+  obtain ⟨a, b, c⟩ := memory_good f
+  simp [prop_the_memory_of_a_server_shard_or_worker_is_as_told, CStyle.CCond.isTrue, a.2, b.2, c.2]
 
 /-! ## The machine of a worker -/
 
 namespace Setup
 
-theorem inName_eq : inName = may_be_in_a_name := by funext c; simp only [inName, may_be_in_a_name]
-theorem inWord_eq : inWord = may_be_in_a_word := by funext c; simp only [inWord, may_be_in_a_word, inName_eq]
+theorem inName_eq : inName = may_be_in_name := by funext c; simp only [inName, may_be_in_name]
+theorem inWord_eq : inWord = may_be_in_word := by funext c; simp only [inWord, may_be_in_word, inName_eq]
 
 /-- Among parts that are not empty, words are those whose characters may all be in one. -/
 theorem words_of_parts : ∀ l : List (List Char),
-    (l.filter (!·.isEmpty)).all isWord = (l.filter (!·.isEmpty)).all fun place => place.all may_be_in_a_word
+    (l.filter (!·.isEmpty)).all isWord = (l.filter (!·.isEmpty)).all fun place => place.all may_be_in_word
   | [] => rfl
   | part :: rest => by
     cases part with
     | nil => simpa using words_of_parts rest
     | cons c cs => simp [isWord, inWord_eq, words_of_parts rest]
 
-/-- Just when the flags of a machine's name are taken, and what it is then. -/
-theorem nodeOf_iff {f : program_flags} {node : Option Node} : nodeOf f = .ok node ↔ node_flags_are_good f = true ∧
+/-- Exactly when the flags of a machine's name are taken, and what it is then. -/
+theorem nodeOf_iff {f : program_flags} {node : Option Node} : nodeOf f = .ok node ↔ has_good_node f = true ∧
     node = (f.lookup "--node").map fun name =>
       { name, address := (f.lookup "--address").getD name, location := (f.lookup "--location").getD "" } := by
-  simp only [nodeOf, node_flags_are_good, NODE, ADDRESS, LOCATION]
+  simp only [nodeOf, has_good_node, NODE, ADDRESS, LOCATION]
   cases f.lookup "--node" with
   | none =>
     cases f.lookup "--address" <;> cases f.lookup "--location" <;>
@@ -762,12 +788,12 @@ theorem nodeOf_iff {f : program_flags} {node : Option Node} : nodeOf f = .ok nod
   | some name =>
     have hp : ∀ t : String, is_places t = ((Shards.parts '/' t.toList).filter (!·.isEmpty)).all isWord := fun t => by
       simp only [is_places, ← Shards.parts_eq, ← words_of_parts]
-    have hw : ∀ t : String, is_a_word t = isWord t.toList := fun t => by simp only [is_a_word, isWord, inWord_eq]
-    have hn : is_a_machine_name name = !(name.toList.isEmpty || !name.toList.all inName || decide (name.toList.length > 60)) := by
-      simp only [is_a_machine_name, inName_eq]
+    have hw : ∀ t : String, is_word t = isWord t.toList := fun t => by simp only [is_word, isWord, inWord_eq]
+    have hn : is_machine_name name = !(name.toList.isEmpty || !name.toList.all inName || decide (name.toList.length > 60)) := by
+      simp only [is_machine_name, inName_eq]
       by_cases h : name.toList.length > 60
       · simp [h, Nat.not_le.mpr h]
-      · cases name.toList.isEmpty <;> cases name.toList.all may_be_in_a_name <;> simp [h, Nat.le_of_not_gt h]
+      · cases name.toList.isEmpty <;> cases name.toList.all may_be_in_name <;> simp [h, Nat.le_of_not_gt h]
     simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw, Option.map_some, hp, hw, hn]
     generalize (name.toList.isEmpty || !name.toList.all inName || decide (name.toList.length > 60)) = unnamed,
       isWord ((f.lookup "--address").getD name).toList = reached,
@@ -776,21 +802,25 @@ theorem nodeOf_iff {f : program_flags} {node : Option Node} : nodeOf f = .ok nod
 
 end Setup
 
-#property prop_a_node_is_taken_just_if_its_flags_are_good by
+#property prop_a_node_is_taken_if_its_flags_are_good by
   intro f
-  simp only [prop_a_node_is_taken_just_if_its_flags_are_good, node_for, node_flags_are_refused]
+  simp only [prop_a_node_is_taken_if_its_flags_are_good, node_for, refuses_node]
   cases hn : nodeOf f with
-  | ok node =>
-    obtain ⟨h1, h2⟩ := nodeOf_iff.mp hn
-    have h3 : node_is_as_told f (.ok node) = true := by
-      simp only [node_is_as_told, NODE, ADDRESS, LOCATION, Except.toOption, Option.all_some, h2]
-      cases f.lookup "--node" <;> simp
-    simp [h1, h3, Except.toBool, CStyle.CCond.isTrue]
+  | ok node => simp [(nodeOf_iff.mp hn).1, Except.toBool]
   | error e =>
-    have h1 : node_flags_are_good f = false := Bool.eq_false_iff.mpr fun h => by
+    have h1 : has_good_node f = false := Bool.eq_false_iff.mpr fun h => by
       have := (nodeOf_iff (f := f)).mpr ⟨h, rfl⟩
       rw [hn] at this; cases this
-    simp [h1, Except.toBool, CStyle.CCond.isTrue, node_is_as_told, Except.toOption]
+    simp [h1, Except.toBool]
+
+#property prop_a_node_is_as_its_flags_say by
+  intro f
+  simp only [prop_a_node_is_as_its_flags_say, node_for]
+  cases hn : nodeOf f with
+  | error e => simp [is_node_told, Except.toOption]
+  | ok node =>
+    simp only [is_node_told, NODE, ADDRESS, LOCATION, Except.toOption, Option.all_some, (nodeOf_iff.mp hn).2]
+    cases f.lookup "--node" <;> simp
 
 namespace Setup
 
@@ -804,10 +834,10 @@ theorem discard_ok {α : Type} {r : Except String α} {u : Unit} (h : discard r 
   | ok a => exact ⟨a, rfl⟩
   | error e => cases h
 
-/-- Just when the number of actions at once is taken, and what it is then. -/
+/-- Exactly when the number of actions at once is taken, and what it is then. -/
 theorem jobs_iff {f : program_flags} {n : Nat} : number f "--jobs" 1 defaultJobs = .ok n ↔
-    jobs_are_good f = true ∧ n = ((f.lookup "--jobs").bind Platform.number).getD defaultJobs := by
-  simp only [number, jobs_are_good, JOBS, number_of]
+    has_good_jobs f = true ∧ n = ((f.lookup "--jobs").bind Platform.number).getD defaultJobs := by
+  simp only [number, has_good_jobs, JOBS, Platform.number_of]
   cases f.lookup "--jobs" with
   | none => simp [pure, Except.pure, eq_comm]
   | some text =>
@@ -819,21 +849,21 @@ theorem jobs_iff {f : program_flags} {n : Nat} : number f "--jobs" 1 defaultJobs
       · simp only [ht, Option.filter, hk, decide_false, Bool.false_eq_true, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
           reduceCtorEq, Option.all_some, Option.any_some, false_and]
 
-/-- A worker has no name of a device just if it has no device. -/
-theorem deviceNames_isEmpty (items : List Platform.Item) : (Platform.deviceNames items).isEmpty = !has_a_device items := by
+/-- A worker has no name of a device exactly if it has no device. -/
+theorem deviceNames_isEmpty (items : List Platform.Item) : (Platform.deviceNames items).isEmpty = !Platform.has_device items := by
   have hs : (Platform.deviceNames items).size = (Platform.laid items).devices.length := by
     simp [Platform.deviceNames, Platform.namesOf_length, Platform.Layout.kinds]
   rw [Bool.eq_iff_iff]
-  simp [Array.isEmpty, hs, has_a_device]
+  simp [Array.isEmpty, hs, Platform.has_device]
 
-/-- Just when a machine is taken, and what it is then. -/
+/-- Exactly when a machine is taken, and what it is then. -/
 theorem machine_iff {f : program_flags} {m : Machine} : machine f = .ok m ↔
-    ((f.lookup "--jobs").isSome && (f.lookup "--devices").isSome) = false ∧ jobs_are_good f = true
+    ((f.lookup "--jobs").isSome && (f.lookup "--devices").isSome) = false ∧ has_good_jobs f = true
       ∧ (∃ properties, Platform.readProperties (platform_said f) = .ok properties
         ∧ Platform.refusedOfWorker properties = none ∧ m.key = Platform.keyOf properties)
       ∧ (∃ items, Platform.readItems (devices_said f) = .ok items ∧ (Platform.deviceNames items).isEmpty = false)
-      ∧ nodeOf f = .ok m.node ∧ (∃ items, Platform.readItems (devices_with_the_machine f) = .ok items)
-      ∧ m.devices = devices_with_the_machine f := by
+      ∧ nodeOf f = .ok m.node ∧ (∃ items, Platform.readItems (devices_with_machine f) = .ok items)
+      ∧ m.devices = devices_with_machine f := by
   constructor
   · intro h
     simp only [machine, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
@@ -872,7 +902,7 @@ theorem machine_iff {f : program_flags} {m : Machine} : machine f = .ok m ↔
     obtain ⟨-, rfl⟩ := nodeOf_iff.mp hnode
     refine ⟨Bool.eq_false_iff.mpr c1, hgood, ⟨properties, ofFlag_ok.mp hproperties, hr, rfl⟩,
       ⟨items, ofFlag_ok.mp hitems, Bool.eq_false_iff.mpr hdevice⟩, hnode, ?_⟩
-    simp only [devices_with_the_machine, NODE]
+    simp only [devices_with_machine, NODE]
     cases hl : f.lookup "--node" with
     | none => rw [hl] at hall; exact ⟨⟨all, hall⟩, rfl⟩
     | some name => rw [hl] at hall; exact ⟨⟨all, hall⟩, rfl⟩
@@ -888,54 +918,55 @@ theorem machine_iff {f : program_flags} {m : Machine} : machine f = .ok m ↔
     simp only [machine, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw, h1, Bool.false_eq_true,
       ↓reduceIte, h3', ofFlag, Except.mapError, h4, hj, h6', h7, h8]
     subst hn
-    simp only [devices_with_the_machine, NODE] at h9 ⊢
+    simp only [devices_with_machine, NODE] at h9 ⊢
     cases hl : f.lookup "--node" with
     | none => rw [hl] at h9; erw [h9]; rfl
     | some name => rw [hl] at h9; erw [h9]; rfl
 
 /-- Whether a machine is taken, in the words of the properties. -/
 theorem machine_toBool (f : program_flags) : (machine f).toBool =
-    (!(has_flag f JOBS && has_flag f DEVICES) && jobs_are_good f && node_flags_are_good f
-      && (platform_is_good f && is_read_with_a_device (devices_said f) && is_read_as_items (devices_with_the_machine f))) := by
+    (!(has_flag f JOBS && has_flag f DEVICES) && has_good_jobs f && has_good_node f
+      && (has_good_platform f && is_read_with_device (devices_said f) && is_read_as_items (devices_with_machine f))) := by
   rw [Bool.eq_iff_iff]
   constructor
   · intro h
     obtain ⟨m, hm⟩ := ok_of_toBool h
     obtain ⟨h1, h2, ⟨properties, h3, h4, -⟩, ⟨items, h6, h7⟩, h8, ⟨all, h9⟩, -⟩ := machine_iff.mp hm
     have h1' : (has_flag f JOBS && has_flag f DEVICES) = false := h1
-    have hp : platform_is_good f = true := by simp [platform_is_good, properties_said_with, h3, worker_is_refused, h4]
-    have hd : is_read_with_a_device (devices_said f) = true := by
-      simpa [is_read_with_a_device, items_of, h6, deviceNames_isEmpty] using h7
-    have ha : is_read_as_items (devices_with_the_machine f) = true := by
-      simp [is_read_as_items, is_no_items, items_of, h9, Except.toOption]
+    have hp : has_good_platform f = true := by simp [has_good_platform, Platform.properties_said_with, h3, Affinity.refuses_worker, h4]
+    have hd : is_read_with_device (devices_said f) = true := by
+      simpa [is_read_with_device, Platform.items_of, h6, deviceNames_isEmpty] using h7
+    have ha : is_read_as_items (devices_with_machine f) = true := by
+      simp [is_read_as_items, Platform.is_no_items, Platform.items_of, h9, Except.toOption]
     simp [h1', h2, (nodeOf_iff.mp h8).1, hp, hd, ha]
   · intro h
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
     obtain ⟨⟨⟨h1, h2⟩, h3⟩, ⟨h4, h5⟩, h6⟩ := h
     cases hr : Platform.readProperties (platform_said f) with
-    | error e => simp [platform_is_good, properties_said_with, hr] at h4
+    | error e => simp [has_good_platform, Platform.properties_said_with, hr] at h4
     | ok properties =>
       cases hi : Platform.readItems (devices_said f) with
-      | error e => simp [is_read_with_a_device, items_of, hi] at h5
+      | error e => simp [is_read_with_device, Platform.items_of, hi] at h5
       | ok items =>
-        cases ha : Platform.readItems (devices_with_the_machine f) with
-        | error e => simp [is_read_as_items, is_no_items, items_of, ha, Except.toOption] at h6
+        cases ha : Platform.readItems (devices_with_machine f) with
+        | error e => simp [is_read_as_items, Platform.is_no_items, Platform.items_of, ha, Except.toOption] at h6
         | ok all =>
           have hw : Platform.refusedOfWorker properties = none := by
-            simpa [platform_is_good, properties_said_with, hr, worker_is_refused] using h4
+            simpa [has_good_platform, Platform.properties_said_with, hr, Affinity.refuses_worker] using h4
           have hd : (Platform.deviceNames items).isEmpty = false := by
-            simpa [is_read_with_a_device, items_of, hi, deviceNames_isEmpty] using h5
-          exact toBool_ok ((machine_iff (m := { key := Platform.keyOf properties, devices := devices_with_the_machine f, node := _ })).mpr
+            simpa [is_read_with_device, Platform.items_of, hi, deviceNames_isEmpty] using h5
+          exact toBool_ok ((machine_iff (m := { key := Platform.keyOf properties, devices := devices_with_machine f, node := _ })).mpr
             ⟨h1, h2, ⟨properties, hr, hw, rfl⟩, ⟨items, hi, hd⟩, nodeOf_iff.mpr ⟨h3, rfl⟩, ⟨all, ha⟩, rfl⟩)
 
 end Setup
 
-#property prop_a_machine_is_taken_just_if_what_it_says_is_read by
+#property prop_a_machine_is_taken_if_what_it_says_is_read by
   intro f
-  have h : machine_flags_are_refused (machine_for f) = !(machine f).toBool := rfl
-  simp only [prop_a_machine_is_taken_just_if_what_it_says_is_read, h, machine_toBool, CStyle.CCond.isTrue, id]
-  generalize has_flag f JOBS = a, has_flag f DEVICES = b, jobs_are_good f = c, node_flags_are_good f = d, platform_is_good f = e,
-    is_read_with_a_device (devices_said f) = g, is_read_as_items (devices_with_the_machine f) = i
+  have h : refuses_machine (machine_for f) = !(machine f).toBool := rfl
+  simp only [prop_a_machine_is_taken_if_what_it_says_is_read, has_good_machine_flags, can_be_read_of_machine, h,
+    machine_toBool, CStyle.CCond.isTrue, id]
+  generalize has_flag f JOBS = a, has_flag f DEVICES = b, has_good_jobs f = c, has_good_node f = d, has_good_platform f = e,
+    is_read_with_device (devices_said f) = g, is_read_as_items (devices_with_machine f) = i
   cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases g <;> cases i <;> simp
 
 #property prop_a_machine_is_as_its_flags_say by
@@ -943,12 +974,13 @@ end Setup
   cases hm : machine f with
   | error e =>
     have e1 : machine_for f = .error e := hm
-    simp [prop_a_machine_is_as_its_flags_say, e1, machine_is_as_told, has_the_node_of, Except.toOption, CStyle.CCond.isTrue]
+    simp [prop_a_machine_is_as_its_flags_say, e1, is_machine_told, has_node_of, Except.toOption, CStyle.CCond.isTrue]
   | ok m =>
     obtain ⟨-, -, ⟨properties, h3, -, h5⟩, -, h8, -, h10⟩ := machine_iff.mp hm
     have e1 : machine_for f = .ok m := hm
     have h8' : node_for f = .ok m.node := h8
-    simp [prop_a_machine_is_as_its_flags_say, e1, machine_is_as_told, properties_said_with, h3, key_of, h5, h10, has_the_node_of, h8',
+    simp [prop_a_machine_is_as_its_flags_say, e1, is_machine_told, Platform.properties_said_with, h3, Platform.key_of, h5, h10,
+        has_node_of, h8',
       Except.toOption, CStyle.CCond.isTrue]
 
 /-! ## The arguments -/
@@ -973,7 +1005,7 @@ def step (names : List String) (all : List (String × String)) (arg : String) : 
   if (all.lookup name).isSome then throw s!"{name} is there twice"
   return (name, valueOf arg) :: all
 
-/-- Just when arguments are taken after some flags, and what the flags are then. -/
+/-- Exactly when arguments are taken after some flags, and what the flags are then. -/
 theorem parse_from (names : List String) : ∀ (args : List String) (acc r : List (String × String)),
     args.foldlM (step names) acc = .ok r ↔
       ((∀ a ∈ args, names.contains (name_in a) = true ∧ name_in a ∉ acc.map (·.1)) ∧ (args.map name_in).Nodup)
@@ -1051,7 +1083,7 @@ theorem Setup.parse_toOption (names args : List String) : (parseArguments names 
 
 #property prop_arguments_are_the_flags_that_are_written by
   intro names args
-  simp [prop_arguments_are_the_flags_that_are_written, flags_for, are_the_flags, parse_toOption]
+  simp [prop_arguments_are_the_flags_that_are_written, flags_for, are_flags, parse_toOption]
 
 namespace Setup
 
@@ -1098,7 +1130,7 @@ end Setup
 
 #property prop_the_program_is_what_its_arguments_say by
   intro args
-  simp [prop_the_program_is_what_its_arguments_say, program_for, is_the_program, read_toOption]
+  simp [prop_the_program_is_what_its_arguments_say, program_for, is_program, read_toOption]
 
 /-! ## Examples -/
 

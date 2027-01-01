@@ -1,85 +1,123 @@
 module
 
 public import CStyle
-public import spec.model.service.ActionCache
-public import spec.model.service.Cas.History
+public import spec.external.reapi.ActionCache.History
+public import spec.external.reapi.Cas.History
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-! What REAPI requires of the action cache. What it says the server SHOULD do is in `spec.requirements.ActionCache`. -/
+/-! # REAPI's rules for the action cache
 
-/-! ## GetActionResult -/
+What REAPI requires of every server with an action cache. What a server is, is in `ActionCache/Server.lean`. What REAPI says that a server
+SHOULD do is in `spec.requirements.ActionCache`. -/
 
--- "`NOT_FOUND`: The requested `ActionResult` is not in the cache."
--- There is none in an empty cache.
-bool prop_GetActionResult_in_an_empty_cache_is_NOT_FOUND(blob_map cas,
-    GetActionResultRequest request) {
-  action_map ac = ac_new();
+open cas_server action_cache_server
+
+-- In all that follows, `server` is any server with a CAS and an action cache, at any moment.
+variable {Server : Type} [action_cache_server Server]
+
+namespace ActionCache
+
+-- `GetActionResult` for an action.
+rpc_code look_up<const Server *server>(Digest action_digest, ActionResult *result) {
+  GetActionResultRequest request = { .action_digest = action_digest };
+  return GetActionResult<server>(request, result);
+}
+
+end ActionCache
+
+-- While nobody uploaded a result, there is none, for any action. `events` is any uploads and evictions of blobs since the server was
+-- started.
+--
+-- REAPI, GetActionResult: "`NOT_FOUND`: The requested `ActionResult` is not in the cache."
+--
+-- Not covered: a server that runs actions, and so makes results itself. See `prop_results_are_what_was_cached`.
+bool prop_GetActionResult_in_an_empty_cache_is_NOT_FOUND(const cas_event events[], uint32_t n, Digest action_digest) {
+  Server server = cas_server.new();
+  Cas.run<&server>(events, n);
   ActionResult result = {};
-  return GetActionResult<&ac, &cas>(request, &result) == RPC_NOT_FOUND;
+  return ActionCache.look_up<&server>(action_digest, &result) == RPC_NOT_FOUND;
 }
 
-/-! ## UpdateActionResult -/
+namespace ActionCache
 
--- Whether two results are the same, looking at output file and directory `i` alone of each list. A digest that is not set does not matter.
-bool results_agree_at(ActionResult a, ActionResult b, uint32_t i) {
-  if (a.n_output_files != b.n_output_files) return false;
-  if (i < a.n_output_files && !digest_equal(a.output_files[i], b.output_files[i])) return false;
-  if (a.n_output_directories != b.n_output_directories) return false;
-  if (i < a.n_output_directories
-      && !digest_equal(a.output_directories[i], b.output_directories[i])) return false;
-  if (a.has_stdout_digest != b.has_stdout_digest) return false;
-  if (a.has_stdout_digest && !digest_equal(a.stdout_digest, b.stdout_digest)) return false;
-  if (a.has_stderr_digest != b.has_stderr_digest) return false;
-  if (a.has_stderr_digest && !digest_equal(a.stderr_digest, b.stderr_digest)) return false;
-  return blob_equal(a.rest, b.rest);
-}
-
--- `results_agree_at` compares every part of two results: the lists' sizes and their elements `i`, stdout and stderr if they are set, and
--- the rest.
-bool prop_results_agree_at_compares_every_part(ActionResult a, ActionResult b, uint32_t i) {
-  bool files = a.n_output_files == b.n_output_files
-      && (i >= a.n_output_files || digest_equal(a.output_files[i], b.output_files[i]));
-  bool trees = a.n_output_directories == b.n_output_directories
-      && (i >= a.n_output_directories
-        || digest_equal(a.output_directories[i], b.output_directories[i]));
-  bool out = a.has_stdout_digest == b.has_stdout_digest
-      && (!a.has_stdout_digest || digest_equal(a.stdout_digest, b.stdout_digest));
-  bool err = a.has_stderr_digest == b.has_stderr_digest
-      && (!a.has_stderr_digest || digest_equal(a.stderr_digest, b.stderr_digest));
-  return results_agree_at(a, b, i) == (files && trees && out && err && blob_equal(a.rest, b.rest));
-}
-
--- "Upload a new execution result." and "Retrieve a cached execution result."
--- If the upload succeeds, and then a result is found for its action, it is the one that the upload returned, in place of any before. That
--- may differ from what was sent: "Server implementations MAY modify the `UpdateActionResultRequest.action_result` and return an equivalent
--- value."
--- `cas` is the store when the result is asked for, and `i` as in `results_agree_at`.
-bool prop_GetActionResult_returns_the_uploaded_result(action_map ac, blob_map cas,
-    UpdateActionResultRequest update, uint32_t i) {
+-- Whether an event uploads this result for an action. It is the result that the upload answers with. If that is an error, it may be any
+-- result: the server may have stored one all the same.
+bool uploads<const Server *server>(const action_cache_event event, Digest action_digest, ActionResult result) {
+  if (event.kind != ACTION_CACHE_UPDATE_RESULT) return false;
+  Server after = *server;
   ActionResult uploaded = {};
-  if (UpdateActionResult<&ac>(update, &uploaded) != RPC_OK) return true;
-
-  GetActionResultRequest request = { .action_digest = update.action_digest };
-  ActionResult found = {};
-  if (GetActionResult<&ac, &cas>(request, &found) != RPC_OK) return true;
-  return results_agree_at(found, uploaded, i);
+  rpc_code status = UpdateActionResult<&after>(event.update, &uploaded);
+  return Digest.is_same(event.update.action_digest, action_digest) && (status != RPC_OK || ActionResult.is_same(result, uploaded));
 }
 
--- ActionCache: "the action cache addresses the [ActionResult] by a digest of the encoded [Action] which produced them."
--- So an upload does not change what is returned for any other action. The server may evict that to make room, but it returns nothing that
--- it did not have.
-bool prop_UpdateActionResult_leaves_other_actions(action_map ac, blob_map cas,
-    UpdateActionResultRequest update, GetActionResultRequest other, uint32_t i) {
-  if (digest_equal(update.action_digest, other.action_digest)) return true;
-  ActionResult before = {};
-  rpc_code status = GetActionResult<&ac, &cas>(other, &before);
+-- Whether one of `n` events uploads this result for an action. `server` is the server before all of them.
+bool one_uploads<const Server *server>(const action_cache_event events[], uint32_t n, Digest action_digest, ActionResult result) {
+  Server now = *server;
+  for (uint32_t i = 0; i < n; i += 1) {
+    if (uploads<&now>(events[i], action_digest, result)) return true;
+    happen<&now>(events[i]);
+  }
+  return false;
+}
 
-  ActionResult result = {};
-  UpdateActionResult<&ac>(update, &result);
-  ActionResult after = {};
-  if (GetActionResult<&ac, &cas>(other, &after) != RPC_OK) return true;
-  return status == RPC_OK && results_agree_at(before, after, i);
+end ActionCache
+
+-- A result that is found for an action was uploaded for that action. So the server makes up none, and finds none of another action.
+-- `events` is anything that happened since the server was started.
+--
+-- REAPI, ActionCache: "the action cache addresses the [ActionResult] by a digest of the encoded [Action] which produced them."
+--
+-- Not covered:
+-- - Whether it is the last one that was uploaded. After an upload it is: see `prop_GetActionResult_returns_the_uploaded_result`.
+-- - A server that runs actions. See `prop_results_are_what_was_cached`.
+bool prop_results_are_what_was_uploaded(const action_cache_event events[], uint32_t n, Digest action_digest) {
+  Server started = cas_server.new();
+  Server server = started;
+  ActionCache.run<&server>(events, n);
+  ActionResult found = {};
+  if (ActionCache.look_up<&server>(action_digest, &found) != RPC_OK) return true;
+  return ActionCache.one_uploads<&started>(events, n, action_digest, found);
+}
+
+-- After a result was uploaded for an action, no other is found for it. `later` is any uploads and evictions of blobs in between.
+--
+-- It is the result that the upload answered with, and may differ from the one that the client sent.
+--
+-- REAPI, UpdateActionResult: "Upload a new execution result." And "Server implementations MAY modify the
+-- `UpdateActionResultRequest.action_result` and return an equivalent value."
+--
+-- Not covered: whether one is found. A server may evict it. For our server it is: see `prop_uploaded_results_are_found`.
+bool prop_GetActionResult_returns_the_uploaded_result(Server server, UpdateActionResultRequest update, const cas_event later[],
+    uint32_t n) {
+  ActionResult uploaded = {};
+  if (UpdateActionResult<&server>(update, &uploaded) != RPC_OK) return true;
+  Cas.run<&server>(later, n);
+  ActionResult found = {};
+  return ActionCache.look_up<&server>(update.action_digest, &found) != RPC_OK || ActionResult.is_same(found, uploaded);
+}
+
+-- An upload does not replace the result of any other action, `other`. If a result is found for that, whenever it is, it is the one that is
+-- found without the upload. `later` is any uploads and evictions of blobs in between.
+--
+-- REAPI, ActionCache, as above.
+--
+-- Not covered: whether it is still found. The server may evict it to make room. And a result that is found only with the upload: an
+-- eviction may have spared it. For our server there is no such difference: see `prop_UpdateActionResult_changes_no_other_action`.
+bool prop_UpdateActionResult_leaves_other_actions(Server server, UpdateActionResultRequest update, const cas_event later[], uint32_t n,
+    Digest other) {
+  if (Digest.is_same(update.action_digest, other)) return true;
+  Server without = server;
+  Cas.run<&without>(later, n);
+  ActionResult found_without = {};
+  if (ActionCache.look_up<&without>(other, &found_without) != RPC_OK) return true;
+
+  Server with = server;
+  ActionResult uploaded = {};
+  UpdateActionResult<&with>(update, &uploaded);
+  Cas.run<&with>(later, n);
+  ActionResult found_with = {};
+  return ActionCache.look_up<&with>(other, &found_with) != RPC_OK || ActionResult.is_same(found_with, found_without);
 }

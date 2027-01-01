@@ -1,32 +1,37 @@
 module
 
 public import CStyle
-public import spec.model.service.Cas.History
+public import spec.model.service.Cas.Server
 
-/-! The CAS spread over several storage hosts. Each host, a shard, is a small store of its own that behaves as `model.service` says, and a
-blob's digest chooses the shard that holds it.
+/-! The CAS spread over several storage hosts. Each host, a shard, is a small store of its own that behaves as `spec.model.service` says,
+and a blob's digest chooses the shard that holds it.
+
+Together they are a CAS server too. It follows every rule that the one store does: see `#check_rules` in `tests/checks/Checks.lean`.
 
 A call here reaches its shard and comes back at once: messages, crashes and calls that overlap are not modelled yet. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
-public section
+@[expose] public section
 
 const uint32_t NUM_SHARDS = 4;
 
--- The bits of a hash are as good as random, so the shards fill evenly.
+-- The number of the shard that has a blob: what remains of the first byte of its hash.
+--
+-- Why: our choice. The bits of a hash are as good as random, so the shards fill evenly.
 uint32_t shard_of(Digest d) {
   return d.hash.bytes[0] % NUM_SHARDS;
 }
 
+-- Asks the shard of the blob.
 rpc_code cluster_Read(const blob_map shards[], ReadRequest request, ReadResponse *response) {
   return Read<&shards[shard_of(request.resource)]>(request, response);
 }
 
--- The first message names the blob, so the shard is known when the upload begins.
+-- Stores the blob in its shard. The first message names the blob, so the shard is known when the upload begins.
 rpc_code cluster_Write(blob_map shards[], const WriteRequest requests[], uint32_t n,
     WriteResponse *response) {
-  if (!write_names_blob(requests, n)) return RPC_INVALID_ARGUMENT;
+  if (!Upload.names_blob(requests, n)) return RPC_INVALID_ARGUMENT;
   return Write<&shards[shard_of(requests[0].resource)]>(requests, n, response);
 }
 
@@ -36,7 +41,7 @@ FindMissingBlobsResponse cluster_FindMissingBlobs(const blob_map shards[],
   FindMissingBlobsResponse response = {};
   response.missing_blob_digests = malloc(sizeof(Digest) * request.n_blob_digests);
   for (uint32_t i = 0; i < request.n_blob_digests; i += 1) {
-    if (!cas_has<&shards[shard_of(request.blob_digests[i])]>(request.blob_digests[i])) {
+    if (!Cas.has<&shards[shard_of(request.blob_digests[i])]>(request.blob_digests[i])) {
       response.missing_blob_digests[response.n_missing_blob_digests] = request.blob_digests[i];
       response.n_missing_blob_digests += 1;
     }
@@ -45,17 +50,26 @@ FindMissingBlobsResponse cluster_FindMissingBlobs(const blob_map shards[],
 }
 
 void cluster_evict(blob_map shards[], Digest d) {
-  cas_evict<&shards[shard_of(d)]>(d);
+  Cas.evict<&shards[shard_of(d)]>(d);
 }
 
--- Applies `n` events to the shards, in order, as `cas_run` does to one store.
-void cluster_run(blob_map shards[], const cas_event events[], uint32_t n) {
-  for (uint32_t i = 0; i < n; i += 1) {
-    if (events[i].kind == CAS_WRITE) {
-      WriteResponse response = {};
-      cluster_Write(shards, events[i].requests, events[i].n_requests, &response);
-    } else if (events[i].kind == CAS_EVICT) {
-      cluster_evict(shards, events[i].evicted);
-    }
-  }
-}
+/-! ## The shards are a server -/
+
+/-- All the shards: an array with `NUM_SHARDS` stores. It is Lean because a C struct cannot hold a `blob_map`, which is not C. -/
+abbrev cluster_store := Vector blob_map 4
+
+/-- C can use such an array as any other. -/
+instance : CArray cluster_store blob_map where
+  get a i := a.toArray[i]!
+  modify a i f := ⟨a.toArray.modify i f, by simp⟩
+  getU a i := a.toArray[i.toNat]!
+  modifyU a i f := ⟨a.toArray.modify i.toNat f, by simp⟩
+  toArray a := a.toArray
+  size _ := 4
+
+instance : cas_server cluster_store where
+  new := Vector.replicate 4 Cas.new
+  evict := cluster_evict
+  Read := cluster_Read
+  Write := cluster_Write
+  FindMissingBlobs := cluster_FindMissingBlobs

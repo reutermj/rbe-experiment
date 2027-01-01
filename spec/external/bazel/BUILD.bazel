@@ -6,9 +6,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.bazel.ActionCache",
     public_deps = [
-        "//spec/model/service:ActionCache",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:ActionCache",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -19,9 +19,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.bazel.Capabilities",
     public_deps = [
-        "//spec/model/service:Capabilities",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:Capabilities",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -32,9 +32,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.bazel.Execution",
     public_deps = [
-        "//spec/model/service:Execution",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Execution:Server",
     ],
     visibility = ["//:__subpackages__"],
 )

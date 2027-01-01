@@ -13,7 +13,7 @@ threads if they are large. `impl.proofs.Store` proves that its calls answer, and
 @[expose] public section
 
 /-- The bytes `data` as the model has them. -/
-def toBlob (data : ByteArray) : blob := { data, size := data.size.toUInt64 }
+def toBlob (data : ByteArray) : Blob := { data, size := data.size.toUInt64 }
 
 /-- A SHA-256 is as good as random, so eight bytes of it will do. -/
 instance : Hashable Digest := ⟨fun d => CStyle.Words.get d.hash.storage 0⟩
@@ -104,7 +104,7 @@ def readFrom (blob : Option ByteArray) (request : ReadRequest) : rpc_code × Byt
     else (RPC_OK, data.extract offset.toUInt64.toNat data.size)
 
 /-- An upload in progress. -/
-structure Upload where
+structure PartialUpload where
   started : Bool := false
   /-- Whether the first message names a blob, and which. -/
   has_resource : Bool := false
@@ -124,7 +124,7 @@ structure Upload where
 deriving Inhabited
 
 /-- Whether `r`, with `size` bytes, can come next in an upload of `resource` that is whole so far. -/
-def Upload.accepts (u : Upload) (resource : Digest) (r : WriteRequest) (size : Nat) : Bool :=
+def PartialUpload.accepts (u : PartialUpload) (resource : Digest) (r : WriteRequest) (size : Nat) : Bool :=
   u.whole && !u.finished && (!r.has_resource || r.resource = resource)
     && r.write_offset.toUInt64 == u.data.size.toUInt64 && (0 : Int64) ≤ resource.size_bytes
     && u.data.size + size ≤ resource.size_bytes.toUInt64.toNat
@@ -148,7 +148,7 @@ def hashPiece (hash : Task Sha256.State) (piece : ByteArray) : Task Sha256.State
   hash.map (Sha256.blocksAll piece)
 
 /-- Takes in the next message: `r`, with `bytes` as its data in place of its own. -/
-def Upload.add (u : Upload) (r : WriteRequest) (bytes : Bytes) : Upload :=
+def PartialUpload.add (u : PartialUpload) (r : WriteRequest) (bytes : Bytes) : PartialUpload :=
   let has_resource := if u.started then u.has_resource else r.has_resource
   let resource := if u.started then u.resource else r.resource
   if u.accepts resource r bytes.size then
@@ -176,7 +176,7 @@ structure Done where
 deriving Inhabited
 
 /-- Ends an upload, given what `u.hash` came to. This finishes the hash, so that `write` has little left to do. -/
-def Upload.doneWith (u : Upload) (hash : Sha256.State) : Done :=
+def PartialUpload.doneWith (u : PartialUpload) (hash : Sha256.State) : Done :=
   { has_resource := u.has_resource
     resource := u.resource
     data := if u.whole && u.finished
@@ -186,7 +186,7 @@ def Upload.doneWith (u : Upload) (hash : Sha256.State) : Done :=
       then some u.data else none }
 
 /-- Ends an upload. -/
-def Upload.done (u : Upload) : Done := u.doneWith u.hash.get
+def PartialUpload.done (u : PartialUpload) : Done := u.doneWith u.hash.get
 
 /-- What a complete request is answered with, if there `is` a blob for its digest already or not, and the data to store, if any. On
 `RPC_OK`, the size committed is what the digest says. -/

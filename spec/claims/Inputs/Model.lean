@@ -21,7 +21,7 @@ def toDirectory (data : ByteArray) : directory_message :=
 /-- What ties the blobs that the server finds, by `blob?`, to a store of the model's. -/
 structure Ties (cas : blob_map) (blob? : Digest → Option ByteArray) : Prop where
   /-- It finds what `cas` has, and the empty blob. -/
-  same : ∀ d, (if d = digest_of empty_blob then some empty_blob else cas.find d) =
+  same : ∀ d, (if d = Digest.of Blob.empty then some Blob.empty else cas.find d) =
     (blob? d).map toBlob
   /-- `directory_of`, of which the model says nothing, is what the server decodes. -/
   directory : ∀ d data, blob? d = some data → directory_of (toBlob data) = toDirectory data

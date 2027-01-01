@@ -4,8 +4,8 @@ public import impl.Store
 public import impl.proofs.Bytes
 public import impl.proofs.Sha256
 public import impl.proofs.spec.model.service.Cas
-import all spec.model.service.Sha256
-import all spec.model.service.Digest
+import all spec.external.fips.Sha256
+import all spec.external.reapi.Digest
 import all spec.model.service.BlobMap
 import all spec.model.service.Cas
 import all spec.model.service.ByteStream
@@ -58,15 +58,15 @@ theorem toBlob_size (data : ByteArray) (h : data.size < 2 ^ 64) :
     (toBlob data).size.toNat = data.size := by
   simp [toBlob, Nat.mod_eq_of_lt h]
 
-theorem blob_ext' (a b : blob) (hd : a.data = b.data) (hs : a.size = b.size) : a = b := by
+theorem blob_ext' (a b : Blob) (hd : a.data = b.data) (hs : a.size = b.size) : a = b := by
   cases a; cases b; simp_all
 
 theorem get_data (b : ByteArray) (k : Nat) : CArray.get b k = b.data[k]! := by cases b; rfl
 
 /-- Joining blobs joins their bytes. -/
-theorem blob_append_toBlob (a b : ByteArray) (h : a.size + b.size < 2 ^ 64) :
-    blob_append (toBlob a) (toBlob b) = toBlob (a ++ b) := by
-  obtain ⟨h1, h2, h3⟩ := blob_append_spec' (toBlob a) (toBlob b)
+theorem joined_blobs_toBlob (a b : ByteArray) (h : a.size + b.size < 2 ^ 64) :
+    Blob.joined (toBlob a) (toBlob b) = toBlob (a ++ b) := by
+  obtain ⟨h1, h2, h3⟩ := joined_blobs_spec' (toBlob a) (toBlob b)
   have ha := toBlob_size a (by omega)
   have hb := toBlob_size b (by omega)
   have hab : (toBlob a).size + (toBlob b).size = (a ++ b).size.toUInt64 := by
@@ -100,9 +100,9 @@ theorem blob_append_toBlob (a b : ByteArray) (h : a.size + b.size < 2 ^ 64) :
     simp only [ha']
 
 /-- Dropping bytes keeps the rest. -/
-theorem blob_drop_toBlob (a : ByteArray) (o : UInt64) (h : a.size < 2 ^ 64) (ho : o.toNat ≤ a.size) :
-    blob_drop (toBlob a) o = toBlob (a.extract o.toNat a.size) := by
-  obtain ⟨h1, h2, h3⟩ := blob_drop_spec' (toBlob a) o
+theorem rest_of_blob_toBlob (a : ByteArray) (o : UInt64) (h : a.size < 2 ^ 64) (ho : o.toNat ≤ a.size) :
+    Blob.rest (toBlob a) o = toBlob (a.extract o.toNat a.size) := by
+  obtain ⟨h1, h2, h3⟩ := rest_of_blob_spec' (toBlob a) o
   have ha := toBlob_size a h
   have hn : ((toBlob a).size - o).toNat = a.size - o.toNat := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), ha]
@@ -126,11 +126,11 @@ theorem blob_drop_toBlob (a : ByteArray) (o : UInt64) (h : a.size < 2 ^ 64) (ho 
 
 namespace Store
 
-theorem toBlob_empty : toBlob .empty = empty_blob := rfl
+theorem toBlob_empty : toBlob .empty = Blob.empty := rfl
 
-theorem emptyDigest_eq : emptyDigest = digest_of empty_blob := by
+theorem emptyDigest_eq : emptyDigest = Digest.of Blob.empty := by
   rw [← toBlob_empty]
-  simp only [emptyDigest, digest_of]
+  simp only [emptyDigest, Digest.of]
   rw [show Sha256.hash .empty = sha256 (toBlob .empty) from Sha256.hash_eq (toBlob .empty) rfl]
   rfl
 
@@ -155,7 +155,7 @@ theorem readFrom_eq (cas : blob_map) (q : ReadRequest) (out : ReadResponse) (b :
           have := UInt64.le_iff_toNat_le.mp this
           rwa [toBlob_size data (by omega)] at this
         simp only [hl, ne_eq, not_true_eq_false, ite_false, Option.map_some, ho,
-          blob_drop_toBlob data _ (by omega) hle]
+          rest_of_blob_toBlob data _ (by omega) hle]
         by_cases h0 : q.read_offset = 0
         · have hz : Int64.toUInt64 0 = 0 := rfl
           have hall : data.extract 0 data.size = data := by simp
@@ -200,7 +200,7 @@ theorem missing_succ (p : Digest → Bool) (ds : Array Digest) (k : Nat) (hk : k
   simp [List.filter_cons]
 
 /-- The model's `FindMissingBlobs` lists the digests its store lacks, in order. -/
-theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : ∀ d, has d = cas_has cas d)
+theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : ∀ d, has d = Cas.has cas d)
     (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
     Lists ds.size
       (FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
@@ -267,7 +267,7 @@ theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : 
 def SizesOk (rs : Array WriteRequest) : Prop := ∀ r ∈ rs, r.data = toBlob r.data.data
 
 /-- `add`, for a message with its data in it, as the model has them. -/
-def Upload.addRequest (u : Upload) (r : WriteRequest) : Upload := u.add r (.ofByteArray r.data.data)
+def PartialUpload.addRequest (u : PartialUpload) (r : WriteRequest) : PartialUpload := u.add r (.ofByteArray r.data.data)
 
 theorem withRoom_eq (data : ByteArray) (room : Nat) : withRoom data room = data := by
   rw [withRoom, ByteArray.copySlice_eq_append]
@@ -281,7 +281,7 @@ theorem data_add (bytes : Bytes) (data : ByteArray) (enough : Prop) [Decidable e
   rw [withRoom_eq, ite_self, Bytes.appendTo_eq]
 
 /-- The server decodes a message `r` apart from its data, `bytes`: adding both is adding the message that has them. -/
-theorem Upload.add_eq (u : Upload) (r : WriteRequest) (bytes : Bytes) :
+theorem PartialUpload.add_eq (u : PartialUpload) (r : WriteRequest) (bytes : Bytes) :
     u.add r bytes = u.addRequest { r with data := toBlob bytes.toByteArray } := by
   have h : (Bytes.ofByteArray bytes.toByteArray).size = bytes.size := by
     rw [← Bytes.size_eq, Bytes.toByteArray_ofByteArray, Bytes.size_eq]
@@ -333,7 +333,7 @@ theorem data_after_eq (rs : Array WriteRequest) (hok : SizesOk rs) (hn : rs.size
       exact hok _ (Array.getElem_mem _)
     simp only [bytesAfter, ByteArray.size_append] at hs ⊢
     rw [data_after, ih (by omega) (by omega), getU_ofNat rs k (by omega) hn, hm,
-      blob_append_toBlob _ _ hs]
+      joined_blobs_toBlob _ _ hs]
     rfl
 
 /-- That message `i` keeps to the rules, for one that others may follow. -/
@@ -402,7 +402,7 @@ theorem Hashed.finish {hash : Task Sha256.State} {n : Nat} {data : ByteArray} (h
   exact finishAll_toBlob this hs
 
 /-- What an upload holds after the first `k` messages. -/
-structure Upload.After (u : Upload) (rs : Array WriteRequest) (k : Nat) : Prop where
+structure PartialUpload.After (u : PartialUpload) (rs : Array WriteRequest) (k : Nat) : Prop where
   started : u.started = decide (0 < k)
   named : 0 < k → u.has_resource = rs[0]!.has_resource ∧ u.resource = rs[0]!.resource
   unnamed : k = 0 → u.has_resource = false
@@ -410,7 +410,7 @@ structure Upload.After (u : Upload) (rs : Array WriteRequest) (k : Nat) : Prop w
   finished : u.finished = (decide (0 < k) && rs[k - 1]!.finish_write)
   data : u.whole = true → u.data = bytesAfter rs k ∧ Hashed u.hash u.hashed (bytesAfter rs k)
 
-theorem Upload.After.empty (rs : Array WriteRequest) : ({} : Upload).After rs 0 where
+theorem PartialUpload.After.empty (rs : Array WriteRequest) : ({} : PartialUpload).After rs 0 where
   started := rfl
   named h := absurd h (by simp)
   unnamed _ := rfl
@@ -438,7 +438,8 @@ theorem Starts.succ (rs : Array WriteRequest) (k : Nat) :
       · have := h4 (by omega)
         rwa [show k - 1 = i by omega] at this
 
-theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u.After rs k) : (u.addRequest rs[k]!).After rs (k + 1) := by
+theorem PartialUpload.After.add {u : PartialUpload} {rs : Array WriteRequest} {k : Nat} (h : u.After rs k) : (u.addRequest rs[k]!).After
+    rs (k + 1) := by
   have hres : (if u.started then u.resource else rs[k]!.resource) = rs[0]!.resource := by
     rw [h.started]
     by_cases h0 : 0 < k
@@ -455,11 +456,11 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
     · have hf : u.finished = false ↔ (0 < k → rs[k - 1]!.finish_write = false) := by
         rw [h.finished]; by_cases h0 : 0 < k <;> simp [h0]
       rw [← hf]
-      simp only [Upload.accepts, hw, (h.data hw).1, Follows, bytesAfter, ByteArray.size_append,
+      simp only [PartialUpload.accepts, hw, (h.data hw).1, Follows, bytesAfter, ByteArray.size_append,
         Bool.and_eq_true, Bool.true_and, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq,
         beq_iff_eq, true_and, and_assoc]
       cases rs[k]!.has_resource <;> simp
-    · simp [Upload.accepts, hw]
+    · simp [PartialUpload.accepts, hw]
   have hsize : (Bytes.ofByteArray rs[k]!.data.data).size = rs[k]!.data.data.size := rfl
   have hadd (ha : u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size = true) :
       ∃ room hash hashed, u.addRequest rs[k]! =
@@ -467,7 +468,7 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
           whole := true, finished := rs[k]!.finish_write
           data := u.data ++ rs[k]!.data.data, room, hash, hashed } ∧
         (Hashed u.hash u.hashed u.data → Hashed hash hashed (u.data ++ rs[k]!.data.data)) := by
-    simp only [Upload.addRequest, Upload.add, hres, hhas, hsize, data_add,
+    simp only [PartialUpload.addRequest, PartialUpload.add, hres, hhas, hsize, data_add,
       Bytes.toByteArray_ofByteArray, ite_eq_left ha]
     split
     · next hp =>
@@ -479,7 +480,7 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
     · exact ⟨_, _, _, rfl, fun hh => hh.append _⟩
   by_cases ha : u.accepts rs[0]!.resource rs[k]! rs[k]!.data.data.size = true
   · have hw : u.whole = true := by
-      simp only [Upload.accepts, Bool.and_eq_true] at ha
+      simp only [PartialUpload.accepts, Bool.and_eq_true] at ha
       exact ha.1.1.1.1.1
     obtain ⟨hd1, hd2⟩ := h.data hw
     obtain ⟨room, hash, hashed, hadd, hh⟩ := hadd ha
@@ -489,13 +490,13 @@ theorem Upload.After.add {u : Upload} {rs : Array WriteRequest} {k : Nat} (h : u
   · have hadd : u.addRequest rs[k]! =
         { started := true, has_resource := rs[0]!.has_resource, resource := rs[0]!.resource
           whole := false, finished := rs[k]!.finish_write } := by
-      simp only [Upload.addRequest, Upload.add, hres, hhas, hsize, ite_eq_right ha]
+      simp only [PartialUpload.addRequest, PartialUpload.add, hres, hhas, hsize, ite_eq_right ha]
     rw [hadd]
     exact ⟨by simp, fun _ => ⟨rfl, rfl⟩, by simp, by simp [← hacc, ha], by simp, by simp⟩
 
-theorem Upload.after_all (rs : Array WriteRequest) :
-    (rs.foldl Upload.addRequest {}).After rs rs.size := by
-  refine Array.foldl_induction (motive := fun k (u : Upload) => u.After rs k) (.empty rs)
+theorem PartialUpload.after_all (rs : Array WriteRequest) :
+    (rs.foldl PartialUpload.addRequest {}).After rs rs.size := by
+  refine Array.foldl_induction (motive := fun k (u : PartialUpload) => u.After rs k) (.empty rs)
     fun i u h => ?_
   have := h.add
   rwa [getElem!_pos rs i.val i.isLt] at this
@@ -517,10 +518,10 @@ theorem size_toInt64 {n : Nat} (h : n < 2 ^ 63) :
   · simp
     omega
 
-theorem write_is_whole_eq (rs : Array WriteRequest) (hok : SizesOk rs) (hn : rs.size < 2 ^ 32)
+theorem is_whole_upload_eq (rs : Array WriteRequest) (hok : SizesOk rs) (hn : rs.size < 2 ^ 32)
     (hs : (bytesAfter rs rs.size).size < 2 ^ 63)
     (hd : rs[0]!.resource.size_bytes = (bytesAfter rs rs.size).size.toUInt64.toInt64) :
-    write_is_whole rs rs.size.toUInt32 = true ↔
+    Upload.is_whole rs rs.size.toUInt32 = true ↔
       0 < rs.size ∧ rs[0]!.has_resource = true ∧ Starts rs rs.size ∧
         rs[rs.size - 1]!.finish_write = true := by
   have hnn : rs.size.toUInt32.toNat = rs.size := by simp; omega
@@ -552,12 +553,12 @@ theorem write_is_whole_eq (rs : Array WriteRequest) (hok : SizesOk rs) (hn : rs.
       rw [hnn] at hi'
       have := (hmsg i.toNat hi').mpr (h _ hi')
       simpa using this
-  have hnames : write_names_blob rs rs.size.toUInt32 = true ↔
+  have hnames : Upload.names_blob rs rs.size.toUInt32 = true ↔
       0 < rs.size ∧ rs[0]!.has_resource = true := by
     have : (0 : UInt32) < rs.size.toUInt32 ↔ 0 < rs.size := by
       rw [UInt32.lt_iff_toNat_lt, hnn]; rfl
-    simp [write_names_blob, ← this]
-  rw [write_is_whole_iff, hnames, hall, and_assoc]
+    simp [Upload.names_blob, ← this]
+  rw [is_whole_array_iff, hnames, hall, and_assoc]
   refine and_congr_right fun hpos => and_congr_right fun _ => ?_
   obtain ⟨hsz1, hsz2⟩ := size_toInt64 hs
   constructor
@@ -576,51 +577,51 @@ theorem write_is_whole_eq (rs : Array WriteRequest) (hok : SizesOk rs) (hn : rs.
 not hold more bytes than that, and in 32 bits how many. -/
 theorem verdict_eq (cas : blob_map) (rs : Array WriteRequest) (out : WriteResponse) (hok : SizesOk rs)
     (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
-    let u := (rs.foldl Upload.addRequest {}).done
-    let r := verdict (cas_has cas u.resource) u
+    let u := (rs.foldl PartialUpload.addRequest {}).done
+    let r := verdict (Cas.has cas u.resource) u
     Write cas rs rs.size.toUInt32 out =
       (r.1, match r.2 with
         | none => cas
         | some data => blob_map_put cas u.resource (toBlob data),
       if r.1 = RPC_OK then out.modify_committed_size fun _ => u.resource.size_bytes else out) := by
-  have hu := Upload.after_all rs
-  generalize rs.foldl Upload.addRequest {} = u at hu
+  have hu := PartialUpload.after_all rs
+  generalize rs.foldl PartialUpload.addRequest {} = u at hu
   have hnn : rs.size.toUInt32.toNat = rs.size := by simp; omega
   have h0 : CArray.get rs 0 = rs[0]! := rfl
-  have hdata : write_data rs rs.size.toUInt32 = toBlob (bytesAfter rs rs.size) := by
-    rw [write_data_eq, hnn, data_after_eq rs hok hn _ (Nat.le_refl _) (by omega)]
-  have hdig : digest_of (toBlob (bytesAfter rs rs.size)) =
+  have hdata : Upload.data rs rs.size.toUInt32 = toBlob (bytesAfter rs rs.size) := by
+    rw [uploaded_data_eq, hnn, data_after_eq rs hok hn _ (Nat.le_refl _) (by omega)]
+  have hdig : Digest.of (toBlob (bytesAfter rs rs.size)) =
       { hash := sha256 (toBlob (bytesAfter rs rs.size))
         size_bytes := (bytesAfter rs rs.size).size.toUInt64.toInt64 } := rfl
-  have hnames : write_names_blob rs rs.size.toUInt32 = u.has_resource := by
+  have hnames : Upload.names_blob rs rs.size.toUInt32 = u.has_resource := by
     have : (0 : UInt32) < rs.size.toUInt32 ↔ 0 < rs.size := by
       rw [UInt32.lt_iff_toNat_lt, hnn]; rfl
     by_cases hpos : 0 < rs.size
-    · simp [write_names_blob, this.mpr hpos, (hu.named hpos).1]
-    · simp [write_names_blob, this, hpos, hu.unnamed (by omega)]
+    · simp [Upload.names_blob, this.mpr hpos, (hu.named hpos).1]
+    · simp [Upload.names_blob, this, hpos, hu.unnamed (by omega)]
   -- Whether the bytes are a whole upload of the blob named.
   have hdone (hh : u.has_resource = true) : u.done.data =
-      if write_is_whole rs rs.size.toUInt32 = true ∧
-        rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
+      if Upload.is_whole rs rs.size.toUInt32 = true ∧
+        rs[0]!.resource = Digest.of (toBlob (bytesAfter rs rs.size))
       then some (bytesAfter rs rs.size) else none := by
     have hpos : 0 < rs.size := Nat.pos_of_ne_zero fun h => by simp [hu.unnamed h] at hh
     obtain ⟨hn1, hn2⟩ := hu.named hpos
-    simp only [Upload.done, Upload.doneWith]
+    simp only [PartialUpload.done, PartialUpload.doneWith]
     by_cases hw : u.whole = true
     · obtain ⟨hd1, hd2⟩ := hu.data hw
       have hhash : Sha256.finishAll (Sha256.advance u.hash.get (bytesAfter rs rs.size) u.hashed)
           (bytesAfter rs rs.size) = sha256 (toBlob (bytesAfter rs rs.size)) := hd2.finish (by omega)
       rw [hw, hu.finished, hn2, hd1, hhash, ← hdig]
-      by_cases hr : rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
-      · have := write_is_whole_eq rs hok hn hs (by rw [hr, hdig])
+      by_cases hr : rs[0]!.resource = Digest.of (toBlob (bytesAfter rs rs.size))
+      · have := is_whole_upload_eq rs hok hn hs (by rw [hr, hdig])
         by_cases hf : rs[rs.size - 1]!.finish_write = true
         · have hw' := this.mpr ⟨hpos, hn1 ▸ hh, hu.whole.mp hw, hf⟩
           rw [hr, hf, hw']
           simp [hpos]
         · simp [hpos, hf, this]
       · simp [hr]
-    · by_cases hr : rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
-      · have := write_is_whole_eq rs hok hn hs (by rw [hr, hdig])
+    · by_cases hr : rs[0]!.resource = Digest.of (toBlob (bytesAfter rs rs.size))
+      · have := is_whole_upload_eq rs hok hn hs (by rw [hr, hdig])
         simp [hw, this, ← hu.whole]
       · simp [hw, hr]
   rw [Write_eq, hnames, h0, hdata]
@@ -636,8 +637,8 @@ theorem verdict_eq (cas : blob_map) (rs : Array WriteRequest) (out : WriteRespon
     · by_cases hz : MAX_CAS_BLOB_SIZE_BYTES < rs[0]!.resource.size_bytes
       · simp [hh, hst, hz, RPC_INVALID_ARGUMENT, RPC_OK]
       simp only [ite_eq_right hz]
-      by_cases hc : write_is_whole rs rs.size.toUInt32 = true ∧
-          rs[0]!.resource = digest_of (toBlob (bytesAfter rs rs.size))
+      by_cases hc : Upload.is_whole rs rs.size.toUInt32 = true ∧
+          rs[0]!.resource = Digest.of (toBlob (bytesAfter rs rs.size))
       · simp only [ite_eq_left hc]
         simp [hh, hst]
       · simp only [ite_eq_right hc]
@@ -646,10 +647,10 @@ theorem verdict_eq (cas : blob_map) (rs : Array WriteRequest) (out : WriteRespon
 
 /-- What is to be stored is no larger than we accept. -/
 theorem verdict_size (is : Bool) (rs : Array WriteRequest) (data : ByteArray)
-    (h : (verdict is (rs.foldl Upload.addRequest {}).done).2 = some data) :
+    (h : (verdict is (rs.foldl PartialUpload.addRequest {}).done).2 = some data) :
     data.size ≤ MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat := by
-  have hu := Upload.after_all rs
-  generalize rs.foldl Upload.addRequest {} = u at hu h
+  have hu := PartialUpload.after_all rs
+  generalize rs.foldl PartialUpload.addRequest {} = u at hu h
   simp only [verdict] at h
   split at h
   · simp at h
@@ -663,7 +664,7 @@ theorem verdict_size (is : Bool) (rs : Array WriteRequest) (data : ByteArray)
   · simp at h
   next x hdata =>
   rw [← Option.some.inj h]
-  simp only [Upload.done, Upload.doneWith, Option.ite_none_right_eq_some, Bool.and_eq_true] at hdata hh hmax
+  simp only [PartialUpload.done, PartialUpload.doneWith, Option.ite_none_right_eq_some, Bool.and_eq_true] at hdata hh hmax
   obtain ⟨⟨⟨hw, -⟩, -⟩, he⟩ := hdata
   rw [← Option.some.inj he, (hu.data hw).1]
   have hpos : 0 < rs.size := Nat.pos_of_ne_zero fun h => by simp [hu.unnamed h] at hh

@@ -28,8 +28,8 @@ Not proved, as it is about threads and sockets:
   it was let in (`who_arrives_hears_that_it_waits_unless_answered` in `spec.claims.Claims`), and one for several machines when
   it was let in to wait for them, which `impl.Pool` says with its lock held and no theorem is about; and that it runs when a line
   is told to run it (`lines_run_what_they_were_given` there, and `Progress.onTaken`), and one for several machines when the
-  machines are told to begin (`prop_begins_with_the_last_machine` in `spec.claims.Group`). `answered` comes when the answer is
-  made, and `left` when the client gives the call up or its connection ends.
+  machines are told to begin (`prop_an_action_on_machines_begins_with_the_last_that_is_ready` in `spec.claims.Group`). `answered` comes
+  when the answer is made, and `left` when the client gives the call up or its connection ends.
 - That a client decodes the messages to what was encoded: `impl.ExecutionMessages` has tests alone.
 
 `spec/tested/Progress.md` says what tests check of these. -/
@@ -55,9 +55,9 @@ typedef lean struct {
   progress_event events[];
 } progress_history;
 
-/-! ## What the properties ask of the Lean code -/
-
 namespace Progress
+
+/-! ## What the properties ask of the Lean code -/
 
 def Event.ofC (e : progress_event) : Event :=
   if e.kind == PROGRESS_HEARD then .heard (if e.stage == STAGE_QUEUED then .queued else .executing)
@@ -70,15 +70,11 @@ def toC (stage : Option Stage) : stage_told := (rank stage).toUInt32
 def stateOf (h : progress_history) : State := (after (h.events.toList.map .ofC)).1
 def toldOf (h : progress_history) : List Stage := (after (h.events.toList.map .ofC)).2
 
-end Progress
-
-open Progress
-
 /-- The history with one more event. -/
 def with_event (h : progress_history) (e : progress_event) : progress_history := { h with events := h.events.push e }
 
 /-- Whether nothing has happened yet. -/
-def nothing_yet (h : progress_history) : Bool := h.events.isEmpty
+def has_no_events (h : progress_history) : Bool := h.events.isEmpty
 
 /-- What is so after a history: the furthest stage that the queue said, the furthest that the client was told, how many times it
 was told one, and whether it is over. -/
@@ -96,70 +92,91 @@ def heard_on_arrival (let_in : Bool) : stage_told := toC (onArrival let_in)
 def heard_on_taking : stage_told := toC (some onTaken)
 def heard_on_begin (go : Bool) : stage_told := toC (onBegin go)
 
+end Progress
+
+open Progress
+
 /-! ## What is heard, and when it is over -/
 
--- The numbers are ones that have a name above, and what the queue says is a stage. The properties are about such events alone.
-bool progress_valid(progress_event e) {
+namespace Progress
+
+-- Whether an event is one that can come: its numbers have a name above, and what the queue says is a stage. The properties are about such
+-- events alone.
+bool is_event(progress_event e) {
   return e.kind <= PROGRESS_LOOK && (e.kind != PROGRESS_HEARD || e.stage == STAGE_QUEUED || e.stage == STAGE_EXECUTING);
 }
 
+end Progress
+
 -- At first nothing was heard or told, and it is not over.
-bool prop_nothing_is_heard_or_told_at_first(void) {
+bool prop_no_stage_is_heard_or_told_at_first(void) {
   progress_history h = {};
-  if (!nothing_yet(h) || is_over(h)) return false;
+  if (!has_no_events(h) || is_over(h)) return false;
   return heard_stage(h) == STAGE_NONE && told_stage(h) == STAGE_NONE && times_told(h) == 0;
 }
 
--- The furthest stage that the queue said is known, and nothing else changes it: an action that is said to wait after it ran is
--- still one that ran. Once it is over nobody is told of it, and it is open what is kept.
+-- The furthest stage that the queue said is known from then on. Nothing else changes it: an action that is said to wait after it ran is
+-- still one that ran.
+--
+-- Not covered: what is kept once it is over. Nobody is told of it then.
 bool prop_the_furthest_stage_heard_is_known(progress_history h, progress_event e) {
-  if (!progress_valid(e) || is_over(h)) return true;
+  if (!is_event(e) || is_over(h)) return true;
   bool further = e.kind == PROGRESS_HEARD && e.stage > heard_stage(h);
   return heard_stage(with_event(h, e)) == (further ? e.stage : heard_stage(h));
 }
 
 -- It is over from when the answer is there or whoever asked has left, and not before.
-bool prop_it_is_over_once_answered_or_left(progress_history h, progress_event e) {
-  if (!progress_valid(e)) return true;
+bool prop_telling_a_client_is_over_once_answered_or_left(progress_history h, progress_event e) {
+  if (!is_event(e)) return true;
   return is_over(with_event(h, e)) == (is_over(h) || e.kind == PROGRESS_ANSWERED || e.kind == PROGRESS_LEFT);
 }
 
 /-! ## What the client is told -/
 
--- The client is told a stage just when it can be sent something, it is not over, and the queue said a later stage than the
--- client was told: then that one.
+-- The client is told something if all of this is so, and nothing if not:
+-- 1. It can be sent something now.
+-- 2. It is not over.
+-- 3. The queue said a later stage than the client was told.
+--
+-- What it is told is the furthest stage that the queue said.
 bool prop_a_look_tells_the_furthest_stage_if_it_is_new(progress_history h, progress_event e) {
-  if (!progress_valid(e)) return true;
+  if (!is_event(e)) return true;
   bool news = e.kind == PROGRESS_LOOK && !is_over(h) && heard_stage(h) > told_stage(h);
   return tells_stage(h, e) == (news ? heard_stage(h) : STAGE_NONE);
 }
 
--- What it is told is the furthest that it was told from then on, and is counted.
-bool prop_what_is_told_is_known(progress_history h, progress_event e) {
-  if (!progress_valid(e)) return true;
-  bool told = tells_stage(h, e) != STAGE_NONE;
-  if (times_told(with_event(h, e)) != times_told(h) + (told ? 1 : 0)) return false;
-  return told_stage(with_event(h, e)) == (told ? tells_stage(h, e) : told_stage(h));
+-- The stage that the client is told is known as the furthest that it was told, from then on. If it is told nothing, that stays.
+bool prop_the_stage_that_a_client_is_told_is_known(progress_history h, progress_event e) {
+  if (!is_event(e)) return true;
+  enum stage_told stage = tells_stage(h, e);
+  return told_stage(with_event(h, e)) == (stage != STAGE_NONE ? stage : told_stage(h));
+}
+
+-- Each time that the client is told something is counted, and nothing else is.
+bool prop_what_a_client_is_told_is_counted(progress_history h, progress_event e) {
+  if (!is_event(e)) return true;
+  return times_told(with_event(h, e)) == times_told(h) + (tells_stage(h, e) != STAGE_NONE ? 1 : 0);
 }
 
 -- So a client is told no stage twice, and none after a later one.
 bool prop_stages_are_told_in_order(progress_history h, progress_event e) {
-  if (!progress_valid(e) || tells_stage(h, e) == STAGE_NONE) return true;
+  if (!is_event(e) || tells_stage(h, e) == STAGE_NONE) return true;
   return tells_stage(h, e) > told_stage(h);
 }
 
--- And nothing once it is over, nor by the event with which it is.
-bool prop_nothing_is_told_once_it_is_over(progress_history h, progress_event e) {
-  if (!progress_valid(e) || !is_over(with_event(h, e))) return true;
+-- It is told nothing once it is over, nor by the event with which it is.
+bool prop_a_client_is_told_nothing_once_it_is_over(progress_history h, progress_event e) {
+  if (!is_event(e) || !is_over(with_event(h, e))) return true;
   return tells_stage(h, e) == STAGE_NONE;
 }
 
--- After any history, the client was told only what the queue said: that its action runs only if a worker began with it.
-bool prop_only_what_was_heard_is_told(progress_history h) {
+-- After any history, the client was told no later stage than the queue said. So it is told that its action runs only if a worker began
+-- with it.
+bool prop_a_client_is_told_no_stage_that_was_not_heard(progress_history h) {
   return told_stage(h) <= heard_stage(h);
 }
 
--- And it was told something twice at most: once for each stage that it was told of, up to the furthest.
+-- After any history, the client was told something twice at most: at most once for each stage up to the furthest that it was told.
 bool prop_a_client_is_told_twice_at_most(progress_history h) {
   return times_told(h) <= told_stage(h) && told_stage(h) <= STAGE_EXECUTING;
 }
@@ -176,13 +193,13 @@ bool witness_a_client_is_told_that_its_action_runs(void) {
   h = with_event(with_event(h, look), runs);
   if (tells_stage(h, look) != STAGE_EXECUTING || tells_stage(with_event(h, look), look) != STAGE_NONE) return false;
   if (tells_stage(with_event(h, answered), look) != STAGE_NONE) return false;
-  return progress_valid(waits) && progress_valid(look) && progress_valid(answered);
+  return is_event(waits) && is_event(look) && is_event(answered);
 }
 
 /-! ## What the queue is heard to say -/
 
--- Whoever asked hears that their action waits just if it was let in.
-bool prop_who_is_let_in_hears_that_it_waits(bool let_in) {
+-- If an action is let in when it arrives, whoever asked hears that it waits. If not, they hear nothing but the answer.
+bool prop_an_action_that_is_let_in_is_heard_to_wait(bool let_in) {
   return heard_on_arrival(let_in) == (let_in ? STAGE_QUEUED : STAGE_NONE);
 }
 
@@ -191,7 +208,8 @@ bool prop_an_action_that_a_line_takes_is_heard_to_run(void) {
   return heard_on_taking() == STAGE_EXECUTING;
 }
 
--- Whoever asked for an action on several machines hears that it runs just if the machines are told to begin.
+-- If the machines of an action are told to begin, whoever asked hears that it runs. If they are told not to, they hear nothing but the
+-- answer.
 bool prop_machines_that_begin_are_heard_to_run(bool go) {
   return heard_on_begin(go) == (go ? STAGE_EXECUTING : STAGE_NONE);
 }

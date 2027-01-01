@@ -1,6 +1,6 @@
 module
 
-public import spec.model.service.Rpc
+public import spec.external.grpc.Status
 
 /-! What an action that ran on several machines ended with, from what it ended with on each. `impl.Combine` makes its result of that.
 

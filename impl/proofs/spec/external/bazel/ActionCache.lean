@@ -2,15 +2,20 @@ module
 
 public import CStyle
 public import spec.external.bazel.ActionCache
+public import spec.model.service.ActionCache.Server
+public import impl.proofs.Rules
+public meta import impl.proofs.Rules
+import impl.proofs.spec.model.service.ActionCache.Server
 
-/-! Proves the properties of `spec.external.bazel.ActionCache`. The build checks these proofs: review the properties. -/
+/-! Proves that our model of one server follows `spec.external.bazel.ActionCache`. The build checks these proofs: review the rules. -/
 
 open CStyle.Ext.Api
 
 public section
 
-#property prop_bazel_gets_only_OK_or_NOT_FOUND by
-  intro ac cas request
-  by_cases h1 : action_map_has ac request.action_digest = true <;>
-    by_cases h2 : cas_has_result cas (action_map_get ac request.action_digest) = true <;>
-    simp [prop_bazel_gets_only_OK_or_NOT_FOUND, GetActionResult, h1, h2, RPC_OK, RPC_NOT_FOUND]
+#property prop_bazel_gets_only_OK_or_NOT_FOUND of one_server by
+  intro s request
+  simp only [prop_bazel_gets_only_OK_or_NOT_FOUND, one_server_GetActionResult, GetActionResult_eq]
+  cases s.ac.find request.action_digest with
+  | none => simp
+  | some r => by_cases h : ActionResult.is_complete s.cas r = true <;> simp [h]

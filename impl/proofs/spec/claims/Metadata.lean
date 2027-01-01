@@ -42,9 +42,9 @@ theorem moment_cases (i : UInt32) (h : i.toNat < 9) :
 
 end Metadata
 
-#property prop_the_times_are_in_order by
+#property prop_the_times_of_a_result_are_in_order by
   intro queued told i
-  simp only [prop_the_times_are_in_order]
+  simp only [prop_the_times_of_a_result_are_in_order]
   split
   · rfl
   · next h =>
@@ -117,10 +117,10 @@ end Metadata
   intro machine host name
   simp only [prop_a_worker_has_the_name_of_its_machine_or_else_of_its_host]
   cases machine with
-  | none => simp [CStyle.CCond.isTrue, has_a_name, same_name, name_of_worker, called]
+  | none => simp [CStyle.CCond.isTrue, has_name, is_same_name, name_of_worker, called]
   | some m =>
     by_cases hm : m = name <;>
-      simp [CStyle.CCond.isTrue, has_a_name, is_the_name, same_name, name_of_worker, called, hm]
+      simp [CStyle.CCond.isTrue, has_name, is_name, is_same_name, name_of_worker, called, hm]
 
 namespace Metadata
 
@@ -164,15 +164,15 @@ end Metadata
   simp [prop_a_name_in_a_result_is_short_and_plain, CStyle.CCond.isTrue, MAX_WORKER_NAME_BYTES, name_in_result, stamped,
     named_ok]
 
-#property prop_a_short_and_plain_name_is_kept by
+#property prop_a_short_and_plain_name_of_a_worker_is_kept by
   intro queued told
-  simp only [prop_a_short_and_plain_name_is_kept]
+  simp only [prop_a_short_and_plain_name_of_a_worker_is_kept]
   split
   · rfl
   · next h =>
     have h : has_bytes_up_to told.worker 255 = true ∧ has_no_control_character told.worker = true := by
       simpa [CStyle.CCond.isTrue, MAX_WORKER_NAME_BYTES, name_told] using h
-    simp [same_name, name_in_result, name_told, stamped, named_kept h.1 h.2]
+    simp [is_same_name, name_in_result, name_told, stamped, named_kept h.1 h.2]
 
 #witness witness_a_name_is_kept
 #witness witness_a_name_with_an_escape_is_not_kept
@@ -208,29 +208,30 @@ end Metadata
   cases how <;> simp [prop_a_worker_tells_of_commands_that_exited_or_were_stopped, finished_as, tells_of_its_run, Finished.tells,
     EXITED, TIMED_OUT, STOPPED]
 
-#property prop_each_ending_has_its_status by
+#property prop_each_way_in_which_a_command_finishes_has_its_status by
   intro how
-  cases how <;> simp [prop_each_ending_has_its_status, finished_as, status_it_ends_with, Finished.status, EXITED, TIMED_OUT, STOPPED,
+  cases how <;> simp [prop_each_way_in_which_a_command_finishes_has_its_status, finished_as,
+    status_it_ends_with, Finished.status, EXITED, TIMED_OUT, STOPPED,
     CStyle.CCond.isTrue]
 
-#property prop_a_result_with_its_own_words_is_refused by
+#property prop_a_result_that_tells_of_a_run_by_itself_is_refused by
   intro queued h
   obtain ⟨own, ran⟩ := h
   cases own <;> cases ran <;>
-    simp [prop_a_result_with_its_own_words_is_refused, worker_is_not_believed, says_something_itself, made]
+    simp [prop_a_result_that_tells_of_a_run_by_itself_is_refused, is_not_believed, says_something_itself, made]
 
-#property prop_a_result_tells_of_its_run_just_if_a_run_is_told by
+#property prop_a_result_tells_of_its_run_if_a_run_is_told by
   intro queued h
   obtain ⟨own, ran⟩ := h
   cases own <;> cases ran <;>
-    simp [prop_a_result_tells_of_its_run_just_if_a_run_is_told, CStyle.CCond.isTrue, result_tells_of_a_run,
-      says_something_itself, tells_of_a_run, made]
+    simp [prop_a_result_tells_of_its_run_if_a_run_is_told, CStyle.CCond.isTrue, stamps_result,
+      says_something_itself, tells_of_run, made]
 
 #property prop_a_result_tells_what_is_made_of_the_run_told by
   intro queued h told
   obtain ⟨own, ran⟩ := h
   cases own <;> cases ran <;>
-    simp [prop_a_result_tells_what_is_made_of_the_run_told, CStyle.CCond.isTrue, result_tells_of_a_run, result_tells_of,
+    simp [prop_a_result_tells_what_is_made_of_the_run_told, CStyle.CCond.isTrue, stamps_result, stamps_result_with,
       tells_of, made] <;>
     (split <;> simp_all)
 

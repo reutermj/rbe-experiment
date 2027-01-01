@@ -186,7 +186,7 @@ lean_module(
 lean_module(
     name = "Sha256",
     src = "Sha256.lean",
-    all_deps = ["//spec/model/service:Sha256"],
+    all_deps = ["//spec/external/fips:Sha256"],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Sha256",
     public_deps = [
@@ -243,8 +243,8 @@ lean_module(
         "//spec/model/service:BlobMap",
         "//spec/model/service:ByteStream",
         "//spec/model/service:Cas",
-        "//spec/model/service:Digest",
-        "//spec/model/service:Sha256",
+        "//spec/external/fips:Sha256",
+        "//spec/external/reapi:Digest",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Store",
@@ -267,6 +267,23 @@ lean_module(
     public_deps = [
         "//impl:Plain",
         "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Rules",
+    src = "Rules.lean",
+    meta_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Lean.Elab.Command",
+        "@cstyle_lean//:CStyle",
+    ],
+    module = "impl.proofs.Rules",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Lean.Elab.Command",
     ],
     visibility = ["//:__subpackages__"],
 )

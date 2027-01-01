@@ -15,11 +15,12 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 
 | Path | What it is |
 |---|---|
-| [spec/external/reapi/](spec/external/reapi) | What the Remote Execution API requires: properties, each quoting the API's text |
+| [spec/external/reapi/](spec/external/reapi) | What the Remote Execution API says: its words, such as a digest or a complete upload, and what it requires, each quoting its text |
+| [spec/external/fips/](spec/external/fips) | SHA-256 |
 | [spec/external/bazel/](spec/external/bazel) | What Bazel 9 and 10 require beyond that: properties, each citing Bazel's source |
 | [spec/external/grpc/](spec/external/grpc), [spec/external/protobuf/](spec/external/protobuf) | The numbers of gRPC's status codes, and protobuf's wire format |
 | [spec/requirements/](spec/requirements) | What we require ourselves: what REAPI leaves to a server, and what is evicted |
-| [spec/model/service/](spec/model/service) | The server as clients see it: the CAS, the action cache, execution, capabilities, and SHA-256 |
+| [spec/model/service/](spec/model/service) | The server as clients see it: the CAS, the action cache, execution and capabilities |
 | [spec/model/storage/](spec/model/storage) | What one server keeps in memory, and what it evicts |
 | [spec/model/cluster/](spec/model/cluster) | The CAS over several shards, and execution on several workers |
 | [spec/model/wire/](spec/model/wire) | Protobuf's decoder and encoder |
@@ -36,17 +37,27 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 
 ## Reading it
 
-Start with [spec/model/service/Cas.lean](spec/model/service/Cas.lean), then
-[spec/external/reapi/Cas.lean](spec/external/reapi/Cas.lean), [spec/model/cluster/Cas.lean](spec/model/cluster/Cas.lean) and
-[spec/model/cluster/Cas/Properties.lean](spec/model/cluster/Cas/Properties.lean). The action cache is in
-[spec/model/service/ActionCache.lean](spec/model/service/ActionCache.lean) and
-[spec/external/reapi/ActionCache.lean](spec/external/reapi/ActionCache.lean). What every correct server does is in
+Start with [spec/external/reapi/Blob.lean](spec/external/reapi/Blob.lean), [spec/external/reapi/Digest.lean](spec/external/reapi/Digest.lean),
+[spec/external/reapi/Upload.lean](spec/external/reapi/Upload.lean),
+[spec/external/reapi/Cas/Messages.lean](spec/external/reapi/Cas/Messages.lean),
+[spec/external/reapi/Cas/Server.lean](spec/external/reapi/Cas/Server.lean) and
+[spec/external/reapi/Cas/History.lean](spec/external/reapi/Cas/History.lean), which are REAPI's words, and then its rules for any server in
+[spec/external/reapi/Cas.lean](spec/external/reapi/Cas.lean). Our server is in
+[spec/model/service/Cas.lean](spec/model/service/Cas.lean) and
+[spec/model/service/ByteStream.lean](spec/model/service/ByteStream.lean), and that over several hosts in
+[spec/model/cluster/Cas.lean](spec/model/cluster/Cas.lean) and
+[spec/model/cluster/Cas/Properties.lean](spec/model/cluster/Cas/Properties.lean). The action cache goes the same way:
+[spec/external/reapi/ActionResult.lean](spec/external/reapi/ActionResult.lean) has its words,
+[spec/external/reapi/ActionCache.lean](spec/external/reapi/ActionCache.lean) the rules for any server, and
+[spec/model/service/ActionCache.lean](spec/model/service/ActionCache.lean) is ours. What every correct server does is in
 `spec/external/reapi/`, and what only ours promises in `spec/requirements/`:
 [spec/requirements/Cas.lean](spec/requirements/Cas.lean), [spec/requirements/ActionCache.lean](spec/requirements/ActionCache.lean),
 [spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) and [spec/requirements/Uses.lean](spec/requirements/Uses.lean).
-Execution is in [spec/model/service/Execution.lean](spec/model/service/Execution.lean),
-[spec/external/reapi/Execution.lean](spec/external/reapi/Execution.lean) and
-[spec/requirements/Execution.lean](spec/requirements/Execution.lean).
+For execution, [spec/external/reapi/Action.lean](spec/external/reapi/Action.lean) has the words,
+[spec/external/reapi/Execution.lean](spec/external/reapi/Execution.lean) the rules for any server,
+[spec/model/service/Execution.lean](spec/model/service/Execution.lean) ours, and
+[spec/requirements/Inputs.lean](spec/requirements/Inputs.lean) and
+[spec/requirements/Execution.lean](spec/requirements/Execution.lean) what it promises.
 
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and
@@ -370,6 +381,6 @@ Variables whose names begin with `RBE_` are the server's: it sets `RBE_DEVICES`,
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The SHA-256 spec in [spec/model/service/Sha256](spec/model/service/Sha256) comes from elsewhere, and has
-its own [licence](spec/model/service/Sha256/LICENSE), and the programs in `tools` are
+MIT, see [LICENSE](LICENSE). The SHA-256 spec in [spec/external/fips/Sha256](spec/external/fips/Sha256) comes from elsewhere, and has
+its own [licence](spec/external/fips/Sha256/LICENSE), and the programs in `tools` are
 [Bazelisk](https://github.com/bazelbuild/bazelisk), which has the Apache License 2.0.

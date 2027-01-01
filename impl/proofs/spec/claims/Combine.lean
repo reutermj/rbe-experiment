@@ -11,13 +11,13 @@ open CStyle.Ext.Api Combine
 
 public section
 
-theorem valid_size {m : machines} (h : machines_valid m = true) : m.ended.size = m.n.toNat := by
-  simpa [machines_valid] using (beq_iff_eq.mp h).symm
+theorem valid_size {m : machines} (h : is_valid m = true) : m.ended.size = m.n.toNat := by
+  simpa [is_valid] using (beq_iff_eq.mp h).symm
 
-theorem rules_length {m : machines} (h : machines_valid m = true) : (rules m).length = m.n.toNat := by
+theorem rules_length {m : machines} (h : is_valid m = true) : (rules m).length = m.n.toNat := by
   simp [rules, valid_size h]
 
-theorem rules_at {m : machines} (hv : machines_valid m = true) {i : Nat} (hi : i < m.n.toNat) :
+theorem rules_at {m : machines} (hv : is_valid m = true) {i : Nat} (hi : i < m.n.toNat) :
     (rules m)[i]? = some (ofC m.ended[i]!) := by
   simp [rules, valid_size hv, hi]
 
@@ -26,15 +26,8 @@ theorem toNat_small {m : machines} {k : Nat} (h : k < m.n.toNat) : k.toUInt32.to
   have e : k.toUInt32.toNat = k := by simp [Nat.toUInt32]; omega
   exact ⟨e, UInt32.lt_iff_toNat_lt.mpr (by rw [e]; exact h)⟩
 
-#property prop_a_machine_ended_in_one_way by
-  intro e
-  simp only [prop_a_machine_ended_in_one_way]
-  by_cases h1 : e.status = RPC_OK <;> by_cases h2 : e.status = RPC_ABORTED <;> by_cases h3 : e.exit = 0 <;>
-    simp_all [CStyle.CCond.isTrue, succeeded, failed, stopped, broke, ofC, Ended.succeeded, Ended.failed, Ended.stopped,
-      Ended.broke, RPC_OK, RPC_ABORTED]
-
 /-- What `first_machine` is, with what finds it. -/
-theorem first_cases {m : machines} (hv : machines_valid m = true) (which : Ended → Bool) :
+theorem first_cases {m : machines} (hv : is_valid m = true) (which : Ended → Bool) :
     ((rules m).findIdx? which = none ∧ first_machine m which = m.n) ∨
       ∃ k : Nat, (rules m).findIdx? which = some k ∧ first_machine m which = k.toUInt32 ∧ k < m.n.toNat ∧
         which (ofC m.ended[k]!) = true ∧ ∀ j < k, which (ofC m.ended[j]!) = false := by
@@ -51,9 +44,9 @@ theorem first_cases {m : machines} (hv : machines_valid m = true) (which : Ended
     rw [at' j (by omega)] at this
     simpa using this
 
-#property prop_the_first_machine_is_the_first by
+#property prop_first_machine_is_the_first_of_which_something_is_so by
   intro m which machine
-  simp only [prop_the_first_machine_is_the_first]
+  simp only [prop_first_machine_is_the_first_of_which_something_is_so]
   split
   · rfl
   · next h1 =>
@@ -87,29 +80,73 @@ theorem find?_of_findIdx? {α : Type} {p : α → Bool} : ∀ {l : List α} {k :
 theorem find?_none_of_findIdx? {α : Type} {p : α → Bool} {l : List α} (h : l.findIdx? p = none) : l.find? p = none :=
   List.find?_eq_none.mpr fun e he => by simpa using (List.findIdx?_eq_none_iff.mp h) e he
 
-#property prop_an_action_ends_as_the_first_machine_that_broke_or_failed_or_as_one_that_was_stopped by
+/-- Of none so far: nothing finds it. -/
+theorem not_found {m : machines} (hv : is_valid m = true) {which : Ended → Bool} (h : m.n ≤ first_machine m which) :
+    (rules m).findIdx? which = none := by
+  rcases first_cases hv which with ⟨hn, -⟩ | ⟨k, -, e, hk, -, -⟩
+  · exact hn
+  · rw [e] at h; exact absurd (toNat_small hk).2 (UInt32.not_lt.mpr h)
+
+theorem is_found {m : machines} (hv : is_valid m = true) {which : Ended → Bool} (h : first_machine m which < m.n) :
+    ∃ k : Nat, (rules m).findIdx? which = some k ∧ first_machine m which = k.toUInt32 ∧ k < m.n.toNat ∧
+      which (ofC m.ended[k]!) = true := by
+  rcases first_cases hv which with ⟨-, e⟩ | ⟨k, hf, e, hk, hp, -⟩
+  · rw [e] at h; exact absurd h (UInt32.lt_irrefl _)
+  · exact ⟨k, hf, e, hk, hp⟩
+
+#property prop_an_action_ends_as_the_first_machine_that_broke by
   intro m
-  simp only [prop_an_action_ends_as_the_first_machine_that_broke_or_failed_or_as_one_that_was_stopped]
+  simp only [prop_an_action_ends_as_the_first_machine_that_broke]
   split
   · rfl
-  · next hv =>
-    have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
-    rcases first_cases hv (·.broke) with ⟨hb, eb⟩ | ⟨k, hb, eb, hk, -, -⟩
-    · rcases first_cases hv (·.failed) with ⟨hf, ef⟩ | ⟨k, hf, ef, hk, -, -⟩
-      · rcases first_cases hv (·.stopped) with ⟨hs, es⟩ | ⟨k, hs, es, hk, hp, -⟩
-        · simp [first_that_broke, first_that_failed, first_that_was_stopped, eb, ef, es, ended_with_exit, verdict, hb,
-            find?_none_of_findIdx? hf, hs]
-        · obtain ⟨e1, e2⟩ := toNat_small hk
-          have hc : verdict (rules m) = .status k := by simp [verdict, hb, find?_none_of_findIdx? hf, hs]
-          have hm : machine_whose_status_it_has m = k.toUInt32 := by simp [machine_whose_status_it_has, hc]
-          simp [CStyle.CCond.isTrue, CStyle.CIndex.toNat, first_that_broke, first_that_failed, first_that_was_stopped, eb, ef, es,
-            hm, e1, e2, ended_with_status_of, hc, stopped, hp]
-      · obtain ⟨e1, e2⟩ := toNat_small hk
-        have hc : verdict (rules m) = .exited (ofC m.ended[k]!).exit := by
-          simp [verdict, hb, find?_of_findIdx? hf, rules_at hv hk]
-        simp [CStyle.CIndex.toNat, first_that_broke, first_that_failed, eb, ef, e1, e2, ended_with_exit, hc, ofC]
-    · obtain ⟨e1, e2⟩ := toNat_small hk
-      simp [first_that_broke, eb, e1, e2, ended_with_status_of, verdict, hb]
+  · next hc =>
+    have hc : is_valid m = true ∧ first_that_broke m < m.n := by simpa [CStyle.CCond.isTrue, and_assoc] using hc
+    obtain ⟨k, hb, eb, hk, -⟩ := is_found hc.1 hc.2
+    obtain ⟨e1, -⟩ := toNat_small hk
+    simp [first_that_broke, eb, e1, ended_with_status_of, verdict, hb]
+
+#property prop_an_action_that_broke_nowhere_ends_as_the_first_machine_that_failed by
+  intro m
+  simp only [prop_an_action_that_broke_nowhere_ends_as_the_first_machine_that_failed]
+  split
+  · rfl
+  · next hc =>
+    have hc : is_valid m = true ∧ m.n ≤ first_that_broke m ∧ first_that_failed m < m.n := by simpa [CStyle.CCond.isTrue, and_assoc] using hc
+    have hb := not_found hc.1 hc.2.1
+    obtain ⟨k, hf, ef, hk, -⟩ := is_found hc.1 hc.2.2
+    obtain ⟨e1, e2⟩ := toNat_small hk
+    have hv : verdict (rules m) = .exited (ofC m.ended[k]!).exit := by
+      simp [verdict, hb, find?_of_findIdx? hf, rules_at hc.1 hk]
+    simp [CStyle.CIndex.toNat, first_that_failed, ef, e1, ended_with_exit, hv, ofC]
+
+#property prop_an_action_that_neither_broke_nor_failed_ends_as_a_machine_that_was_stopped by
+  intro m
+  simp only [prop_an_action_that_neither_broke_nor_failed_ends_as_a_machine_that_was_stopped]
+  split
+  · rfl
+  · next hc =>
+    have hc : is_valid m = true ∧ m.n ≤ first_that_broke m ∧ m.n ≤ first_that_failed m ∧ first_that_was_stopped m < m.n := by
+      simpa [CStyle.CCond.isTrue, and_assoc] using hc
+    have hb := not_found hc.1 hc.2.1
+    have hf := not_found hc.1 hc.2.2.1
+    obtain ⟨k, hs, -, hk, hp⟩ := is_found hc.1 hc.2.2.2
+    obtain ⟨e1, e2⟩ := toNat_small hk
+    have hv : verdict (rules m) = .status k := by simp [verdict, hb, find?_none_of_findIdx? hf, hs]
+    have hm : machine_whose_status_it_has m = k.toUInt32 := by simp [machine_whose_status_it_has, hv]
+    simp [CStyle.CCond.isTrue, CStyle.CIndex.toNat, hm, e1, e2, ended_with_status_of, hv, stopped, hp]
+
+#property prop_an_action_succeeds_if_it_did_on_every_machine by
+  intro m
+  simp only [prop_an_action_succeeds_if_it_did_on_every_machine]
+  split
+  · rfl
+  · next hc =>
+    have hc : is_valid m = true ∧ m.n ≤ first_that_broke m ∧ m.n ≤ first_that_failed m ∧ m.n ≤ first_that_was_stopped m := by
+      simpa [CStyle.CCond.isTrue, and_assoc] using hc
+    have hb := not_found hc.1 hc.2.1
+    have hf := not_found hc.1 hc.2.2.1
+    have hs := not_found hc.1 hc.2.2.2
+    simp [ended_with_exit, verdict, hb, find?_none_of_findIdx? hf, hs]
 
 #property prop_an_action_ends_with_the_status_of_a_machine_or_an_exit_code by
   intro m
@@ -117,7 +154,7 @@ theorem find?_none_of_findIdx? {α : Type} {p : α → Bool} {l : List α} (h : 
   split
   · rfl
   · next hv =>
-    have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
+    have hv : is_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
     cases hc : verdict (rules m) with
     | status k =>
       obtain ⟨e, he, -⟩ := status_right _ _ hc
@@ -131,13 +168,13 @@ theorem find?_none_of_findIdx? {α : Type} {p : α → Bool} {l : List α} (h : 
       have hm : machine_whose_status_it_has m = m.n := by simp [machine_whose_status_it_has, hc]
       simp [CStyle.CCond.isTrue, hm, ended_with_exit, exit_code_it_has, hc]
 
-#property prop_it_names_the_machine_of_its_status_or_the_first by
+#property prop_a_result_names_the_machine_of_its_status_or_the_first by
   intro m
-  simp only [prop_it_names_the_machine_of_its_status_or_the_first]
+  simp only [prop_a_result_names_the_machine_of_its_status_or_the_first]
   split
   · rfl
   · next hv =>
-    have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
+    have hv : is_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
     cases hc : verdict (rules m) with
     | status k =>
       obtain ⟨e, he, -⟩ := status_right _ _ hc
@@ -151,13 +188,13 @@ theorem find?_none_of_findIdx? {α : Type} {p : α → Bool} {l : List α} (h : 
       have hm : machine_whose_status_it_has m = m.n := by simp [machine_whose_status_it_has, hc]
       simp [hm, machine_it_names, hc, Verdict.names]
 
-#property prop_it_tells_what_the_machine_that_it_names_tells by
+#property prop_a_result_tells_what_the_machine_that_it_names_tells by
   intro m each
-  simp only [prop_it_tells_what_the_machine_that_it_names_tells]
+  simp only [prop_a_result_tells_what_the_machine_that_it_names_tells]
   split
   · rfl
   · next hv =>
-    have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
+    have hv : is_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
     cases hc : verdict (rules m) with
     | status k =>
       obtain ⟨e, he, -⟩ := status_right _ _ hc
@@ -165,8 +202,8 @@ theorem find?_none_of_findIdx? {α : Type} {p : α → Bool} {l : List α} (h : 
         have := (List.getElem?_eq_some_iff.mp he).1
         rwa [rules_length hv] at this
       obtain ⟨e1, -⟩ := toNat_small hlt
-      simp [same_run, what_the_result_tells, what_a_machine_tells, machine_it_names, told, hc, Verdict.names, e1]
-    | exited c => simp [same_run, what_the_result_tells, what_a_machine_tells, machine_it_names, told, hc, Verdict.names]
+      simp [is_same_run, what_result_tells, what_machine_tells, machine_it_names, told, hc, Verdict.names, e1]
+    | exited c => simp [is_same_run, what_result_tells, what_machine_tells, machine_it_names, told, hc, Verdict.names]
 
 #witness witness_a_timeout_tells_of_its_machine
 #witness witness_a_failure_is_not_hidden

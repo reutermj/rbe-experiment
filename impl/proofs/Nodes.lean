@@ -18,7 +18,7 @@ variable {nodes : List Node} {free : Node → Bool} {g : Gang} {names : List Str
 
 /-- What `find` gives does, as a request for devices of one large worker. -/
 theorem find_gives (h : find nodes free g = some names) :
-    ∃ gets, placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+    ∃ gets, Placement.is_good (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
         (requestOf (nodes.map (·.location)) g.count g.within) gets = true ∧ names = named nodes gets := by
   simp only [find] at h
   split at h
@@ -484,7 +484,7 @@ theorem places_fit (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n
 /-- If it gives none, there are none that do, for a machine or more, of machines that are not too many nor in too many places. -/
 theorem find_none (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth)
     (h0 : g.count ≠ 0) (hc : g.count ≤ nodes.length) (h : find nodes free g = none) (gets : Array UInt32) :
-    placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+    Placement.is_good (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
       (requestOf (nodes.map (·.location)) g.count g.within) gets = false := by
   have hs : UInt32.size = 4294967296 := rfl
   have h400 : maxNodes = 400 := rfl
@@ -547,8 +547,8 @@ theorem find_count (hn : nodes.length < UInt32.size) (h : find nodes free g = so
 theorem ok_of_fewer (L E : List (List String)) (hb : ((L ++ E).map (·.length)).sum + 1 < UInt32.size)
     (hl : (L ++ E).length < UInt32.size) (count : Nat) (within : Option String) (h0 : count ≠ 0) (hc : count < UInt32.size)
     (free free' : Array Bool) (hfree : ∀ d < (L ++ E).length, free'[d]! = true) (gets : Array UInt32)
-    (ok : placement_ok (shapeOf L) free (requestOf L count within) gets = true) :
-    ∃ gets' : Array UInt32, placement_ok (shapeOf (L ++ E)) free' (requestOf (L ++ E) count within) gets' = true := by
+    (ok : Placement.is_good (shapeOf L) free (requestOf L count within) gets = true) :
+    ∃ gets' : Array UInt32, Placement.is_good (shapeOf (L ++ E)) free' (requestOf (L ++ E) count within) gets' = true := by
   have hs : UInt32.size = 4294967296 := rfl
   have hsum : ((L ++ E).map (·.length)).sum = (L.map (·.length)).sum + (E.map (·.length)).sum := by simp
   have hlen : (L ++ E).length = L.length + E.length := List.length_append
@@ -605,7 +605,8 @@ theorem ok_of_fewer (L E : List (List String)) (hb : ((L ++ E).map (·.length)).
     have old := (part_gets_iff _ _ _ _).mp ((gives_iff _ _ _).mp o2 0 (by rw [parts]; exact Nat.one_pos)) j (same.2 ▸ hj)
     have asked (k : UInt32) : part_asks (requestOf (L ++ E) count within).parts[0]! k = part_asks (requestOf L count within).parts[0]! k :=
       UInt64.toNat_inj.mp (by rw [part_asks_eq, part_asks_eq, same.1, same.2])
-    have got (k : UInt32) : part_gets (shapeOf (L ++ E)) gets' (0 : Nat).toUInt32 k = part_gets (shapeOf L) gets (0 : Nat).toUInt32 k := by
+    have got (k : UInt32) : Placement.part_gets (shapeOf (L ++ E)) gets' (0 : Nat).toUInt32 k =
+        Placement.part_gets (shapeOf L) gets (0 : Nat).toUInt32 k := by
       refine UInt64.toNat_inj.mp ?_
       rw [part_gets_eq, part_gets_eq, dS, dS', hlen, List.range_add, List.countP_append]
       have rest : ((List.range E.length).map (L.length + ·)).countP

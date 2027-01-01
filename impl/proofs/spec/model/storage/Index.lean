@@ -54,7 +54,7 @@ theorem storage_index.next (ix : storage_index) (hw : ix.Wf) {i : UInt64} (hi : 
 theorem index_key_equal_eq (a b : index_key) : index_key_equal a b = decide (a = b) := by
   cases a; cases b
   rename_i r d r' d'
-  by_cases h : r = r' <;> simp [index_key_equal, digest_equal_eq, h]
+  by_cases h : r = r' <;> simp [index_key_equal, is_same_digest_eq, h]
 
 /-- A loop that moves the entries passing `p` to the front, `i` entries into it. -/
 structure Kept (ix : storage_index) (p : index_entry → Bool) (now : storage_index) (kept i : UInt64) :
@@ -742,131 +742,6 @@ def sizeTo (es : Array index_entry) (key : index_key) : Nat → UInt64
 def bytesTo (es : Array index_entry) : Nat → UInt64
   | 0 => 0
   | k + 1 => bytesTo es k + es[k]!.size
-
-theorem to_mono (es : Array index_entry) (key : index_key) {j k : Nat} (h : j ≤ k) (hj : hasTo es key j = true) :
-    hasTo es key k = true ∧ sizeTo es key k = sizeTo es key j := by
-  induction h with
-  | refl => exact ⟨hj, rfl⟩
-  | step _ ih => simp [hasTo, sizeTo, ih]
-
-theorem index_has_to (ix : storage_index) (key : index_key) : index_has ix key = hasTo ix.entries key ix.n.toNat := by
-  generalize h : index_has ix key = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (ix.n.toNat - s.2.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = ix ∧ s.2.2 ≤ ix.n ∧ hasTo ix.entries key s.2.2.toNat = false⌝
-    | .inr s => ⌜s.1.getD false = hasTo ix.entries key ix.n.toNat⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 =>
-    rename_i s _ _ _ i hi _ _ _ hc hinv
-    obtain ⟨-, -, h1, h2, h3⟩ := hinv
-    have hi' : s.2.2 < ix.n := by simpa +zetaDelta [h1] using hi
-    have hc' : ix.entries[s.2.2.toNat]!.key = key := by simpa +zetaDelta [index_key_equal_eq, h1] using hc
-    exact (to_mono _ _ (UInt64.lt_iff_toNat_lt.mp hi') (by simp [hasTo, hc'])).1.symm
-  case vc2 =>
-    rename_i s _ _ _ i hi _ _ _ hc hinv
-    obtain ⟨hv, -, h1, h2, h3⟩ := hinv
-    have hi' : s.2.2 < ix.n := by simpa +zetaDelta [h1] using hi
-    have hc' : ix.entries[s.2.2.toNat]!.key ≠ key := by simpa +zetaDelta [index_key_equal_eq, h1] using hc
-    obtain ⟨hs, hle⟩ := succ_u64 hi'
-    have := UInt64.lt_iff_toNat_lt.mp hi'
-    refine ⟨_, rfl, ?_, trivial, h1, hle, ?_⟩
-    · simp +zetaDelta [hs] at hv ⊢
-      omega
-    · show hasTo ix.entries key (s.2.2 + 1).toNat = false
-      rw [hs]
-      simp [hasTo, h3, hc']
-  case vc5 =>
-    rename_i s _ _ now i hi hinv
-    obtain ⟨-, -, h1, h2, h3⟩ := hinv
-    have hi' : ix.n ≤ s.2.2 := by simpa +zetaDelta [h1] using hi
-    rw [UInt64.le_antisymm h2 hi'] at h3
-    exact h3.symm
-  case vc6 => exact ⟨trivial, trivial, by simp [UInt64.le_iff_toNat_le], rfl⟩
-  case vc7 =>
-    rename_i hx hinv
-    simpa [hx] using hinv
-  case vc8 =>
-    rename_i hx hinv
-    simpa [hx] using hinv
-
-theorem index_size_to (ix : storage_index) (key : index_key) : index_size ix key = sizeTo ix.entries key ix.n.toNat := by
-  generalize h : index_size ix key = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (ix.n.toNat - s.2.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = ix ∧ s.2.2 ≤ ix.n ∧ hasTo ix.entries key s.2.2.toNat = false ∧
-        sizeTo ix.entries key s.2.2.toNat = 0⌝
-    | .inr s => ⌜s.1.getD 0 = sizeTo ix.entries key ix.n.toNat⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 =>
-    rename_i s _ _ _ i hi _ _ _ hc hinv
-    obtain ⟨-, -, h1, h2, h3, h4⟩ := hinv
-    have hi' : s.2.2 < ix.n := by simpa +zetaDelta [h1] using hi
-    have hc' : ix.entries[s.2.2.toNat]!.key = key := by simpa +zetaDelta [index_key_equal_eq, h1] using hc
-    rw [(to_mono ix.entries key (UInt64.lt_iff_toNat_lt.mp hi') (by simp [hasTo, hc'])).2]
-    show s.2.1.entries[s.2.2.toNat]!.size = _
-    simp [sizeTo, h3, hc', h1]
-  case vc2 =>
-    rename_i s _ _ _ i hi _ _ _ hc hinv
-    obtain ⟨hv, -, h1, h2, h3, h4⟩ := hinv
-    have hi' : s.2.2 < ix.n := by simpa +zetaDelta [h1] using hi
-    have hc' : ix.entries[s.2.2.toNat]!.key ≠ key := by simpa +zetaDelta [index_key_equal_eq, h1] using hc
-    obtain ⟨hs, hle⟩ := succ_u64 hi'
-    have := UInt64.lt_iff_toNat_lt.mp hi'
-    refine ⟨_, rfl, ?_, trivial, h1, hle, ?_⟩
-    · simp +zetaDelta [hs] at hv ⊢
-      omega
-    · show hasTo ix.entries key (s.2.2 + 1).toNat = false ∧ sizeTo ix.entries key (s.2.2 + 1).toNat = 0
-      rw [hs]
-      simp [hasTo, sizeTo, h3, hc']
-  case vc5 =>
-    rename_i s _ _ now i hi hinv
-    obtain ⟨-, -, h1, h2, h3, h4⟩ := hinv
-    have hi' : ix.n ≤ s.2.2 := by simpa +zetaDelta [h1] using hi
-    rw [UInt64.le_antisymm h2 hi'] at h4
-    exact h4.symm
-  case vc6 => exact ⟨trivial, trivial, by simp [UInt64.le_iff_toNat_le], rfl, rfl⟩
-  case vc7 =>
-    rename_i hx hinv
-    simpa [hx] using hinv
-  case vc8 =>
-    rename_i hx hinv
-    simpa [hx] using hinv
-
-theorem index_bytes_to (ix : storage_index) : index_bytes ix = bytesTo ix.entries ix.n.toNat := by
-  generalize h : index_bytes ix = r
-  apply Id.of_wp_run_eq h
-  mvcgen
-  invariants
-  | inv1 => fun s => ULift.up (ix.n.toNat - s.2.toNat)
-  | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.2 ≤ ix.n ∧ s.1 = bytesTo ix.entries s.2.toNat⌝
-    | .inr s => ⌜s.1 = bytesTo ix.entries ix.n.toNat⌝
-  all_goals (try simp only [WhileVariant.eval] at *)
-  case vc1 =>
-    rename_i s _ _ i hi _ _ hinv
-    obtain ⟨hv, h2, h3⟩ := hinv
-    have hi' : s.2 < ix.n := by simpa +zetaDelta using hi
-    obtain ⟨hs, hle⟩ := succ_u64 hi'
-    have := UInt64.lt_iff_toNat_lt.mp hi'
-    refine ⟨_, rfl, ?_, hle, ?_⟩
-    · simp +zetaDelta [hs] at hv ⊢
-      omega
-    · show s.1 + _ = bytesTo ix.entries (s.2 + 1).toNat
-      rw [hs, bytesTo, h3]
-      rfl
-  case vc4 =>
-    rename_i s _ _ i hi hinv
-    obtain ⟨-, h2, h3⟩ := hinv
-    have hi' : ix.n ≤ s.2 := by simpa +zetaDelta using hi
-    rw [UInt64.le_antisymm h2 hi'] at h3
-    exact h3
-  case vc5 => exact ⟨by simp [UInt64.le_iff_toNat_le], rfl⟩
 
 /-! ## Sizes without overflow -/
 

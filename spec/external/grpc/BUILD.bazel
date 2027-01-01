@@ -6,7 +6,6 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.grpc.Status",
     public_deps = [
-        "//spec/model/service:Rpc",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

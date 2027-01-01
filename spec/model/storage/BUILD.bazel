@@ -19,9 +19,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.model.storage.Index",
     public_deps = [
-        "//spec/model/service:Digest",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:Digest",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -33,10 +33,11 @@ lean_module(
     module = "spec.model.storage.Server",
     public_deps = [
         ":History",
-        "//spec/model/service/Cas:History",
         "//spec/model/service:ActionCache",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi:Cas",
+        "//spec/model/service/Cas:Server",
     ],
     visibility = ["//:__subpackages__"],
 )

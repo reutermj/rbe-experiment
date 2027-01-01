@@ -6,7 +6,7 @@ import all impl.Shards
 
 /-! Proves the properties of `spec.claims.Addresses`. The build checks these proofs: review the properties. -/
 
-open CStyle.Ext.Api
+open CStyle.Ext.Api Addresses
 
 public section
 
@@ -90,9 +90,9 @@ theorem readAddress_ofList (t : List Char) : readAddress (String.ofList t) = add
 theorem readNames_ofList (t : List Char) : readNames (String.ofList t) = (parts ',' t).mapM addressIn := by simp [readNames]
 
 /-- A number as people write it has digits alone, and is read as what they stand for. -/
-theorem number_read {t : List Char} (h : is_a_number t = true) :
+theorem number_read {t : List Char} (h : is_number t = true) :
     numberIn false 0 t = some (number_written t) ∧ ∀ c ∈ t, c.isDigit = true := by
-  simp only [is_a_number, Bool.and_eq_true, Bool.not_eq_true'] at h
+  simp only [is_number, Bool.and_eq_true, Bool.not_eq_true'] at h
   have hd := h.1.2
   refine ⟨?_, fun c hc => List.all_eq_true.mp hd c hc⟩
   rw [numberIn_digits t false 0 hd, h.1.1]
@@ -111,7 +111,7 @@ open Shards
   split
   · rfl
   · next hn =>
-    have hn : is_a_number a = true ∧ is_a_number b = true ∧ is_a_number c = true ∧ is_a_number d = true ∧ is_a_number port = true := by
+    have hn : is_number a = true ∧ is_number b = true ∧ is_number c = true ∧ is_number d = true ∧ is_number port = true := by
       simpa [CStyle.CCond.isTrue, and_assoc] using hn
     obtain ⟨ha, hb, hc, hd, hp⟩ := hn
     obtain ⟨na, da⟩ := number_read ha
@@ -155,7 +155,7 @@ theorem Shards.number_of_digits {t : List Char} {m : Nat} (h : numberIn false 0 
   exact ⟨h2.resolve_left (by simp), h1⟩
 
 theorem Shards.addressIn_form {t : List Char} {r : UInt32 × UInt16} (h : addressIn t = some r) :
-    has_the_form_of_an_address t = true := by
+    has_form_of_address t = true := by
   simp only [addressIn, bind, Option.bind, pure] at h
   split at h
   next address port hparts =>
@@ -181,7 +181,7 @@ theorem Shards.addressIn_form {t : List Char} {r : UInt32 × UInt16} (h : addres
           cases hx : numberIn false 0 part with
           | none => simp [hx] at this
           | some m => exact number_of_digits hx
-        simp only [has_the_form_of_an_address, hparts, List.all_cons, Bool.and_eq_true, beq_iff_eq]
+        simp only [has_form_of_address, hparts, List.all_cons, Bool.and_eq_true, beq_iff_eq]
         exact ⟨by omega, number_of_digits hn, List.all_eq_true.mpr hparts'⟩
   · cases h
 
@@ -193,32 +193,32 @@ theorem Shards.addressIn_form {t : List Char} {r : UInt32 × UInt16} (h : addres
     simp [prop_only_what_has_the_form_is_an_address, address_in, readAddress_ofList, hr, is_no_address, addressIn_form hr,
       CStyle.CCond.isTrue]
 
-#property prop_without_a_comma_there_is_one_address by
+#property prop_a_list_without_a_comma_is_one_address by
   intro t
-  simp only [prop_without_a_comma_there_is_one_address]
+  simp only [prop_a_list_without_a_comma_is_one_address]
   split
   · rfl
   · next hc =>
-    have hc : ',' ∉ t := by simpa [has_a_comma, CStyle.CCond.isTrue] using hc
+    have hc : ',' ∉ t := by simpa [has_comma, CStyle.CCond.isTrue] using hc
     have e : addresses_in t = one_read (address_in t) := by
       simp only [addresses_in, address_in, readNames_ofList, readAddress_ofList, parts_single hc, List.mapM_cons, List.mapM_nil,
         one_read]
       cases addressIn t <;> rfl
-    simp [e, same_addresses]
+    simp [e, are_same_addresses]
 
-#property prop_addresses_are_read_one_after_the_other by
+#property prop_a_list_with_commas_is_read_one_address_after_the_other by
   intro t rest
-  simp only [prop_addresses_are_read_one_after_the_other]
+  simp only [prop_a_list_with_commas_is_read_one_address_after_the_other]
   split
   · rfl
   · next hc =>
-    have hc : ',' ∉ t := by simpa [has_a_comma, CStyle.CCond.isTrue] using hc
-    have e : addresses_in (with_a_comma t rest) = read_before (address_in t) (addresses_in rest) := by
-      simp only [addresses_in, address_in, readNames_ofList, readAddress_ofList, with_a_comma, parts_append hc, List.mapM_cons,
+    have hc : ',' ∉ t := by simpa [has_comma, CStyle.CCond.isTrue] using hc
+    have e : addresses_in (with_comma t rest) = read_before (address_in t) (addresses_in rest) := by
+      simp only [addresses_in, address_in, readNames_ofList, readAddress_ofList, with_comma, parts_append hc, List.mapM_cons,
         read_before]
       cases addressIn t with
       | none => rfl
       | some first => cases (parts ',' rest).mapM addressIn <;> rfl
-    simp [e, same_addresses]
+    simp [e, are_same_addresses]
 
 #witness witness_the_usual_place_is_read

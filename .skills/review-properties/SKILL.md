@@ -50,7 +50,7 @@ still satisfies every property. Consider at least:
 - a server that rejects or forgets everything, or always answers the same;
 - an early return that is always taken, because of the condition or of a helper;
 - a helper that always returns `true`, or always `false`;
-- a function that applies a history of events, such as `cas_run`, but ignores them;
+- a function that applies a history of events, such as `Cas.run`, but ignores them;
 - values the C types allow and nobody means, such as an enum that is none of its names.
 - a function that is right for small input alone: up to the largest size any witness has, and no more;
 - a wrong constant in the model that a property uses too;
@@ -60,7 +60,7 @@ still satisfies every property. Consider at least:
 Then try the most promising ones: edit the model or helper, see what fails, and undo the edit.
 `lake build` answers in seconds; a failed module keeps the ones that import it from building, so it
 often shows only a broken lemma. Emptying a function may leave it with an unused or unchanged argument that
-cstyle-lean rejects: keep a write that never happens, such as `if (false) *cas = cas_new();`.
+cstyle-lean rejects: keep a write that never happens, such as `if (false) *cas = Cas.new();`.
 
 A proof that fails shows only that the proof depended on the code. To tell which it is:
 
@@ -72,10 +72,8 @@ A proof that fails shows only that the proof depended on the code. To tell which
 
 ## 5. Check the edges
 
-- `#pins` proves that no other function satisfies a function's properties, so look for cheats first
-  among the exceptions to `#check_pins` in `tests/checks/Checks.lean`. Report any the change adds. Read the
-  C functions after `when` and `upto`: one that accepts nothing, or calls everything the same, makes
-  a pin say nothing.
+- Read each definition and helper that the change touches: does it do what its name and its comment say? Nothing checks a definition by
+  saying it twice, so this reading counts. One that is too long to see it is a finding.
 - If the change answers an earlier finding, vary that finding: a larger number, another position. A fix
   that catches only the example reported does not count.
 - Each early `return true` has a witness, or a property without it, that gets past it.
@@ -100,7 +98,7 @@ Leave the working tree as you found it. For each property, give:
 - what it says, in a sentence or two, from step 2;
 - a verdict: **matches**, **too weak**, **too strong**, both of those, or **says nothing**. Say
   separately whether a comment admits the difference, and whether the property only holds its weight
-  because of a helper that nothing else pins down;
+  because of a helper that does not do what it says;
 - the reason, with the input or bad server that shows it.
 
 For each witness, say which bad server or empty case it rules out, or that it rules out none.

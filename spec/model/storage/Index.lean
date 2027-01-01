@@ -1,7 +1,7 @@
 module
 
 public import CStyle
-public import spec.model.service.Digest
+public import spec.external.reapi.Digest
 
 /-! What the server keeps in memory, and what it evicts when that gets too much. The index has the names and sizes of blobs and action
 results; what they hold does not matter here.
@@ -34,15 +34,17 @@ typedef lean struct {
   uint64_t limit;
 } storage_index;
 
+-- An index without entries.
 storage_index index_new(uint64_t limit) {
   storage_index ix = { .limit = limit };
   return ix;
 }
 
 bool index_key_equal(index_key a, index_key b) {
-  return a.is_result == b.is_result && digest_equal(a.digest, b.digest);
+  return a.is_result == b.is_result && Digest.is_same(a.digest, b.digest);
 }
 
+-- Whether there is an entry for `key`.
 bool index_has(const storage_index ix, index_key key) {
   for (uint64_t i = 0; i < ix.n; i += 1) {
     if (index_key_equal(ix.entries[i].key, key)) return true;
@@ -101,7 +103,8 @@ void index_make_room<storage_index *ix>(uint64_t size) {
   }
 }
 
--- Something was stored, in place of what the key had before. False if it can never fit.
+-- Something was stored, in place of what the key had before. The oldest groups go until it fits. Whether it was: what is larger than the
+-- limit can never fit, and changes nothing.
 export bool index_put<storage_index *ix>(index_key key, uint64_t size) {
   if (size > ix->limit) return false;
   index_remove<ix>(key);
@@ -118,7 +121,7 @@ export bool index_put<storage_index *ix>(index_key key, uint64_t size) {
   return true;
 }
 
--- Something was read, or a client was told that it is there. False if it is not.
+-- Something was read, or a client was told that it is there, so its entry moves to the newest group. Whether it is there.
 export bool index_use<storage_index *ix>(index_key key) {
   for (uint64_t i = 0; i < ix->n; i += 1) {
     if (index_key_equal(ix->entries[i].key, key)) {

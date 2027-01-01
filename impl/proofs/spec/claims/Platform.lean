@@ -13,6 +13,7 @@ import impl.proofs.spec.claims.Affinity
 /-! Proves the properties of `spec.claims.Platform`. The build checks these proofs: review the properties. -/
 
 open CStyle.Ext.Api Platform
+open Affinity (most_properties most_property_bytes)
 
 public section
 
@@ -23,7 +24,7 @@ public section
 theorem words_of_eq (t : text) (most : UInt64) :
     words_of t most = if t.utf8ByteSize > most.toNat then none else scanned [] t.toList := tokens_eq _ _
 
-theorem of_a_name_eq : is_of_a_name = isWordChar := by rfl
+theorem of_a_name_eq : is_name_character = isWordChar := by rfl
 theorem sign_eq : is_sign = isSign := by rfl
 
 theorem with_between_toList (a : text) (c : Char) (b : text) : (with_between a c b).toList = a.toList ++ c :: b.toList := by
@@ -44,23 +45,23 @@ theorem with_between_bytes (a : text) (c : Char) (b : text) :
   simp only [prop_a_name_is_one_word]
   by_cases h1 : t.utf8ByteSize > most.toNat
   · simp [CStyle.CCond.isTrue, has_more_bytes_than, h1]
-  by_cases h2 : ¬ is_a_name t = true
+  by_cases h2 : ¬ is_name t = true
   · simp [CStyle.CCond.isTrue, h2]
   have h2 := Classical.not_not.mp h2
-  have hn := scanned_name t.toList [] (by simpa [is_a_name, of_a_name_eq] using h2)
+  have hn := scanned_name t.toList [] (by simpa [is_name, of_a_name_eq] using h2)
   have hw : words_of t most = if t.length > maxName then none else some (wordOf t.toList.reverse) := by
     rw [words_of_eq, if_neg h1, hn]; simp [String.length_toList]
   by_cases h3 : t.length = 0
   · have : t.toList = [] := List.length_eq_zero_iff.mp (by simpa using h3)
-    simp [CStyle.CCond.isTrue, has_more_bytes_than, h1, h2, has_no_character, h3, hw, maxName, this, wordOf, same_words, no_words]
+    simp [CStyle.CCond.isTrue, has_more_bytes_than, h1, h2, has_no_character, h3, hw, maxName, this, wordOf, are_same_words, no_words]
   by_cases h4 : t.length > maxName
   · have : t.length > 100 := h4
-    simp [CStyle.CCond.isTrue, has_more_bytes_than, h1, h2, has_no_character, h3, hw, h4, has_more_characters_than, most_of_a_name,
+    simp [CStyle.CCond.isTrue, has_more_bytes_than, h1, h2, has_no_character, h3, hw, h4, has_more_characters_than, most_of_name,
       are_refused, maxName, this]
   · have h5 : ¬ t.length > 100 := h4
     have h6 : t.toList ≠ [] := fun e => h3 (by simpa using congrArg List.length e)
-    simp [CStyle.CCond.isTrue, has_more_bytes_than, h1, h2, has_no_character, h3, hw, h4, has_more_characters_than, most_of_a_name,
-      maxName, h5, wordOf, h6, same_words, one_word, String.ofList_toList]
+    simp [CStyle.CCond.isTrue, has_more_bytes_than, h1, h2, has_no_character, h3, hw, h4, has_more_characters_than, most_of_name,
+      maxName, h5, wordOf, h6, are_same_words, one_word, String.ofList_toList]
 
 #property prop_signs_and_blanks_are_not_of_names by
   intro c
@@ -83,18 +84,18 @@ theorem with_between_bytes (a : text) (c : Char) (b : text) :
   have hb := with_between_bytes a c b
   have hw : isWordChar c = false := hc.elim (fun h => sign_not_word (sign_eq ▸ h)) blank_not_word
   have hs := scanned_split hw (hc.imp (fun h => sign_eq ▸ h) id) b.toList a.toList []
-  have e : same_words (words_of (with_between a c b) most) (words_around (words_of a most) c (words_of b most)) = true := by
+  have e : are_same_words (words_of (with_between a c b) most) (words_around (words_of a most) c (words_of b most)) = true := by
     rw [words_of_eq, words_of_eq, words_of_eq, if_neg h1, if_neg (by omega), if_neg (by omega), with_between_toList, hs]
-    simp only [same_words, words_around, sign_eq]
+    simp only [are_same_words, words_around, sign_eq]
     cases scanned [] a.toList <;> cases scanned [] b.toList <;> simp
   rcases hc with hc | hc <;> simp [CStyle.CCond.isTrue, has_more_bytes_than, h1, hc, e]
 
 #property prop_a_text_with_another_character_is_refused by
   intro a c b most
   simp only [prop_a_text_with_another_character_is_refused]
-  by_cases h : is_of_a_name c = true ∨ is_blank c = true ∨ is_sign c = true
+  by_cases h : is_name_character c = true ∨ is_blank c = true ∨ is_sign c = true
   · rcases h with h | h | h <;> simp [CStyle.CCond.isTrue, h]
-  · obtain ⟨h1, h2, h3⟩ : is_of_a_name c = false ∧ is_blank c = false ∧ is_sign c = false := by simpa using h
+  · obtain ⟨h1, h2, h3⟩ : is_name_character c = false ∧ is_blank c = false ∧ is_sign c = false := by simpa using h
     have e : are_refused (words_of (with_between a c b) most) = true := by
       rw [words_of_eq, with_between_toList, scanned_other (of_a_name_eq ▸ h1) (sign_eq ▸ h3) h2]
       simp [are_refused]
@@ -104,7 +105,7 @@ theorem with_between_bytes (a : text) (c : Char) (b : text) :
 
 #property prop_a_number_is_what_lean_takes_for_one by
   intro word
-  simp [prop_a_number_is_what_lean_takes_for_one, same_number, number_of, number_for_lean, number_eq]
+  simp [prop_a_number_is_what_lean_takes_for_one, is_same_number, number_of, number_for_lean, number_eq]
 
 
 /-! ## The names of devices -/
@@ -115,14 +116,14 @@ theorem kinds_get (items : items_said) (d : Nat) : (laid items).kinds[d]? = ((la
 #property prop_a_device_is_named_by_its_kind_and_its_place by
   intro items d
   simp only [prop_a_device_is_named_by_its_kind_and_its_place]
-  have h1 : same_count (names_given items) (devices_laid items) = true := by
-    simp [same_count, names_given, devices_laid, deviceNames, namesOf_length, Layout.kinds]
+  have h1 : is_same_count (names_given items) (devices_laid items) = true := by
+    simp [is_same_count, names_given, devices_laid, deviceNames, namesOf_length, Layout.kinds]
   by_cases hd : d.toNat < (laid items).devices.length
   · obtain ⟨x, hx⟩ : ∃ x, (laid items).devices[d.toNat]? = some x := ⟨_, List.getElem?_eq_getElem hd⟩
     have h2 : name_of_device items d = numbered (kind_of_device items d) (devices_of_its_kind_before items d) := by
       simp [name_of_device, deviceNames, namesOf_get, kinds_get, hx, kind_of_device, numbered, devices_of_its_kind_before, nameOf_eq]
-    simp [CStyle.CCond.isTrue, h1, is_a_device, hd, h2, same_text]
-  · simp [CStyle.CCond.isTrue, h1, is_a_device, hd]
+    simp [CStyle.CCond.isTrue, h1, is_device, hd, h2, Affinity.is_same_text]
+  · simp [CStyle.CCond.isTrue, h1, is_device, hd]
 
 /-- A text that does not end in a digit, and digits after it, are told apart. -/
 theorem digits_apart {l1 l2 d1 d2 : List Char} (h : l1 ++ d1 = l2 ++ d2) (h1 : ∀ c ∈ d1, c.isDigit = true)
@@ -165,19 +166,19 @@ theorem name_of_device_eq {items : items_said} {d : UInt32} {x : String × Nat} 
 #property prop_no_two_devices_have_one_name by
   intro items d e
   simp only [prop_no_two_devices_have_one_name]
-  by_cases hk : ¬ no_kind_ends_in_a_digit items = true
+  by_cases hk : ¬ has_no_kind_ending_in_digit items = true
   · simp [CStyle.CCond.isTrue, hk]
   have hk := Classical.not_not.mp hk
-  by_cases hd : ¬ is_a_device items d = true
+  by_cases hd : ¬ is_device items d = true
   · simp [CStyle.CCond.isTrue, hd]
   have hd := Classical.not_not.mp hd
-  by_cases he : ¬ is_a_device items e = true
+  by_cases he : ¬ is_device items e = true
   · simp [CStyle.CCond.isTrue, he]
   have he := Classical.not_not.mp he
   by_cases hne : d = e
   · simp [CStyle.CCond.isTrue, hne]
-  have hd' : d.toNat < (laid items).devices.length := by simpa [is_a_device] using hd
-  have he' : e.toNat < (laid items).devices.length := by simpa [is_a_device] using he
+  have hd' : d.toNat < (laid items).devices.length := by simpa [is_device] using hd
+  have he' : e.toNat < (laid items).devices.length := by simpa [is_device] using he
   obtain ⟨x, hx⟩ : ∃ x, (laid items).devices[d.toNat]? = some x := ⟨_, List.getElem?_eq_getElem hd'⟩
   obtain ⟨y, hy⟩ : ∃ y, (laid items).devices[e.toNat]? = some y := ⟨_, List.getElem?_eq_getElem he'⟩
   have kx : (laid items).kinds[d.toNat]? = some x.1 := by rw [kinds_get, hx]; rfl
@@ -202,7 +203,7 @@ theorem name_of_device_eq {items : items_said} {d : UInt32} {x : String × Nat} 
     rcases Nat.lt_or_gt_of_ne hne' with hlt | hlt
     · have := count_before hlt kx; omega
     · have := count_before hlt ky; omega
-  simp [CStyle.CCond.isTrue, hk, hd, he, hne, same_text, differ]
+  simp [CStyle.CCond.isTrue, hk, hd, he, hne, Affinity.is_same_text, differ]
 
 /-! ## A whole machine -/
 
@@ -212,7 +213,7 @@ theorem kinds_nil (items : items_said) : (laid items).kinds = [] ↔ (laid items
 #property prop_a_whole_machine_can_be_asked_for_with_few_kinds by
   intro has
   have e : (MAX_REQUEST_PARTS * MAX_PART_DEMANDS).toNat = 128 := by decide
-  simp [prop_a_whole_machine_can_be_asked_for_with_few_kinds, can_be_asked, whole_machine, all_isSome, has_a_device,
+  simp [prop_a_whole_machine_can_be_asked_for_with_few_kinds, can_be_asked, whole_machine, all_isSome, has_device,
     has_kinds_within, kinds_said, e, kinds_nil]
 
 theorem asked_sum (l : List (String × Nat)) (kind : String) :
@@ -231,8 +232,8 @@ theorem asked_sum (l : List (String × Nat)) (kind : String) :
   | some asked =>
     obtain ⟨h1, h2, h3⟩ := all_parts h
     obtain ⟨s1, s2, s3⟩ := split_spec 8 (totals has) h3
-    have f1 : same_count (asked_of_kind (some asked) kind) (devices_of_kind has kind) = true := by
-      simp [same_count, asked_of_kind, devices_of_kind, h2, s1, asked_sum, totals_sum]
+    have f1 : is_same_count (asked_of_kind (some asked) kind) (devices_of_kind has kind) = true := by
+      simp [is_same_count, asked_of_kind, devices_of_kind, h2, s1, asked_sum, totals_sum]
     have f2 : is_anywhere (some asked) = true := by
       simp only [is_anywhere, h1, Option.isNone_none, Bool.true_and, List.all_eq_true, h2]
       intro p hp
@@ -298,63 +299,153 @@ theorem device_named {items : items_said} {x : String × Nat} (h : x ∈ (laid i
   | group type parent => cases e
   | device kind home => cases e; exact List.mem_map.mpr ⟨_, hp, rfl⟩
 
-#property prop_a_shape_has_the_groups_and_devices_said by
-  intro items names g d
-  simp only [prop_a_shape_has_the_groups_and_devices_said]
+/-- The shape that is made has the groups and devices of the layout, with numbers for their names. -/
+theorem shape_has {items : items_said} {names after : known_names} {shape : worker_shape}
+    (hm : shape_with items names = .ok (shape, after)) :
+    shape.n_groups = 1 + as_number (groups_laid items) ∧ shape.n_devices = as_number (devices_laid items) ∧
+      shape.types[0]! = WHOLE_WORKER ∧ shape.parents[0]! = 0 ∧
+      (∀ g : UInt32, g ≥ 1 → g < shape.n_groups → is_number_of after (type_of_group items g) shape.types[g.toNat]! = true ∧
+        shape.parents[g.toNat]! = as_number (place_of_group items g)) ∧
+      (∀ d : UInt32, d < shape.n_devices → is_number_of after (kind_of_device items d) shape.kinds[d.toNat]! = true ∧
+        shape.homes[d.toNat]! = as_number (place_of_device items d)) := by
+  obtain ⟨hs, hu⟩ := shape_made_eq hm
+  rw [shapeWith_eq] at hs
+  have f1 : shape.n_groups = 1 + as_number (groups_laid items) := by
+    rw [hs]; simp [as_number, groups_laid, Nat.toUInt32, UInt32.ofNat_add, UInt32.add_comm]
+  have f2 : shape.n_devices = as_number (devices_laid items) := by rw [hs]; rfl
+  have f3 : shape.types[0]! = WHOLE_WORKER := by rw [hs]; rfl
+  have f4 : shape.parents[0]! = 0 := by rw [hs]; rfl
+  have f5 : ∀ g : UInt32, g ≥ 1 → g < shape.n_groups →
+      is_number_of after (type_of_group items g) shape.types[g.toNat]! = true ∧
+        shape.parents[g.toNat]! = as_number (place_of_group items g) := by
+    intro g g1 gn
+    have g1 : 1 ≤ g.toNat := UInt32.le_iff_toNat_le.mp g1
+    have gn : g.toNat < (laid items).groups.length + 1 := by
+      have := UInt32.lt_iff_toNat_lt.mp gn
+      rw [hs] at this
+      exact Nat.lt_of_lt_of_le this (Nat.mod_le _ _)
+    obtain ⟨k, hk⟩ : ∃ k, g.toNat = k + 1 := ⟨g.toNat - 1, by omega⟩
+    obtain ⟨x, hx⟩ : ∃ x, (laid items).groups[k]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+    have := at_number (hu _ (group_named (List.mem_of_getElem? hx)))
+    rw [hs]
+    simp [hk, hx, type_of_group, place_of_group, as_number, this]
+  have f6 : ∀ d : UInt32, d < shape.n_devices →
+      is_number_of after (kind_of_device items d) shape.kinds[d.toNat]! = true ∧
+        shape.homes[d.toNat]! = as_number (place_of_device items d) := by
+    intro d dn
+    have dn : d.toNat < (laid items).devices.length := by
+      have := UInt32.lt_iff_toNat_lt.mp dn
+      rw [hs] at this
+      exact Nat.lt_of_lt_of_le this (Nat.mod_le _ _)
+    obtain ⟨x, hx⟩ : ∃ x, (laid items).devices[d.toNat]? = some x := ⟨_, List.getElem?_eq_getElem dn⟩
+    have := at_number (hu _ (device_named (List.mem_of_getElem? hx)))
+    rw [hs]
+    simp [hx, kind_of_device, place_of_device, as_number, this]
+  exact ⟨f1, f2, f3, f4, f5, f6⟩
+
+#property prop_a_shape_has_as_many_groups_and_devices_as_said by
+  intro items names
+  simp only [prop_a_shape_has_as_many_groups_and_devices_as_said]
   cases hm : shape_with items names with
   | error e => simp [is_no_shape, Except.toOption, CStyle.CCond.isTrue]
   | ok r =>
     obtain ⟨shape, after⟩ := r
-    obtain ⟨hs, hu⟩ := shape_made_eq hm
-    rw [shapeWith_eq] at hs
-    have f1 : shape.n_groups = 1 + as_number (groups_laid items) := by
-      rw [hs]; simp [as_number, groups_laid, Nat.toUInt32, UInt32.ofNat_add, UInt32.add_comm]
-    have f2 : shape.n_devices = as_number (devices_laid items) := by rw [hs]; rfl
-    have f3 : shape.types[0]! = WHOLE_WORKER := by rw [hs]; rfl
-    have f4 : shape.parents[0]! = 0 := by rw [hs]; rfl
-    have f5 : g ≥ 1 → g < shape.n_groups →
-        is_number_of after (type_of_group items g) shape.types[g.toNat]! = true ∧
-          shape.parents[g.toNat]! = as_number (place_of_group items g) := by
-      intro g1 gn
-      have g1 : 1 ≤ g.toNat := UInt32.le_iff_toNat_le.mp g1
-      have gn : g.toNat < (laid items).groups.length + 1 := by
-        have := UInt32.lt_iff_toNat_lt.mp gn
-        rw [hs] at this
-        exact Nat.lt_of_lt_of_le this (Nat.mod_le _ _)
-      obtain ⟨k, hk⟩ : ∃ k, g.toNat = k + 1 := ⟨g.toNat - 1, by omega⟩
-      obtain ⟨x, hx⟩ : ∃ x, (laid items).groups[k]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      have := at_number (hu _ (group_named (List.mem_of_getElem? hx)))
-      rw [hs]
-      simp [hk, hx, type_of_group, place_of_group, as_number, this]
-    have f6 : d < shape.n_devices →
-        is_number_of after (kind_of_device items d) shape.kinds[d.toNat]! = true ∧
-          shape.homes[d.toNat]! = as_number (place_of_device items d) := by
-      intro dn
-      have dn : d.toNat < (laid items).devices.length := by
-        have := UInt32.lt_iff_toNat_lt.mp dn
-        rw [hs] at this
-        exact Nat.lt_of_lt_of_le this (Nat.mod_le _ _)
-      obtain ⟨x, hx⟩ : ∃ x, (laid items).devices[d.toNat]? = some x := ⟨_, List.getElem?_eq_getElem dn⟩
-      have := at_number (hu _ (device_named (List.mem_of_getElem? hx)))
-      rw [hs]
-      simp [hx, kind_of_device, place_of_device, as_number, this]
-    simp only [is_no_shape, the_shape, names_with_shape, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
-    rw [f1] at f5
-    rw [f2] at f6
-    by_cases hg : 1 ≤ g ∧ g < 1 + as_number (groups_laid items) <;> by_cases hd : d < as_number (devices_laid items)
-    · simp [f1, f2, f3, f4, hg, hd, f5 hg.1 hg.2, f6 hd]
-    · simp [f1, f2, f3, f4, hg, hd, f5 hg.1 hg.2]
-    · simp [f1, f2, f3, f4, hg, hd, f6 hd]
-    · simp [f1, f2, f3, f4, hg, hd]
+    obtain ⟨f1, f2, f3, f4, f5, f6⟩ := shape_has hm
+    simp only [is_no_shape, shape_in, names_with_shape, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
+    simp [f1, f2, f3, f4]
+
+#property prop_a_shape_has_the_groups_said by
+  intro items names g
+  simp only [prop_a_shape_has_the_groups_said]
+  cases hm : shape_with items names with
+  | error e => simp [is_no_shape, Except.toOption, CStyle.CCond.isTrue]
+  | ok r =>
+    obtain ⟨shape, after⟩ := r
+    obtain ⟨f1, f2, f3, f4, f5, f6⟩ := shape_has hm
+    simp only [is_no_shape, shape_in, names_with_shape, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
+    by_cases h1 : g < 1
+    · simp [h1]
+    by_cases h2 : g ≥ shape.n_groups
+    · simp [h2]
+    obtain ⟨a, b⟩ := f5 g (UInt32.not_lt.mp h1) (UInt32.not_le.mp h2)
+    simp [a, b]
+
+#property prop_a_shape_has_the_devices_said by
+  intro items names d
+  simp only [prop_a_shape_has_the_devices_said]
+  cases hm : shape_with items names with
+  | error e => simp [is_no_shape, Except.toOption, CStyle.CCond.isTrue]
+  | ok r =>
+    obtain ⟨shape, after⟩ := r
+    obtain ⟨f1, f2, f3, f4, f5, f6⟩ := shape_has hm
+    simp only [is_no_shape, shape_in, names_with_shape, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
+    by_cases h : d ≥ shape.n_devices
+    · simp [h]
+    obtain ⟨a, b⟩ := f6 d (UInt32.not_le.mp h)
+    simp [a, b]
 
 theorem request_made_eq {asked : all_asked} {names after : known_names} {request : device_request}
     (h : asked.request names = .ok (request, after)) :
     request = requestWith after.at asked ∧ ∀ s ∈ asked.names, ∃ x, after.numbers[s]? = some x :=
   ((reads_request asked) _ _ _ h).2 after fun _ _ h => h
 
-#property prop_a_request_has_what_was_asked by
-  intro asked names p i
-  simp only [prop_a_request_has_what_was_asked]
+/-- The request that is made has the parts that were asked for, with numbers for their names. -/
+theorem request_has {asked : all_asked} {names after : known_names} {request : device_request}
+    (hm : request_with asked names = .ok (request, after)) (hc : counts_are_numbers asked = true) :
+    request.n_parts = parts_said asked ∧ is_number_of_type after (within_said asked) request.within = true ∧
+      ∀ p : UInt32, p < parts_said asked →
+        is_number_of_type after (type_said asked p) request.parts[p.toNat]!.type = true ∧
+        request.parts[p.toNat]!.n_demands = kinds_asked asked p ∧
+        (∀ i : UInt32, i < kinds_asked asked p →
+          is_number_of after (kind_asked asked p i) request.parts[p.toNat]!.demands[i.toNat]!.kind = true ∧
+          is_so_many request.parts[p.toNat]!.demands[i.toNat]!.count (count_asked asked p i) = true) := by
+  obtain ⟨hr, hu⟩ := request_made_eq hm
+  have r1 : request.n_parts = parts_said asked := by rw [hr]; simp [requestWith, parts_said]
+  have r2 : is_number_of_type after (within_said asked) request.within = true := by
+    rw [hr]
+    simp only [requestWith, within_said, is_number_of_type]
+    cases hw : asked.within with
+    | none => simp
+    | some t => exact at_number (hu t (by simp [Asked.names, hw]))
+  have rp : ∀ p : UInt32, p < parts_said asked →
+      is_number_of_type after (type_said asked p) request.parts[p.toNat]!.type = true ∧
+      request.parts[p.toNat]!.n_demands = kinds_asked asked p ∧
+      (∀ i : UInt32, i < kinds_asked asked p →
+        is_number_of after (kind_asked asked p i) request.parts[p.toNat]!.demands[i.toNat]!.kind = true ∧
+        is_so_many request.parts[p.toNat]!.demands[i.toNat]!.count (count_asked asked p i) = true) := by
+    intro p hp
+    have hp : p.toNat < asked.parts.length := Nat.lt_of_lt_of_le (UInt32.lt_iff_toNat_lt.mp hp) (Nat.mod_le _ _)
+    obtain ⟨part, hP⟩ : ∃ part, asked.parts[p.toNat]? = some part := ⟨_, List.getElem?_eq_getElem hp⟩
+    have hmem : part ∈ asked.parts := List.mem_of_getElem? hP
+    have ha : asked_of asked p = part.demands.filter (·.1 != 0) := by simp [asked_of, hP]
+    have named (s : String) (hs : s ∈ (part.demands.filter (·.1 != 0)).map (·.2) ++ part.type.toList) :
+        ∃ x, after.numbers[s]? = some x :=
+      hu s (List.mem_append_left _ (List.mem_flatMap.mpr ⟨part, hmem, hs⟩))
+    rw [hr]
+    simp only [requestWith, List.getElem!_toArray, List.getElem!_eq_getElem?_getD, List.getElem?_map, hP, Option.map_some,
+      Option.getD_some]
+    refine ⟨?_, by simp [kinds_asked, ha], fun i hi => ?_⟩
+    · simp only [type_said, hP, Option.bind_some, is_number_of_type]
+      cases ht : part.type with
+      | none => simp
+      | some t => exact at_number (named t (by simp [ht]))
+    · have hi : i.toNat < (part.demands.filter (·.1 != 0)).length := by
+        rw [kinds_asked, ha] at hi
+        exact Nat.lt_of_lt_of_le (UInt32.lt_iff_toNat_lt.mp hi) (Nat.mod_le _ _)
+      obtain ⟨d, hD⟩ : ∃ d, (part.demands.filter (·.1 != 0))[i.toNat]? = some d := ⟨_, List.getElem?_eq_getElem hi⟩
+      have hd : d ∈ part.demands := (List.mem_filter.mp (List.mem_of_getElem? hD)).1
+      have hn : d.1 ≤ 1000000 := by
+        have := List.all_eq_true.mp (List.all_eq_true.mp hc part hmem) d hd
+        exact of_decide_eq_true this
+      have hk := at_number (named d.2 (List.mem_append_left _ (List.mem_map.mpr ⟨d, List.mem_of_getElem? hD, rfl⟩)))
+      simp only [hD, Option.map_some, Option.getD_some, kind_asked, count_asked, ha, is_so_many]
+      have : d.1.toUInt32.toNat = d.1 := by simp [Nat.toUInt32]; omega
+      exact ⟨by simpa using hk, by simpa using this⟩
+  exact ⟨r1, r2, rp⟩
+
+#property prop_a_request_has_as_many_parts_as_asked by
+  intro asked names
+  simp only [prop_a_request_has_as_many_parts_as_asked]
   cases hm : request_with asked names with
   | error e => simp [is_no_request, Except.toOption, CStyle.CCond.isTrue]
   | ok r =>
@@ -362,56 +453,46 @@ theorem request_made_eq {asked : all_asked} {names after : known_names} {request
     by_cases hc : ¬ counts_are_numbers asked = true
     · simp [CStyle.CCond.isTrue, hc]
     have hc := Classical.not_not.mp hc
-    obtain ⟨hr, hu⟩ := request_made_eq hm
-    have r1 : request.n_parts = parts_said asked := by rw [hr]; simp [requestWith, parts_said]
-    have r2 : is_number_of_type after (within_said asked) request.within = true := by
-      rw [hr]
-      simp only [requestWith, within_said, is_number_of_type]
-      cases hw : asked.within with
-      | none => simp
-      | some t => exact at_number (hu t (by simp [Asked.names, hw]))
-    have rp : p < parts_said asked →
-        is_number_of_type after (type_said asked p) request.parts[p.toNat]!.type = true ∧
-        request.parts[p.toNat]!.n_demands = kinds_asked asked p ∧
-        (i < kinds_asked asked p →
-          is_number_of after (kind_asked asked p i) request.parts[p.toNat]!.demands[i.toNat]!.kind = true ∧
-          is_so_many request.parts[p.toNat]!.demands[i.toNat]!.count (count_asked asked p i) = true) := by
-      intro hp
-      have hp : p.toNat < asked.parts.length := Nat.lt_of_lt_of_le (UInt32.lt_iff_toNat_lt.mp hp) (Nat.mod_le _ _)
-      obtain ⟨part, hP⟩ : ∃ part, asked.parts[p.toNat]? = some part := ⟨_, List.getElem?_eq_getElem hp⟩
-      have hmem : part ∈ asked.parts := List.mem_of_getElem? hP
-      have ha : asked_of asked p = part.demands.filter (·.1 != 0) := by simp [asked_of, hP]
-      have named (s : String) (hs : s ∈ (part.demands.filter (·.1 != 0)).map (·.2) ++ part.type.toList) :
-          ∃ x, after.numbers[s]? = some x :=
-        hu s (List.mem_append_left _ (List.mem_flatMap.mpr ⟨part, hmem, hs⟩))
-      rw [hr]
-      simp only [requestWith, List.getElem!_toArray, List.getElem!_eq_getElem?_getD, List.getElem?_map, hP, Option.map_some,
-        Option.getD_some]
-      refine ⟨?_, by simp [kinds_asked, ha], fun hi => ?_⟩
-      · simp only [type_said, hP, Option.bind_some, is_number_of_type]
-        cases ht : part.type with
-        | none => simp
-        | some t => exact at_number (named t (by simp [ht]))
-      · have hi : i.toNat < (part.demands.filter (·.1 != 0)).length := by
-          rw [kinds_asked, ha] at hi
-          exact Nat.lt_of_lt_of_le (UInt32.lt_iff_toNat_lt.mp hi) (Nat.mod_le _ _)
-        obtain ⟨d, hD⟩ : ∃ d, (part.demands.filter (·.1 != 0))[i.toNat]? = some d := ⟨_, List.getElem?_eq_getElem hi⟩
-        have hd : d ∈ part.demands := (List.mem_filter.mp (List.mem_of_getElem? hD)).1
-        have hn : d.1 ≤ 1000000 := by
-          have := List.all_eq_true.mp (List.all_eq_true.mp hc part hmem) d hd
-          exact of_decide_eq_true this
-        have hk := at_number (named d.2 (List.mem_append_left _ (List.mem_map.mpr ⟨d, List.mem_of_getElem? hD, rfl⟩)))
-        simp only [hD, Option.map_some, Option.getD_some, kind_asked, count_asked, ha, is_so_many]
-        have : d.1.toUInt32.toNat = d.1 := by simp [Nat.toUInt32]; omega
-        exact ⟨by simpa using hk, by simpa using this⟩
-    simp only [is_no_request, the_request, names_with_request, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
+    obtain ⟨r1, r2, rp⟩ := request_has hm hc
+    simp only [is_no_request, request_in, names_with_request, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
+    simp [hc, r1, r2]
+
+#property prop_a_request_has_the_parts_asked by
+  intro asked names p
+  simp only [prop_a_request_has_the_parts_asked]
+  cases hm : request_with asked names with
+  | error e => simp [is_no_request, Except.toOption, CStyle.CCond.isTrue]
+  | ok r =>
+    obtain ⟨request, after⟩ := r
+    by_cases hc : ¬ counts_are_numbers asked = true
+    · simp [CStyle.CCond.isTrue, hc]
+    have hc := Classical.not_not.mp hc
+    obtain ⟨r1, r2, rp⟩ := request_has hm hc
+    simp only [is_no_request, request_in, names_with_request, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
     by_cases hp : parts_said asked ≤ p
-    · simp [hc, r1, r2, hp]
-    · obtain ⟨p1, p2, p3⟩ := rp (UInt32.not_le.mp hp)
+    · simp [hc, r1, hp]
+    · obtain ⟨p1, p2, -⟩ := rp p (UInt32.not_le.mp hp)
+      simp [hc, p1, p2]
+
+#property prop_a_request_has_the_kinds_asked by
+  intro asked names p i
+  simp only [prop_a_request_has_the_kinds_asked]
+  cases hm : request_with asked names with
+  | error e => simp [is_no_request, Except.toOption, CStyle.CCond.isTrue]
+  | ok r =>
+    obtain ⟨request, after⟩ := r
+    by_cases hc : ¬ counts_are_numbers asked = true
+    · simp [CStyle.CCond.isTrue, hc]
+    have hc := Classical.not_not.mp hc
+    obtain ⟨r1, r2, rp⟩ := request_has hm hc
+    simp only [is_no_request, request_in, names_with_request, Except.toOption, CStyle.CCond.isTrue, CStyle.CIndex.toNat]
+    by_cases hp : parts_said asked ≤ p
+    · simp [hc, r1, hp]
+    · obtain ⟨-, p2, p3⟩ := rp p (UInt32.not_le.mp hp)
       by_cases hi : kinds_asked asked p ≤ i
-      · simp [hc, r1, r2, hp, p1, p2, hi]
-      · obtain ⟨p4, p5⟩ := p3 (UInt32.not_le.mp hi)
-        simp [hc, r1, r2, hp, p1, p2, hi, p4, p5]
+      · simp [hc, p2, hi]
+      · obtain ⟨p4, p5⟩ := p3 i (UInt32.not_le.mp hi)
+        simp [hc, p4, p5]
 
 /-! ## What the words say -/
 
@@ -426,7 +507,7 @@ theorem past_word_iff {w : String} {ws r : List String} : past_word w ws = some 
     · rename_i h; simp [h]
     · rename_i h; simp [h]
 
-theorem is_a_name_eq (t : String) : is_a_name t = isWord t := by rfl
+theorem is_a_name_eq (t : String) : is_name t = isWord t := by rfl
 theorem ends_in_digit_eq (t : String) : ends_in_digit t = endsInDigit t := by rfl
 
 /-- A number is a word. -/
@@ -441,13 +522,13 @@ theorem number_word {w : String} {n : Nat} (h : number w = some n) : isWord w = 
     · decide
   · cases h
 
-/-- `counted` reads a count and a name just where `past_counted` goes past them. -/
+/-- `counted` reads a count and a name exactly where `past_counted` goes past them. -/
 theorem counted_iff (ts : List Token) (count : Nat) (name : String) (rest : List Token) :
     counted ts = .ok ((count, name), rest) ↔ past_counted count name ts = some rest := by
   cases ts with
   | nil => simp [counted, word, past_counted]
   | cons t r =>
-    simp only [counted, word, past_counted, number_of, is_a_name_eq, most_of_a_count]
+    simp only [counted, word, past_counted, number_of, is_a_name_eq, most_of_count]
     cases hn : number t with
     | none =>
       by_cases hw : isWord t = true
@@ -636,13 +717,13 @@ theorem read_ok {α : Type} (r : Nat → List Token → Read α) (most : Nat) (s
       obtain ⟨b, rest⟩ := x
       cases rest <;> simp
 
-theorem worker_most : most_for_a_worker.toNat = maxItems := by decide
-theorem action_most : most_for_an_action.toNat = maxAsked := by decide
+theorem worker_most : most_for_worker.toNat = maxItems := by decide
+theorem action_most : most_for_action.toNat = maxAsked := by decide
 
 #property prop_what_a_worker_has_is_read_as_it_is_said by
   intro said items
   have key : are_items (items_of said) items =
-      (say_items (words_of said most_for_a_worker) items && is_at_most (laid_out items) most_groups_and_devices) := by
+      (say_items (words_of said most_for_worker) items && is_at_most (laid_out items) most_groups_and_devices) := by
     have h1 : are_items (items_of said) items = true ↔ readItems said = .ok items := by
       simp only [are_items, items_of]
       cases readItems said with
@@ -850,7 +931,7 @@ theorem parts_are_read : ∀ (l : List Part) (ts r : List Token), past_parts l t
 
 #property prop_what_an_action_asks_for_is_read_as_it_is_said by
   intro said parts
-  have key : are_parts (parts_of said) parts = say_parts (words_of said most_for_an_action) parts := by
+  have key : are_parts (parts_of said) parts = say_parts (words_of said most_for_action) parts := by
     have h1 : are_parts (parts_of said) parts = true ↔ readParts said = .ok parts := by
       simp only [are_parts, parts_of]
       cases readParts said with
@@ -869,14 +950,14 @@ theorem parts_are_read : ∀ (l : List Part) (ts r : List Token), past_parts l t
 #property prop_a_type_is_one_name by
   intro said type
   have key : is_type (type_of said) type =
-      (same_words (words_of said most_for_an_action) (one_word type) && is_a_name type) := by
+      (are_same_words (words_of said most_for_action) (one_word type) && is_name type) := by
     have h1 : is_type (type_of said) type = true ↔ readType said = .ok type := by
       simp only [is_type, type_of]
       cases readType said with
       | error e => simp
       | ok got => simp
     rw [Bool.eq_iff_iff, h1, readType, read_ok, Bool.and_eq_true]
-    simp only [same_words, words_of, action_most, one_word, beq_iff_eq, is_a_name_eq]
+    simp only [are_same_words, words_of, action_most, one_word, beq_iff_eq, is_a_name_eq]
     constructor
     · rintro ⟨ts, ht, hw⟩
       obtain ⟨rfl, hname⟩ := word_iff.mp hw
@@ -973,22 +1054,22 @@ theorem laid_ok (items : List Item) : (laid items).Ok :=
 #property prop_what_is_laid_out_is_in_groups_before_it by
   intro items g d
   have ok := laid_ok items
-  have hg : is_a_group items g = true → is_less (place_of_group items g) (so_many g) = true := by
+  have hg : is_group items g = true → is_less (place_of_group items g) (so_many g) = true := by
     intro h
     have h : 1 ≤ g.toNat ∧ g.toNat ≤ (laid items).groups.length := by
-      simpa only [is_a_group, Bool.and_eq_true, decide_eq_true_eq] using h
+      simpa only [is_group, Bool.and_eq_true, decide_eq_true_eq] using h
     obtain ⟨x, hx⟩ : ∃ x, (laid items).groups[g.toNat - 1]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
     have := ok.groups _ x hx
     have less : x.2 < g.toNat := by omega
     simpa [is_less, place_of_group, hx, so_many] using less
-  have hd : is_a_device items d = true → is_at_most (place_of_device items d) (groups_laid items) = true := by
+  have hd : is_device items d = true → is_at_most (place_of_device items d) (groups_laid items) = true := by
     intro h
-    simp only [is_a_device, decide_eq_true_eq] at h
+    simp only [is_device, decide_eq_true_eq] at h
     obtain ⟨x, hx⟩ : ∃ x, (laid items).devices[d.toNat]? = some x := ⟨_, List.getElem?_eq_getElem h⟩
     have := ok.devices x (List.mem_of_getElem? hx)
     simpa [is_at_most, place_of_device, hx, groups_laid] using this
   simp only [prop_what_is_laid_out_is_in_groups_before_it]
-  cases h1 : is_a_group items g <;> cases h2 : is_a_device items d <;>
+  cases h1 : is_group items g <;> cases h2 : is_device items d <;>
     simp [CStyle.CCond.isTrue, h1, h2, hg, hd]
 
 /-! ## Examples -/
@@ -1004,16 +1085,16 @@ theorem laid_ok (items : List Item) : (laid items).Ok :=
 
 /-! ## What an action says -/
 
-/-- The value of a property is none just if the name is not there, and is the value that the name is there with. -/
+/-- The value of a property is none exactly if the name is not there, and is the value that the name is there with. -/
 theorem valueOf_ok {properties : names_and_values} {name : String} {value : Option String}
     (h : valueOf properties name = .ok value) :
-    (value = none ↔ is_named properties name = false) ∧ ∀ v, is_named_with properties name v = true → value = some v := by
+    (value = none ↔ Affinity.is_named properties name = false) ∧ ∀ v, Affinity.is_named_with properties name v = true → value = some v := by
   have hm : ∀ x, x ∈ (properties.filter (·.1 == name)).toList ↔ x ∈ properties.toList ∧ x.1 = name := by
     intro x; simp
-  have named : is_named properties name = false ↔ (properties.filter (·.1 == name)).toList = [] := by
-    simp only [is_named, List.any_eq_false, decide_eq_true_eq, List.eq_nil_iff_forall_not_mem, hm, not_and]
-  have with_ (v : String) : is_named_with properties name v = true ↔ (name, v) ∈ (properties.filter (·.1 == name)).toList := by
-    simp [is_named_with, hm]
+  have named : Affinity.is_named properties name = false ↔ (properties.filter (·.1 == name)).toList = [] := by
+    simp only [Affinity.is_named, List.any_eq_false, decide_eq_true_eq, List.eq_nil_iff_forall_not_mem, hm, not_and]
+  have with_ (v : String) : Affinity.is_named_with properties name v = true ↔ (name, v) ∈ (properties.filter (·.1 == name)).toList := by
+    simp [Affinity.is_named_with, hm]
   unfold valueOf at h
   rw [named]
   simp only [with_]
@@ -1075,12 +1156,12 @@ theorem placing_kept (properties : names_and_values) (name : String) (hn : name 
   rw [this]
 
 /-- What an accepted action asks for, by the values of `devices` and `within`. -/
-theorem wanted_asked {properties : names_and_values} {w : Wanted} (h : platform_of properties = .ok w) :
+theorem wanted_asked {properties : names_and_values} {w : Wanted} (h : Affinity.platform_of properties = .ok w) :
     ∃ (devices within : Option String) (parts : Option (List Part)) (type : Option String),
       valueOf properties "devices" = .ok devices ∧ devices.mapM readParts = .ok parts ∧
       valueOf properties "within" = .ok within ∧ within.mapM readType = .ok type ∧
       w.asked = { parts := parts.getD Asked.default.parts, within := type } ∧ w.says = (parts.isSome || type.isSome) := by
-  unfold platform_of wanted at h
+  unfold Affinity.platform_of wanted at h
   split at h
   · cases h
   · have := wantedOf_asked h
@@ -1089,13 +1170,13 @@ theorem wanted_asked {properties : names_and_values} {w : Wanted} (h : platform_
 #property prop_an_action_asks_for_what_devices_says by
   intro properties said
   simp only [prop_an_action_asks_for_what_devices_says]
-  cases hw : platform_of properties with
-  | error e => simp [is_accepted, CStyle.CCond.isTrue]
+  cases hw : Affinity.platform_of properties with
+  | error e => simp [Affinity.is_accepted, CStyle.CCond.isTrue]
   | ok w =>
     obtain ⟨devices, within, parts, type, hd, hp, -, -, ha, -⟩ := wanted_asked hw
     obtain ⟨h1, h2⟩ := valueOf_ok hd
-    by_cases hn : is_named properties DEVICES_PROPERTY = true
-    · by_cases hs : is_named_with properties DEVICES_PROPERTY said = true
+    by_cases hn : Affinity.is_named properties DEVICES_PROPERTY = true
+    · by_cases hs : Affinity.is_named_with properties DEVICES_PROPERTY said = true
       · obtain rfl := h2 said hs
         have : are_parts (parts_of said) w.asked.parts = true := by
           cases hr : readParts said with
@@ -1104,23 +1185,23 @@ theorem wanted_asked {properties : names_and_values} {w : Wanted} (h : platform_
             simp only [Option.mapM, hr] at hp
             cases hp
             simp [are_parts, parts_of, hr, ha]
-        simp [is_accepted, CStyle.CCond.isTrue, hn, hs, parts_wanted, this]
-      · simp [is_accepted, CStyle.CCond.isTrue, hn, hs]
-    · have hn : is_named properties DEVICES_PROPERTY = false := by simpa using hn
+        simp [Affinity.is_accepted, CStyle.CCond.isTrue, hn, hs, parts_wanted, this]
+      · simp [Affinity.is_accepted, CStyle.CCond.isTrue, hn, hs]
+    · have hn : Affinity.is_named properties DEVICES_PROPERTY = false := by simpa using hn
       obtain rfl := h1.mpr hn
       cases hp
-      simp [is_accepted, CStyle.CCond.isTrue, hn, parts_wanted, ha, same_parts, one_cpu_anywhere, Asked.default]
+      simp [Affinity.is_accepted, CStyle.CCond.isTrue, hn, parts_wanted, ha, are_same_parts, one_cpu_anywhere, Asked.default]
 
 #property prop_an_action_names_the_type_that_within_says by
   intro properties said
   simp only [prop_an_action_names_the_type_that_within_says]
-  cases hw : platform_of properties with
-  | error e => simp [is_accepted, CStyle.CCond.isTrue]
+  cases hw : Affinity.platform_of properties with
+  | error e => simp [Affinity.is_accepted, CStyle.CCond.isTrue]
   | ok w =>
     obtain ⟨devices, within, parts, type, -, -, hd, hp, ha, -⟩ := wanted_asked hw
     obtain ⟨h1, h2⟩ := valueOf_ok hd
-    by_cases hn : is_named properties WITHIN_PROPERTY = true
-    · by_cases hs : is_named_with properties WITHIN_PROPERTY said = true
+    by_cases hn : Affinity.is_named properties WITHIN_PROPERTY = true
+    · by_cases hs : Affinity.is_named_with properties WITHIN_PROPERTY said = true
       · obtain rfl := h2 said hs
         have : is_said_type (type_of said) w.asked.within = true := by
           cases hr : readType said with
@@ -1129,14 +1210,14 @@ theorem wanted_asked {properties : names_and_values} {w : Wanted} (h : platform_
             simp only [Option.mapM, hr] at hp
             cases hp
             simp [is_said_type, type_of, hr, ha]
-        simp [is_accepted, CStyle.CCond.isTrue, hn, hs, within_wanted, this]
-      · simp [is_accepted, CStyle.CCond.isTrue, hn, hs]
-    · have hn : is_named properties WITHIN_PROPERTY = false := by simpa using hn
+        simp [Affinity.is_accepted, CStyle.CCond.isTrue, hn, hs, within_wanted, this]
+      · simp [Affinity.is_accepted, CStyle.CCond.isTrue, hn, hs]
+    · have hn : Affinity.is_named properties WITHIN_PROPERTY = false := by simpa using hn
       obtain rfl := h1.mpr hn
       cases hp
-      simp [is_accepted, CStyle.CCond.isTrue, hn, within_wanted, ha, names_no_type]
+      simp [Affinity.is_accepted, CStyle.CCond.isTrue, hn, within_wanted, ha, names_no_type]
 
-/-- What is read of a property that may be there is there just if the property is. -/
+/-- What is read of a property that may be there is there exactly if the property is. -/
 theorem mapM_isSome {α : Type} {f : String → Except String α} {value : Option String} {read : Option α}
     (h : value.mapM f = .ok read) : read.isSome = value.isSome := by
   cases value with
@@ -1150,20 +1231,21 @@ theorem mapM_isSome {α : Type} {f : String → Except String α} {value : Optio
 #property prop_an_action_is_told_its_devices_if_it_says_which by
   intro properties
   simp only [prop_an_action_is_told_its_devices_if_it_says_which]
-  cases hw : platform_of properties with
-  | error e => simp [is_accepted, CStyle.CCond.isTrue]
+  cases hw : Affinity.platform_of properties with
+  | error e => simp [Affinity.is_accepted, CStyle.CCond.isTrue]
   | ok w =>
     obtain ⟨devices, within, parts, type, hd, hp, hv, ht, -, hs⟩ := wanted_asked hw
     have named {name : String} {value : Option String} (h : valueOf properties name = .ok value) :
-        value.isSome = is_named properties name := by
+        value.isSome = Affinity.is_named properties name := by
       have := (valueOf_ok h).1
       cases value with
       | none => simp [this.mp rfl]
       | some v =>
-        cases hn : is_named properties name with
+        cases hn : Affinity.is_named properties name with
         | false => cases this.mpr hn
         | true => rfl
-    simp [is_accepted, CStyle.CCond.isTrue, wants_to_know, hs, mapM_isSome hp, mapM_isSome ht, named hd, named hv,
+    simp [Affinity.is_accepted, CStyle.CCond.isTrue, wants_to_know, hs, mapM_isSome hp, mapM_isSome ht, named hd,
+        named hv,
       DEVICES_PROPERTY, WITHIN_PROPERTY]
 
 /-! ## No kind that is read ends in a digit -/
@@ -1262,8 +1344,8 @@ end
         rw [(sameAll_iff _ _).mp ha]
   obtain ⟨ts, -, hi⟩ := (read_ok _ _ _ _).mp hr
   have plain := layAll_plain items 0 {} (items_plain _ _ _ (items_says _ _ _ _ hi).1) (fun x hx => by simp [Layout.devices] at hx)
-  have : no_kind_ends_in_a_digit items = true := by
-    simp only [no_kind_ends_in_a_digit, List.all_eq_true, Layout.kinds, List.mem_map, Bool.not_eq_true', ends_in_digit_eq]
+  have : has_no_kind_ending_in_digit items = true := by
+    simp only [has_no_kind_ending_in_digit, List.all_eq_true, Layout.kinds, List.mem_map, Bool.not_eq_true', ends_in_digit_eq]
     rintro k ⟨x, hx, rfl⟩
     exact plain x hx
   simp [CStyle.CCond.isTrue, ha, this]
@@ -1272,7 +1354,7 @@ end
 
 /-! ## Machines -/
 
-/-- `nodes` is read as a number just if Lean takes it for that one, and it is from 1 to 64. -/
+/-- `nodes` is read as a number exactly if Lean takes it for that one, and it is from 1 to 64. -/
 theorem nodesOf_ok (said : String) (k : Nat) :
     nodesOf said = .ok k ↔ said.trimAscii.toString.toNat? = some k ∧ 1 ≤ k ∧ k ≤ 64 := by
   unfold nodesOf
@@ -1295,14 +1377,14 @@ theorem nodesOf_ok (said : String) (k : Nat) :
 #property prop_nodes_is_a_number_from_1_to_64 by
   intro said n
   have key : is_nodes (nodes_of said) n =
-      (same_number (number_without_blanks_for_lean said) (the_number n) && decide (n ≥ 1) && decide (n ≤ most_nodes)) := by
+      (is_same_number (number_without_blanks_for_lean said) (number_as_read n) && decide (n ≥ 1) && decide (n ≤ most_nodes)) := by
     have h64 : most_nodes.toNat = 64 := by decide
     have h1 : (1 : UInt32).toNat = 1 := rfl
     have hr : is_nodes (nodes_of said) n = true ↔ nodesOf said = .ok n.toNat := by
       simp only [is_nodes, nodes_of]
       cases nodesOf said <;> simp
     rw [Bool.eq_iff_iff, hr, nodesOf_ok]
-    simp only [same_number, number_without_blanks_for_lean, the_number, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
+    simp only [is_same_number, number_without_blanks_for_lean, number_as_read, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
       UInt32.le_iff_toNat_le, ge_iff_le, h64, h1, and_assoc]
   simp [prop_nodes_is_a_number_from_1_to_64, key]
 
@@ -1346,11 +1428,11 @@ theorem wantedOf_nodes {properties : names_and_values} {key : String} {w : Wante
   cases h
   exact ⟨nodes, within, hn, hc, hw, mapM_inProperty ht, by simpa using c1, by simpa using c2⟩
 
-theorem wanted_nodes {properties : names_and_values} {w : Wanted} (h : platform_of properties = .ok w) :
+theorem wanted_nodes {properties : names_and_values} {w : Wanted} (h : Affinity.platform_of properties = .ok w) :
     ∃ (nodes within : Option String), valueOf properties "nodes" = .ok nodes ∧ nodes.mapM nodesOf = .ok w.nodes ∧
       valueOf properties "nodes-within" = .ok within ∧ within.mapM readType = .ok w.nodesWithin ∧
       (w.nodes.isNone && w.nodesWithin.isSome) = false ∧ (w.nodes.isSome && w.says) = false := by
-  unfold platform_of wanted at h
+  unfold Affinity.platform_of wanted at h
   split at h
   · cases h
   · have := wantedOf_nodes h
@@ -1358,33 +1440,28 @@ theorem wanted_nodes {properties : names_and_values} {w : Wanted} (h : platform_
 
 /-- Whether a property has a value is whether it is named. -/
 theorem value_named {properties : names_and_values} {name : String} {value : Option String}
-    (h : valueOf properties name = .ok value) : value.isSome = is_named properties name := by
+    (h : valueOf properties name = .ok value) : value.isSome = Affinity.is_named properties name := by
   have := (valueOf_ok h).1
   cases value with
   | none => simp [this.mp rfl]
   | some v =>
-    cases hn : is_named properties name with
+    cases hn : Affinity.is_named properties name with
     | false => cases this.mpr hn
     | true => rfl
 
-#property prop_an_action_has_the_machines_that_nodes_says by
+#property prop_an_action_has_as_many_machines_as_nodes_says by
   intro properties said
-  simp only [prop_an_action_has_the_machines_that_nodes_says]
-  cases hw : platform_of properties with
-  | error e => simp [is_accepted, CStyle.CCond.isTrue]
+  simp only [prop_an_action_has_as_many_machines_as_nodes_says]
+  cases hw : Affinity.platform_of properties with
+  | error e => simp [Affinity.is_accepted, CStyle.CCond.isTrue]
   | ok w =>
-    obtain ⟨vn, vw, hn, hc, hv, ht, -, -⟩ := wanted_nodes hw
-    have a : is_named properties NODES_PROPERTY = false → says_no_nodes w.nodes = true := by
+    obtain ⟨vn, -, hn, hc, -, -, -, -⟩ := wanted_nodes hw
+    have a : Affinity.is_named properties NODES_PROPERTY = false → says_no_nodes w.nodes = true := by
       intro h
       have := mapM_isSome hc
-      rw [value_named hn, show is_named properties "nodes" = false from h] at this
+      rw [value_named hn, show Affinity.is_named properties "nodes" = false from h] at this
       simpa [says_no_nodes] using this
-    have b : is_named properties NODES_WITHIN_PROPERTY = false → names_no_type w.nodesWithin = true := by
-      intro h
-      have := mapM_isSome ht
-      rw [value_named hv, show is_named properties "nodes-within" = false from h] at this
-      simpa [names_no_type] using this
-    have c : is_named_with properties NODES_PROPERTY said = true → is_said_nodes (nodes_of said) w.nodes = true := by
+    have c : Affinity.is_named_with properties NODES_PROPERTY said = true → is_said_nodes (nodes_of said) w.nodes = true := by
       intro h
       obtain rfl := (valueOf_ok hn).2 said h
       simp only [Option.mapM] at hc
@@ -1394,7 +1471,22 @@ theorem value_named {properties : names_and_values} {name : String} {value : Opt
         rw [hr] at hc
         have e : some got = w.nodes := Except.ok.inj hc
         simp [is_said_nodes, nodes_of, hr, ← e]
-    have d : is_named_with properties NODES_WITHIN_PROPERTY said = true → is_said_type (type_of said) w.nodesWithin = true := by
+    cases h1 : Affinity.is_named properties NODES_PROPERTY <;> cases h2 : Affinity.is_named_with properties NODES_PROPERTY said <;>
+      simp [Affinity.is_accepted, CStyle.CCond.isTrue, nodes_wanted, h1, h2, a, c]
+
+#property prop_an_action_has_its_machines_where_nodes_within_says by
+  intro properties said
+  simp only [prop_an_action_has_its_machines_where_nodes_within_says]
+  cases hw : Affinity.platform_of properties with
+  | error e => simp [Affinity.is_accepted, CStyle.CCond.isTrue]
+  | ok w =>
+    obtain ⟨-, vw, -, -, hv, ht, -, -⟩ := wanted_nodes hw
+    have b : Affinity.is_named properties NODES_WITHIN_PROPERTY = false → names_no_type w.nodesWithin = true := by
+      intro h
+      have := mapM_isSome ht
+      rw [value_named hv, show Affinity.is_named properties "nodes-within" = false from h] at this
+      simpa [names_no_type] using this
+    have d : Affinity.is_named_with properties NODES_WITHIN_PROPERTY said = true → is_said_type (type_of said) w.nodesWithin = true := by
       intro h
       obtain rfl := (valueOf_ok hv).2 said h
       simp only [Option.mapM] at ht
@@ -1404,9 +1496,9 @@ theorem value_named {properties : names_and_values} {name : String} {value : Opt
         rw [hr] at ht
         have e : some got = w.nodesWithin := Except.ok.inj ht
         simp [is_said_type, type_of, hr, ← e]
-    cases h1 : is_named properties NODES_PROPERTY <;> cases h2 : is_named properties NODES_WITHIN_PROPERTY <;>
-      cases h3 : is_named_with properties NODES_PROPERTY said <;> cases h4 : is_named_with properties NODES_WITHIN_PROPERTY said <;>
-      simp [is_accepted, CStyle.CCond.isTrue, nodes_wanted, nodes_within_wanted, h1, h2, h3, h4, a, b, c, d]
+    cases h1 : Affinity.is_named properties NODES_WITHIN_PROPERTY <;>
+      cases h2 : Affinity.is_named_with properties NODES_WITHIN_PROPERTY said <;>
+      simp [Affinity.is_accepted, CStyle.CCond.isTrue, nodes_within_wanted, h1, h2, b, d]
 
 /-! ## When an action is accepted -/
 
@@ -1626,7 +1718,7 @@ theorem request_runs (a : Asked) (h : a.names.length ≤ 1000) : ∃ names : Nam
 def demandsWith (g : String → UInt32) (ds : List (Nat × String)) : List device_demand :=
   (ds.filter (·.1 != 0)).map fun d => ((Inhabited.default : device_demand).modify_kind fun _ => g d.2).modify_count fun _ => d.1.toUInt32
 
-/-- A part of a request is valid just if it asks for something, of 16 kinds at most. -/
+/-- A part of a request is valid exactly if it asks for something, of 16 kinds at most. -/
 theorem part_fits (g : String → UInt32) (type : UInt32) (ds : List (Nat × String)) (hl : ds.length < UInt32.size)
     (hd : ∀ d ∈ ds, d.1 < UInt32.size) :
     part_valid { type := type, n_demands := (demandsWith g ds).length.toUInt32, demands := (demandsWith g ds).toArray } =
@@ -1653,9 +1745,9 @@ theorem part_fits (g : String → UInt32) (type : UInt32) (ds : List (Nat × Str
     simp only [List.getElem!_toArray, List.getElem!_eq_getElem?_getD, List.getElem?_map, hD, Option.map_some, Option.getD_some]
     simpa [e] using ne
 
-/-- The request of what is asked for is valid just if the parts fit a request. -/
+/-- The request of what is asked for is valid exactly if the parts fit a request. -/
 theorem request_fits (g : String → UInt32) (a : Asked) (h : a.Small) :
-    request_valid (requestWith g a) = fit_a_request a.parts MAX_REQUEST_PARTS MAX_PART_DEMANDS := by
+    request_valid (requestWith g a) = fit_request a.parts MAX_REQUEST_PARTS MAX_PART_DEMANDS := by
   have h8 : MAX_REQUEST_PARTS.toNat = 8 := rfl
   have h16 : MAX_PART_DEMANDS.toNat = 16 := rfl
   have hn : (requestWith g a).n_parts.toNat = a.parts.length := by
@@ -1667,7 +1759,7 @@ theorem request_fits (g : String → UInt32) (a : Asked) (h : a.Small) :
       Option.getD_some]
     exact part_fits g _ p.demands hm.1 hm.2
   rw [Bool.eq_iff_iff]
-  simp only [fit_a_request, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, h8, h16]
+  simp only [fit_request, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, h8, h16]
   constructor
   · intro hv
     obtain ⟨few, parts⟩ := Placement.request_valid_spec hv
@@ -1685,10 +1777,10 @@ theorem request_fits (g : String → UInt32) (a : Asked) (h : a.Small) :
 
 /-- A property that is not named twice has the value that it is named with first, and one that is has none. -/
 theorem valueOf_eq (properties : names_and_values) (name : String) :
-    valueOf properties name = if is_named_twice properties name = true then .error s!"the property {name} is there twice"
+    valueOf properties name = if Affinity.is_named_twice properties name = true then .error s!"the property {name} is there twice"
       else .ok (value_said properties name) := by
   have e : (fun p : String × String => p.1 == name) = fun p => decide (p.1 = name) := rfl
-  unfold valueOf is_named_twice value_said
+  unfold valueOf Affinity.is_named_twice value_said
   rw [Array.toList_filter, e, ← List.head?_filter]
   generalize properties.toList.filter (fun p => decide (p.1 = name)) = l
   match l with
@@ -1707,7 +1799,7 @@ theorem inProperty_mapM {α : Type} {f : String → Except String α} {name : St
     | error e => rw [hf] at h; cases h
     | ok a => rw [hf] at h; exact h
 
-/-- A text that may be there can be read just if reading it gives something. -/
+/-- A text that may be there can be read exactly if reading it gives something. -/
 theorem mapM_reads {α : Type} (f : String → Except String α) (value : Option String) :
     (value.all fun s => (f s).toOption.isSome) = true ↔ ∃ read, value.mapM f = .ok read := by
   cases value with
@@ -1721,7 +1813,7 @@ theorem mapM_reads {α : Type} (f : String → Except String α) (value : Option
 /-- When the properties that an action is placed by are accepted: each is there once at most and is read, `nodes-within` is with
 `nodes` and `nodes` without `devices` and `within`, and the request of what is asked for is made and is valid. -/
 theorem wantedOf_ok (properties : names_and_values) (key : String) :
-    is_accepted (wantedOf properties key) = true ↔
+    Affinity.is_accepted (wantedOf properties key) = true ↔
       ∃ (devices within nodes nodesWithin : Option String) (parts : Option (List Part)) (type : Option String)
         (count : Option Nat) (place : Option String),
         valueOf properties "devices" = .ok devices ∧ devices.mapM readParts = .ok parts ∧
@@ -1782,27 +1874,27 @@ theorem wantedOf_ok (properties : names_and_values) (key : String) :
     unfold wantedOf
     simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw, hd, inProperty_mapM hp, hwi,
       inProperty_mapM ht, hn, hc, hv, inProperty_mapM hpl, c1, c2, hr, valid]
-    simp [is_accepted]
+    simp [Affinity.is_accepted]
 
-/-- What is read of a property is there just if the property is named. -/
+/-- What is read of a property is there exactly if the property is named. -/
 theorem read_named {α : Type} {f : String → Except String α} {properties : names_and_values} {name : String} {read : Option α}
-    (twice : is_named_twice properties name = false) (h : (value_said properties name).mapM f = .ok read) :
-    read.isSome = is_named properties name := by
+    (twice : Affinity.is_named_twice properties name = false) (h : (value_said properties name).mapM f = .ok read) :
+    read.isSome = Affinity.is_named properties name := by
   rw [mapM_isSome h]
   exact value_named (by rw [valueOf_eq, twice]; rfl)
 
-/-- An action is accepted just if it has few properties, says none of the four twice, each that it says is read, `nodes` is said
+/-- An action is accepted exactly if it has few properties, says none of the four twice, each that it says is read, `nodes` is said
 without `devices` and `within` and `nodes-within` with `nodes`, and what it asks for fits a request. -/
-theorem accepted_eq (properties : names_and_values) : is_accepted (platform_of properties) =
-      (are_few properties most_properties most_property_bytes &&
-        !(is_named_twice properties DEVICES_PROPERTY || is_named_twice properties WITHIN_PROPERTY
-          || is_named_twice properties NODES_PROPERTY || is_named_twice properties NODES_WITHIN_PROPERTY) &&
-        (reads_as_parts (value_said properties DEVICES_PROPERTY) && reads_as_a_type (value_said properties WITHIN_PROPERTY)
-          && reads_as_nodes (value_said properties NODES_PROPERTY) && reads_as_a_type (value_said properties NODES_WITHIN_PROPERTY)) &&
-        (if is_named properties NODES_PROPERTY = true
-          then !is_named properties DEVICES_PROPERTY && !is_named properties WITHIN_PROPERTY
-          else !is_named properties NODES_WITHIN_PROPERTY) &&
-        fit_a_request (parts_asked_with (value_said properties DEVICES_PROPERTY)) MAX_REQUEST_PARTS MAX_PART_DEMANDS) := by
+theorem accepted_eq (properties : names_and_values) : Affinity.is_accepted (Affinity.platform_of properties) =
+      (Affinity.are_few properties most_properties most_property_bytes &&
+        !(Affinity.is_named_twice properties DEVICES_PROPERTY || Affinity.is_named_twice properties WITHIN_PROPERTY
+          || Affinity.is_named_twice properties NODES_PROPERTY || Affinity.is_named_twice properties NODES_WITHIN_PROPERTY) &&
+        (reads_as_parts (value_said properties DEVICES_PROPERTY) && reads_as_type (value_said properties WITHIN_PROPERTY)
+          && reads_as_nodes (value_said properties NODES_PROPERTY) && reads_as_type (value_said properties NODES_WITHIN_PROPERTY)) &&
+        (if Affinity.is_named properties NODES_PROPERTY = true
+          then !Affinity.is_named properties DEVICES_PROPERTY && !Affinity.is_named properties WITHIN_PROPERTY
+          else !Affinity.is_named properties NODES_WITHIN_PROPERTY) &&
+        fit_request (parts_asked_with (value_said properties DEVICES_PROPERTY)) MAX_REQUEST_PARTS MAX_PART_DEMANDS) := by
   have parts_with {parts : Option (List Part)} (hp : (value_said properties "devices").mapM readParts = .ok parts) :
       parts_asked_with (value_said properties "devices") = parts.getD Asked.default.parts := by
     unfold parts_asked_with parts_of
@@ -1814,23 +1906,23 @@ theorem accepted_eq (properties : names_and_values) : is_accepted (platform_of p
       cases hr : readParts said with
       | error e => rw [hr] at hp; cases hp
       | ok ps => rw [hr] at hp; cases hp; simp [hr]
-  have acc (x : Except String Wanted) : (∃ w, x = .ok w) ↔ is_accepted x = true := by cases x <;> simp [is_accepted]
+  have acc (x : Except String Wanted) : (∃ w, x = .ok w) ↔ Affinity.is_accepted x = true := by cases x <;> simp [Affinity.is_accepted]
   rw [Bool.eq_iff_iff, accepted_iff, acc, wantedOf_ok, ← few_iff, placing_kept _ _ (by decide), placing_kept _ _ (by decide),
     placing_kept _ _ (by decide), placing_kept _ _ (by decide), valueOf_eq, valueOf_eq, valueOf_eq, valueOf_eq]
-  simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff, reads_as_parts, reads_as_a_type, reads_as_nodes, mapM_reads,
+  simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff, reads_as_parts, reads_as_type, reads_as_nodes, mapM_reads,
     parts_of, type_of, nodes_of, DEVICES_PROPERTY, WITHIN_PROPERTY, NODES_PROPERTY, NODES_WITHIN_PROPERTY]
   have none_some (o : Option Nat) : o.isNone = !o.isSome := by cases o <;> rfl
   constructor
   · rintro ⟨few, devices, within, nodes, nodesWithin, parts, type, count, place, hd, hp, hwi, ht, hn, hc, hv, hpl, c1, c2, request,
       hr, valid⟩
-    have t1 : is_named_twice properties "devices" = false := by
-      cases t : is_named_twice properties "devices" with | false => rfl | true => rw [t] at hd; cases hd
-    have t2 : is_named_twice properties "within" = false := by
-      cases t : is_named_twice properties "within" with | false => rfl | true => rw [t] at hwi; cases hwi
-    have t3 : is_named_twice properties "nodes" = false := by
-      cases t : is_named_twice properties "nodes" with | false => rfl | true => rw [t] at hn; cases hn
-    have t4 : is_named_twice properties "nodes-within" = false := by
-      cases t : is_named_twice properties "nodes-within" with | false => rfl | true => rw [t] at hv; cases hv
+    have t1 : Affinity.is_named_twice properties "devices" = false := by
+      cases t : Affinity.is_named_twice properties "devices" with | false => rfl | true => rw [t] at hd; cases hd
+    have t2 : Affinity.is_named_twice properties "within" = false := by
+      cases t : Affinity.is_named_twice properties "within" with | false => rfl | true => rw [t] at hwi; cases hwi
+    have t3 : Affinity.is_named_twice properties "nodes" = false := by
+      cases t : Affinity.is_named_twice properties "nodes" with | false => rfl | true => rw [t] at hn; cases hn
+    have t4 : Affinity.is_named_twice properties "nodes-within" = false := by
+      cases t : Affinity.is_named_twice properties "nodes-within" with | false => rfl | true => rw [t] at hv; cases hv
     rw [t1] at hd; rw [t2] at hwi; rw [t3] at hn; rw [t4] at hv
     cases hd; cases hwi; cases hn; cases hv
     obtain ⟨names, made⟩ := request_runs _ (asked_small hp type).names
@@ -1839,28 +1931,30 @@ theorem accepted_eq (properties : names_and_values) : is_accepted (platform_of p
     rw [none_some, read_named t3 hc, read_named t4 hpl] at c1
     rw [read_named t3 hc, read_named t1 hp, read_named t2 ht] at c2
     refine ⟨⟨⟨⟨few, ⟨⟨t1, t2⟩, t3⟩, t4⟩, ⟨⟨⟨_, hp⟩, ⟨_, ht⟩⟩, ⟨_, hc⟩⟩, ⟨_, hpl⟩⟩, ?_⟩, by rw [parts_with hp]; exact valid⟩
-    rcases Bool.eq_false_or_eq_true (is_named properties "nodes") with h1 | h1 <;>
-      rcases Bool.eq_false_or_eq_true (is_named properties "nodes-within") with h2 | h2 <;>
-      rcases Bool.eq_false_or_eq_true (is_named properties "devices") with h3 | h3 <;>
-      rcases Bool.eq_false_or_eq_true (is_named properties "within") with h4 | h4 <;>
+    rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "nodes") with h1 | h1 <;>
+      rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "nodes-within") with h2 | h2 <;>
+      rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "devices") with h3 | h3 <;>
+      rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "within") with h4 | h4 <;>
       simp [h1, h2, h3, h4] at c1 c2 ⊢
   · rintro ⟨⟨⟨⟨few, ⟨⟨t1, t2⟩, t3⟩, t4⟩, ⟨⟨⟨parts, hp⟩, ⟨type, ht⟩⟩, ⟨count, hc⟩⟩, ⟨place, hpl⟩⟩, alone⟩, fits⟩
     obtain ⟨names, made⟩ := request_runs _ (asked_small hp type).names
     refine ⟨few, _, _, _, _, parts, type, count, place, by rw [t1]; rfl, hp, by rw [t2]; rfl, ht, by rw [t3]; rfl, hc,
       by rw [t4]; rfl, hpl, ?_, ?_, _, made, by rw [request_fits _ _ (asked_small hp type), ← parts_with hp]; exact fits⟩
     · rw [none_some, read_named t3 hc, read_named t4 hpl]
-      rcases Bool.eq_false_or_eq_true (is_named properties "nodes") with h1 | h1 <;>
-        rcases Bool.eq_false_or_eq_true (is_named properties "nodes-within") with h2 | h2 <;>
+      rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "nodes") with h1 | h1 <;>
+        rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "nodes-within") with h2 | h2 <;>
         simp [h1, h2] at alone ⊢
     · rw [read_named t3 hc, read_named t1 hp, read_named t2 ht]
-      rcases Bool.eq_false_or_eq_true (is_named properties "nodes") with h1 | h1 <;>
-        rcases Bool.eq_false_or_eq_true (is_named properties "devices") with h3 | h3 <;>
-        rcases Bool.eq_false_or_eq_true (is_named properties "within") with h4 | h4 <;>
+      rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "nodes") with h1 | h1 <;>
+        rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "devices") with h3 | h3 <;>
+        rcases Bool.eq_false_or_eq_true (Affinity.is_named properties "within") with h4 | h4 <;>
         simp [h1, h3, h4] at alone ⊢
 
-#property prop_an_action_is_accepted_just_if_what_it_says_can_be_read by
+#property prop_an_action_is_accepted_if_what_it_says_can_be_read by
   intro properties
-  simp [prop_an_action_is_accepted_just_if_what_it_says_can_be_read, accepted_eq, CStyle.CCond.isTrue]
+  cases h : Affinity.is_named properties NODES_PROPERTY <;>
+    simp [prop_an_action_is_accepted_if_what_it_says_can_be_read, accepted_eq, says_one_twice, can_read_each, go_together,
+      asks_for_what_fits, CStyle.CCond.isTrue, h]
 
 #property prop_the_example_of_an_action_is_accepted by
   simp only [prop_the_example_of_an_action_is_accepted, accepted_eq]
@@ -1943,7 +2037,7 @@ theorem pieces_iff (sep : Char) (cs : List Char) (ps : List (List Char)) :
   · rintro ⟨a, b, rfl⟩
     exact pieces_joined sep ps a b
 
-/-- A piece is read as a property just if it is the name, which is not empty, `=` and the value, and neither has `=`. -/
+/-- A piece is read as a property exactly if it is the name, which is not empty, `=` and the value, and neither has `=`. -/
 theorem property_iff (p : List Char) (x : String × String) :
     property p = .ok x ↔ p = x.1.toList ++ '=' :: x.2.toList ∧ x.1.toList ≠ [] ∧ '=' ∉ x.1.toList ∧ '=' ∉ x.2.toList := by
   unfold property
@@ -1965,7 +2059,7 @@ theorem property_iff (p : List Char) (x : String × String) :
     rw [this]
     simp [ne, String.ofList_toList]
 
-/-- Pieces are read as properties just if each is one of them, in their order. -/
+/-- Pieces are read as properties exactly if each is one of them, in their order. -/
 theorem properties_iff : ∀ (l : List (List Char)) (r : List (String × String)),
     properties l = .ok r ↔ l = r.map (fun x => x.1.toList ++ '=' :: x.2.toList) ∧
       ∀ x ∈ r, x.1.toList ≠ [] ∧ '=' ∉ x.1.toList ∧ '=' ∉ x.2.toList
@@ -2080,7 +2174,7 @@ theorem readProperties_iff (said : String) (ps : names_and_values) :
 #property prop_the_properties_of_a_worker_are_read_as_they_are_written by
   intro said properties
   have key : are_properties (properties_said_with said) properties =
-      (same_text said (properties_as_text properties) && can_be_written properties) := by
+      (Affinity.is_same_text said (properties_as_text properties) && can_be_written properties) := by
     have h1 : are_properties (properties_said_with said) properties = true ↔ readProperties said = .ok properties := by
       simp only [are_properties, properties_said_with]
       cases readProperties said with
@@ -2093,7 +2187,8 @@ theorem readProperties_iff (said : String) (ps : names_and_values) :
       intro x _
       simp [String.toList_append]
     rw [Bool.eq_iff_iff, h1, readProperties_iff, Bool.and_eq_true, ← h2]
-    simp only [same_text, decide_eq_true_eq, ← String.toList_inj, can_be_written, has_no_sign, List.all_eq_true, Bool.and_eq_true,
+    simp only [Affinity.is_same_text, decide_eq_true_eq, ← String.toList_inj, can_be_written, has_no_sign, List.all_eq_true,
+        Bool.and_eq_true,
       bne_iff_ne, ne_eq, ← String.length_toList, List.length_eq_zero_iff]
     constructor
     · rintro ⟨a, b⟩; exact ⟨a, fun x hx => ⟨⟨(b x hx).1, (b x hx).2.1⟩, (b x hx).2.2⟩⟩
@@ -2178,7 +2273,7 @@ theorem lines_apart : ∀ (l l' : List (String × String)),
     obtain ⟨rfl, h2⟩ := lineOf_apart h
     rw [lines_apart l l' h2]
 
-/-- Properties have one key just if they are the same in some order. -/
+/-- Properties have one key exactly if they are the same in some order. -/
 theorem keyOf_eq_iff (a b : names_and_values) : keyOf a = keyOf b ↔ a.toList.Perm b.toList := by
   unfold keyOf
   constructor
@@ -2200,11 +2295,11 @@ theorem keyOf_eq_iff (a b : names_and_values) : keyOf a = keyOf b ↔ a.toList.P
 
 #property prop_one_key_is_the_same_properties_in_some_order by
   intro a b
-  have key : same_text (key_of a) (key_of b) = are_the_same_in_some_order a b := by
-    have e : same_text (key_of a) (key_of b) = true ↔ a.toList.Perm b.toList := by
+  have key : Affinity.is_same_text (key_of a) (key_of b) = are_same_in_some_order a b := by
+    have e : Affinity.is_same_text (key_of a) (key_of b) = true ↔ a.toList.Perm b.toList := by
       rw [← keyOf_eq_iff]; exact decide_eq_true_iff
     rw [Bool.eq_iff_iff, e, List.perm_iff_count]
-    simp only [are_the_same_in_some_order, List.all_eq_true, beq_iff_eq]
+    simp only [are_same_in_some_order, List.all_eq_true, beq_iff_eq]
     constructor
     · exact fun h p _ => h p
     · intro h p
@@ -2225,22 +2320,22 @@ theorem wantedOf_key {properties : names_and_values} {key : String} {w : Wanted}
 #property prop_an_action_is_for_the_workers_with_its_other_properties by
   intro properties
   simp only [prop_an_action_is_for_the_workers_with_its_other_properties]
-  cases hw : platform_of properties with
-  | error e => simp [is_accepted, CStyle.CCond.isTrue]
+  cases hw : Affinity.platform_of properties with
+  | error e => simp [Affinity.is_accepted, CStyle.CCond.isTrue]
   | ok w =>
     have : w.key = keyOf (forWorkers properties) := by
-      unfold platform_of wanted at hw
+      unfold Affinity.platform_of wanted at hw
       split at hw
       · cases hw
       · exact wantedOf_key hw
-    have same : not_for_the_server properties = forWorkers properties := rfl
-    simp [is_accepted, CStyle.CCond.isTrue, key_wanted, key_of, this, same, same_text]
+    have same : not_for_server properties = forWorkers properties := rfl
+    simp [Affinity.is_accepted, CStyle.CCond.isTrue, key_wanted, key_of, this, same, Affinity.is_same_text]
 
 /-! ## The kind of a machine -/
 
 #property prop_the_kind_of_a_machine_is_of_no_other by
   intro a b
-  have key : same_text (kind_of_machine a) (kind_of_machine b) = same_text a b := by
+  have key : Affinity.is_same_text (kind_of_machine a) (kind_of_machine b) = Affinity.is_same_text a b := by
     have e : nodeKind a = nodeKind b ↔ a = b := by
       constructor
       · intro h

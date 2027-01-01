@@ -1,9 +1,11 @@
 module
 
 public import CStyle
-public import spec.model.service.Execution
+public import spec.external.reapi.Execution.Server
 
-/-! What Bazel needs of remote execution, beyond what REAPI requires. The versions are those of `spec.external.bazel.Capabilities`, and the
+/-! # Bazel's rules for running actions
+
+What Bazel needs of remote execution, beyond what REAPI requires. The versions are those of `spec.external.bazel.Capabilities`, and the
 properties are the same for all. Files are below `src/main/java/com/google/devtools/build/lib/`.
 
 What it needs that REAPI allows a server to do otherwise, and that our own rules say, is in `spec.requirements.Execution`: that a missing
@@ -72,15 +74,21 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- packages/TestTimeout.java: a test may take `ETERNAL`, 3600 seconds. Bazel sends a test's timeout with its action, and a server that
+variable {Server : Type} [execution_server Server]
+
+-- An action may run for an hour.
+--
+-- Why: a test may take `ETERNAL`, 3600 seconds (packages/TestTimeout.java). Bazel sends a test's timeout with its action, and a server that
 -- allows less refuses the test.
-bool prop_bazel_may_run_eternal_tests(void) {
-  return MAX_TIMEOUT_SECONDS >= 3600;
+bool prop_bazel_may_run_eternal_tests(Server server) {
+  return execution_server.max_timeout_seconds<&server>() >= 3600;
 }
 
--- remote/RemoteRetrier.java, `GRPC_RESULT_CLASSIFIER`, which is the one for running actions, and `EXPERIMENTAL_GRPC_RESULT_CLASSIFIER`,
--- which it falls back to: after these codes Bazel asks again, as often as `--remote_retries` says, 5 times unless it is told
--- otherwise (remote/options/RemoteOptions.java). `NOT_FOUND` is among them, as the server may have lost the operation, and
+-- Whether Bazel asks again after a call, or an operation, that ended with this code. It does so as often as `--remote_retries` says, 5
+-- times unless it is told otherwise (remote/options/RemoteOptions.java).
+--
+-- Where from: remote/RemoteRetrier.java, `GRPC_RESULT_CLASSIFIER`, which is the one for running actions, and
+-- `EXPERIMENTAL_GRPC_RESULT_CLASSIFIER`, which it falls back to. `NOT_FOUND` is among them, as the server may have lost the operation, and
 -- `CANCELLED`, unless Bazel's own thread was interrupted, which no server sees. It is the same for a call that fails and for an
 -- operation that is done with an error: `handleStatus(op.getError(), …)` in remote/GrpcRemoteExecutor.java. After `INVALID_ARGUMENT`
 -- and `FAILED_PRECONDITION` it does not, but for a blob that is missing, which `spec.requirements.Execution` is about. Read at
@@ -91,32 +99,29 @@ bool bazel_asks_again_after(rpc_code code) {
       || code == RPC_RESOURCE_EXHAUSTED || code == RPC_ABORTED || code == RPC_INTERNAL || code == RPC_UNAVAILABLE;
 }
 
--- That is so of each code: after these eight, and after no other.
-bool prop_bazel_asks_again_after_eight_codes(rpc_code code) {
-  bool one_of_eight = code == RPC_CANCELLED || code == RPC_UNKNOWN || code == RPC_DEADLINE_EXCEEDED || code == RPC_NOT_FOUND
-      || code == RPC_RESOURCE_EXHAUSTED || code == RPC_ABORTED || code == RPC_INTERNAL || code == RPC_UNAVAILABLE;
-  return bazel_asks_again_after(code) == one_of_eight;
-}
-
--- `FAILED_PRECONDITION` is not among the codes after which Bazel asks again. That is all the property says. What else it takes is in
--- Bazel's source: the status must name no missing blob, and then the action fails at once, with the server's message.
--- remote/ExecuteRetrier.java, `resultClassifier`, is what has an action uploaded and run again, and it does so only for a
--- status with details: "if (status == null || status.getDetailsCount() == 0) { return Result.SUCCESS; }", after which
+-- `FAILED_PRECONDITION` is not among the codes after which Bazel asks again.
+--
+-- Why: the server relies on it for an action whose workers went away (`spec.claims.Lost`), which then fails once and not again and again.
+--
+-- Not covered: what else that takes, which is in Bazel's source. The status must name no missing blob, and then the action fails at once,
+-- with the server's message. remote/ExecuteRetrier.java, `resultClassifier`, is what has an action uploaded and run again, and it does so
+-- only for a status with details: "if (status == null || status.getDetailsCount() == 0) { return Result.SUCCESS; }", after which
 -- remote/Retrier.java throws what it got. With details it asks again for a `RetryInfo`, or if all violations of a
 -- `PreconditionFailure` are of the type `MISSING`. Bazel counts on this itself: remote/ExecutionStatusException.java turns a
--- timeout into this code, "Hack: convert to non-retriable exception on timeouts". Read in master at 084219498a. The server
--- relies on it for an action whose workers went away (`spec.claims.Lost`).
+-- timeout into this code, "Hack: convert to non-retriable exception on timeouts". Read in master at 084219498a.
 bool prop_FAILED_PRECONDITION_is_not_a_code_after_which_bazel_asks_again(void) {
   return !bazel_asks_again_after(RPC_FAILED_PRECONDITION);
 }
 
--- remote/GrpcRemoteExecutor.java, `getOperationResponse`: a status that is not `OK` in the `ExecuteResponse` of a finished
--- operation is treated like an error of the operation, "if (resp.hasStatus()) { handleStatus(resp.getStatus(), resp); }", whether
--- the response has a result or not. So `bazel_asks_again_after` is about both. One code differs:
+-- `bazel_asks_again_after` is about the status in a response, too. remote/GrpcRemoteExecutor.java, `getOperationResponse`: a status that is
+-- not `OK` in the `ExecuteResponse` of a finished operation is treated like an error of the operation, "if (resp.hasStatus()) {
+-- handleStatus(resp.getStatus(), resp); }", whether the response has a result or not. One code differs:
 -- remote/ExecutionStatusException.java turns `DEADLINE_EXCEEDED` in a response into `FAILED_PRECONDITION` for the retrier, and
 -- `handleError` in remote/RemoteSpawnRunner.java reports a timeout then. Read in master at 084219498a.
 
--- remote/RemoteSpawnRunner.java, `handleError`, which is what becomes of an action that Bazel no longer asks for again: "if
+-- Whether an action that ended with this code ends the whole build, after Bazel has asked as often as it does.
+--
+-- Where from: remote/RemoteSpawnRunner.java, `handleError`, which is what becomes of an action that Bazel no longer asks for again: "if
 -- (RemoteRetrierUtils.causedByStatus(exception, Code.UNAVAILABLE)) { status = Status.EXECUTION_FAILED_CATASTROPHICALLY; …
 -- catastrophe = true; }", and for every other code the action alone fails, "status = Status.EXECUTION_FAILED; … catastrophe =
 -- false;". A catastrophe ends the build at once, also with `--keep_going` ("!evaluatorContext.keepGoing(skyKey) ||
@@ -128,11 +133,6 @@ bool prop_FAILED_PRECONDITION_is_not_a_code_after_which_bazel_asks_again(void) {
 -- runs of 9.4.0 and 10.0.0rc5: `//tests/e2e:bazel_9_statuses_test` and its like for 10 show the catastrophe, for a platform
 -- without workers while the server is new, where another action of that build does not finish. That the others go on after
 -- `FAILED_PRECONDITION` was seen with both when the server answered so there, and no test of ours has it now.
-bool bazel_ends_the_build_after(rpc_code code) {
+bool bazel_ends_build_after(rpc_code code) {
   return code == RPC_UNAVAILABLE;
-}
-
--- That is so of one code alone.
-bool prop_bazel_ends_the_build_after_unavailable_alone(rpc_code code) {
-  return bazel_ends_the_build_after(code) == (code == RPC_UNAVAILABLE);
 }

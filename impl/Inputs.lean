@@ -5,7 +5,7 @@ public import impl.ExecutionMessages
 public import impl.Store
 
 /-! What an action's directory is to hold: a walk over the `Directory` messages below its input root. `m` is what reading a blob takes, `IO`
-in the server. `impl.proofs.Inputs` proves that it answers as the model's `inputs_check`, and finds all inputs. -/
+in the server. `impl.proofs.Inputs` proves that it answers as the model's `Inputs.check`, and finds all inputs. -/
 
 @[expose] public section
 

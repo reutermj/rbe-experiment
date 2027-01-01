@@ -6,10 +6,10 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.reapi.ActionCache",
     public_deps = [
-        "//spec/model/service/Cas:History",
-        "//spec/model/service:ActionCache",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Cas:History",
+        "//spec/external/reapi/ActionCache:History",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -20,9 +20,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.reapi.Capabilities",
     public_deps = [
-        "//spec/model/service:Capabilities",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Capabilities:Messages",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -33,9 +33,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.external.reapi.Cas",
     public_deps = [
-        "//spec/model/service/Cas:History",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Cas:History",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -47,7 +47,96 @@ lean_module(
     module = "spec.external.reapi.Execution",
     public_deps = [
         ":ActionCache",
-        "//spec/model/service:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/Execution:History",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Blob",
+    src = "Blob.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Blob",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Digest",
+    src = "Digest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Digest",
+    public_deps = [
+        "//spec/external/fips:Sha256",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Upload",
+    src = "Upload.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Upload",
+    public_deps = [
+        ":Digest",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Action",
+    src = "Action.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Action",
+    public_deps = [
+        ":Digest",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ActionResult",
+    src = "ActionResult.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.ActionResult",
+    public_deps = [
+        ":Tree",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "SemVer",
+    src = "SemVer.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.SemVer",
+    public_deps = [
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Tree",
+    src = "Tree.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Tree",
+    public_deps = [
+        ":Cas",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

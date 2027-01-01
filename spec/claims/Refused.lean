@@ -21,6 +21,8 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
+namespace Refused
+
 /-! ## What the properties ask of the Lean code -/
 
 /-- The answer to an action that asks for devices which no worker has, even with nothing else to do. -/
@@ -32,25 +34,35 @@ def answer_when_too_many_wait : action_answer := Pool.Steps.tooManyDifferent
 /-- The answer to an action that nobody waits for any more. -/
 def answer_to_nobody : action_answer := Pool.Steps.abandoned
 
+end Refused
+
+open Refused
+
 /-! ## The answers -/
 
--- An action that asks for devices which no worker has is told so with `INVALID_ARGUMENT`. After that Bazel does not ask again:
--- the same workers would refuse it each time. Execute: "`INVALID_ARGUMENT`: One or more arguments are invalid." It is no result
--- to keep, and no success.
-bool prop_what_fits_nowhere_is_refused_for_good(void) {
+-- An action that asks for devices which no worker has is told so with `INVALID_ARGUMENT`, after which Bazel does not ask again. It is no
+-- result to cache.
+--
+-- Why: our choice. The same workers would refuse it each time. REAPI, Execute: "`INVALID_ARGUMENT`: One or more arguments are invalid."
+bool prop_an_action_that_fits_nowhere_is_refused_for_good(void) {
   action_answer answer = answer_to_what_fits_nowhere;
-  return status_of(answer) == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(status_of(answer)) && !is_to_be_cached(answer);
+  return Lost.status_of(answer) == RPC_INVALID_ARGUMENT && !bazel_asks_again_after(Lost.status_of(answer)) && !Lost.is_to_be_cached(answer);
 }
 
--- An action that comes when too many different requests wait is told so with `RESOURCE_EXHAUSTED`. After that Bazel asks
--- again: some may have been answered by then. Execute: "`RESOURCE_EXHAUSTED`: There is insufficient quota of some resource to
--- run the action." It is no result to keep.
-bool prop_who_comes_when_too_many_wait_may_ask_again(void) {
+-- An action that comes when too many different requests wait is told so with `RESOURCE_EXHAUSTED`, after which Bazel asks again. It is no
+-- result to cache.
+--
+-- Why: our choice. Some of those that wait may have been answered by then. REAPI, Execute: "`RESOURCE_EXHAUSTED`: There is insufficient
+-- quota of some resource to run the action."
+bool prop_an_action_that_comes_when_too_many_wait_may_ask_again(void) {
   action_answer answer = answer_when_too_many_wait;
-  return status_of(answer) == RPC_RESOURCE_EXHAUSTED && bazel_asks_again_after(status_of(answer)) && !is_to_be_cached(answer);
+  return Lost.status_of(answer) == RPC_RESOURCE_EXHAUSTED && bazel_asks_again_after(Lost.status_of(answer))
+      && !Lost.is_to_be_cached(answer);
 }
 
--- What is said of an action that nobody waits for any more is no success and no result to keep. Its status reaches nobody.
-bool prop_what_nobody_waits_for_is_no_result(void) {
-  return status_of(answer_to_nobody) != RPC_OK && !is_to_be_cached(answer_to_nobody);
+-- What is said of an action that nobody waits for any more is no success, and no result to cache.
+--
+-- Not covered: with which status. It reaches nobody.
+bool prop_an_action_that_nobody_waits_for_has_no_result(void) {
+  return Lost.status_of(answer_to_nobody) != RPC_OK && !Lost.is_to_be_cached(answer_to_nobody);
 }
