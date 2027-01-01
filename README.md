@@ -151,11 +151,12 @@ worker: there is a machine called n1 already: give each worker a --node of its o
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
 
 A result says which worker ran the action and when: REAPI's `ExecutedActionMetadata`, from which Bazel takes the times in its
-profile and in `--execution_log_json_file`. The worker is named by its `--node`, or else by the name of its host. The times are
-the clocks' of the server, for when it gave the action out, and of the worker for the rest. They are in order whatever the clocks
-said: a time of the worker that would be before the one before it is that one, and if the worker's clock is behind the server's,
-the action is said to have been given out when the worker took it. How long the worker took is as its own clock measured it. A
-result from the cache says what it said when it was stored, so the times of the run that made it.
+profile and in `--execution_log_json_file`. The worker is named by its `--node`, or else by the name of its host: in at most 255
+bytes and without control characters, or the result says `unnamed`. The times are the clocks' of the server, for when it gave the
+action out, and of the worker for the rest. They are in order whatever the clocks said: a time of the worker that would be before
+the one before it is that one, and if the worker's clock is behind the server's, the action is said to have been given out when
+the worker took it. How long the worker took is as its own clock measured it. A result from the cache says what it said when it
+was stored, so the times of the run that made it.
 [spec/claims/Metadata.lean](spec/claims/Metadata.lean) has what is proved of that, and
 [spec/tested/Metadata.md](spec/tested/Metadata.md) what is tested.
 

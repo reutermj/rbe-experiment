@@ -80,9 +80,8 @@ def Worker.new (directory : System.FilePath) (machine : String := "") : IO Worke
 /-- What this machine's clock says: the time of day, in nanoseconds since 1970. It can be set, also back. 0 if it cannot be read, or
 says a time before 1970. -/
 def clock : BaseIO UInt64 := do
-  match ← Std.Time.Timestamp.now.toBaseIO with
-  | .ok time => return time.toNanosecondsSinceUnixEpoch.toInt.toNat.toUInt64
-  | .error _ => return 0
+  let said ← Std.Time.Timestamp.now.toBaseIO
+  return Metadata.reading (said.toOption.map (·.toNanosecondsSinceUnixEpoch.toInt))
 
 /-- Writes down what the clock says now, as one of the readings of an action. -/
 private def mark (readings : IO.Ref Metadata.Readings) (write : Metadata.Readings → UInt64 → Metadata.Readings) : BaseIO Unit := do
@@ -259,7 +258,7 @@ private def defaults (tmp : System.FilePath) : Array (String × Option String) :
 over, which is `false`; nothing if it was stopped. -/
 private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePath) (command : Messages.Command)
     (inputs : Array Input) (timeout : Nat) (devices : String) (more : Array (String × String))
-    (stopped : BaseIO Bool) (readings : IO.Ref Metadata.Readings) : Try (Option Bool × Messages.Outputs) := do
+    (stopped : BaseIO Bool) (readings : IO.Ref Metadata.Readings) : Try (Metadata.Finished × Messages.Outputs) := do
   -- An action can do without, such as if someone removed what is kept.
   if let some shared := w.shared then discard <| shared.makeRoom.toBaseIO
   let root := directory / "root"
@@ -286,13 +285,13 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
     if data.isEmpty then return none else return some (← store blobs.disk name data)
   let logs : Messages.Outputs := { stdout := ← log "standard output" stdout, stderr := ← log "standard error" stderr }
   let left ← match ended with
-    | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog / 1048576} MiB to its output")
-    | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")
-    | .timedOut => pure (some false, logs)
-    | .stopped => pure (none, logs)
+    | .wroteTooMuch => pure (.wroteTooMuch, logs)
+    | .neverQuiet => pure (.neverQuiet, logs)
+    | .timedOut => pure (.timedOut, logs)
+    | .stopped => pure (.stopped, logs)
     | .exited code =>
       let places := command.outputPaths.toList.map fun path => (path, if path.isEmpty then cwd else cwd / path)
-      pure (some true, ← storeOutputs blobs.disk places { logs with exitCode := code })
+      pure (.exited, ← storeOutputs blobs.disk places { logs with exitCode := code })
   mark readings ({ · with uploadEnd := · })
   return left
 
@@ -311,10 +310,15 @@ structure Performed where
   executed : Messages.Executed
   /-- Whether the command ended with exit code 0: only then is the result to be cached. -/
   succeeded : Bool := false
-  /-- Which worker ran the command, and what its clock said meanwhile, if the command exited or was stopped: not if the action has
-  no result. The result does not have that yet: `Executor.execute` puts it there. -/
+  /-- Which worker ran the command, and what its clock said meanwhile, if the command exited or was stopped. The result does not
+  have that: `Executor.execute` puts it there, by `Metadata.made`. -/
   ran : Option Metadata.Ran := none
 deriving Inhabited
+
+/-- What `Metadata.made` is asked about. -/
+def Performed.handed (p : Performed) : Metadata.Handed :=
+  { ok := p.executed.status == RPC_OK, empty := p.executed.result.isEmpty, own := Messages.saysItself p.executed.result
+    ran := p.ran }
 
 private def missing (digests : Array Digest) : Messages.Executed :=
   { status := RPC_FAILED_PRECONDITION, message := "blobs are missing", missing := digests }
@@ -361,13 +365,21 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
     let (finished, outputs) ← w.withDirectory (w.runIn blobs · command inputs timeout.toNat devices env stopped readings)
     mark readings ({ · with workerCompleted := · })
     let result := Messages.encodeActionResult outputs
-    let ran := some { worker := w.machine, readings := ← readings.get }
-    if finished.isNone then
-      return { executed := { result, status := RPC_ABORTED, message := "stopped, as the action cannot go on" }, ran }
-    if finished == some false then
+    -- Whether it tells of the run is `Metadata.Finished.tells`: of a command that exited or was stopped.
+    let read ← readings.get
+    let ran := if finished.tells then some { worker := w.machine, readings := read } else none
+    match finished with
+    | .wroteTooMuch =>
+      return { executed := { status := RPC_RESOURCE_EXHAUSTED
+                             message := s!"the command wrote more than {maxLog / 1048576} MiB to its output" }, ran }
+    | .neverQuiet =>
+      return { executed := { status := RPC_RESOURCE_EXHAUSTED
+                             message := "something that the command left running goes on writing to its output" }, ran }
+    | .stopped => return { executed := { result, status := RPC_ABORTED, message := "stopped, as the action cannot go on" }, ran }
+    | .timedOut =>
       return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := stoppedAfter timeout.toNat action.timeout.isSome }
                ran }
-    return { executed := { result }, succeeded := outputs.exitCode == 0, ran }
+    | .exited => return { executed := { result }, succeeded := outputs.exitCode == 0, ran }
   match result with
   | .ok performed => return performed
   | .error (status, message) => return { executed := { status, message } }
@@ -417,9 +429,12 @@ def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest)
     | .error message => return { status := Affinity.refusedWith, message }
   let queued ← clock
   let performed ← e.run caller data said
-  -- The result says which worker ran it and when, by `spec.claims.Metadata.Rules`, before it is stored or answered: so what is
-  -- cached says the same of this run to whoever gets it later.
-  let result := Messages.withMetadata performed.executed.result (performed.ran.map (Metadata.stamped queued))
+  -- What the result says of its run, and whether the worker is believed at all, is `Metadata.made`'s to say. It says it
+  -- before the result is stored or answered: so what is cached says the same of this run to whoever gets it later.
+  let result ← match Metadata.made queued performed.handed with
+    | .refused => return { status := RPC_INTERNAL, message := "a worker's result says something of its run by itself" }
+    | .bare => pure performed.executed.result
+    | .stamped ran => pure (Messages.withMetadata performed.executed.result ran)
   -- If there is no memory to keep it, or no shard to have it, then the client still has it.
   if performed.succeeded && !action.doNotCache then
     if let .error e ← (c.put (resultKey request.action_digest) result).toBaseIO then

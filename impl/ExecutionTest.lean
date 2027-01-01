@@ -95,7 +95,7 @@ def test : IO Unit := do
   check (second.cached && second.result == first.result) "not cached"
   -- A result without what it says of its run, which is the last of it.
   let plain (e : Executed) : ByteArray := match metadataOf e.result with
-    | some ran => e.result.extract 0 (e.result.size - (withMetadata .empty (some ran)).size)
+    | some ran => e.result.extract 0 (e.result.size - (withMetadata .empty ran).size)
     | none => e.result
   let skipped ← execute { ← request job with skip_cache_lookup := true }
   check (!skipped.cached && plain skipped == plain first && plain first != first.result) "cached though told to skip that"
@@ -109,7 +109,8 @@ def test : IO Unit := do
   let r := ran.readings
   check (ran.worker == "tester") s!"run by {ran.worker}"
   check (inOrder ([before] ++ times r ++ [after])) s!"times out of order, or not between {before} and {after}: {times r}"
-  check (r.executionEnd - r.executionStart ≥ 300000000 && r.executionEnd - r.executionStart < 10000000000)
+  -- A tenth less than it slept counts: the clock is not the one that `sleep` goes by.
+  check (r.executionEnd - r.executionStart ≥ 270000000 && r.executionEnd - r.executionStart < 10000000000)
     s!"the command took {r.executionEnd - r.executionStart} ns"
   let cached ← run { arguments := sh "sleep 0.3" }
   check (cached.cached && metadataOf cached.result == some ran) "what is cached says something else of the run"
@@ -119,10 +120,10 @@ def test : IO Unit := do
   let some failed := metadataOf failing.result | throw (.userError "a failure says nothing of its run")
   check (failed.worker == "tester" && exit failing == 3 && inOrder ([after] ++ times failed.readings ++ [← clock]))
     s!"a failure of {failed.worker} at {times failed.readings}"
-  let slow ← run { arguments := sh "sleep 100", timeout := some 1 }
+  let slow ← run { arguments := sh "echo begun; sleep 100", timeout := some 1 }
   let some slept := metadataOf slow.result | throw (.userError "a timeout says nothing of its run")
   check (slow.status == RPC_DEADLINE_EXCEEDED && inOrder ([after] ++ times slept.readings ++ [← clock])
-      && slept.readings.executionEnd - slept.readings.executionStart ≥ 1000000000) s!"a timeout of {times slept.readings}"
+      && slept.readings.executionEnd - slept.readings.executionStart ≥ 900000000) s!"a timeout of {times slept.readings}"
   -- Getting the inputs and storing what the command left take time, too, which is there.
   let large ← store (ByteArray.mk (Array.replicate 8000000 120))
   let stored ← run { arguments := sh "cat in in > out", outputs := ["out"], root := { empty with files := #[("in", large, false)] } }
@@ -130,6 +131,25 @@ def test : IO Unit := do
   let k := kept.readings
   check (stored.status == RPC_OK && inOrder (times k) && k.fetchStart < k.fetchEnd && k.executionStart < k.executionEnd
       && k.uploadStart < k.uploadEnd) s!"inputs, a command or outputs that took no time: {times k}"
+  -- Whatever runs actions for the server, a result that says something of a run by itself goes to nobody and is not kept, and
+  -- an error without a result gets none from a run that is told.
+  let told : Metadata.Ran := { worker := "odd", readings := {} }
+  let hands : IO.Ref Performed ← IO.mkRef { executed := {} }
+  let odd ← Executor.new cache fun _ _ _ => hands.get
+  let asked ← request { arguments := sh "echo odd" }
+  hands.set { executed := { result := withMetadata (plain first) told }, succeeded := true, ran := some told }
+  for _ in [0:2] do
+    let refused ← odd.execute (← Caller.new) asked
+    check (refused.status == RPC_INTERNAL && refused.result.isEmpty && !refused.cached) s!"own words were believed: {refused.status}"
+  hands.set { executed := { status := RPC_UNAVAILABLE, message := "why" }, ran := some told }
+  let bare ← odd.execute (← Caller.new) asked
+  check (bare.status == RPC_UNAVAILABLE && bare.result.isEmpty) "an error without a result has one"
+  hands.set { executed := { result := plain first }, succeeded := true, ran := some told }
+  let believed ← odd.execute (← Caller.new) asked
+  check (believed.status == RPC_OK && ((metadataOf believed.result).map (·.worker)) == some "odd") "a plain result is not believed"
+  -- A command that was stopped and wrote nothing leaves no result, so nothing says when it ran.
+  let mute ← run { arguments := sh "sleep 100", timeout := some 1 }
+  check (mute.status == RPC_DEADLINE_EXCEEDED && mute.result.isEmpty) "a timeout without a result has one"
   let unknown ← run { arguments := ["/nonexistent"] }
   check (unknown.result.isEmpty) "an action that did not run has a result"
   -- The message has each time in its field, and the name, and gives them back, also next to other fields of a result.
@@ -137,8 +157,13 @@ def test : IO Unit := do
     queued := 1700000000123456789, workerStart := 2, fetchStart := 3000000000, fetchEnd := 4, executionStart := 5
     executionEnd := 6999999999, uploadStart := 7, uploadEnd := 0, workerCompleted := 18446744073709551615 } }
   check (decodeMetadata (encodeMetadata sample) == some sample) "the message does not give back what it was made of"
-  check (metadataOf (withMetadata (plain first) (some sample)) == some sample && metadataOf (plain first) == none
-    && withMetadata (plain first) none == plain first) "a result does not give back what it says of its run"
+  check (metadataOf (withMetadata (plain first) sample) == some sample && metadataOf (plain first) == none)
+    "a result does not give back what it says of its run"
+  -- A result says it once, and is known to say it: also if what it has there is no message, or of another kind.
+  let said (result : ByteArray) : Nat := ((fields result).map fun fs => (fs.fields.filter (·.number == 9)).size).getD 0
+  check (said first.result == 1 && said napped.result == 1 && said (plain first) == 0) "a result says it more than once, or never"
+  check (saysItself first.result && !saysItself (plain first) && !saysItself .empty && saysItself (putNumber (plain first) 9 1)
+    && saysItself (ByteArray.mk #[0xff])) "a result that says something of its run is not known to"
   let some fs := fields (encodeMetadata sample) | throw (.userError "a malformed message")
   let stamp (number : UInt64) : Option (UInt64 × UInt64) := do
     let t ← fields (← submessage fs number)

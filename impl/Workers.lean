@@ -132,7 +132,7 @@ private def decodeDone (data : ByteArray) : Option Execution.Performed := do
   let fs ← Messages.fields data
   let status : rpc_code := (Messages.lastVarint fs 1).toUInt32.toInt32
   let result := Messages.lastBytes fs 3
-  return {
+  let performed : Execution.Performed := {
     -- By what the client gets to see, and not by what else the worker might say.
     succeeded := status == RPC_OK && (← Messages.exitCode result) == 0
     ran := ← (Messages.submessage fs 6).mapM Messages.decodeMetadata
@@ -140,6 +140,10 @@ private def decodeDone (data : ByteArray) : Option Execution.Performed := do
       status, result
       message := ← String.fromUTF8? (Messages.lastBytes fs 2)
       missing := ← (Messages.repeated fs 5).mapM Messages.decodeDigest } }
+  -- A worker whose result says something of a run by itself is not believed, by `Metadata.made`, which does not look at the
+  -- time for that: it is malformed, as all else that does not decode.
+  if Metadata.made 0 performed.handed = .refused then none
+  return performed
 
 /-! ## The server's end -/
 

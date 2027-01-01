@@ -181,11 +181,15 @@ def decodeMetadata (data : ByteArray) : Option Metadata.Ran := do
       fetchEnd := ← timeIn fs 6, executionStart := ← timeIn fs 7, executionEnd := ← timeIn fs 8, uploadStart := ← timeIn fs 9
       uploadEnd := ← timeIn fs 10 } }
 
-/-- An encoded `ActionResult` with what it says of its run, if anything is known of that: its `execution_metadata`. -/
-def withMetadata (result : ByteArray) (ran : Option Metadata.Ran) : ByteArray :=
-  match ran with
-  | none => result
-  | some ran => putBytes result 9 (encodeMetadata ran)
+/-- Whether an encoded `ActionResult` says something of a run by itself: it has an `execution_metadata`, of whatever kind, or
+cannot be read. -/
+def saysItself (result : ByteArray) : Bool :=
+  match fields result with
+  | none => true
+  | some fs => fs.fields.any (·.number == 9)
+
+/-- An encoded `ActionResult` that says nothing of a run by itself, with what it is to say of its run: its `execution_metadata`. -/
+def withMetadata (result : ByteArray) (ran : Metadata.Ran) : ByteArray := putBytes result 9 (encodeMetadata ran)
 
 /-- What an encoded `ActionResult` says of its run. -/
 def metadataOf (result : ByteArray) : Option Metadata.Ran := do decodeMetadata (← submessage (← fields result) 9)

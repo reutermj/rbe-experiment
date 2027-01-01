@@ -130,7 +130,7 @@ def results (blobs : IO Blobs) (all : Array Performed) : IO Performed := do
     ({ status := p.executed.status, exit := (exitCode p.executed.result).getD 0 } : Ended)
   let decided := verdict ended
   -- Whose worker and times it has is decided there, too.
-  let ran := all[decided.names]?.bind (·.ran)
+  let ran := told ended (all.toList.map (·.ran))
   let code ← match decided with
     | .status machine =>
       let e := all[machine]!.executed

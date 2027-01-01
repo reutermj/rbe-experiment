@@ -142,21 +142,41 @@ def test : IO Unit := do
   silent.send (frame 6 exited)
   check ((metadataOf (← answer "a result without more" quiet).result).isNone) "a result says of its run what no worker said"
   silent.close
-  -- One that says of its run what does not decode is taken for gone, and the next worker has the action.
-  let garbled ← connect
-  let retold ← execute "echo garbled"
-  getsAction garbled
-  garbled.send (frame 6 (putBytes exited 6 (ByteArray.mk #[0xff])))
-  let ended ← IO.asTask (prio := .dedicated) do return (← garbled.recv .empty 0 1).isEmpty
-  waitFor "the server to leave a worker that says what does not decode" (IO.hasFinished ended)
-  check (← IO.ofExcept ended.get) "the server has something to say to a worker that says what does not decode"
-  garbled.close
-  let next ← connect
-  getsAction next
-  next.send (frame 6 (putBytes exited 6 (encodeMetadata { worker := "next", readings := {} })))
-  check (((metadataOf (← answer "what the next worker told" retold).result).map (·.worker)) == some "next")
-    "the action of a worker that said what does not decode has another answer than the next worker's"
-  next.close
+  let (escapes, _, _) ← tells "escapes" { worker := "a\x1b[2Jb", readings := {} }
+  check ((escapes.map (·.worker)) == some "unnamed") "a name with an escape is in a result"
+  -- An action that ended with an error and has no result gets none from what its worker tells of a run.
+  let failing ← connect
+  let unresulted ← execute "echo no result"
+  getsAction failing
+  failing.send (frame 6 (putBytes (putNumber .empty 1 13) 6 (encodeMetadata { worker := "failing", readings := {} })))
+  let unresulted ← answer "an error with a run" unresulted
+  check (unresulted.status == RPC_INTERNAL && unresulted.result.isEmpty) s!"an error has a result of {unresulted.result.size} bytes"
+  failing.close
+  -- A worker that says of its run what does not decode is taken for gone, and the next worker has the action. So is one
+  -- whose result says something of a run by itself, whatever it is and whatever the worker tells beside it: a long name
+  -- there, or a time that no `Timestamp` may have where the worker tells of none.
+  let itself (metadata : ByteArray) : ByteArray := putBytes .empty 3 (putBytes (putNumber .empty 4 1) 9 metadata)
+  let long := itself (encodeMetadata { worker := "".pushn 'x' 300, readings := {} })
+  let late := itself (putBytes .empty 2 (putNumber .empty 1 4611686018427387904))
+  let nothing : Metadata.Ran := { worker := "beside", readings := {} }
+  for (what, done) in [("what does not decode", putBytes exited 6 (ByteArray.mk #[0xff])), ("a name by itself", long),
+      ("a time by itself", putBytes late 6 (encodeMetadata nothing)), ("a time by itself alone", late)] do
+    let wrong ← connect
+    let retold ← execute s!"echo {what}"
+    getsAction wrong
+    wrong.send (frame 6 done)
+    let ended ← IO.asTask (prio := .dedicated) do return (← wrong.recv .empty 0 1).isEmpty
+    waitFor s!"the server to leave a worker that says {what}" (IO.hasFinished ended)
+    check (← IO.ofExcept ended.get) s!"the server has something to say to a worker that says {what}"
+    wrong.close
+    let next ← connect
+    getsAction next
+    next.send (frame 6 (putBytes exited 6 (encodeMetadata { worker := "next", readings := {} })))
+    let result := (← answer "what the next worker told" retold).result
+    check (((metadataOf result).map (·.worker)) == some "next")
+      s!"the action of a worker that said {what} has another answer than the next worker's"
+    check (((fields result).map fun fs => (fs.fields.filter (·.number == 9)).size) == some 1) "a result says it more than once"
+    next.close
 
   -- What nobody waits for any more is not given to a worker. The worker that is there has something else to do meanwhile.
   let busy ← connect
