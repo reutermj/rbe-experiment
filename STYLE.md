@@ -13,7 +13,7 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
 | What properties call: models, helpers | That a wrong one would show | `#pins`, and people for the exceptions in `tests/checks/Checks.lean` |
 | What is proved of the server's code: `spec/claims/` | The statements, above all what they assume, and the functions that they call | People |
 | What tests check of it: `spec/tested/` | That it says what we want, and that the test checks it | People |
-| What proofs take for granted: `spec/assumptions/X86.lean`, C functions, `Cache.lean`'s `Steps` | That it describes the real thing | People, and tests |
+| What proofs take for granted: [Kraken](https://github.com/AeneasVerif/kraken)'s model of the processor, C functions, `Cache.lean`'s `Steps` | That it describes the real thing | People, and tests |
 | Proofs: all of `impl/proofs/` | Nothing | Lean |
 | The server: the rest of `impl/` | That it runs, where no claim covers it | The claims, and tests |
 

@@ -61,18 +61,34 @@ theorem hash_is_sha256 (b : blob) (hb : b.size.toNat = b.data.size) :
     Sha256.hash b.data = sha256 b :=
   Sha256.hash_eq b hb
 
-/-- The assembly does what `Sha256.blocks` does, as far as `spec.assumptions.X86` describes the processor. Called with the state at `rdi`,
-at `rsi` the blocks of `data` from byte `i` on, and in `rdx` how many, `n`, it ends, leaves the new state at `rdi`, and changes no other
-memory. The checks of `state`, `n` and `data` are in `impl/asm/sha256.c`. -/
-theorem assembly_computes_blocks (m : X86.Machine) (state data : ByteArray) (i n : USize)
-    (hstate : Sha256.Asm.At m.mem (m.gpr .rdi) state 0 32)
-    (hdata : Sha256.Asm.At m.mem (m.gpr .rsi) data i.toNat (64 * n.toNat))
-    (hn : m.gpr .rdx = n.toUInt64)
-    (hs : state.size = 32) (h0 : n ≠ 0) (hi : i.toNat + 64 * n.toNat ≤ data.size) :
-    ∃ m', Sha256.Asm.program.exec n.toNat m = some m' ∧
-      Sha256.Asm.At m'.mem (m.gpr .rdi) (Sha256.Asm.blocksBytes state data i n) 0 32 ∧
-      ∀ p, 32 ≤ p - m.gpr .rdi → m'.mem p = m.mem p :=
-  Sha256.Asm.program_correct m state data i n hstate hdata hn hs h0 hi
+section
+open Kraken.X64 Std.ExtHashMap
+
+/-- The assembly does what `Sha256.blocks` does, by what Kraken says of the processor's instructions, wherever the program is put.
+
+Called as the calling convention of x86-64 Unix says, with the address of the state, that of byte `i` of `data`, and a number `n` of blocks,
+it returns to its caller, with the registers that are the caller's as they were, and the new state where the old one was. It needs no stack.
+`⋆` is between parts of memory that do not overlap, and `M.At a` is a part that has the bytes `M` at `a`. The four parts before the call are
+all that the program may use: in Kraken, loading or storing anything else has no result, and neither has loading what is not aligned where
+the instruction asks for that. The last, `R`, is whatever else there is, and is as it was after the call, as `data` and the constants are.
+
+It assumes that the constants are in memory where the program has them, after its code. The checks of `state`, `n` and `data` are in
+`impl/asm/sha256.c`. -/
+theorem assembly_computes_blocks [Kraken.WellFormedLayout Sha256.Asm.program] (state data : ByteArray) (i n : USize) (a d : BitVec 64)
+    (ra : Int64) (R : DataMem → Prop) (hs : state.size = 32) (h0 : n ≠ 0) (hi : i.toNat + 64 * n.toNat ≤ data.size)
+    (hb : data.size < 2 ^ 64) :
+    let constants := Eq (Sha256.Asm.constants.At (Sha256.Asm.program.toExecutable.labels.label! ".Lconstants").toBitVec)
+    CallSpec Sha256.Asm.program (some "rbe_sha256_blocks") ra
+      (fun before =>
+        SysV.Call 0 (Eq (state.data.toList.At a) ⋆ Eq (data.data.toList.At d) ⋆ constants ⋆ R) ra before ∧
+        before.regs.rdi.toBitVec = a ∧ before.regs.rsi.toBitVec = d + .ofNat 64 i.toNat ∧ before.regs.rdx.toNat = n.toNat)
+      (fun before after =>
+        SysV.Ret 0 (Eq ((Sha256.Asm.blocksBytes state data i n).data.toList.At a) ⋆ Eq (data.data.toList.At d) ⋆ constants ⋆ R)
+          ra before after)
+      (by decide +kernel) :=
+  Sha256.Asm.program_correct state data i n a d ra R hs h0 hi hb
+
+end
 
 /-! ## Answers of the CAS
 

@@ -6,7 +6,37 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.asm.Sha256",
     public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        ":Machine",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Machine",
+    src = "Machine.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.asm.Machine",
+    public_deps = [
+        ":Words",
+        "//impl/asm:Sha256",
+        "@Kraken//:Kraken.X64.OmniSemantics",
+        "@Kraken//:Kraken.X64.Sep",
+        "@Kraken//:Kraken.X64.SysV",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Words",
+    src = "Words.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.asm.Words",
+    public_deps = [
         "//impl/asm/Sha256:Call",
+        "@Kraken//:Kraken.Mem",
+        "@Kraken//:Kraken.X64.Sha256",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],

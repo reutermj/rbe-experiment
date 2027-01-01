@@ -104,6 +104,9 @@ def initial : State :=
 @[inline] def word (b0 b1 b2 b3 : UInt8) : UInt32 :=
   b0.toUInt32 <<< 24 ||| b1.toUInt32 <<< 16 ||| b2.toUInt32 <<< 8 ||| b3.toUInt32
 
+/-- The four bytes of a word, little-endian: as an x86-64 processor has them in memory. -/
+def leBytes (x : UInt32) : List UInt8 := [x.toUInt8, (x >>> 8).toUInt8, (x >>> 16).toUInt8, (x >>> 24).toUInt8]
+
 /-- The block at `i`. -/
 def load (data : ByteArray) (i : Nat) : Words :=
   let at' (k : Nat) : UInt8 := data.data[i + k]?.getD 0

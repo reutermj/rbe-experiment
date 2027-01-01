@@ -13,6 +13,11 @@ name = "cslib-frontier"
 git = "https://github.com/cslib-community/cslib-frontier"
 rev = "v4.37.0"
 
+[[require]]
+name = "Kraken"
+git = "https://github.com/AeneasVerif/kraken"
+rev = "0ed346cb96b11324208bfecc55392edd8e5a25c7"
+
 [[lean_lib]]
 name = "RbeExperiment"
 globs = ["spec.+", "impl.+", "tests.+"]

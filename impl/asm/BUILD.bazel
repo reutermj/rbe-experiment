@@ -38,6 +38,7 @@ lean_module(
     public_deps = [
         ":Sha256",
         "@rules_lean//lean/stdlib:Init",
+        "@Kraken//:Kraken.X64.PrintIntel",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -48,9 +49,9 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.asm.Sha256",
     public_deps = [
-        "//impl/Sha256:Blocks",
-        "//spec/assumptions:X86",
         "@rules_lean//lean/stdlib:Init",
+        "@Kraken//:Kraken.X64.Syntax",
+        "//impl/Sha256:Blocks",
     ],
     visibility = ["//:__subpackages__"],
 )

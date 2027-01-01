@@ -19,20 +19,32 @@ git_override(
     remote = "https://github.com/reutermj/rules_lean",
 )
 
-# The Lean packages lake-manifest.json pins: cslib-frontier, for its SHA-256, and what it needs.
+# The Lean packages lake-manifest.json pins: cslib-frontier, for its SHA-256, and what it needs, and Kraken, for what the instructions of
+# an x86-64 processor do. Bazel builds those of their modules that something here imports.
 lake = use_extension("@rules_lean//lake:extensions.bzl", "lake")
 lake.manifest(manifest = "//:lake-manifest.json")
 
-# Its lakefile.toml names its modules by globs, which rules_lean does not read.
+# Their lakefile.toml names their modules by globs, which rules_lean does not read.
 lake.config(
     name = "cslib-frontier",
     lean_libs = ["CslibFrontier"],
+)
+lake.config(
+    name = "Kraken",
+    lean_libs = [
+        "Kraken",
+        "KrakenAArch64",
+    ],
+    lean_options = {
+        "autoImplicit": "false",
+        "relaxedAutoImplicit": "false",
+    },
 )
 
 # The settings of packages configured in Lean, such as Mathlib. After changing a package's commit:
 # bazel run @lake_lock//:lock
 lake.config_lock(lock = "//:lake-config.lock.json")
-use_repo(lake, "cslib-frontier", "lake_lock")
+use_repo(lake, "Kraken", "cslib-frontier", "lake_lock")
 
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.1.0")

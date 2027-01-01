@@ -47,17 +47,19 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
   `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
-- `spec/assumptions/`: what the proofs take for granted. `X86.lean` says what the processor's instructions do.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
 - Whatever people review is in `spec/`. Nothing in `impl/` needs a review of what it says, only that it has claims or
   tests.
 - `tests/checks/Checks.lean`: runs `#check_api`.
-- `impl/asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, as instructions whose
-  meaning `spec/assumptions/X86.lean` gives; `impl/proofs/asm/Sha256.lean` proves that running them compresses blocks as
-  `impl/Sha256/Blocks.lean` does. The build prints the program to a `.S` file.
-  - Trusted: that `X86.lean` describes and prints each instruction as Intel's manual does, and that
-    `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
-    proof. Keep them small, and check every instruction added against the manual.
+- `impl/asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, in the instructions of
+  [Kraken](https://github.com/AeneasVerif/kraken), a model of x86-64 processors that is tested against Intel's;
+  `impl/proofs/asm/Sha256.lean` proves that running them compresses blocks as `impl/Sha256/Blocks.lean` does
+  (`assembly_computes_blocks` in `Claims.lean`). The build prints the program to a `.S` file, with Kraken's printer.
+  - Trusted: that Kraken describes and prints each instruction as Intel's manual does, that the assembler and the linker make the bytes
+    of it, and that `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs all of it, which is no proof. Keep
+    `sha256.c` small.
+  - What the server links imports nothing of Kraken: only the program, what prints it and the proofs do, and `Sha256/Call.lean` names
+    the assembly by its symbol.
 - `impl/`: the server, plain Lean. `spec/claims/` states what is proved of it, for people to review. The proofs named
   here are below `impl/proofs/`.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
@@ -212,7 +214,7 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
 - Lake is for editors, and for pinning Lean packages: Bazel reads them from `lake-manifest.json`.
   `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
 - After changing a package's version, run `lake update` and `./bazel run @lake_lock//:lock`. Lean,
-  rules_lean, cstyle-lean and cslib-frontier have to agree on the Lean version.
+  rules_lean, cstyle-lean, cslib-frontier and Kraken have to agree on the Lean version.
 - Import nothing of Mathlib or cslib-frontier outside `spec/model/service/Sha256/Standard.lean`: it is about
   950 modules, which every file above would load and the server would link.
 - For the editor, download the built Mathlib modules that file needs, which otherwise compile for a

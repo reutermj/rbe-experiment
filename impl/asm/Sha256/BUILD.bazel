@@ -7,8 +7,8 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.asm.Sha256.Call",
     public_deps = [
-        "//impl/asm:Sha256",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/Sha256:Blocks",
     ],
     visibility = ["//:__subpackages__"],
 )
