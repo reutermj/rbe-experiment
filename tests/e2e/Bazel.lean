@@ -48,8 +48,11 @@ private partial def files (dir : System.FilePath) (path : String := "") : IO (Ar
 /-- Runs `bazel` with these arguments, a command and what follows it, and an output base called `name`, so that a new one knows nothing of
 earlier runs. -/
 def Setup.run (s : Setup) (name : String) (args : Array String) : IO Ran := do
+  -- Bazel's own Java is compiled no further than the first tier, and has a small heap: these builds are tiny, and several tests run
+  -- at once, so the second compiler and a heap for a large build cost more than half of the processor time and give nothing back.
   let startup := #["--nohome_rc", "--nosystem_rc", "--noworkspace_rc",
-    s!"--output_user_root={s.tmp / "root"}", s!"--output_base={s.tmp / name}"]
+    s!"--output_user_root={s.tmp / "root"}", s!"--output_base={s.tmp / name}",
+    "--host_jvm_args=-XX:TieredStopAtLevel=1", "--host_jvm_args=-Xmx600m"]
   let bazel (args : Array String) := IO.Process.output {
     cmd := s.bazel, args := startup ++ args, cwd := s.workspace
     env := #[("HOME", s.tmp.toString), ("BAZELISK_SKIP_WRAPPER", "1")] }

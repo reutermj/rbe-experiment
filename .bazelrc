@@ -6,5 +6,9 @@ build '--modify_execution_info=^(?!LeanCompile$).*=-supports-path-mapping'
 
 test --test_output=errors
 
+# The allocator that Lean programs link is otherwise compiled without optimisation and with its internal checks on, outside `-c opt`:
+# tests that compute take many times as long then. To run a test with those checks, take this line out for that run.
+build --per_file_copt=external/mimalloc[+]/.*@-O2,-DNDEBUG
+
 # Machine-local settings, e.g. `build --disk_cache=~/.cache/bazel-disk-cache`.
 try-import %workspace%/user.bazelrc
