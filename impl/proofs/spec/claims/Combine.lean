@@ -37,15 +37,39 @@ theorem toNat_small {m : machines} {k : Nat} (h : k < m.n.toNat) : k.toUInt32.to
 theorem first_cases {m : machines} (hv : machines_valid m = true) (which : Ended → Bool) :
     ((rules m).findIdx? which = none ∧ first_machine m which = m.n) ∨
       ∃ k : Nat, (rules m).findIdx? which = some k ∧ first_machine m which = k.toUInt32 ∧ k < m.n.toNat ∧
-        which (ofC m.ended[k]!) = true := by
+        which (ofC m.ended[k]!) = true ∧ ∀ j < k, which (ofC m.ended[j]!) = false := by
   cases h : (rules m).findIdx? which with
   | none => exact .inl ⟨rfl, by simp [first_machine, h]⟩
   | some k =>
-    obtain ⟨hlt, hp, -⟩ := List.findIdx?_eq_some_iff_getElem.mp h
+    obtain ⟨hlt, hp, hb⟩ := List.findIdx?_eq_some_iff_getElem.mp h
     have hlt' := hlt
     rw [rules_length hv] at hlt'
-    have e : (rules m)[k] = ofC m.ended[k]! := Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans (rules_at hv hlt'))
-    exact .inr ⟨k, rfl, by simp [first_machine, h], hlt', by rw [← e]; exact hp⟩
+    have at' (j : Nat) (hj : j < m.n.toNat) : (rules m)[j]'(by rw [rules_length hv]; exact hj) = ofC m.ended[j]! :=
+      Option.some.inj ((List.getElem?_eq_getElem _).symm.trans (rules_at hv hj))
+    refine .inr ⟨k, rfl, by simp [first_machine, h], hlt', by rw [← at' k hlt']; exact hp, fun j hj => ?_⟩
+    have := hb j hj
+    rw [at' j (by omega)] at this
+    simpa using this
+
+#property prop_the_first_machine_is_the_first by
+  intro m which machine
+  simp only [prop_the_first_machine_is_the_first]
+  split
+  · rfl
+  · next h1 =>
+    simp [CStyle.CCond.isTrue] at h1
+    obtain ⟨hv, hm⟩ := h1
+    have hm' := UInt32.lt_iff_toNat_lt.mp hm
+    rcases first_cases hv which with ⟨hn, e⟩ | ⟨k, -, e, hk, hp, hb⟩
+    · have hnone : which (ofC m.ended[machine.toNat]!) = false := by
+        have := (List.findIdx?_eq_none_iff.mp hn) _ (List.mem_of_getElem? (rules_at hv hm'))
+        simpa using this
+      simp [CStyle.CCond.isTrue, CStyle.CIndex.toNat, e, is_so, hnone, hm]
+    · obtain ⟨e1, e2⟩ := toNat_small hk
+      by_cases hlt : machine.toNat < k
+      · simp [CStyle.CCond.isTrue, CStyle.CIndex.toNat, e, e1, e2, is_so, hp, hb _ hlt, UInt32.not_lt.mpr (UInt32.le_of_lt e2)]
+      · have : k.toUInt32 ≤ machine := UInt32.le_iff_toNat_le.mpr (by rw [e1]; omega)
+        simp [CStyle.CCond.isTrue, CStyle.CIndex.toNat, e, e1, e2, is_so, hp, this, UInt32.not_lt.mpr (UInt32.le_of_lt e2)]
 
 /-- The first that is found is at the place that is found. -/
 theorem find?_of_findIdx? {α : Type} {p : α → Bool} : ∀ {l : List α} {k : Nat}, l.findIdx? p = some k → l.find? p = l[k]?
@@ -70,9 +94,9 @@ theorem find?_none_of_findIdx? {α : Type} {p : α → Bool} {l : List α} (h : 
   · rfl
   · next hv =>
     have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
-    rcases first_cases hv (·.broke) with ⟨hb, eb⟩ | ⟨k, hb, eb, hk, -⟩
-    · rcases first_cases hv (·.failed) with ⟨hf, ef⟩ | ⟨k, hf, ef, hk, -⟩
-      · rcases first_cases hv (·.stopped) with ⟨hs, es⟩ | ⟨k, hs, es, hk, hp⟩
+    rcases first_cases hv (·.broke) with ⟨hb, eb⟩ | ⟨k, hb, eb, hk, -, -⟩
+    · rcases first_cases hv (·.failed) with ⟨hf, ef⟩ | ⟨k, hf, ef, hk, -, -⟩
+      · rcases first_cases hv (·.stopped) with ⟨hs, es⟩ | ⟨k, hs, es, hk, hp, -⟩
         · simp [first_that_broke, first_that_failed, first_that_was_stopped, eb, ef, es, ended_with_exit, verdict, hb,
             find?_none_of_findIdx? hf, hs]
         · obtain ⟨e1, e2⟩ := toNat_small hk

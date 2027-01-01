@@ -53,8 +53,12 @@ def failed (e : ended_on) : Bool := (ofC e).failed
 def stopped (e : ended_on) : Bool := (ofC e).stopped
 def broke (e : ended_on) : Bool := (ofC e).broke
 
-/-- The first machine of which something is so, or `n` if there is none. -/
-def first_machine (m : machines) (which : Ended → Bool) : UInt32 :=
+/-- Something that is so of how an action ended on a machine, or not: any such. Whether it is so of one. -/
+abbrev way_to_end := Ended → Bool
+def is_so (which : way_to_end) (e : ended_on) : Bool := which (ofC e)
+
+/-- The first machine of which something is so, or `n` if there is none: `prop_the_first_machine_is_the_first` says so. -/
+def first_machine (m : machines) (which : way_to_end) : UInt32 :=
   (((rules m).findIdx? which).getD m.n.toNat).toUInt32
 
 def first_that_broke (m : machines) : UInt32 := first_machine m (·.broke)
@@ -99,6 +103,17 @@ bool prop_a_machine_ended_in_one_way(ended_on e) {
 }
 
 /-! ## How the action ended -/
+
+-- What "the first machine" means, of whatever may be so of a machine: it is so of that machine, and of none before it. It is `n`
+-- just if it is so of none. `first_that_broke`, `first_that_failed` and `first_that_was_stopped` are this, of `broke`, `failed`
+-- and `stopped`. `machine` is any machine.
+bool prop_the_first_machine_is_the_first(machines m, way_to_end which, uint32_t machine) {
+  if (!machines_valid(m) || machine >= m.n) return true;
+  uint32_t first = first_machine(m, which);
+  if (first > m.n) return false;
+  if (first < m.n && !is_so(which, m.ended[first])) return false;
+  return machine >= first || !is_so(which, m.ended[machine]);
+}
 
 -- It ends with the status of one of its machines, or with an exit code: there is nothing else.
 bool prop_an_action_ends_with_the_status_of_a_machine_or_an_exit_code(machines m) {
