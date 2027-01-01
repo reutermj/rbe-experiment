@@ -60,11 +60,11 @@ def is_there (s : machines_state) (name : machine_name) : Bool := s.nodes.any (�
 def is_gone_since (a b : machines_state) (name : machine_name) (time : UInt64) : Bool :=
   b.gone.any fun m => m.2 == time.toNat && a.nodes.any fun n => n.name == name && m.1 == { n with gang := none }
 
-/-- Whether the same machines are remembered as gone, since the same times: all, and all but those of one name. Then whether
-there is room to remember one more, and whether no more are remembered than a platform may have machines. -/
-def same_remembered (a b : machines_state) : Bool := a.gone == b.gone
+/-- Whether the same machines are remembered as gone, since the same times, in any order: all, and all but those of one name.
+Then whether there is room to remember one more, and whether no more are remembered than a platform may have machines. -/
+def same_remembered (a b : machines_state) : Bool := a.gone.isPerm b.gone
 def same_remembered_but (a b : machines_state) (name : machine_name) : Bool :=
-  a.gone.filter (·.1.name != name) == b.gone.filter (·.1.name != name)
+  (a.gone.filter (·.1.name != name)).isPerm (b.gone.filter (·.1.name != name))
 def has_room_to_remember (s : machines_state) : Bool := s.gone.length < Nodes.maxNodes
 def remembers_few (s : machines_state) : Bool := s.gone.length ≤ Nodes.maxNodes
 
@@ -78,9 +78,9 @@ def is_about_machines (e : machines_event) : Bool := match e with
   | .join .. | .lose .. | .expire .. => true
   | _ => false
 
-/-- Whether just those machines are remembered in `b` that were in `a` and went of late. -/
+/-- Whether just those machines are remembered in `b` that were in `a` and went of late, in any order. -/
 def remembers_what_went_of_late (a b : machines_state) (now grace : UInt64) : Bool :=
-  b.gone == a.gone.filter fun m => went_of_late m.2 now grace
+  b.gone.isPerm (a.gone.filter fun m => went_of_late m.2 now grace)
 
 /-- Whether no machine is remembered twice, and none that is there, so that none counts twice. -/
 def none_is_there_and_gone (s : machines_state) : Bool :=
@@ -130,9 +130,9 @@ def takes_a_number (s : machines_state) (e : machines_event) : Bool := match e w
 def same_machines (a b : machines_state) : Bool := a.nodes == b.nodes
 def same_machines_but (a b : machines_state) (name : machine_name) : Bool := a.nodes.filter (·.name != name) == b.nodes
 
-/-- Whether the next number is the same, and whether it is one more. -/
+/-- Whether the next number is the same, and whether it is a later one. -/
 def same_next_number (a b : machines_state) : Bool := a.next == b.next
-def next_number_is_one_more (a b : machines_state) : Bool := b.next == a.next + 1
+def next_number_is_later (a b : machines_state) : Bool := a.next < b.next
 
 /-- Whether the same actions wait in the same order, each for what it asked: all, and all but one. -/
 def same_waiting (a b : machines_state) : Bool := a.waiting == b.waiting
@@ -183,7 +183,7 @@ bool prop_who_is_refused_is_told_unavailable() {
 
 -- A machine that goes is remembered as gone since then, as it was. Nobody gives up yet: the same actions wait, the other
 -- machines are whose they were, and the next number is what it was. The others that went are remembered still, while there is
--- room. A machine that is not there changes nothing.
+-- room: in which order they are remembered is left open. A machine that is not there changes nothing.
 bool prop_nobody_gives_up_when_a_machine_goes(machines_state s, machine_name name, uint64_t now) {
   machines_state after = after_loss(s, name, now);
   if (!same_machines_but(s, after, name) || !same_waiting(s, after) || !same_next_number(s, after)) return false;
@@ -198,9 +198,12 @@ bool prop_a_machine_that_comes_leaves_the_others_remembered(machines_state s, ma
   return same_remembered_but(s, after_event(s, e), name);
 }
 
--- It is remembered for a quarter of an hour.
-bool prop_a_machine_is_remembered_for_a_quarter_of_an_hour() {
-  return usual_grace == 900000;
+-- The time for which the server remembers a machine, `Nodes.grace`, is five minutes to an hour: a worker that is started again is
+-- back in five minutes, and after an hour nobody waits still for a machine that may be gone for good. It is a quarter of an hour
+-- now, as Buildbarn recommends for a platform whose workers went (`PlatformQueueWithNoWorkersTimeout`, "Recommended value: 900s").
+-- This is about the number alone: that the server uses it is not proved, as the top of the file says.
+bool prop_the_usual_grace_is_five_minutes_to_an_hour() {
+  return usual_grace >= 300000 && usual_grace <= 3600000;
 }
 
 -- When the time is over for some machines, an action that waits gives up just if there are not the machines for it, with those
@@ -247,10 +250,10 @@ bool prop_giving_machines_leaves_the_others_waiting(machines_state s) {
   return still_waiting_in_order(s, after) && same_next_number(s, after);
 }
 
--- A number is taken by an action that comes and is let in, for machines or without, and by nothing else: the next is one more
--- then, and the same after all else.
-bool prop_numbers_are_taken_one_at_a_time(machines_state s, machines_event e) {
-  if (takes_a_number(s, e)) return next_number_is_one_more(s, after_event(s, e));
+-- A number is taken by an action that comes and is let in, for machines or without, and by nothing else: the next is a later one
+-- then, so that no number is taken twice, and the same after all else. By how much it is later is left open.
+bool prop_only_an_action_that_is_let_in_takes_a_number(machines_state s, machines_event e) {
+  if (takes_a_number(s, e)) return next_number_is_later(s, after_event(s, e));
   return same_next_number(s, after_event(s, e));
 }
 

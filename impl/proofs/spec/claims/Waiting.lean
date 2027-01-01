@@ -12,6 +12,9 @@ open CStyle.Ext.Api Nodes
 
 public section
 
+/-- A list has the members that it has, as often. -/
+@[local simp] theorem isPerm_self {α : Type} [BEq α] [LawfulBEq α] (l : List α) : l.isPerm l = true := List.isPerm_iff.mpr .rfl
+
 /-- Whether machines are found when all may be taken, in the words of the properties. -/
 theorem find_cleared (nodes : List Node) (g : Gang) :
     (find nodes (fun _ => true) g).isSome = (find (nodes.map fun n => { n with gang := none }) (·.gang.isNone) g).isSome := by
@@ -193,8 +196,8 @@ theorem join_cases (s : machines_state) (name : String) (location : List String)
   | grant => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.grant, same_remembered]
   | release id => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.release, same_remembered]
 
-#property prop_a_machine_is_remembered_for_a_quarter_of_an_hour by
-  simp [prop_a_machine_is_remembered_for_a_quarter_of_an_hour, CStyle.CCond.isTrue, usual_grace, grace]
+#property prop_the_usual_grace_is_five_minutes_to_an_hour by
+  simp [prop_the_usual_grace_is_five_minutes_to_an_hour, CStyle.CCond.isTrue, usual_grace, grace]
 
 /-- The state once machines that went long ago are forgotten. -/
 def recent (s : machines_state) (now grace : Nat) : machines_state := { s with gone := s.gone.filter fun g => now < g.2 + grace }
@@ -327,9 +330,9 @@ theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll n
   simp [prop_giving_machines_leaves_the_others_waiting, CStyle.CCond.isTrue, after_giving, State.grant, still_waiting_in_order,
     same_next_number, grantAll_sublist]
 
-#property prop_numbers_are_taken_one_at_a_time by
+#property prop_only_an_action_that_is_let_in_takes_a_number by
   intro s e
-  simp only [prop_numbers_are_taken_one_at_a_time]
+  simp only [prop_only_an_action_that_is_let_in_takes_a_number]
   cases e with
   | join name location gang =>
     simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, (join_same s name location gang).2]
@@ -337,10 +340,10 @@ theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll n
     simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, (lose_same s name now).2]
   | expire now grace =>
     simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, (expire_eq s now grace).2, recent]
-  | fresh => simp [CStyle.CCond.isTrue, takes_a_number, after_event, next_number_is_one_more, State.then, State.fresh]
+  | fresh => simp [CStyle.CCond.isTrue, takes_a_number, after_event, next_number_is_later, State.then, State.fresh]
   | arrive count within =>
     by_cases hc : s.couldSoon { id := s.next, count, within } = true
-    · simp [CStyle.CCond.isTrue, takes_a_number, after_event, next_number_is_one_more, State.then, State.arrive, hc]
+    · simp [CStyle.CCond.isTrue, takes_a_number, after_event, next_number_is_later, State.then, State.arrive, hc]
     · simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, State.arrive, hc]
   | grant => simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, State.grant]
   | release id => simp [CStyle.CCond.isTrue, takes_a_number, after_event, same_next_number, State.then, State.release]
