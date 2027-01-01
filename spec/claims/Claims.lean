@@ -738,9 +738,14 @@ theorem no_action_is_forgotten (events : List Event) : ∀ p ∈ (after events).
   nothing_forgotten events
 
 /-! Small actions would keep a large one waiting for ever if they took each device that becomes free. So an action that was overtaken
-`MAX_OVERTAKEN` times holds devices on one worker, which younger ones do not get, unless `MAX_HOLDS` older ones hold some already. Younger
-ones still get all others, and may go on to overtake it with these. `Schedule.Hold` has the worker and the devices, and `busy` says how many
-of these some action has.
+`MAX_OVERTAKEN` times holds devices on one worker, which younger ones do not get, unless `MAX_HOLDS` older ones hold some already on workers
+that could run it. Younger ones still get all others, and may go on to overtake it with these. `Schedule.Hold` has the worker and the
+devices, and `busy` says how many of these some action has.
+
+What is held on workers that could not run an action does not keep it from holding devices. So an action that one worker alone could run,
+as each of those is that an action on several machines is for its machines (`impl.Pool`), holds devices there once it was overtaken
+so often, unless `MAX_HOLDS` older ones hold devices of that very worker, which go first there in any case. Its other machines wait
+for that one with nothing to do, so it is not to wait for what others hold elsewhere: `impl.ScheduleTest` has that as a story.
 
 No action that some worker could run waits for ever, if each that runs ends some time and workers are not lost all the time. That is not a
 theorem here, but follows from those up to `what_is_held_becomes_free`. Take the oldest action that some worker could run:
@@ -770,8 +775,9 @@ theorem nothing_waits_without_a_reason (events : List Event) (action : Nat)
   waits_for_a_reason events h hw hr hs ok
 
 /-- An action that waits and was overtaken `MAX_OVERTAKEN` times, by younger ones that started on workers that could run it, holds devices
-if there is such a worker now. Or an older one does that asks for the same, and so goes first. Or `MAX_HOLDS` older ones do: so this may be
-so of many, but the oldest that some worker could run holds some itself. -/
+if there is such a worker now. Or an older one does that asks for the same, and so goes first. Or `MAX_HOLDS` older ones do, each on a
+worker that could run this one: so this may be so of many, but the oldest that some worker could run holds some itself, and so does one
+for which no `MAX_HOLDS` older ones hold devices where it could run. -/
 theorem what_is_overtaken_often_holds_devices (events : List Event) (action : Nat)
     (request : device_request) (h : (after (events ++ [.start])).waits action request)
     (often : MAX_OVERTAKEN ≤ (after (events ++ [.start])).starts.countP
@@ -781,7 +787,8 @@ theorem what_is_overtaken_often_holds_devices (events : List Event) (action : Na
     (∃ first hold, first ≤ action ∧ (after (events ++ [.start])).waits first request ∧
       (after (events ++ [.start])).holds first hold) ∨
     ∃ olders : List Nat, olders.length = MAX_HOLDS ∧ olders.Pairwise (· ≠ ·) ∧
-      ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold :=
+      ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold ∧
+        ∃ v ∈ (after (events ++ [.start])).queue.workers, v.id = hold.worker ∧ couldRun v.shape request = true :=
   overtaken_holds events h often hw could
 
 /-- Only what was overtaken that often holds devices: so nothing is kept from younger ones before. -/

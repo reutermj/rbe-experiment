@@ -492,8 +492,9 @@ theorem targets_some {holds : List Hold} {w : Worker} (hw : w ∈ workers) (ha :
 structure Aimed (holds : List Hold) (workers : List Worker) (l m : Line) : Prop where
   same : ∃ hold, m = { l with hold }
   fits : (∀ h, l.hold = some h → Fits workers l.request h) → ∀ h, m.hold = some h → Fits workers l.request h
-  sure : l.keeps = true → m.hold = none → (∀ w ∈ workers, w.id ∉ l.able) ∨ MAX_HOLDS ≤ holds.length
-  able : ∀ h, m.hold = some h → l.hold ≠ none ∨ l.keeps = true ∧ (∃ w ∈ workers, w.id ∈ l.able) ∧ holds.length < MAX_HOLDS
+  sure : l.keeps = true → m.hold = none → (∀ w ∈ workers, w.id ∉ l.able) ∨ MAX_HOLDS ≤ (l.rivals holds).length
+  able : ∀ h, m.hold = some h →
+    l.hold ≠ none ∨ l.keeps = true ∧ (∃ w ∈ workers, w.id ∈ l.able) ∧ (l.rivals holds).length < MAX_HOLDS
 
 /-- What is so of the sizes and numbers of workers. -/
 structure Sized (workers : List Worker) : Prop where
@@ -764,44 +765,63 @@ theorem passed_same (stuck : List Line) (l : Line) (workers : List Worker) (s : 
     refine ⟨h1, h2, h3, h4, h5, fun h hh => ?_⟩
     rw [h6, hh] at hc; simp at hc
 
-theorem holdsOf_cons (l : Line) (lines : List Line) (a : Nat) :
-    (holdsOf lines a).length ≤ (holdsOf (l :: lines) a).length := by
-  simp only [holdsOf, List.filterMap_cons]; split <;> simp
+/-- How many of the devices that are held for older ones are on workers that `p` takes. -/
+def rivalsOf (p : Hold → Bool) (lines : List Line) (a : Nat) : Nat := ((holdsOf lines a).filter p).length
+
+theorem rivalsOf_cons (p : Hold → Bool) (l : Line) (lines : List Line) (a : Nat) :
+    rivalsOf p (l :: lines) a = rivalsOf p lines a + if l.first < a ∧ l.hold.any p = true then 1 else 0 := by
+  simp only [rivalsOf, holdsOf, List.filterMap_cons]
+  by_cases h1 : l.first < a
+  · cases h2 : l.hold with
+    | none => simp [h1]
+    | some h => by_cases h3 : p h = true <;> simp [h1, h3, List.filter_cons]
+  · simp [h1]
+
+theorem holdsOf_cons (p : Hold → Bool) (l : Line) (lines : List Line) (a : Nat) :
+    rivalsOf p lines a ≤ rivalsOf p (l :: lines) a := by
+  rw [rivalsOf_cons]; omega
+
+theorem rivals_length (l : Line) (lines : List Line) (a : Nat) :
+    (l.rivals (holdsOf lines a)).length = rivalsOf (fun h => l.able.contains h.worker) lines a := by
+  simp only [Line.rivals, rivalsOf]
+
+/-- Lines that the same workers could run count the same holds. -/
+theorem rivals_able {l m : Line} (e : m.able = l.able) (holds : List Hold) : m.rivals holds = l.rivals holds := by
+  simp only [Line.rivals, e]
 
 /-- Where a line that was overtaken comes from. No fewer devices are held for older ones. -/
 theorem overtake_from {lines : List Line} {workers : List Worker} {s : Start} (hm : m ∈ overtake lines workers s) :
     ∃ l ∈ lines, ∃ older, m = l.passed older workers s ∧
-      (holdsOf older l.first).length ≤ (holdsOf (overtake lines workers s) l.first).length ∧
-      (lines.Pairwise (·.first > ·.first) → (holdsOf lines l.first).length ≤ (holdsOf older l.first).length) := by
+      (∀ p, rivalsOf p older l.first ≤ rivalsOf p (overtake lines workers s) l.first) ∧
+      (lines.Pairwise (·.first > ·.first) → ∀ p, rivalsOf p lines l.first ≤ rivalsOf p older l.first) := by
   induction lines with
   | nil => cases hm
   | cons n older ih =>
-    have more (a : Nat) : (holdsOf older a).length ≤ (holdsOf (overtake older workers s) a).length := by
+    have more (p : Hold → Bool) (a : Nat) : rivalsOf p older a ≤ rivalsOf p (overtake older workers s) a := by
       clear ih hm
       induction older with
       | nil => exact Nat.le_refl _
       | cons k older ih =>
         obtain ⟨-, h1, -, -, -, h2⟩ := passed_same (overtake older workers s) k workers s
-        simp only [holdsOf] at ih ⊢
-        simp only [overtake, List.filterMap_cons, h1]
-        by_cases h3 : k.first < a
-        · simp only [h3, if_true]
-          cases h4 : k.hold with
-          | none => dsimp only; split <;> first | exact ih | exact Nat.le_succ_of_le ih
-          | some h => rw [h2 h h4]; simpa using ih
-        · simpa only [h3, if_false] using ih
+        simp only [overtake, rivalsOf_cons, h1]
+        have : (k.first < a ∧ k.hold.any p = true) → (k.first < a ∧ (k.passed (overtake older workers s) workers s).hold.any p = true) := by
+          rintro ⟨h3, h4⟩
+          cases h5 : k.hold with
+          | none => simp [h5] at h4
+          | some h => rw [h2 h h5]; rw [h5] at h4; exact ⟨h3, h4⟩
+        split <;> split <;> first | omega | (exfalso; exact ‹¬_› (this ‹_›))
     simp only [overtake] at hm ⊢
     rcases List.mem_cons.mp hm with rfl | hm
-    · refine ⟨n, .head _, _, rfl, holdsOf_cons .., fun _ => ?_⟩
-      have : holdsOf (n :: older) n.first = holdsOf older n.first := by simp [holdsOf]
-      rw [this]; exact more _
+    · refine ⟨n, .head _, _, rfl, fun p => holdsOf_cons .., fun _ p => ?_⟩
+      have : rivalsOf p (n :: older) n.first = rivalsOf p older n.first := by simp [rivalsOf_cons]
+      rw [this]; exact more p _
     · obtain ⟨l, hl, o, h1, h2, h3⟩ := ih hm
-      refine ⟨l, .tail _ hl, o, h1, Nat.le_trans h2 (holdsOf_cons ..), fun hs => ?_⟩
+      refine ⟨l, .tail _ hl, o, h1, fun p => Nat.le_trans (h2 p) (holdsOf_cons ..), fun hs p => ?_⟩
       obtain ⟨h4, h5⟩ := List.pairwise_cons.mp hs
-      have : holdsOf (n :: older) l.first = holdsOf older l.first := by
+      have : rivalsOf p (n :: older) l.first = rivalsOf p older l.first := by
         have := h4 l hl
-        simp [holdsOf, List.filterMap_cons, Nat.not_lt.mpr (Nat.le_of_lt this)]
-      rw [this]; exact h3 h5
+        simp [rivalsOf_cons, Nat.not_lt.mpr (Nat.le_of_lt this)]
+      rw [this]; exact h3 h5 p
 
 theorem overtake_of {lines : List Line} (workers : List Worker) (s : Start) (hl : l ∈ lines) :
     ∃ older, l.passed older workers s ∈ overtake lines workers s := by
@@ -1191,10 +1211,10 @@ theorem Order.start {now : List Start} {stuck todo lines : List Line} (h : Order
     · omega
     · have := ht m' hm1; omega
 
-/-- Who was overtaken too often holds something, if any worker could run it, or many older ones do. -/
+/-- Who was overtaken too often holds something, if any worker could run it, or many older ones do on workers that could. -/
 def Held (lines : List Line) (workers : List Worker) : Prop :=
   ∀ b ∈ lines, b.keeps = true → b.hold = none →
-    (∀ w ∈ workers, w.id ∉ b.able) ∨ MAX_HOLDS ≤ (holdsOf lines b.first).length
+    (∀ w ∈ workers, w.id ∉ b.able) ∨ MAX_HOLDS ≤ (b.rivals (holdsOf lines b.first)).length
 
 /-- What started in a round got nothing that is held for an older one, if that was overtaken too often before. `starts` is what started
 before the round. -/
@@ -1224,9 +1244,12 @@ theorem Held.start {stuck : List Line} (hz : Sized workers) {s : Start} (hw : s.
   obtain ⟨b, hb', older, rfl, hle, -⟩ := overtake_from hb
   have h1 := ((hok b hb').passed hz hw (hf b hb') older).2
   obtain ⟨-, -, -, h2, h3⟩ := h1.eq
-  obtain ⟨-, e1, -⟩ := passed_same older b (started workers s) s
-  rw [e1]
-  exact (h1.sure (h3 ▸ hk) hn).imp (fun h w hw' ha => h w hw' (h2 ▸ ha)) fun h => Nat.le_trans h hle
+  obtain ⟨-, e1, -, e3, -⟩ := passed_same older b (started workers s) s
+  obtain ⟨-, -, -, f3, -⟩ := overtaken_same b s.action s.worker.id
+  rw [e1, rivals_able e3, rivals_length]
+  refine (h1.sure (h3 ▸ hk) hn).imp (fun h w hw' ha => h w hw' (h2 ▸ ha)) fun h => Nat.le_trans ?_ (hle _)
+  rw [rivals_able f3, rivals_length] at h
+  exact h
 
 theorem Clear.start {now old : List Start} {stuck : List Line} (h : Clear now old stuck) (hh : Held stuck workers)
     (hz : Sized workers) {s : Start} (hw : s.worker ∈ workers)
@@ -1251,7 +1274,10 @@ theorem Clear.start {now old : List Start} {stuck : List Line} (h : Clear now ol
       rw [f3, (started_same w s).1] at h2
       rcases hh b hb' hkeeps hh0 with h4 | h4
       · exact absurd h2 (h4 w hw')
-      · omega
+      · rw [rivals_able f3, rivals_length] at h3
+        rw [rivals_length] at h4
+        have := hle fun h => b.able.contains h.worker
+        omega
   | some k' =>
     have := e5 k' hh0
     rw [hk] at this; obtain rfl := Option.some.inj this
@@ -1388,9 +1414,10 @@ theorem round_good (freed : List Nat) (stuck : List Line) (workers : List Worker
     · intro b hb
       rcases List.mem_cons.mp hb with rfl | hb
       · intro hk hn
-        rw [e3, e1]
-        exact (ha.sure (e4 ▸ hk) hn).imp_right fun h => Nat.le_trans h (holdsOf_cons ..)
-      · exact fun hk hn => (hh b hb hk hn).imp_right fun h => Nat.le_trans h (holdsOf_cons ..)
+        rw [e3, e1, rivals_able e3, rivals_length]
+        exact (ha.sure (e4 ▸ hk) hn).imp_right fun h => Nat.le_trans (by rw [rivals_length] at h; exact h) (holdsOf_cons ..)
+      · exact fun hk hn => (hh b hb hk hn).imp_right fun h => by
+          rw [rivals_length] at h ⊢; exact Nat.le_trans h (holdsOf_cons ..)
     · intro b hb' hc' k hk s hs hlt
       rcases List.mem_cons.mp hb' with rfl | hb'
       · have := hb s hs l (.head _); rw [e1] at hlt; omega
@@ -1472,7 +1499,7 @@ theorem Good.round (h : Good q arrived starts running left) :
     fun b hb hk hn => (h5 b (List.mem_reverse.mp hb) hk hn).imp_right fun h => ?_, fun b hb => h6 b (List.mem_reverse.mp hb)⟩
   · exact h3.mono hz (fun m hm a ha => ⟨m, List.mem_reverse.mp hm, ha, rfl⟩)
       fun b hb h hh => ⟨b, List.mem_reverse.mpr hb, rfl, hh⟩
-  · exact Nat.le_trans h (Nat.le_of_eq (by simp [holdsOf, Queue.start, List.filterMap_reverse]))
+  · exact Nat.le_trans h (Nat.le_of_eq (by simp [holdsOf, Queue.start, List.filterMap_reverse, Line.rivals, List.filter_reverse]))
 
 theorem settled_waiting (l : Line) (holds : List Hold) (freed : List Nat) (workers : List Worker) :
     (l.settled holds freed workers).waiting = l.waiting := by
@@ -2049,25 +2076,28 @@ theorem apart_eq (h : Good q arrived starts running left) (hl : l ∈ q.lines) (
     · exact ih hl' hm'
 
 /-- Those that hold what is held for older ones. -/
-theorem holdsOf_firsts (a : Nat) {lines : List Line} (h : lines.Pairwise fun l m => ∀ a ∈ l.waiting, a ∉ m.waiting) :
-    ∃ olders : List Nat, olders.length = (holdsOf lines a).length ∧ olders.Pairwise (· ≠ ·) ∧
-      ∀ o ∈ olders, o < a ∧ ∃ l ∈ lines, l.first = o ∧ ∃ hold, l.hold = some hold := by
+theorem holdsOf_firsts (p : Hold → Bool) (a : Nat) {lines : List Line}
+    (h : lines.Pairwise fun l m => ∀ a ∈ l.waiting, a ∉ m.waiting) :
+    ∃ olders : List Nat, olders.length = rivalsOf p lines a ∧ olders.Pairwise (· ≠ ·) ∧
+      ∀ o ∈ olders, o < a ∧ ∃ l ∈ lines, l.first = o ∧ ∃ hold, l.hold = some hold ∧ p hold = true := by
   induction h with
-  | nil => exact ⟨[], rfl, .nil, fun _ h => nomatch h⟩
+  | nil => exact ⟨[], by simp [rivalsOf, holdsOf], .nil, fun _ h => nomatch h⟩
   | @cons l lines h1 _ ih =>
     obtain ⟨olders, h2, h3, h4⟩ := ih
-    have more : ∀ o ∈ olders, o < a ∧ ∃ m ∈ l :: lines, m.first = o ∧ ∃ hold, m.hold = some hold := fun o ho =>
-      let ⟨h5, m, hm, h6⟩ := h4 o ho; ⟨h5, m, .tail _ hm, h6⟩
-    simp only [holdsOf, List.filterMap_cons] at h2 ⊢
-    by_cases hlt : l.first < a
-    · cases hh : l.hold with
-      | none => exact ⟨olders, by simpa [hlt, hh] using h2, h3, more⟩
+    have more : ∀ o ∈ olders, o < a ∧ ∃ m ∈ l :: lines, m.first = o ∧ ∃ hold, m.hold = some hold ∧ p hold = true :=
+      fun o ho => let ⟨h5, m, hm, h6⟩ := h4 o ho; ⟨h5, m, .tail _ hm, h6⟩
+    rw [rivalsOf_cons]
+    by_cases hc : l.first < a ∧ l.hold.any p = true
+    · obtain ⟨hlt, hany⟩ := hc
+      cases hh : l.hold with
+      | none => simp [hh] at hany
       | some k =>
-        refine ⟨l.first :: olders, by simpa [hlt, hh] using h2, .cons (fun o ho e => ?_) h3,
-          List.forall_mem_cons.mpr ⟨⟨hlt, l, .head _, rfl, k, hh⟩, more⟩⟩
+        rw [hh] at hany
+        refine ⟨l.first :: olders, by simp [hlt, hany, h2], .cons (fun o ho e => ?_) h3,
+          List.forall_mem_cons.mpr ⟨⟨hlt, l, .head _, rfl, k, hh, by simpa using hany⟩, more⟩⟩
         obtain ⟨-, m, hm, rfl, -⟩ := h4 o ho
         exact h1 m hm l.first (first_mem l) (e ▸ first_mem m)
-    · exact ⟨olders, by simpa [hlt] using h2, h3, more⟩
+    · exact ⟨olders, by simp [hc, h2], h3, more⟩
 
 theorem overtaken_holds (events : List Event) {action : Nat} {request : device_request}
     (h : (after (events ++ [.start])).waits action request)
@@ -2077,7 +2107,8 @@ theorem overtaken_holds (events : List Event) {action : Nat} {request : device_r
     (∃ first hold, first ≤ action ∧ (after (events ++ [.start])).waits first request ∧
       (after (events ++ [.start])).holds first hold) ∨
     ∃ olders : List Nat, olders.length = MAX_HOLDS ∧ olders.Pairwise (· ≠ ·) ∧
-      ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold := by
+      ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold ∧
+        ∃ v ∈ (after (events ++ [.start])).queue.workers, v.id = hold.worker ∧ couldRun v.shape request = true := by
   have hg := after_good (events ++ [.start])
   obtain ⟨l, hl, ha, rfl⟩ := h
   have hle := first_le (hg.lines l hl) ha
@@ -2088,10 +2119,12 @@ theorem overtaken_holds (events : List Event) {action : Nat} {request : device_r
   | none =>
     rcases (after_rounded events).held l hl hk hh with h1 | h1
     · exact absurd (((hg.lines l hl).able _).mpr ⟨w, hw, rfl, hc⟩) (h1 w hw)
-    obtain ⟨olders, h2, h3, h4⟩ := holdsOf_firsts l.first hg.apart
+    rw [rivals_length] at h1
+    obtain ⟨olders, h2, h3, h4⟩ := holdsOf_firsts (fun h => l.able.contains h.worker) l.first hg.apart
     refine .inr ⟨olders.take MAX_HOLDS, by rw [List.length_take]; omega, h3.sublist (List.take_sublist ..), fun o ho => ?_⟩
-    obtain ⟨h5, m, hm, h6, k, h7⟩ := h4 o (List.mem_of_mem_take ho)
-    exact ⟨Nat.lt_of_lt_of_le h5 hle, k, m, hm, h6, h7⟩
+    obtain ⟨h5, m, hm, h6, k, h7, h8⟩ := h4 o (List.mem_of_mem_take ho)
+    obtain ⟨v, hv, e, hcv⟩ := ((hg.lines l hl).able _).mp (by simpa using h8)
+    exact ⟨Nat.lt_of_lt_of_le h5 hle, k, ⟨m, hm, h6, h7⟩, v, hv, e, hcv⟩
 
 theorem holds_often (events : List Event) {action : Nat} {request : device_request} {hold : Hold}
     (h : (after events).holds action hold) (hw : (after events).waits action request) :

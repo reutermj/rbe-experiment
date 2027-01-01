@@ -8,7 +8,9 @@ given out in the order they came.
 The oldest action that fits somewhere starts first. So small ones may overtake a large one that waits. Once `MAX_OVERTAKEN` of them started
 on workers that could run it, it holds devices that do for it, on one worker. Younger ones no longer get these, and may still have all
 others. So what it waits for only becomes less: it starts once all that it holds are free, or before that if it fits elsewhere. It holds
-others instead only if fewer of those are busy. With `MAX_HOLDS` older ones that hold devices, it holds none until one of these starts.
+others instead only if fewer of those are busy. With `MAX_HOLDS` older ones that hold devices on workers that could run it, it holds none
+until one of these starts. What is held on other workers does not count: so an action that few workers could run, such as one for a
+machine of an action that runs on several, is not kept from holding devices by what others wait for elsewhere.
 
 Actions that ask for the same are in one line: if the first one does not fit, then none of them does. So a queue of thousands takes as long
 to look through as it has different requests. -/
@@ -22,8 +24,8 @@ open Placement
 /-- How many younger actions start on workers that could run an older one, before that holds devices. -/
 def MAX_OVERTAKEN : Nat := 16
 
-/-- With so many older actions that hold devices, an action does not start to hold any. That keeps more for those that fit, and a round
-takes less time. -/
+/-- With so many older actions that hold devices on workers that could run it, an action does not start to hold any. That keeps more for
+those that fit, and a round takes less time. -/
 def MAX_HOLDS : Nat := 8
 
 structure Worker where
@@ -168,10 +170,13 @@ def Line.targets (l : Line) (holds : List Hold) (workers : List Worker) : List W
   let (held, others) := (l.workers workers).partition fun w => holds.any (·.worker == w.id)
   (others ++ held).take MAX_AIMS
 
+/-- Those of some holds that are on workers which could run what the line asks for. -/
+def Line.rivals (l : Line) (holds : List Hold) : List Hold := holds.filter fun h => l.able.contains h.worker
+
 /-- It holds devices if it was overtaken too often and does not yet: if we find some, others than those in `holds`, which are those of older
-ones. -/
+ones. It does not if `MAX_HOLDS` of these are on workers that could run it. -/
 def Line.aimed (l : Line) (holds : List Hold) (workers : List Worker) : Line :=
-  if !l.keeps || l.hold.isSome || holds.length ≥ MAX_HOLDS then l else
+  if !l.keeps || l.hold.isSome || (l.rivals holds).length ≥ MAX_HOLDS then l else
   let targets := l.targets holds workers
   { l with hold := aim l.request holds targets <|> aim l.request [] targets }
 

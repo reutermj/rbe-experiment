@@ -138,6 +138,44 @@ def changing : Story Unit := do
     check (← leave one).isEmpty "started too early"
   check ((← leave first) == [all]) "the large one did not start"
 
+/-- An action that runs on several machines is one for each of them here, which only that machine could run. The one for its last
+machine holds that machine once it was overtaken often enough, though `MAX_HOLDS` older actions hold devices of another worker: so its
+other machines do not wait with nothing to do for as long as those wait. -/
+def lastMachine : Story Unit := do
+  join "1 gpu, 8 cpu"
+  join "4 cpu, 1 second"
+  join "4 cpu, 1 first"
+  -- One has the GPU for long, and as many as may hold devices wait for it, each for something else.
+  let (long, _) ← arrive "1 gpu"
+  for cores in [1:MAX_HOLDS + 1] do
+    check (← arrive s!"1 gpu, {cores} cpu").2.isEmpty "the GPU was taken"
+  for i in [0:MAX_OVERTAKEN] do
+    let (small, now) ← arrive "1 cpu"
+    check (now == [small]) s!"the {i}th small one waits"
+    check (← leave small).isEmpty "something else started"
+  check (((← get).queue.lines.filter (·.hold.isSome)).length == MAX_HOLDS) "not all of them hold devices"
+  -- Two small ones run on the second machine when the action comes. Its first machine is free.
+  let mut running := []
+  for _ in [0:2] do
+    let (small, now) ← arrive "1 cpu"
+    check (now == [small]) "a small one waits for the second machine"
+    running := running ++ [small]
+  let (first, now) ← arrive "4 cpu, 1 first"
+  check (now == [first]) "the first machine was free"
+  let (second, now) ← arrive "4 cpu, 1 second"
+  check now.isEmpty "the second machine was busy"
+  -- Small ones keep coming, each before another is done: so the machine is never free by itself.
+  for i in [0:MAX_OVERTAKEN] do
+    let (small, now) ← arrive "1 cpu"
+    check (now == [small]) s!"the {i}th small one after that waits"
+    check (← leave running.head!).isEmpty "the second machine was free"
+    running := running.tail ++ [small]
+  -- Now it holds the machine: no more start there, and it starts once those that run are done.
+  check (← arrive "1 cpu").2.isEmpty "a small one started on a machine that is held"
+  check (← leave running.head!).isEmpty "the second machine was free"
+  check ((← leave running.tail.head!) == [second]) "the action did not get its last machine"
+  check ((← get).queue.workers.any (·.holders.contains (some long))) "the long one is done"
+
 /-- Two large ones that are overtaken at the same time hold different devices, if there are enough. -/
 def apart : Story Unit := do
   join "quad(4 gpu)"
@@ -202,6 +240,7 @@ public def main (args : List String) : IO UInt32 := do
   overtaking.run' {}
   holding.run' {}
   changing.run' {}
+  lastMachine.run' {}
   apart.run' {}
   choosing.run' {}
   (full 1 "8 cpu" 1 10000 fun _ => "1 cpu").run' {}
