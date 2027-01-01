@@ -54,14 +54,40 @@ For each, say where it is made:
 - **Assumed**: it is in `spec/assumptions/`, or said under "Not proved" at the top of the file of claims that it belongs to.
 - **None of these**: a finding. A pure function with a test alone is the commonest case.
 
-## 3. Are the lists true?
+## 3. Why is the rest not proved?
+
+A review is not done before this is. List all that the change leaves without a proof: each "Not proved" line that it adds or
+touches at the top of a file of claims, each statement that it adds to `spec/tested/`, each file that it lists as `tested` or
+`unproved` in `spec/COVERAGE.md`, and each decision of step 1 that is made in code with a lock, a clock, a socket or a file. For
+each, say why it has no proof, and judge the reason.
+
+- **It has to be so**, and only then is it acceptable:
+  - It is about what Lean proves nothing of: that a thread runs, that a lock is held, what the clock, a socket, a file or a
+    process does, what another program such as Bazel or a worker on another host does.
+  - It is a fact from outside, which `spec/external/` quotes or `spec/assumptions/` says.
+  - The proof exists but the build cannot run the example: a witness that Lean's kernel does not evaluate, with a test that has
+    it.
+- **It is a shortcut**, and a finding, however honestly the file names it:
+  - A choice that code with a lock or a clock makes itself: which of several things to do, whom to answer and with what, when
+    to start or stop something, a value that it changes on the way. That is a function to write and prove, and the code calls
+    it.
+  - A step that exists only in threaded code because adding it to a proved step machine looked like much work. Say where it
+    belongs, and look at how much work it is: count the places that go by cases on the steps.
+  - A pure function with a test alone, with no reason given but that nobody proved it yet.
+  - A property left out because the proof was hard, or weakened until it went through.
+  - "Tested" where the test only shows one order of events of several.
+- For each shortcut, say what the proved shape would be and what it costs, so that whoever wrote the change can do it, or the
+  owner can decide to leave it. A shortcut that stays is said as such under "Not proved", with that reason, and not as if it
+  had to be so.
+
+## 4. Are the lists true?
 
 - `spec/COVERAGE.md` has every file of the server, and the build checks that. Is each file that the change touches in the right
   group still? A file that decides something and is not proved is `unproved` there, and not `tested`.
 - Do the "Not proved" lines at the top of the claims say what the change leaves unproved, and no longer what it proved?
 - Do the README and the comments say what the code does now? Look for sentences that the change made false.
 
-## 4. What does it do to the rest?
+## 5. What does it do to the rest?
 
 - Behaviour that a client sees: status codes, whether Bazel asks again after them, what waits and for how long, what is cached.
   For each such change, is there a test with Bazel, or a reason why not?
@@ -70,5 +96,5 @@ For each, say where it is made:
 
 ## Report
 
-For each decision: where it is made, which of proved, tested, assumed or none it is, and what you tried. Then the findings,
-ranked. Say what you did not check. Leave the copy as you found it.
+For each decision: where it is made, which of proved, tested, assumed or none it is, and what you tried. Then all that is left
+unproved, each with its reason and whether that reason has to be so or is a shortcut. Then the findings, ranked. Say what you did not check. Leave the copy as you found it.
