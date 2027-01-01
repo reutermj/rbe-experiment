@@ -75,9 +75,10 @@ def and_then (h : group_history) (e : group_event) : group_history := { h with e
 /-- Whether nothing has happened yet. -/
 def nothing_happened (h : group_history) : Bool := h.events.isEmpty
 
-/-- What is so after a history: that it was told to begin, or not to, which machines are ready and how many, which have said something
-and what, that a machine went or whoever asked left, that it was told to stop and taken back, and that it was answered, and with what.
-`all_have_said` and `verdict_is` are what the answer waits for and what it would be, which the section on the verdict is about. -/
+/-- What is so after a history: that it was told to begin, or not to, which machines are ready and how many, which have said something and
+what, that a machine went or whoever asked left, that it was told to stop and taken back, and that it was answered, and with what.
+`all_have_said` and `verdict_is` are what the answer waits for and what it would be, which the sections on the verdict and on the answer are
+about. -/
 def has_begun (h : group_history) : Bool := (stateOf h).began == some true
 def will_not_begin (h : group_history) : Bool := (stateOf h).began == some false
 def is_ready (h : group_history) (rank : UInt32) : Bool := (stateOf h).ready.contains rank.toNat

@@ -132,7 +132,8 @@ def grantAll (nodes : List Node) : List Gang → List Node × List Gang × List 
       (nodes, waiting, (g.id, names) :: granted)
     | none =>
       if (find nodes (fun _ => true) g).isSome then (nodes, g :: rest, []) else
-      -- It fits nowhere among the machines that are there: it waits for one that went, and is in nobody's way meanwhile.
+      -- It fits nowhere at all, which is not proved never to be so of one that waits: it is in nobody's way then. Usually it waits
+      -- for a machine that went, and may have it when that is back.
       let (nodes, waiting, granted) := grantAll nodes rest
       (nodes, g :: waiting, granted)
 

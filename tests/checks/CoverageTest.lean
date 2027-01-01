@@ -10,6 +10,10 @@ the lines of that file, in any order: that is how `//tests/checks:coverage_fails
 The build file is read as text, since a test cannot ask Bazel for its targets: a test is a `lean_test(` whose next line names it, as
 Gazelle and `buildifier` write it. -/
 
+/-- Whether a path has the form of a file of claims: a Lean file below `spec/claims/`, with no way out of it. -/
+def claimsFile (path : String) : Bool :=
+  path.startsWith "spec/claims/" && path.endsWith ".lean" && !(path.splitOn "/").contains ".."
+
 /-- Whether a label such as `//impl:pool_test` is a test that its package's build file has. -/
 def named (label : String) : IO Bool := do
   let [package, name] := (label.drop 2).toString.splitOn ":" | return false
@@ -38,16 +42,19 @@ public def main (args : List String) : IO UInt32 := do
       if kind != "test" && by_.isEmpty then wrong := wrong.push s!"{file} is {kind}, and not by anything"
       if kind == "proved" then
         for claims in (by_.splitOn ",").map (·.trimAscii.toString) do
-          if !(← System.FilePath.pathExists (System.FilePath.mk claims)) then
+          if !claimsFile claims then wrong := wrong.push s!"{file} is proved by {claims}, which is no Lean file below spec/claims/"
+          else if !(← System.FilePath.pathExists (System.FilePath.mk claims)) then
             wrong := wrong.push s!"{file} is proved by {claims}, which is not there"
       if kind == "tested" || kind == "unproved" || kind == "in part" then
         let by_ := (by_.splitOn ",").map (·.trimAscii.toString)
         if !by_.any (·.startsWith "//") then wrong := wrong.push s!"{file} is {kind}, and no test is named"
-        if kind == "in part" && !by_.any (·.startsWith "spec/claims/") then
+        if kind == "in part" && by_.all (·.startsWith "//") then
           wrong := wrong.push s!"{file} is {kind}, and no file of claims is named"
         for test in by_ do
           if test.startsWith "//" then
             if !(← named test) then wrong := wrong.push s!"{file} is {kind} by {test}, which is no test of that package"
+          else if kind == "in part" && !claimsFile test then
+            wrong := wrong.push s!"{file} is {kind} by {test}, which is no Lean file below spec/claims/"
           else if !(← System.FilePath.pathExists (System.FilePath.mk test)) then
             wrong := wrong.push s!"{file} is {kind} by {test}, which is not there"
   let mut seen : Array String := #[]

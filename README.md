@@ -24,7 +24,7 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 | [spec/model/cluster/](spec/model/cluster) | The CAS over several shards, and execution on several workers |
 | [spec/model/wire/](spec/model/wire) | Protobuf's decoder and encoder |
 | [spec/claims/](spec/claims) | What is proved of the server's own code, and what is not, with the definitions that this is said in |
-| [spec/COVERAGE.md](spec/COVERAGE.md) | Every file of the server, and whether it is proved, tested or neither yet: the build checks that none is missing |
+| [spec/COVERAGE.md](spec/COVERAGE.md) | Every file of the server, and whether it is proved, proved in part, tested or neither yet: the build checks that none is missing |
 | [spec/tested/](spec/tested) | Statements that are not proved, but checked by tests that run the server at random |
 | [spec/assumptions/](spec/assumptions) | What the proofs take for granted: what the processor's instructions do |
 | [impl/](impl) | The server |
@@ -165,7 +165,8 @@ exec_properties = {
 
 What a target says in `exec_properties` holds for all its actions. So a test that says it as above is also compiled and linked by
 workers of that pool, with those devices. Bazel takes a property for the action that runs a test alone if its name begins with
-`test.`, and sends it to the server without that beginning: what builds the test then runs on any worker.
+`test.`, and sends it to the server without that beginning: what builds the test then has no properties, and runs on the workers
+that have no `--platform`.
 
 ```python
 cc_test(
@@ -249,8 +250,8 @@ this machine alone, for workers too, and refuses any other address.
 - Only what succeeded is cached.
 
 [spec/requirements/Execution.lean](spec/requirements/Execution.lean) has these choices. `./bazel test //tests/e2e:all` has Bazel 9
-and 10 run a workspace on it, too: by itself, with three workers, one of which is killed, with workers that an action takes down,
-on several machines, with shards, and with tests that share a setup.
+and 10 run a workspace on it, too: by itself, with three workers, one of which is killed, with three more that are killed while they
+run one action, on several machines, with shards, and with tests that share a setup.
 
 ### Actions that share a setup
 

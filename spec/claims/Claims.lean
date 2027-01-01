@@ -869,7 +869,8 @@ theorem machines_stay_apart (events : List Nodes.Event) :
 
 /-- The oldest goes first, and none overtakes. An action still waits, though it could have machines if no other had any, only if there are
 none for `first` among those that are free: that is itself, or an older one that could have machines too. No action that came after `first`
-is given any. One that could have no machines even so, as it waits for one that went, is thus in nobody's way meanwhile. -/
+is given any. One that could have no machines even so is thus in nobody's way. Usually that is one which waits for a machine that went, but
+it is not proved that no other waits so. -/
 theorem machines_go_to_the_oldest (s : State) (g : Gang) (waits : g ∈ s.grant.2.waiting)
     (could : s.could g = true) :
     ∃ older first younger, s.waiting = older ++ first :: younger ∧ g ∈ first :: younger ∧

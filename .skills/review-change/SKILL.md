@@ -57,8 +57,8 @@ For each, say where it is made:
 ## 3. Why is the rest not proved?
 
 A review is not done before this is. List all that the change leaves without a proof: each "Not proved" line that it adds or
-touches at the top of a file of claims, each statement that it adds to `spec/tested/`, each file that it lists as `tested` or
-`unproved` in `spec/COVERAGE.md`, and each decision of step 1 that is made in code with a lock, a clock, a socket or a file. For
+touches at the top of a file of claims, each statement that it adds to `spec/tested/`, each file that it lists as `in part`, `tested`
+or `unproved` in `spec/COVERAGE.md`, and each decision of step 1 that is made in code with a lock, a clock, a socket or a file. For
 each, say why it has no proof, and judge the reason.
 
 - **It has to be so**, and only then is it acceptable:

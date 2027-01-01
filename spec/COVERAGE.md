@@ -7,9 +7,10 @@ checks that the files and tests named are there, and not that they say or test a
 `//tests/checks:coverage_fails_test` shows that it complains.
 
 - **proved**: what it decides is stated in the file named, and proved.
-- **in part**: some of what it decides is stated in the file of claims named, and proved. The rest is about sockets, files or
-  processes, or is not proved yet, and the test named runs it. The file of claims says at the top of its section what is not
-  proved.
+- **in part**: some of what it decides is stated in the file of claims named, and proved, and the test named runs the rest. The
+  file of claims says at the top of its section what is not proved. The list below the table says for each such file whether the
+  rest has to be so, as it is about sockets, files, threads or processes, or decides something without them and is not proved
+  yet: that is a debt, as with an unproved file.
 - **tested**: it is about threads, sockets, files or processes, or puts the proved parts together. The test named runs it. What
   the test checks is a statement in [tested/](tested) where it says so, and else only what the test's own text says.
 - **unproved**: it decides something without threads or files, and no file of claims says anything of it yet: the test named is
@@ -25,7 +26,7 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | File | Rests on | Where |
 |---|---|---|
 | impl/ActionCache.lean | proved | spec/claims/Claims.lean |
-| impl/Affinity.lean | proved | spec/claims/Affinity.lean |
+| impl/Affinity.lean | in part | spec/claims/Affinity.lean, //impl:affinity_test |
 | impl/AffinityTest.lean | test | |
 | impl/Bytes.lean | unproved | //impl:messages_test |
 | impl/Cache.lean | tested | //impl:cache_test |
@@ -49,7 +50,7 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
 | impl/Messages.lean | unproved | //impl:messages_test |
 | impl/MessagesTest.lean | test | |
-| impl/Nodes.lean | proved | spec/claims/Claims.lean, spec/claims/Waiting.lean |
+| impl/Nodes.lean | in part | spec/claims/Claims.lean, spec/claims/Waiting.lean, //impl:nodes_test |
 | impl/NodesTest.lean | test | |
 | impl/Outputs.lean | proved | spec/claims/Claims.lean |
 | impl/Placement.lean | proved | spec/claims/Claims.lean |
@@ -74,3 +75,17 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Store.lean | proved | spec/claims/Claims.lean |
 | impl/Workers.lean | tested | //impl:workers_test |
 | impl/WorkersTest.lean | test | |
+
+What is not proved of the files that are proved in part:
+
+- `impl/Affinity.lean`. A debt: that each directory is read once for an action and no more than the limits say, and what is said
+  to a caller who has left. Has to be so: that hashes do not collide, and what `impl/Execution.lean` and `impl/Pool.lean` do with
+  what it says.
+- `impl/Nodes.lean`. A debt: that `Nodes.shapeOf` has the places as the machines say them and is a valid shape, and that
+  `Nodes.requestOf` asks for a place of the type that the action names. Neither needs threads or files.
+- `impl/Platform.lean`. A debt: reading the text of `--devices`, `--platform` and of an action's properties, which needs no threads
+  or files. Only the numbers for names are proved.
+- `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting for memory and
+  for a turn, which are about sockets, locks and threads.
+- `impl/Shared.lean`. Has to be so: that the files are as it knows them, and that those are removed that it says, which are about
+  files.

@@ -199,6 +199,8 @@ lean_test(
         "impl/Pool.lean",
         "impl/Shards.lean",
         "impl/Shared.lean",
+        "impl/Store.lean",
+        "impl/Storage.lean",
     ],
     data = [
         "bad_coverage.expected",

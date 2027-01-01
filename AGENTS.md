@@ -37,8 +37,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   only `tests/checks/` imports it. `spec/model/service/Sha256.lean` converts to and from the C types.
 - `impl/proofs/`: proofs, and nothing else. The proofs about `spec/a/B.lean` are in `impl/proofs/spec/a/B.lean`, and
   those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that some theorems of
-  `spec/claims/Claims.lean` have a few lines of proof below them, and `impl/Schedule.lean` has two about lengths that a
-  function there needs to end.
+  `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
+  function there needs to end, and `spec/model/service/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Lost.lean`, `Affinity.lean`),
   and beside them the definitions that only these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`,
