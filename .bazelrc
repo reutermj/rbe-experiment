@@ -7,10 +7,12 @@ build '--modify_execution_info=^(?!LeanCompile$).*=-supports-path-mapping'
 test --test_output=errors
 
 # The allocator that Lean programs link is otherwise compiled without optimisation and with its internal checks on, outside `-c opt`:
-# tests that compute take many times as long then. Here it is optimised and keeps its basic checks, which cost about half a second
-# in the tests that compute most. To run a test with all of them, take this line out for that run. It holds for every build, also
-# with `-c dbg`.
-build --per_file_copt=external/mimalloc[^/]*/.*@-O2,-DMI_DEBUG=1
+# tests that compute take many times as long then. Here it is optimised, and without the checks, as `-c opt` has it, so that an
+# optimised server is the same with this line as without it, and building and testing use the same programs.
+build --per_file_copt=external/mimalloc[^/]*/.*@-O2,-DNDEBUG
+# `bazel test --config=checks` runs the tests with the allocator's basic checks: they cost about half a second in the tests that
+# compute most, and every program is linked again for them. They are not for a server that is used: each object gets larger.
+test:checks '--per_file_copt=external/mimalloc[^/]*/.*@-DMI_DEBUG=1,-Wno-#warnings'
 
 # Machine-local settings, e.g. `build --disk_cache=~/.cache/bazel-disk-cache`.
 try-import %workspace%/user.bazelrc
