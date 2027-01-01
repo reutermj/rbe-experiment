@@ -375,6 +375,7 @@ lean_module(
         ":Workers",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Async.System",
+        ":Setup",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -772,6 +773,20 @@ lean_module(
     public_deps = [
         ":Grpc",
         "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Setup",
+    src = "Setup.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Setup",
+    public_deps = [
+        ":Affinity",
+        ":Shards",
+        "@rules_lean//lean/stdlib:Init",
+        ":Platform",
     ],
     visibility = ["//:__subpackages__"],
 )

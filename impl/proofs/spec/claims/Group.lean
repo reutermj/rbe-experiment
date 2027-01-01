@@ -4,6 +4,7 @@ public import spec.claims.Group
 public import impl.proofs.Pool.Group
 import all spec.claims.Group
 import all spec.claims.Pool.Group
+import all impl.proofs.Pool.Group
 
 /-! Proves the properties of `spec.claims.Group`. The build checks these proofs: review the properties. -/
 

@@ -119,6 +119,57 @@ theorem join_cases (s : machines_state) (name : String) (location : List String)
     · simp [h1, h2]
     · by_cases h3 : location.length > maxDepth <;> simp [h1, h2, h3]
 
+/-- Whether a machine is taken, by what `join` looks at. -/
+theorem taken_iff (s : machines_state) (name : String) (location : List String) (gang : Option Nat) :
+    is_taken s name location gang = (!is_there s name && has_room_for_a_machine s && is_in_few_places location) := by
+  simp only [is_taken, State.join, is_there, has_room_for_a_machine, is_in_few_places]
+  by_cases h1 : (s.nodes.any fun x => x.name == name) = true
+  · simp [h1, Except.toBool]
+  · by_cases h2 : s.nodes.length ≥ maxNodes
+    · simp [h1, h2, Except.toBool, Nat.not_lt.mpr h2]
+    · by_cases h3 : location.length > maxDepth
+      · simp [h1, h2, h3, Except.toBool, Nat.not_le.mpr h3]
+      · simp [h1, h2, h3, Except.toBool, Nat.lt_of_not_ge h2, Nat.le_of_not_gt h3]
+
+#property prop_nothing_is_there_at_first by
+  decide
+
+#property prop_a_machine_is_taken_just_if_it_is_new_and_there_is_room by
+  intro s name location whose
+  simp [prop_a_machine_is_taken_just_if_it_is_new_and_there_is_room, CStyle.CCond.isTrue, taken_iff]
+
+#property prop_a_machine_that_is_taken_is_there by
+  intro s name location whose
+  simp only [prop_a_machine_that_is_taken_is_there]
+  cases hj : s.join name location whose with
+  | error e => simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool]
+  | ok t =>
+    have hnew : is_there s name = false := by
+      have := taken_iff s name location whose
+      simp only [is_taken, hj, Except.toBool] at this
+      cases h : is_there s name <;> simp_all
+    have hno : ∀ n ∈ s.nodes, ¬n.name = name := by simpa [is_there] using hnew
+    have hfilter : s.nodes.filter (·.name != name) = s.nodes :=
+      List.filter_eq_self.mpr fun n hn => by simpa [bne] using hno n hn
+    have ht : t = { s with nodes := s.nodes ++ [{ name, location, gang := whose }], gone := s.gone.filter (·.1.name != name) } := by
+      simp only [State.join] at hj
+      split at hj
+      · cases hj
+      split at hj
+      · cases hj
+      split at hj
+      · cases hj
+      · cases hj; rfl
+    simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool, after_event, coming, State.then, ht, is_there_as, same_machines_but,
+      List.filter_append, hfilter]
+
+#property prop_a_machine_that_is_not_taken_changes_nothing by
+  intro s name location whose
+  simp only [prop_a_machine_that_is_not_taken_changes_nothing]
+  cases hj : s.join name location whose with
+  | error e => simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool, after_event, coming, State.then, same_machines, same_remembered]
+  | ok t => simp [CStyle.CCond.isTrue, is_taken, hj, Except.toBool]
+
 #property prop_nobody_gives_up_when_a_machine_goes by
   intro s name now
   simp only [prop_nobody_gives_up_when_a_machine_goes]
@@ -568,3 +619,4 @@ theorem there_are_iff (s : machines_state) (count : UInt32) (within : place_type
   · simp [CStyle.CCond.isTrue, asks, there]
 
 #witness witness_it_is_refused_without_machines
+#witness witness_a_machine_is_taken

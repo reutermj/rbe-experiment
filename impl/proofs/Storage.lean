@@ -1,6 +1,6 @@
 module
 
-public import impl.Storage.Threads
+public import spec.claims.Storage.Threads
 
 /-! Proofs about the storage, for the code that the server runs: every function of `impl.Storage` is a sequence of steps, and a `Prog` is
 one written down.

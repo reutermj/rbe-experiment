@@ -218,7 +218,7 @@ theorem shards_are_the_models (d : Digest) :
 /-! ## Memory and eviction
 
 `limit` is the server's `--memory`, in bytes. `place` says which part of the storage a digest is in, and may be anything. The words these
-are written in are in `impl.Storage.Threads`. -/
+are written in are in `spec.claims.Storage.Threads`. -/
 
 /-- What an entry takes besides its data is the same number in the model. -/
 theorem overhead_is_the_models : Storage.overhead = ENTRY_OVERHEAD.toNat := rfl

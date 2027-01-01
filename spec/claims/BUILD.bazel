@@ -143,3 +143,56 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Listening",
+    src = "Listening.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Listening",
+    public_deps = [
+        "//impl:Setup",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        ":Platform",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Refused",
+    src = "Refused.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Refused",
+    public_deps = [
+        ":Lost",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Hex",
+    src = "Hex.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Hex",
+    public_deps = [
+        "//impl:Messages",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Addresses",
+    src = "Addresses.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Addresses",
+    public_deps = [
+        "//impl:Shards",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

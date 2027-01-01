@@ -115,19 +115,40 @@ def patience : Nat := 30
 /-- The most connections to one shard to keep while nobody uses them. -/
 private def maxIdle : Nat := 64
 
-/-- `ADDRESS:PORT`, the address as four numbers with dots. -/
-def readAddress (s : String) : Option (UInt32 × UInt16) := do
-  let [address, port] := s.splitOn ":" | none
-  let port ← port.toNat?
+/-- The number that some characters are, as `String.toNat?` reads them: digits, and between two digits there may be one `_`, which
+counts for nothing. `digit` says whether the last character was a digit, and `n` is the number so far. -/
+def numberIn (digit : Bool) (n : Nat) : List Char → Option Nat
+  | [] => if digit then some n else none
+  | c :: rest =>
+    if c = '_' then (if digit then numberIn false n rest else none)
+    else if c.isDigit then numberIn true (n * 10 + (c.toNat - '0'.toNat)) rest
+    else none
+
+/-- What is between the `sep` in some characters: always one part more than there are `sep`. -/
+def parts (sep : Char) : List Char → List (List Char)
+  | [] => [[]]
+  | c :: rest =>
+    if c = sep then [] :: parts sep rest
+    else match parts sep rest with
+      | first :: others => (c :: first) :: others
+      | [] => [[c]]
+
+/-- `ADDRESS:PORT` in some characters, the address as four numbers with dots. -/
+def addressIn (text : List Char) : Option (UInt32 × UInt16) := do
+  let [address, port] := parts ':' text | none
+  let port ← numberIn false 0 port
   if port ≥ 65536 then none
-  let bytes ← (address.splitOn ".").mapM fun part => do
-    let n ← part.toNat?
+  let bytes ← (parts '.' address).mapM fun part => do
+    let n ← numberIn false 0 part
     if n < 256 then some n.toUInt32 else none
   let [a, b, c, d] := bytes | none
   return (a <<< 24 ||| b <<< 16 ||| c <<< 8 ||| d, port.toUInt16)
 
+/-- `ADDRESS:PORT`, the address as four numbers with dots: `spec.claims.Addresses` says what is proved of it. -/
+def readAddress (s : String) : Option (UInt32 × UInt16) := addressIn s.toList
+
 /-- Addresses with commas between them. -/
-def readNames (names : String) : Option (List (UInt32 × UInt16)) := (names.splitOn ",").mapM readAddress
+def readNames (names : String) : Option (List (UInt32 × UInt16)) := (parts ',' names.toList).mapM addressIn
 
 def new (names : String) (addresses : List (UInt32 × UInt16)) (memory : Nat := 4294967296) : IO Shards := do
   let all ← addresses.toArray.mapM fun (address, port) => return { address, port, idle := ← Std.Mutex.new [] }

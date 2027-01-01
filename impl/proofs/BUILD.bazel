@@ -227,8 +227,8 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Storage",
     public_deps = [
-        "//impl/Storage:Threads",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/claims/Storage:Threads",
     ],
     visibility = ["//:__subpackages__"],
 )

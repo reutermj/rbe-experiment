@@ -91,6 +91,8 @@ import all impl.Hex
 import all impl.proofs.Hex
 import all impl.Messages
 import all impl.proofs.Messages
+import all spec.claims.Hex
+import all impl.proofs.spec.claims.Hex
 import all impl.Store
 import all impl.proofs.Store
 import all impl.ActionCache
@@ -98,7 +100,7 @@ import all spec.claims.ActionCache.Model
 import all impl.proofs.ActionCache
 import all impl.Storage
 import all impl.proofs.Storage
-import all impl.Storage.Threads
+import all spec.claims.Storage.Threads
 import all impl.proofs.Storage.Model
 import all spec.model.service.Placement
 import all spec.requirements.Placement
@@ -132,11 +134,18 @@ import all impl.Nodes
 import all spec.claims.Nodes.History
 import all spec.claims.Lost
 import all impl.proofs.spec.claims.Lost
+import all spec.claims.Refused
+import all impl.proofs.spec.claims.Refused
 import all impl.Affinity
 import all spec.claims.Affinity
 import all impl.proofs.spec.claims.Affinity
 import all spec.claims.Platform
 import all impl.proofs.spec.claims.Platform
+import all spec.claims.Addresses
+import all impl.proofs.spec.claims.Addresses
+import all impl.Setup
+import all spec.claims.Listening
+import all impl.proofs.spec.claims.Listening
 import all spec.claims.Waiting
 import all impl.proofs.spec.claims.Waiting
 import all spec.claims.Machines
@@ -217,15 +226,19 @@ open CStyle.Ext.Api
   impl.proofs.spec.requirements.ActionCache.Helpers, spec.assumptions.X86, impl.asm.Sha256,
   impl.asm.Sha256.Call, impl.proofs.asm.Sha256, impl.Bytes, impl.proofs.Bytes, impl.Sha256.Blocks,
   impl.Sha256, impl.proofs.Sha256, impl.Hex, impl.proofs.Hex, impl.Messages, impl.proofs.Messages,
+  spec.claims.Hex, impl.proofs.spec.claims.Hex,
   impl.Store, impl.proofs.Store, impl.ActionCache, spec.claims.ActionCache.Model,
-  impl.proofs.ActionCache, impl.Storage, impl.proofs.Storage, impl.Storage.Threads,
+  impl.proofs.ActionCache, impl.Storage, impl.proofs.Storage, spec.claims.Storage.Threads,
   impl.proofs.Storage.Model, spec.model.service.Placement, spec.requirements.Placement,
   impl.proofs.spec.requirements.Placement, impl.Placement, impl.proofs.Placement,
   impl.proofs.Placement.Model, impl.Schedule, spec.claims.Schedule.History, impl.proofs.Schedule,
   spec.claims.Platform.Layout, impl.Platform, impl.proofs.Platform, spec.claims.Platform,
   impl.proofs.spec.claims.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
   impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,
+  spec.claims.Refused, impl.proofs.spec.claims.Refused,
   impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
+  spec.claims.Addresses, impl.proofs.spec.claims.Addresses,
+  impl.Setup, spec.claims.Listening, impl.proofs.spec.claims.Listening,
   spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Machines, impl.proofs.spec.claims.Machines,
   spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,

@@ -23,6 +23,7 @@ lean_module(
     all_deps = [
         "//spec/claims/Pool:Group",
         "//spec/claims:Group",
+        "//impl/proofs/Pool:Group",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.claims.Group",
@@ -145,4 +146,81 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
     deps = ["//impl/proofs/Placement:Model"],
+)
+
+lean_module(
+    name = "Listening",
+    src = "Listening.lean",
+    all_deps = [
+        "//impl:Setup",
+        "//spec/claims:Listening",
+        "//impl:Shards",
+        "//spec/model/service:Capabilities",
+        "//impl:Platform",
+        "//spec/claims/Platform:Layout",
+        "//spec/claims:Affinity",
+        "//spec/claims:Platform",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Listening",
+    public_deps = [
+        "//spec/claims:Listening",
+        "@rules_lean//lean/stdlib:Init",
+        ":Addresses",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["//impl/proofs:Platform"],
+)
+
+lean_module(
+    name = "Refused",
+    src = "Refused.lean",
+    all_deps = [
+        "//impl/Pool:Steps",
+        "//spec/claims:Lost",
+        "//spec/claims:Refused",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Refused",
+    public_deps = [
+        "//spec/claims:Refused",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Hex",
+    src = "Hex.lean",
+    all_deps = [
+        "//impl/proofs:Messages",
+        "//impl:Messages",
+        "//spec/claims:Hex",
+        "//spec/model/service:Sha256",
+        "@cstyle_lean//:CStyle",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Hex",
+    public_deps = [
+        "//impl/proofs:Messages",
+        "//spec/claims:Hex",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Addresses",
+    src = "Addresses.lean",
+    all_deps = [
+        "//impl:Shards",
+        "//spec/claims:Addresses",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Addresses",
+    public_deps = [
+        "//spec/claims:Addresses",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
 )

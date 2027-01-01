@@ -20,9 +20,8 @@ there, and not that they say or test anything of the file. It also checks that e
 
 A file that decides something belongs in the first group.
 
-Three of the unproved files have theorems below `impl/proofs/` that no file of claims states, and so they do not count as shown:
-`impl/proofs/Hex.lean` and `impl/proofs/Messages.lean` prove that decoding a hash's digits eight at a time (`impl/Hex.lean`, and
-`hashAt` in `impl/Messages.lean`) is decoding each, and `impl/proofs/Bytes.lean` has three lemmas about `impl/Bytes.lean`.
+One of the unproved files has theorems below `impl/proofs/` that no file of claims states, and so they do not count as shown:
+`impl/proofs/Bytes.lean` has three lemmas about `impl/Bytes.lean`.
 
 | File | Rests on | Where |
 |---|---|---|
@@ -41,7 +40,7 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Files.lean | tested | //impl:execution_test |
 | impl/Frames.lean | tested | //impl:shards_test, //impl:workers_test |
 | impl/Grpc.lean | tested | //impl:cache_test |
-| impl/Hex.lean | unproved | //impl:cache_test |
+| impl/Hex.lean | proved | spec/claims/Hex.lean |
 | impl/Hpack.lean | unproved | //impl:hpack_test |
 | impl/HpackTables.lean | unproved | //impl:hpack_test |
 | impl/HpackTest.lean | test | |
@@ -49,7 +48,7 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Http2Test.lean | test | |
 | impl/Inputs.lean | proved | spec/claims/Claims.lean |
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
-| impl/Messages.lean | unproved | //impl:messages_test |
+| impl/Messages.lean | in part | spec/claims/Hex.lean, //impl:messages_test |
 | impl/MessagesTest.lean | test | |
 | impl/Nodes.lean | in part | spec/claims/Claims.lean, spec/claims/Machines.lean, spec/claims/Waiting.lean, //impl:nodes_test |
 | impl/NodesTest.lean | test | |
@@ -60,21 +59,21 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Plain.lean | proved | spec/claims/Claims.lean |
 | impl/Platform.lean | proved | spec/claims/Platform.lean, spec/claims/Affinity.lean, spec/claims/Claims.lean |
 | impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, spec/tested/Pool.md |
-| impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Waiting.lean |
+| impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Refused.lean, spec/claims/Waiting.lean |
 | impl/PoolFuzzTest.lean | test | |
 | impl/PoolTest.lean | test | |
 | impl/Schedule.lean | proved | spec/claims/Claims.lean |
 | impl/ScheduleTest.lean | test | |
+| impl/Setup.lean | proved | spec/claims/Listening.lean |
 | impl/Sha256.lean | proved | spec/claims/Claims.lean |
 | impl/Sha256/Blocks.lean | proved | spec/claims/Claims.lean |
 | impl/Sha256Test.lean | test | |
 | impl/ShardServer.lean | tested | //impl:shards_test |
-| impl/Shards.lean | in part | spec/claims/Claims.lean, //impl:shards_test |
+| impl/Shards.lean | in part | spec/claims/Claims.lean, spec/claims/Addresses.lean, //impl:shards_test |
 | impl/ShardsTest.lean | test | |
 | impl/Shared.lean | in part | spec/claims/Claims.lean, //impl:execution_test |
 | impl/Socket.lean | tested | //impl:cache_test |
 | impl/Storage.lean | proved | spec/claims/Claims.lean |
-| impl/Storage/Threads.lean | proved | spec/claims/Claims.lean |
 | impl/Store.lean | proved | spec/claims/Claims.lean |
 | impl/Workers.lean | tested | //impl:workers_test |
 | impl/WorkersTest.lean | test | |
@@ -84,6 +83,8 @@ What is not proved of the files that are proved in part:
 - `impl/Affinity.lean`. A debt: that each directory is read once for an action and no more than the limits say, and what is said
   to a caller who has left. Has to be so: that hashes do not collide, and what `impl/Execution.lean` and `impl/Pool.lean` do with
   what it says.
+- `impl/Messages.lean`. A debt: all but reading a hash from its 64 digits, so decoding and encoding every message, and writing a
+  hash as digits. None of it needs threads or files.
 - `impl/Nodes.lean`. A debt, as it needs no threads or files: that an action has its machines until it is done, over many
   events. Has to be so: what `impl/Pool.lean` does with it on threads, and with which number it has a machine come.
 - `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting for memory and

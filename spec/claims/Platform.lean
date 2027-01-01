@@ -19,9 +19,10 @@ something just if the words say it.
 
 Not proved:
 
-- That `impl.Main` and `impl.Pool` hand the text of `--devices` to `readItems`, and refuse a worker for which it fails: they read
-  arguments and talk to workers. `impl.PoolTest` and the tests with Bazel have workers with devices. The same of `--platform`,
-  which `impl.Main` reads once when it starts, and of the queue that `impl.Pool` keeps for each key, with a lock.
+- That `impl.Main` and `impl.Pool` hand the text of a worker's devices to `readItems`, and refuse a worker for which it fails:
+  they start workers and talk to them. `impl.PoolTest` and the tests with Bazel have workers with devices. The same of the key of
+  its `--platform`, which `impl.Main` hands on when it starts, and of the queue that `impl.Pool` keeps for each key, with a lock.
+  When the `--devices` and `--platform` among the program's arguments are taken is proved: `spec.claims.Listening` says it.
 - That `impl.Pool` asks for an action on each of its machines with what `whole_machine` gives: it does so on threads.
   `pool-alone` in `spec/tested/Pool.md` is about that.
 

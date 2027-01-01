@@ -4,7 +4,7 @@ public import Init.Data.ByteArray
 public import Init.Data.UInt
 
 /-! Hexadecimal digits, eight at a time: each is a byte of a 64-bit number, the first one lowest. `impl.proofs.Hex` proves that this decodes
-each digit. -/
+each digit, and `spec.claims.Hex` says what is proved of the hash that is read with it. -/
 
 @[expose] public section
 

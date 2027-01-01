@@ -10,6 +10,22 @@ public section
 
 namespace Pool.Group
 
+/-! ## Words of the proofs -/
+
+/-- An event is that a machine says something for the first time, and what it says is such. -/
+def First (s : State) (e : Event) (which : Said → Prop) : Prop :=
+  ∃ rank what, e = .said rank what ∧ rank < s.count ∧ s.said.any (·.1 == rank) = false ∧ which what
+
+/-- Whether the machines were told to begin, or not to, each time that they were told. -/
+def begun (effects : List Effect) : List Bool := effects.filterMap fun
+  | .begin go => some go
+  | _ => none
+
+/-- The answers that were given. -/
+def answers (effects : List Effect) : List Final := effects.filterMap fun
+  | .answer final => some final
+  | _ => none
+
 @[simp] theorem begun_append (a b : List Effect) : begun (a ++ b) = begun a ++ begun b := by simp [begun]
 @[simp] theorem begun_nil : begun [] = [] := by simp [begun]
 @[simp] theorem begun_begin (go : Bool) (l : List Effect) : begun (.begin go :: l) = go :: begun l := by simp [begun]

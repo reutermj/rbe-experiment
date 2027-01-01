@@ -5,10 +5,11 @@ public import spec.claims.Nodes.History
 public import impl.Pool.Steps
 public import spec.external.bazel.Execution
 
-/-! What is proved of actions that ask for machines which are not there. One for machines that are not there, nor were of late, is
-refused at once. A machine that goes is remembered for a while, a quarter of an hour, as it may be back: meanwhile actions may wait for
-it, and after that those give up that cannot do without it. That is how Buildbarn treats a platform whose workers went.
-`Nodes.State.arrive`, `lose` and `expire` in `impl.Nodes` decide it. Each property holds for every argument.
+/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not
+there. One for machines that are not there, nor were of late, is refused at once. A machine that goes is remembered for a while, a
+quarter of an hour, as it may be back: meanwhile actions may wait for it, and after that those give up that cannot do without it.
+That is how Buildbarn treats a platform whose workers went. `Nodes.State.join`, `arrive`, `lose` and `expire` in `impl.Nodes` decide
+it. Each property holds for every argument.
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then
 while any is remembered; that it remembers them for the time that a property here has (`Pool.new` is given `Nodes.grace`, and tests
@@ -16,10 +17,15 @@ less); that it has a machine forgotten at once whose worker is refused, and then
 that its clock does not go back. Nor that no machine is held with the number that is taken for an action without machines to wait
 for: a machine comes with the number that `impl.Pool` says.
 
-The witness at the end has no machines: the build cannot run one with machines, as finding them does not evaluate in Lean's kernel.
-So the properties that are about actions for which there are the machines have no example that is run. `impl.NodesTest` has them:
-an action that waits for a machine that went, and gives up when the time is over, and actions that wait while others have their
-machines. -/
+Left unproved though it could be proved: that a machine which is there, and nobody's, is given to an action that asks for one, as
+one statement. The properties here say that it is among the machines, in its places, `spec.claims.Machines` that it is a device in
+the groups of those places, and `machines_do` and `machines_are_found` in `spec.claims.Claims` that machines which do for an action
+are found. No property puts these together.
+
+The witness about an action has no machines: the build cannot run one with machines, as finding them does not evaluate in Lean's
+kernel. So the properties that are about actions for which there are the machines have no example that is run. `impl.NodesTest` has
+them: an action that waits for a machine that went, and gives up when the time is over, and actions that wait while others have
+their machines. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -34,6 +40,10 @@ abbrev machines_history := List Nodes.Event
 /-- The type of a place that is to have all machines of an action, if it asks for one. The name of a machine. -/
 abbrev place_type := Option String
 abbrev machine_name := String
+
+/-- The places that a machine is in, the largest first. The action that has a machine, if any has. -/
+abbrev machine_places := List String
+abbrev machine_owner := Option Nat
 
 /-! ## What the properties ask of the Lean code -/
 
@@ -74,6 +84,25 @@ def same_remembered_but (a b : machines_state) (name : machine_name) : Bool :=
   (a.gone.filter (·.1.name != name)).isPerm (b.gone.filter (·.1.name != name))
 def has_room_to_remember (s : machines_state) : Bool := s.gone.length < Nodes.maxNodes
 def remembers_few (s : machines_state) : Bool := s.gone.length ≤ Nodes.maxNodes
+
+/-- No events. Whether there is no machine, whether nobody waits, and whether no machine is remembered as gone. -/
+def no_history : machines_history := []
+def has_no_machines (s : machines_state) : Bool := s.nodes.isEmpty
+def nobody_waits (s : machines_state) : Bool := s.waiting.isEmpty
+def remembers_nothing (s : machines_state) : Bool := s.gone.isEmpty
+
+/-- That a machine comes, in some places, which is some action's already if it says so. Whether it is taken then. -/
+def coming (name : machine_name) (location : machine_places) (whose : machine_owner) : machines_event := .join name location whose
+def is_taken (s : machines_state) (name : machine_name) (location : machine_places) (whose : machine_owner) : Bool :=
+  (s.join name location whose).toBool
+
+/-- Whether there is room for one more machine, and whether a machine is in no more places than one may be in. -/
+def has_room_for_a_machine (s : machines_state) : Bool := s.nodes.length < Nodes.maxNodes
+def is_in_few_places (location : machine_places) : Bool := location.length ≤ Nodes.maxDepth
+
+/-- Whether a machine of that name is there, in those places, and that action's or nobody's. -/
+def is_there_as (s : machines_state) (name : machine_name) (location : machine_places) (whose : machine_owner) : Bool :=
+  s.nodes.any fun n => n.name == name && n.location == location && n.gang == whose
 
 /-- Whether an event is a machine of that name that comes, wherever it is and whoever has it. -/
 def is_coming_of (e : machines_event) (name : machine_name) : Bool := match e with
@@ -159,11 +188,49 @@ def same_others (a b : machines_state) (id : UInt32) : Bool :=
 /-- Whether those that wait in `b` waited in `a`, in that order, each for what it asked. -/
 def still_waiting_in_order (a b : machines_state) : Bool := b.waiting.Sublist a.waiting
 
+/-- A machine for the examples: its name, in no place, and nobody's. -/
+def some_machine : machine_name := "a"
+def in_no_place : machine_places := []
+def nobodys : machine_owner := none
+
 /-- Nothing: no machines, and no action that waits. No place that the machines are to be in. -/
 def nothing_there : machines_state := {}
 def anywhere : place_type := none
 
-/-! ## Coming -/
+/-! ## At first -/
+
+-- Before anything happened there is no machine, nobody waits, and no machine is remembered as gone.
+bool prop_nothing_is_there_at_first(void) {
+  machines_state s = after_history(no_history);
+  return has_no_machines(s) && nobody_waits(s) && remembers_nothing(s);
+}
+
+/-! ## A machine comes -/
+
+-- A machine that comes is taken just if none of its name is there, there is room for one more, and it is in few places.
+bool prop_a_machine_is_taken_just_if_it_is_new_and_there_is_room(
+    machines_state s, machine_name name, machine_places location, machine_owner whose) {
+  bool may = !is_there(s, name) && has_room_for_a_machine(s) && is_in_few_places(location);
+  return is_taken(s, name, location, whose) == may;
+}
+
+-- One that is taken is there afterwards, in its places, and is whose it says or nobody's. The other machines are as they were,
+-- each in its places and with its action.
+bool prop_a_machine_that_is_taken_is_there(machines_state s, machine_name name, machine_places location, machine_owner whose) {
+  if (!is_taken(s, name, location, whose)) return true;
+  machines_state after = after_event(s, coming(name, location, whose));
+  return is_there_as(after, name, location, whose) && same_machines_but(after, s, name);
+}
+
+-- One that is not taken changes nothing of the machines, nor of what is remembered.
+bool prop_a_machine_that_is_not_taken_changes_nothing(
+    machines_state s, machine_name name, machine_places location, machine_owner whose) {
+  if (is_taken(s, name, location, whose)) return true;
+  machines_state after = after_event(s, coming(name, location, whose));
+  return same_machines(s, after) && same_remembered(s, after);
+}
+
+/-! ## An action comes -/
 
 -- An action is let in to wait just if there are the machines that it asks for, whoever has them now, or were until of late.
 bool prop_refused_just_if_the_machines_are_not_there(machines_state s, uint32_t count, place_type within) {
@@ -328,10 +395,16 @@ bool prop_who_could_have_machines_does_not_give_up_after_any_history(machines_hi
   return !gives_up(s, now, grace, id);
 }
 
-/-! ## Example -/
+/-! ## Examples -/
 
 -- Where there are no machines, an action for two is refused, and nothing waits.
 bool witness_it_is_refused_without_machines(void) {
   if (is_let_in(nothing_there, 2, anywhere)) return false;
   return !waits(after_arrival(nothing_there, 2, anywhere), 0);
+}
+
+-- Where there is nothing, a machine that comes is taken, and is there afterwards.
+bool witness_a_machine_is_taken(void) {
+  if (!is_taken(nothing_there, some_machine, in_no_place, nobodys)) return false;
+  return is_there(after_event(nothing_there, coming(some_machine, in_no_place, nobodys)), some_machine);
 }

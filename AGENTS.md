@@ -40,16 +40,18 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
   function there needs to end, and `spec/model/service/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
-  `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Affinity.lean`, `Metadata.lean`, `Platform.lean`),
+  `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Refused.lean`, `Affinity.lean`, `Metadata.lean`, `Platform.lean`, `Listening.lean`,
+  `Addresses.lean`, `Hex.lean`),
   and beside them the definitions that only these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`,
-  `Outputs/Model.lean`, and the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`), and the small functions that decide
+  `Outputs/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, and `Storage/Threads.lean`, which says what
+  threads can do to the storage), and the small functions that decide
   something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
   `Platform/Layout.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `X86.lean` says what the processor's instructions do.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
 - Whatever people review is in `spec/`. Nothing in `impl/` needs a review of what it says, only that it has claims or
-  tests. One exception is left: `impl/Storage/Threads.lean` has the words that the claims about memory are written in.
+  tests.
 - `tests/checks/Checks.lean`: runs `#check_api`.
 - `impl/asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, as instructions whose
   meaning `spec/assumptions/X86.lean` gives; `impl/proofs/asm/Sha256.lean` proves that running them compresses blocks as
@@ -70,8 +72,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
     (`ActionCache.lean`), if a `Tree` refers to what we decode, which the model leaves open.
     Not proved: that `spec/requirements/Uses.lean` holds here. `Claims.lean` says how the uses differ.
-  - Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each: that is proved (`Hex.lean` and `Messages.lean`
-    below `impl/proofs/`), but no file of claims states it yet, so `spec/COVERAGE.md` has `Hex.lean` as unproved.
+  - `Hex.lean`, which decodes a hash's digits eight at a time, for `hashAt` in `Messages.lean`: `spec/claims/Hex.lean` says what
+    is proved of that, which is that a hash is read just if there are 64 digits, and has the bytes that they stand for.
   - `Placement.lean`, which devices of a worker an action gets: they do for it, by `spec/requirements/Placement.lean`,
     and it finds some if there are any (`Placement.lean` is about the search, and
     `Placement/Model.lean` ties it to the spec).
@@ -114,13 +116,20 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `spec/claims/Metadata/Rules.lean` makes the times and the name of that, which is proved.
     `Workers.lean` has other processes run them, over a protocol of our own that it describes.
     Change `version` in it with the protocol. It runs whatever it is
-    sent, without a sandbox, so `Main.lean` allows it on a loopback address alone. Keep that until there
+    sent, without a sandbox, so it is allowed at an address of this machine alone. Keep that until there
     is a sandbox and authentication.
+  - `Setup.lean`, what the arguments of the program say: whether it is a server, a shard or a worker, where each listens and
+    connects, whether a server runs actions, its memory, and which flags of a worker's machine go together.
+    `spec/claims/Listening.lean` says what is proved of it: which arguments are taken, that each role is as its flags say, that
+    whoever runs actions, and every shard, is at addresses of this machine alone, that the memory fits the largest blob, and
+    that a machine is taken just if `Platform.lean` reads its `--devices` and `--platform`, with a device among them. `Main.lean`
+    opens the sockets and files that it says, and decides none of that itself.
   - `Shards.lean`, the storage on several hosts, and `ShardServer.lean`, the other end, which has the same
     storage as a server alone. They speak a protocol of our own, in the frames of `Frames.lean`: change
     `version` in `Shards.lean` with it. Proved: that asking each shard for its part and putting the answers
     together is asking one store (`Shards.lean`), also for more blobs than are asked about at once
-    (`ActionCache.lean`). The rest is tested only. A shard believes who sends
+    (`ActionCache.lean`), and what text is read as an address and a port (`spec/claims/Addresses.lean`). The rest is tested
+    only. A shard believes who sends
     it a result, so it keeps to this machine too. The server has nothing in memory that a shard may evict:
     it asks for all blobs of a cached result before it gives that out. The blobs that it reads for clients have a
     limit (`Shards.reserve`), and so has how many calls wait for shards. Trees that it reads for

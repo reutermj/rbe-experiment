@@ -116,18 +116,4 @@ def after (count : Nat) (events : List Event) : State × List Effect :=
   events.foldl (init := ({ count }, [])) fun (p : State × List Effect) e =>
     ((p.1.step e).1, p.2 ++ (p.1.step e).2)
 
-/-- An event is that a machine says something for the first time, and what it says is such. -/
-def First (s : State) (e : Event) (which : Said → Prop) : Prop :=
-  ∃ rank what, e = .said rank what ∧ rank < s.count ∧ s.said.any (·.1 == rank) = false ∧ which what
-
-/-- Whether the machines were told to begin, or not to, each time that they were told. -/
-def begun (effects : List Effect) : List Bool := effects.filterMap fun
-  | .begin go => some go
-  | _ => none
-
-/-- The answers that were given. -/
-def answers (effects : List Effect) : List Final := effects.filterMap fun
-  | .answer final => some final
-  | _ => none
-
 end Pool.Group

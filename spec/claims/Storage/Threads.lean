@@ -4,7 +4,8 @@ public import impl.Storage
 public import spec.model.storage.History
 
 /-! What the theorems about `impl.Storage` in `spec.claims.Claims` are stated in: threads that take their steps in any order, and calls that
-come one after another. The code that runs is `impl.Storage`; here its steps are written down in place of being taken under locks. -/
+come one after another. The code that runs is `impl.Storage`; here its steps are written down in place of being taken under locks. The
+claim that memory stays within the limit is about what `Reachable` says can come about, so it is as true of the server as that is. -/
 
 @[expose] public section
 
