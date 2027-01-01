@@ -215,11 +215,29 @@ def test : IO Unit := do
 
   -- A command is stopped after its timeout, with all that it started, and what it wrote is there.
   let start ← IO.monoMsNow
-  let late ← run { arguments := sh "echo begun; sleep 100 & sleep 100", timeout := some 1 }
+  let started := System.FilePath.mk tmp / "started"
+  let late ← run {
+    arguments := sh s!"echo begun; sleep 100 & echo $! > {started}; sleep 100 & echo $! >> {started}; wait", timeout := some 1 }
   check (late.status == RPC_DEADLINE_EXCEEDED && (← log late) == "begun\n") s!"no timeout: {late.status} {late.message}"
   check (late.message == "stopped after 1 s, the timeout of the action") s!"the timeout is told as: {late.message}"
   check (stoppedAfter 3600000 false == "stopped after 3600 s, the most that an action without a timeout runs here"
     && (stoppedAfter 1050 true).startsWith "stopped after 1.050 s,") "other words for the time"
+  -- That the answer came in time does not show it: the server stops listening to a command that is gone, whatever it left. So the
+  -- command said what it started, and none of that runs now. Where there is no `/proc`, this passes whatever runs.
+  let pids := ((← IO.FS.readFile started).splitOn "\n").filter (!·.isEmpty)
+  check (pids.length == 2) s!"the command did not say what it started: {pids}"
+  for pid in pids do
+    -- What was killed is there until whoever has it now has asked what came of it: its state is `Z` then.
+    let runs : IO Bool := do
+      match ← (IO.FS.readFile s!"/proc/{pid}/stat").toBaseIO with
+      | .error _ => return false
+      | .ok stat => return !(((stat.splitOn ") ").getLast!).startsWith "Z")
+    let mut left := true
+    for _ in [0:500] do
+      left ← runs
+      if !left then break
+      IO.sleep 10
+    check (!left) s!"process {pid}, which the command started, runs after the command was stopped"
   -- One that leaves something running is done when it ends itself.
   let left ← run { arguments := sh "sleep 100 & echo left" }
   check (left.status == RPC_OK && (← log left) == "left\n") "waited for what was left running"

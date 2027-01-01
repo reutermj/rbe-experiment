@@ -116,7 +116,8 @@ def test : IO Unit := do
   let mut asked := none
   for _ in [0:MAX_LOST_WORKERS.toNat] do
     let s ← connect
-    -- It is asked for once a worker is there, and so starts on that one.
+    -- It is asked for once a worker has its answer from the server, which lets the worker in only after that. If it is not in yet,
+    -- the action waits for it as for any worker that went of late, which those above did: so it starts on that one.
     if asked.isNone then asked := some (← execute "echo unlucky")
     getsAction s
     s.send (frame 10)
