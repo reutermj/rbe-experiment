@@ -248,8 +248,9 @@ theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UIn
   exact ⟨by omega, h4, h5.items⟩
 
 /-- How much stays, after any calls, one after another. If storing something evicts anything, then one of the entries that it evicts, `d`,
-is such that more is stored afterwards than half the limit without `d`. So a full server stays more than half full but for that, and never
-loses all that it has at once. How much less than half goes at a time is tuning, which nothing here says.
+is such that what is stored afterwards, half the limit and the size of `d` are together more than the limit. So if `d` is small, more than
+half the limit is stored still. If `d` is larger than half the limit, this says nothing. How much less than half goes at a time is tuning,
+which nothing here says.
 An entry may be as large as the limit, so its size has to be in the bound: what fills a group may be of any size, and a group goes as a
 whole. -/
 theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt64)

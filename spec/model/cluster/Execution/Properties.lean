@@ -23,7 +23,7 @@ public section
 -- A cluster answers as `Execute` does, and leaves the same results in the cache, with the outcome of the first worker to finish. After
 -- `MAX_LOST_WORKERS` that did not, it is an error, which is not cached: `FAILED_PRECONDITION`, and no blob is named as missing. That is
 -- our pick: code.proto has "Use `FAILED_PRECONDITION` if the client should not retry until the system state has been explicitly fixed",
--- and Bazel does not ask again then, as no blob is named (`prop_bazel_does_not_ask_again_after_FAILED_PRECONDITION` in
+-- and Bazel does not ask again then, as no blob is named (`prop_FAILED_PRECONDITION_is_not_a_code_after_which_bazel_asks_again` in
 -- `spec.external.bazel.Execution`). After `INTERNAL`, of which Execute says "An internal error occurred in the execution engine or the
 -- worker.", it asks several times, and the action could take as many workers with it each time. `any`, `later` and `i` as in
 -- `spec.external.reapi.Execution`.

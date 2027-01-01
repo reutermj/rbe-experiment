@@ -433,29 +433,34 @@ bool prop_the_latest_used_stay_if_they_fit(uint64_t limit, const server_event ev
   return server_has<&cas, &ac>(other);
 }
 
--- The case of the property is there. Result 2 is uploaded, a group starts with event 2, and the result is looked up. So a group started
--- at 2, the result is there and was used after that, and all that was used after that fits next to result 4. Uploading that leaves it.
+-- The case of the property is there, and something goes. Results 2 and 3 are uploaded, which fill the server. A group starts with
+-- event 3, and result 2 is looked up. So a group started at 3, result 2 is there and was used after that, and all that was used after
+-- that fits next to result 6. Uploading that evicts result 3, which is older, and leaves result 2.
 bool witness_the_latest_used_stay_if_they_fit(void) {
-  server_event events[3] = {};
+  server_event events[4] = {};
   events[0].kind = SERVER_UPDATE_RESULT;
   events[0].result_size = 44;
   events[0].update_result.action_digest.size_bytes = 2;
-  events[1].kind = SERVER_START_GROUP;
-  events[2].kind = SERVER_GET_RESULT;
-  events[2].get_result.action_digest.size_bytes = 2;
+  events[1].kind = SERVER_UPDATE_RESULT;
+  events[1].result_size = 44;
+  events[1].update_result.action_digest.size_bytes = 3;
+  events[2].kind = SERVER_START_GROUP;
+  events[3].kind = SERVER_GET_RESULT;
+  events[3].get_result.action_digest.size_bytes = 2;
   server_event event = { .kind = SERVER_UPDATE_RESULT, .result_size = 44 };
-  event.update_result.action_digest.size_bytes = 4;
-  Digest action = { .size_bytes = 2 };
-  index_key other = result_key(action);
-  storage_index ix = index_new(900);
+  event.update_result.action_digest.size_bytes = 6;
+  index_key other = result_key(events[0].update_result.action_digest);
+  index_key older = result_key(events[1].update_result.action_digest);
+  storage_index ix = index_new(600);
   blob_map cas = cas_new();
   action_map ac = ac_new();
-  server_run<&ix, &cas, &ac>(events, 3);
-  bool group_started = events[1].kind == SERVER_START_GROUP;
-  bool used_since = server_has<&cas, &ac>(other) && server_last_use(900, events, 3, other, false) > 2;
-  bool all_fits = can_fit(900 - bytes_used_since(900, events, 3, 2, ix, stored_key(event)), stored_size(event));
+  server_run<&ix, &cas, &ac>(events, 4);
+  bool group_started = events[2].kind == SERVER_START_GROUP;
+  bool used_since = server_has<&cas, &ac>(other) && server_last_use(600, events, 4, other, false) > 3;
+  bool all_fits = can_fit(600 - bytes_used_since(600, events, 4, 3, ix, stored_key(event)), stored_size(event));
+  if (!group_started || !used_since || !all_fits || !server_has<&cas, &ac>(older)) return false;
   server_apply<&ix, &cas, &ac>(event);
-  return group_started && used_since && all_fits && server_has<&cas, &ac>(other);
+  return server_has<&cas, &ac>(other) && !server_has<&cas, &ac>(older);
 }
 
 /-! ## Something is evicted -/

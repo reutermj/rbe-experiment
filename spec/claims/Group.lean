@@ -258,7 +258,7 @@ bool prop_the_verdict_is_the_result_just_if_it_ran_on_all(group_history h, uint3
 
 -- It is that nobody wants it just if it had not begun when whoever asked left. Else the client may ask again: it is always
 -- one of the three.
-bool prop_nobody_only_if_they_left(group_history h) {
+bool prop_the_verdict_is_nobody_just_if_they_left_before_it_began(group_history h) {
   if (verdict_is(h, ANSWER_NOBODY) != (!has_begun(h) && knows_left(h))) return false;
   return verdict_is(h, ANSWER_ALL) || verdict_is(h, ANSWER_NOBODY) || verdict_is(h, ANSWER_LOST);
 }

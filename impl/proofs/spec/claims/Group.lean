@@ -515,9 +515,9 @@ theorem small {h : group_history} {n : Nat} (hn : n < h.count.toNat) : n.toUInt3
     cases a1 : answer_was h answer <;> cases a2 : answers_with h e answer <;> cases a3 : was_answered h <;>
       simp_all [CStyle.CCond.isTrue]
 
-#property prop_nobody_only_if_they_left by
+#property prop_the_verdict_is_nobody_just_if_they_left_before_it_began by
   intro h
-  simp only [prop_nobody_only_if_they_left]
+  simp only [prop_the_verdict_is_nobody_just_if_they_left_before_it_began]
   have hn : verdict_is h ANSWER_NOBODY = (!has_begun h && knows_left h) := by
     rw [Bool.eq_iff_iff]
     simp only [verdict_is, Final.ofC, ANSWER_NOBODY, ANSWER_ALL, beq_iff_eq, Bool.and_eq_true, Bool.not_eq_true', knows_left]
