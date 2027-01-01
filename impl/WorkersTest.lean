@@ -171,6 +171,49 @@ def test : IO Unit := do
   -- An output that cannot be read is an error, and not the end of the worker.
   let unreadable ← answer "an unreadable output" (← execute "echo x > out; chmod 0 out" "out")
   check (unreadable.status == RPC_INTERNAL && !unreadable.message.contains "went away") s!"{unreadable.status} {unreadable.message}"
+
+  -- A worker that is not taken is told why, before the connection ends: one of another version in place of the shards, and one
+  -- that the pool refuses after them.
+  let refusal (s : Socket) : IO String := do
+    let mut said := ByteArray.empty
+    while said.size < 9 || said.size < 9 + said[8]!.toNat do
+      let had := said.size
+      said ← s.recv said 0 4096
+      check (said.size > had) s!"the server ended the connection without a reason, after {said.size} bytes"
+    check (said[0]! == Workers.Frame.refused) s!"a frame of kind {said[0]!} where the reason should be"
+    let more ← s.recv .empty 0 1
+    check more.isEmpty "the server keeps a worker that it refused"
+    s.close
+    return (String.fromUTF8? (said.extract 9 said.size)).getD ""
+  let old ← Socket.connect here port
+  old.send (frame 1 (putBytes (putBytes .empty 1 "rbe-worker 1".toUTF8) 2 "a token".toUTF8))
+  let why ← refusal old
+  check (why.contains "it speaks 'rbe-worker 1', and this server 'rbe-worker 6'") s!"a worker of another version is told: {why}"
+  let other ← Socket.connect here port
+  other.send (frame 12)
+  check ((← refusal other).contains "another version") "one that does not say hello is told something else"
+  let unnamed ← Socket.connect here port
+  unnamed.send (frame 1 (Workers.encodeHello { token := ← IO.getRandomBytes 16, key := "", has := "1 cpu"
+                                               node := some { name := "n", address := "n", location := "" } }))
+  let mut shards := ByteArray.empty
+  while shards.size < 9 do shards ← unnamed.recv shards 0 (9 - shards.size).toUSize
+  check (shards == frame 11) "the server names shards, or says something else"
+  let why ← refusal unnamed
+  check (why.contains "a machine called n needs a device n.node") s!"a machine without its device is told: {why}"
+
+  -- And a worker of ours says what it was told, each time it tried.
+  let refusing ← Socket.listen here 0
+  let said ← IO.mkRef (#[] : Array String)
+  discard <| IO.asTask (prio := .dedicated) do
+    Workers.work here (← refusing.port) (← Worker.new (System.FilePath.mk tmp / "refused")) "" "1 cpu" (← Cache.new 1048576)
+      (say := fun line => said.modify (·.push line))
+  let comes ← refusing.accept
+  comes.send (frame Workers.Frame.refused "there is a reason".toUTF8)
+  waitFor "the worker to say why it was refused" do return !(← said.get).isEmpty
+  check ((← said.get)[0]! == "no connection to the server: the server does not take this worker: there is a reason")
+    s!"a worker that is refused says: {← said.get}"
+  comes.close
+  refusing.close
   IO.println "all as expected"
 
 public def main : IO UInt32 := do

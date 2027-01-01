@@ -20,13 +20,14 @@ namespace Workers
 
 /-! ## Frames
 
-Both ends send `impl.Frames`. The worker says `hello`, is told of the `shards`, and then waits for `run`, without a word. If there are
+Both ends send `impl.Frames`. The worker says `hello`, is told of the `shards`, and then waits for `run`, without a word. A worker that
+the server does not take is told why, with `refused`, before the connection ends: in place of `shards`, or after it. If there are
 shards, it asks those for blobs, and gives them the outputs. If not, then while it has an action, it sends one of `get`, `has` and `put`,
 any number of times, each answered before the next, and in the end `done`. From when it gets the action until then, it also says `alive`,
 which has no answer, at once and every few seconds. -/
 
 /-- The first frame, so that a worker of another version is refused. Change it with the protocol. -/
-def version : ByteArray := "rbe-worker 5".toUTF8
+def version : ByteArray := "rbe-worker 6".toUTF8
 
 /-- `encodeHello`. -/
 def Frame.hello : UInt8 := 1
@@ -50,6 +51,8 @@ def Frame.shards : UInt8 := 11
 /-- From the server, at any time while a worker has an action: it is to stop the command, and then says `done` as ever. With the number of
 the action among those of this connection, from 1 on, as a varint: one that is done is not meant. -/
 def Frame.stop : UInt8 := 12
+/-- From the server, before it ends a connection whose worker it does not take: why, as text for whoever runs the worker. -/
+def Frame.refused : UInt8 := 13
 
 /-- How often a worker says that it is alive, in milliseconds. -/
 def beat : Nat := 5000
@@ -88,6 +91,21 @@ private def decodeHello (data : ByteArray) : Option Hello := do
       if name.isEmpty then pure none else
       pure (some { name, address := ← String.fromUTF8? (Messages.lastBytes fs 6)
                    location := ← String.fromUTF8? (Messages.lastBytes fs 7) }) }
+
+/-- Why a first frame is not taken as the `hello` of a worker: for whoever runs that worker. What it says of its version is the
+worker's, and only so much of it is repeated. -/
+def notHello (kind : UInt8) (data : ByteArray) : String :=
+  let theirs := if kind != Frame.hello then none else do String.fromUTF8? (Messages.lastBytes (← Messages.fields data) 1)
+  let ours := (String.fromUTF8? version).getD ""
+  match theirs with
+  | none => s!"a worker of another version: this server speaks '{ours}' with workers, so run the rbe that the server is"
+  | some theirs =>
+    if theirs == ours then "a worker whose first words are malformed"
+    else s!"a worker of another version: it speaks '{Affinity.short theirs}', and this server '{ours}', so run the rbe that the server is"
+
+/-- What a worker says of a `refused` that it got. -/
+def refusedFor (why : ByteArray) : String :=
+  s!"the server does not take this worker: {((String.fromUTF8? why).getD "it does not say why in words").take 1000}"
 
 private def encodeDone (p : Execution.Performed) : ByteArray :=
   let e := p.executed
@@ -153,14 +171,17 @@ private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (be
 
 /-- Gives the worker at the other end of a connection one action after the other, until it goes. -/
 private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) : IO Unit := do
+  -- One that is not taken is told why, if it is still there, and whoever runs the server reads the same.
+  let refuse {α : Type} (why : String) : IO α := do
+    try Frames.send s Frame.refused why.toUTF8 catch _ => pure ()
+    throw <| .userError why
   let (kind, data) ← Frames.receive s
-  let some hello := if kind == Frame.hello then decodeHello data else none
-    | throw <| .userError "a worker of another version"
+  let some hello := if kind == Frame.hello then decodeHello data else none | refuse (notHello kind data)
   let names := match cache with
     | .here _ => ""
     | .shards s => s.names
   Frames.send s Frame.shards names.toUTF8
-  let line ← p.join hello.token hello.key hello.has hello.node
+  let line ← try p.join hello.token hello.key hello.has hello.node catch e => refuse (toString e)
   let running ← Std.Mutex.new (0, false)
   let serve : IO Unit := do
     repeat
@@ -238,7 +259,9 @@ private partial def Line.receive (l : Line) : IO (UInt8 × ByteArray) := do
     return .inr waiter
   match next with
   | .inl (0, _) => throw <| .userError "the connection to the server ended"
-  | .inl frame => return frame
+  | .inl frame =>
+    if frame.1 == Frame.refused then throw <| .userError (refusedFor frame.2)
+    return frame
   | .inr waiter => discard <| IO.wait waiter.result?; l.receive
 
 private def Line.send (l : Line) (kind : UInt8) (data : ByteArray) : IO Unit :=
@@ -361,9 +384,11 @@ private def workOnce (address : UInt32) (port : UInt16) (worker : Execution.Work
     if let some reading ← reading.get then discard <| IO.wait reading
     s.close
 
-/-- The same for ever, connecting again whenever the server is gone, with a connection for each device. `key` and `has` as in `Hello`. -/
+/-- The same for ever, connecting again whenever the server is gone, with a connection for each device. `key` and `has` as in `Hello`.
+Each time the connections have ended, `say` gets a line that tells why the first of them did: also what the server said if it does
+not take this worker. -/
 def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has : String) (near : Cache)
-    (beat : Nat := beat) (node : Option Pool.Node := none) : IO Unit := do
+    (beat : Nat := beat) (node : Option Pool.Node := none) (say : String → IO Unit := (IO.eprintln ·)) : IO Unit := do
   let items ← IO.ofExcept ((Platform.readItems has).mapError IO.userError)
   let known ← Std.Mutex.new none
   repeat
@@ -373,7 +398,7 @@ def work (address : UInt32) (port : UInt16) (worker : Execution.Worker) (key has
       let ended ← (workOnce address port worker session near known beat).toBaseIO
       -- The others fail as this one did, or because of it.
       if ← session.finish then
-        if let .error e := ended then IO.eprintln s!"no connection to the server: {e}"
+        if let .error e := ended then say s!"no connection to the server: {e}"
     for t in threads do discard <| IO.wait t
     IO.sleep 1000
 

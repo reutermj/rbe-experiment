@@ -32,6 +32,22 @@ public def main (args : List String) : IO UInt32 :=
     let one ← worker "one"
     let two ← worker "two"
     let three ← worker "three" #["--devices=2 cpu, 2 pair(2 gpu)", "--platform=pool=gpus"]
+    -- Two workers that say they are the same machine: the server takes one, and the other says why it is not taken.
+    let twin (name : String) : IO (IO.FS.Handle × IO Unit) := do
+      let child ← IO.Process.spawn {
+        cmd := s.rbe, stderr := .piped
+        args := #["worker", s!"--server={address}", s!"--directory={s.tmp / name}", "--jobs=1", "--platform=pool=twins", "--node=twin"] }
+      return (child.stderr, child.kill)
+    let twins ← ["twin-one", "twin-two"].mapM twin
+    try
+      let says ← twins.mapM fun t => IO.asTask (prio := .dedicated) t.1.getLine
+      waitFor "one of two workers of one name to say that it is refused" do says.anyM (IO.hasFinished ·)
+      let mut said := ""
+      for t in says do if ← IO.hasFinished t then said := said ++ (← IO.ofExcept t.get)
+      check (said.contains "no connection to the server: the server does not take this worker: there is a machine called twin already")
+        s!"a worker that is refused says: {said}"
+    finally
+      for t in twins do try t.2 catch _ => pure ()
     try
       let first ← bazel "first" #["//..."]
       check (first.log.contains s!"{actions} remote") s!"not every action ran remotely:\n{first.log}"
