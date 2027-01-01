@@ -1,5 +1,7 @@
-What stands for `tests/checks/Checks.lean` in `//tests/checks:coverage_fails_test`: it names all of the files there that are no
-tests but `impl/Hex.lean`, over two lines.
+What stands for `tests/checks/Checks.lean` in `//tests/checks:coverage_fails_test`. Of the files there that have a row and are no
+tests, it names all but `impl/Hex.lean`, over two lines: that one only in a comment, which does not count.
 
 #check_api impl.Shards, impl.Nodes, impl.Shared,
   impl.Store, impl.Storage
+
+-- #check_api impl.Hex

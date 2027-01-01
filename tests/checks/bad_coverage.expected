@@ -8,3 +8,4 @@ impl/Shared.lean is in part, and no test is named
 impl/Store.lean is proved by spec/claims/, which is no Lean file below spec/claims/
 impl/Storage.lean is in part by spec/claims/../../impl/Main.lean, which is no Lean file below spec/claims/
 impl/Hex.lean is not checked for missing proofs: add impl.Hex to a `#check_api` of tests/checks/bad_checks.txt
+impl/Socket.lean is a test, and its name does not end in Test.lean

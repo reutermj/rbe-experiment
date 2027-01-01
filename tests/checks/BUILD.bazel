@@ -221,6 +221,7 @@ lean_test(
         "impl/Pool.lean",
         "impl/Shards.lean",
         "impl/Shared.lean",
+        "impl/Socket.lean",
         "impl/Store.lean",
         "impl/Storage.lean",
     ],

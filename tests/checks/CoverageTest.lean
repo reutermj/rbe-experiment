@@ -9,6 +9,7 @@ the lines of that file, in any order: that is how `//tests/checks:coverage_fails
 
 With `--checks=FILE` before the list, and after `--expect`, it also fails if a file that is no test is not among the modules of a
 `#check_api` in that file, which is `tests/checks/Checks.lean`: a proof that is missing in such a file would only be a warning.
+So that no file gets out of that by being called a test, a test is a file whose name ends in `Test.lean`.
 
 The build file is read as text, since a test cannot ask Bazel for its targets: a test is a `lean_test(` whose next line names it, as
 Gazelle and `buildifier` write it. -/
@@ -25,9 +26,9 @@ def named (label : String) : IO Bool := do
   if !(← build.pathExists) then return false
   return ((← IO.FS.readFile build).splitOn s!"lean_test(\n    name = \"{name}\",").length > 1
 
-/-- The modules that the `#check_api` commands of a file name: each command goes up to the next empty line. -/
+/-- The modules that the `#check_api` commands of a file name: each command begins a line, and goes up to the next empty line. -/
 def checked (text : String) : List String :=
-  ((text.splitOn "#check_api ").drop 1).flatMap fun rest =>
+  ((("\n" ++ text).splitOn "\n#check_api ").drop 1).flatMap fun rest =>
     (((rest.splitOn "\n\n").head!.replace "\n" " ").splitOn ",").map (·.trimAscii.toString)
 
 public def main (args : List String) : IO UInt32 := do
@@ -49,6 +50,8 @@ public def main (args : List String) : IO UInt32 := do
     | some (_, kind, by_) =>
       if !["proved", "in part", "tested", "unproved", "test"].contains kind then
         wrong := wrong.push s!"{file}: '{kind}' is not proved, in part, tested, unproved or test"
+      if kind == "test" && !file.endsWith "Test.lean" then
+        wrong := wrong.push s!"{file} is a test, and its name does not end in Test.lean"
       if kind != "test" && by_.isEmpty then wrong := wrong.push s!"{file} is {kind}, and not by anything"
       if kind == "proved" then
         for claims in (by_.splitOn ",").map (·.trimAscii.toString) do
