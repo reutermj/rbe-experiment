@@ -84,3 +84,19 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Metadata",
+    src = "Metadata.lean",
+    all_deps = [
+        "//spec/claims/Metadata:Rules",
+        "//spec/claims:Metadata",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Metadata",
+    public_deps = [
+        "//spec/claims:Metadata",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

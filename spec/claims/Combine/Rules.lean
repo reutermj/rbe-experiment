@@ -10,7 +10,10 @@ public import spec.model.service.Rpc
 - Else, if it was stopped on a machine, it was stopped. `impl.Pool` stops it once it failed on one machine, and then that machine says why.
   So this is what it ends with only if no machine does: whoever asked has left, or a line of a worker went away while another of its lines
   had the action.
-- Else it succeeded on all, and has exit code 0. -/
+- Else it succeeded on all, and has exit code 0.
+
+Its result names one worker, with the times of that worker's run: the one of the machine whose status it ended with, or else of
+the first machine, whose outputs it has too. -/
 
 public section
 
@@ -48,5 +51,10 @@ def verdict (all : List Ended) : Verdict :=
     | none => match all.findIdx? (·.stopped) with
       | some machine => .status machine
       | none => .exited 0
+
+/-- The machine whose worker the result names, with its times. -/
+def Verdict.names : Verdict → Nat
+  | .status machine => machine
+  | .exited _ => 0
 
 end Combine

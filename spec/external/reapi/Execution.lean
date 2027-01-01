@@ -13,7 +13,13 @@ Not modelled yet:
 - Inputs that are evicted between the check and the run.
 - The `Operation` that a response comes in: that it has no `error`, as errors go into the response's `status`, is `done`, and says
   `COMPLETED`.
-- That calls for an action with `do_not_cache` are not merged into one run: calls do not overlap in the model. -/
+- That calls for an action with `do_not_cache` are not merged into one run: calls do not overlap in the model.
+- What a result says of its run. ActionResult, `execution_metadata`: "The details of the execution that originally produced this
+  result." And ExecutedActionMetadata, which "contains details about a completed execution": `worker`, "The name of the worker which
+  ran the execution.", and nine times, such as `queued_timestamp`, "When was the action added to the queue.", and
+  `worker_start_timestamp`, "When the worker received the action." The text requires nothing of them, and no server has to send
+  them. The model has them among the bytes of a result, `rest`, so a result from the cache has the ones that were stored with it
+  (`prop_Execute_answers_with_what_was_cached`). What ours says in them is in `spec.claims.Metadata`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

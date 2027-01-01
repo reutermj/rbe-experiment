@@ -8,7 +8,11 @@ public import spec.claims.Combine.Rules
 ended on each machine. Each property holds for every argument: the first lines say when it is about them.
 
 Not proved: that `impl.Combine` reads how the action ended from the results of the machines, and that the logs and what a test
-left are those of all machines. -/
+left are those of all machines.
+
+Left unproved though it could be proved, for less work and not because it has to be so: that the worker and the times in the
+result are those of the machine that is named here. `impl.Combine` takes them from that machine's result in one line, between
+reading and storing blobs, and `impl.CombineTest` has examples of it. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -66,6 +70,9 @@ def machine_whose_status_it_has (m : machines) : UInt32 := match verdict (rules 
 def exit_code_it_has (m : machines) : UInt32 := match verdict (rules m) with
   | .exited code => code
   | .status _ => 0
+
+/-- The machine whose worker the result names, with its times (`spec.claims.Metadata`). -/
+def machine_it_names (m : machines) : UInt32 := (verdict (rules m)).names.toUInt32
 
 /-- Two machines, for examples. -/
 def two_machines (first second : ended_on) : machines := { n := 2, ended := #[first, second] }
@@ -141,6 +148,18 @@ bool prop_an_exit_code_is_the_first_failure(machines m, uint32_t code, uint32_t 
   return earlier >= machine || !failed(m.ended[earlier]);
 }
 
+/-! ## Whose worker and times the result has -/
+
+-- A result names one worker, and has the times of that worker's run. For an action on several machines it is the worker of
+-- the machine whose status the action ended with, as the rest of the result is that machine's then. Else it is the first
+-- machine's, as the outputs are that are not joined.
+bool prop_it_names_the_machine_of_its_status_or_the_first(machines m) {
+  if (!machines_valid(m)) return true;
+  uint32_t machine = machine_whose_status_it_has(m);
+  if (machine < m.n) return machine_it_names(m) == machine;
+  return machine_it_names(m) == 0;
+}
+
 /-! ## Examples -/
 
 -- An exit code is not hidden by a machine that was stopped for it.
@@ -156,7 +175,7 @@ bool witness_a_timeout_is_what_it_ended_with(void) {
   ended_on stopped = { .status = RPC_ABORTED };
   ended_on late = { .status = RPC_DEADLINE_EXCEEDED };
   machines m = two_machines(stopped, late);
-  return machines_valid(m) && ended_with_status_of(m, 1) && machine_whose_status_it_has(m) == 1;
+  return machines_valid(m) && ended_with_status_of(m, 1) && machine_whose_status_it_has(m) == 1 && machine_it_names(m) == 1;
 }
 
 -- If it succeeds on both, it succeeded, and if it was stopped on both, it was stopped.

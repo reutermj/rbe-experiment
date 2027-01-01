@@ -26,7 +26,14 @@ Not modelled yet:
   with `UNAVAILABLE` until there was one. Which action goes first, and who waits for a worker that went, is in `spec.claims.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
   on, and its result is cached, unless it fails or its worker is lost.
-- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is no memory for its outputs. -/
+- That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is no memory for its outputs.
+- What a result says of its run, REAPI's `ExecutedActionMetadata`, which the model has only as bytes. The result of an action
+  whose command exited, or was stopped, names the worker that ran it, in at least one byte and at most 255, and has nine times that
+  are in order: `queued`, `worker_start`, `input_fetch_start`, `input_fetch_completed`, `execution_start`, `execution_completed`,
+  `output_upload_start`, `output_upload_completed`, `worker_completed`. The first is by the server's clock and the others by the
+  worker's, which the server's does not change. What is answered from the cache says what was stored, so it is about the run that
+  made the result, as Buildbarn and Buildfarm have it. An action on several machines names one of them. `spec.claims.Metadata` and
+  `spec.claims.Combine` say what is proved of this. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

@@ -200,6 +200,26 @@ theorem toNat_small {m : machines} {k : Nat} (h : k < m.n.toNat) : k.toUInt32.to
       have hm : machine_whose_status_it_has m = m.n := by simp [machine_whose_status_it_has, hc]
       simp [CStyle.CCond.isTrue, hm, ended_with_exit, exit_code_it_has, hc]
 
+#property prop_it_names_the_machine_of_its_status_or_the_first by
+  intro m
+  simp only [prop_it_names_the_machine_of_its_status_or_the_first]
+  split
+  · rfl
+  · next hv =>
+    have hv : machines_valid m = true := by simpa [CStyle.CCond.isTrue] using hv
+    cases hc : verdict (rules m) with
+    | status k =>
+      obtain ⟨e, he, -⟩ := status_right _ _ hc
+      have hlt : k < m.n.toNat := by
+        have := (List.getElem?_eq_some_iff.mp he).1
+        rwa [rules_length hv] at this
+      obtain ⟨-, e2⟩ := toNat_small hlt
+      have hm : machine_whose_status_it_has m = k.toUInt32 := by simp [machine_whose_status_it_has, hc]
+      simp [hm, e2, machine_it_names, hc, Verdict.names]
+    | exited c =>
+      have hm : machine_whose_status_it_has m = m.n := by simp [machine_whose_status_it_has, hc]
+      simp [hm, machine_it_names, hc, Verdict.names]
+
 #witness witness_a_failure_is_not_hidden
 #witness witness_a_timeout_is_what_it_ended_with
 #witness witness_both_the_same

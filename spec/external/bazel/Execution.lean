@@ -25,8 +25,29 @@ Not modelled yet:
   the test's files. If it fails, the test fails. So what a server reads from a test's variables about its files, as ours does from
   `RBE_AFFINITY`, must not be an error where the files are missing.
 
-Both were read in master at 084219498a, and are seen with 9.4.0 and 10.0.0rc5 in `//tests/e2e:bazel_9_affinity_test` and
-`bazel_10_affinity_test`. -/
+- What Bazel reads of a result's `execution_metadata`, all in remote/RemoteSpawnRunner.java unless another file is named. None of
+  it is needed: a result without has no times in Bazel's profile and log, and that is all.
+  - `spawnMetricsAccounting` takes four durations from the times: in the queue, from `queued` to `worker_start`; setting up, from
+    there to `execution_start`; running, to `execution_completed`; and storing outputs, from `output_upload_start` to
+    `output_upload_completed`. It does so only "if (!executionMetadata.getWorker().isEmpty())": "Expect that a non-empty worker
+    indicates that all fields are populated." The name itself is read nowhere else. A time that is before the one that it is
+    measured from gives a duration below 0, which is kept as it is.
+  - `profileAccounting` makes a span in the profile of each two times that follow one another, from `queued` to
+    `output_upload_completed`, unless it ended before Bazel's own call began (`logProfileTask`).
+  - `createSpawnResult` in remote/util/Utils.java has the command begin at `execution_start` and take until
+    `execution_completed`, also for a result from the cache (remote/RemoteSpawnCache.java). `--execution_log_json_file` shows
+    both. For a result that `Execute` answers from the cache, the four durations are taken too: they are those of the run that
+    made it, and not of this build.
+  - The first two go through `Timestamps.between` and `Timestamps.toMillis` of protobuf's Java library, which throw an
+    `IllegalArgumentException` for a `Timestamp` outside what its definition allows (`checkValid`). `exec`, which calls them,
+    catches only an `IOException` and a `CredentialHelperException` itself: what becomes of any other was not read, and no
+    test of ours sends such a time. Times that are not set are 1970, which is allowed.
+  `spec.claims.Metadata` says what our results have there: a name that is never empty, times in order, and only `Timestamp`s that
+  are allowed. Bazel's files were read in master at 084219498a, and protobuf's at 33.4, which Bazel's MODULE.bazel names there.
+  `//tests/e2e:bazel_9_execution_test`, `bazel_9_workers_test` and `bazel_9_nodes_test`, and their like for 10, read the log.
+
+The two about keys and tests were read in master at 084219498a, and are seen with 9.4.0 and 10.0.0rc5 in
+`//tests/e2e:bazel_9_affinity_test` and `bazel_10_affinity_test`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

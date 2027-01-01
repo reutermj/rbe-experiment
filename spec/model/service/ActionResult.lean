@@ -10,8 +10,8 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
--- The digests in it that name blobs, and everything else in it as `rest`, encoded: paths, the exit code, symlinks, and output put into the
--- message itself. The server only returns that.
+-- The digests in it that name blobs, and everything else in it as `rest`, encoded: paths, the exit code, symlinks, output put into the
+-- message itself, and what it says of the run that made it. The server only returns that.
 --
 -- `rest` may name one more blob, the `root_directory_digest` of an output directory, which the server does not check. Bazel neither sets
 -- nor reads it.
