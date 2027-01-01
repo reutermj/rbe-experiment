@@ -4,8 +4,8 @@ public import CStyle
 public import spec.model.storage.Server.History
 public import spec.external.reapi.ActionCache
 
-/-! What the calls do to what is stored, on one server with a limit on its memory: they answer as those of `model.service` do, on a store
-that evicts what `spec.requirements.Eviction` allows, and what was used least recently goes first. What the helpers mean is in
+/-! What the calls do to what is stored, on one server with a limit on its memory: they answer as those of `spec.model.service` do, on a
+store that evicts what `spec.requirements.Eviction` allows, and what was used least recently goes first. What the helpers mean is in
 `spec.requirements.Uses.Helpers`.
 
 REAPI on uses:
@@ -77,10 +77,10 @@ bool prop_each_key_counts_once(uint64_t limit, const server_event events[], uint
 
 /-! ## Answers
 
-Each call answers what the call of `model.service` does, with the same blobs and results. So what `reapi/` and the rest of `server/` require
-of those holds here too, with two exceptions. What can never fit is refused. And the caller passes in an empty response here: that a call
-which fails leaves one that held something as it was is not said. `FindMissingBlobs`, `Read` and `GetActionResult` only get to read what is
-stored, by their types. -/
+Each call answers what the call of `spec.model.service` does, with the same blobs and results. So what `spec/external/reapi/` and the rest
+of `spec/requirements/` require of those holds here too, with two exceptions. What can never fit is refused. And the caller passes in an
+empty response here: that a call which fails leaves one that held something as it was is not said. `FindMissingBlobs`, `Read` and
+`GetActionResult` only get to read what is stored, by their types. -/
 
 -- Element `i` of the lists is any.
 bool prop_FindMissingBlobs_answers_as_the_service(uint64_t limit, const server_event events[],
@@ -167,7 +167,7 @@ bool prop_UpdateActionResult_answers_as_the_service_if_it_fits(uint64_t limit,
 
 /-! ## What is stored
 
-An upload leaves what that of `model.service` does, except that others may be evicted for it. -/
+An upload leaves what that of `spec.model.service` does, except that others may be evicted for it. -/
 
 -- Whether two servers have the same for a key: the same bytes, or results that `results_agree_at`.
 bool same_stored<const blob_map *cas, const action_map *ac, const blob_map *cas2,

@@ -17,7 +17,7 @@ A line is a connection to a worker, or a thread of this process. Until it has an
 
 An action for several machines waits until `impl.Nodes` says which ones it has. Then it is one action for each of them here, which asks for
 all devices of that machine, and so starts once nothing else runs there. When these begin, are stopped and have one answer is decided in
-`spec.claims.Pool.Group`, of which `spec.claims.Claims` says what is proved. That each step there is taken with a lock, and what it says is
+`spec.claims.Pool.Group`, of which `spec.claims.Group` says what is proved. That each step there is taken with a lock, and what it says is
 done, is tested. -/
 
 public section

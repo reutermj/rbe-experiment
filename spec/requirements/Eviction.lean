@@ -3,8 +3,8 @@ module
 public import CStyle
 public import spec.model.storage.History
 
-/-! What we require of eviction. REAPI lets a server evict anything at any time, and so does `model.service`. Of what should go, it says
-only this:
+/-! What we require of eviction. REAPI lets a server evict anything at any time, and so does `spec.model.service`. Of what should go, it
+says only this:
 
 - ContentAddressableStorage: "The lifetime of entries in the CAS is implementation specific, but it SHOULD be long enough to allow for
   newly-added and recently looked-up entries to be used in subsequent calls (e.g. to [Execute])."

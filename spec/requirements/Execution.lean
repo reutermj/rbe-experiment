@@ -15,14 +15,15 @@ Not modelled yet:
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
 - That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many that ask for different devices.
 - Platform properties. `devices` and `within` are what an action needs, by `spec.requirements.Placement`: it is refused with
-  `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a
-  quarter of an hour ago. If no worker is there at all, nor was until then, it is refused with `UNAVAILABLE`, after which Bazel asks
-  again. One that waits for a worker that went has the same answer if that is not back a quarter of an hour after it went, and no
-  other worker could run it. `affinity` and `persistentWorkerKey` say which actions share a setup, and no worker has to have them:
-  `spec.claims.Affinity` says what is read of them and of the variable `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for
-  saying it wrongly, which is once nothing is cached for the action. Nothing is placed by them yet. All others have to be the
-  properties of the worker that runs it, and the call ends with `UNAVAILABLE` until there was one. Which action goes first, and who
-  waits for a worker that went, is in `spec.claims.Claims`.
+  `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a quarter of
+  an hour ago. If no worker is there at all, nor was until then, it is refused with `UNAVAILABLE`, after which Bazel asks again. One that
+  waits for a worker that went has the same answer if that is not back a quarter of an hour after it went, and no other worker could run it.
+  `nodes` and `nodes-within` say on how many machines an action runs at once, and where those are: `spec.claims.Claims` says what is proved
+  of which machines it has, and `spec.claims.Waiting` of whether it may wait for them. `affinity` and `persistentWorkerKey` say which
+  actions share a setup, and no worker has to have them: `spec.claims.Affinity` says what is read of them and of the variable
+  `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action. Nothing
+  is placed by them yet. No worker has any of these six. All others have to be the properties of the worker that runs it, and the call ends
+  with `UNAVAILABLE` until there was one. Which action goes first, and who waits for a worker that went, is in `spec.claims.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
   on, and its result is cached, unless it fails or its worker is lost.
 - That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is no memory for its outputs. -/
@@ -94,9 +95,10 @@ bool prop_Execute_runs_only_with_all_inputs(action_map ac, blob_map cas, Execute
       && inputs_check<&cas>(action.input_root_digest, &missing, &count) == INPUTS_COMPLETE;
 }
 
--- What did not run, and lacks nothing, was refused as `INVALID_ARGUMENT`, after which Bazel does not ask again
--- (`bazel_asks_again_after` in `spec.external.bazel.Execution`): it uploads and tries again only if an error names a missing blob,
--- or has a `RetryInfo`. Such an error comes without a result, and does not claim to be from the cache.
+-- What did not run was refused as `INVALID_ARGUMENT` or `FAILED_PRECONDITION`: `prop_Execute_names_a_missing_blob` says that it is the
+-- second just if a blob is missing. After neither does Bazel ask again as it is (`bazel_asks_again_after` in
+-- `spec.external.bazel.Execution`): it uploads and tries again only if an error names a missing blob, or has a `RetryInfo`. Such an error
+-- comes without a result, and does not claim to be from the cache.
 bool prop_Execute_refuses_what_is_invalid(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome, uint32_t i) {
   bool ran = false;

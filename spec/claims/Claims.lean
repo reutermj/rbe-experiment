@@ -13,9 +13,9 @@ public import impl.proofs.Shared
 public import impl.proofs.Storage.Groups
 public import impl.proofs.Store
 
-/-! What is proved of the server's code, and so what there is to review of it: the statements here, and not their proofs, which are
-elsewhere. For each, ask whether it says what we want of the code that runs, and whether what it assumes, before the `:`, is true whenever
-the server calls that code.
+/-! What is proved of the server's code, and so what there is to review of it: the statements here, and not their proofs. Most of those are
+below `impl/proofs/`, and the few lines that follow a statement here are proof as well. For each, ask whether it says what we want of the
+code that runs, and whether what it assumes, before the `:`, is true whenever the server calls that code.
 
 What is not proved is said here and at the top of the sections below.
 
@@ -370,8 +370,9 @@ Not proved:
   the size again of what a worker on another host sends.
 - That hashes do not collide. And that no two entries of a directory have the same name, which the file system sees to.
 - That a command which is run ends, or is ended after its timeout or when it is told to stop, with all that it started.
-  `impl/ExecutionTest.lean` runs one that does not end and ones that start others, and checks that the answer comes in time. No
-  test looks whether what a command started is gone, nor ends one that is told to stop. -/
+  `impl/ExecutionTest.lean` runs one that does not end and ones that start others, and checks that the answer comes in time.
+  `tests/e2e/NodesTest.lean` has commands told to stop that would go on for minutes, and checks that Bazel has its answer in time. No
+  test looks whether what a command started is gone. -/
 
 /-- If the outputs are stored, the result says what there was at each path, in their order: files and directories with the digest of a blob
 that was stored, and links with their targets. None of these blobs is too large. `Shows` and `IsTree` say what that is for a directory. -/
@@ -550,7 +551,7 @@ The queue of one platform. `after events` is what came of any events, one after 
 or are lost, and `start`, which has all actions start that can. The server calls the same functions with a lock held, and `start` after each
 of the others. Actions have numbers, in the order they came.
 
-The actions and workers around it are in the next section. -/
+The actions and workers around it are in the section "Actions and workers". -/
 
 open Schedule
 
@@ -785,14 +786,14 @@ first. The machines are taken for the devices of one large worker, whose groups 
 Not proved:
 
 - That `impl.Pool` asks for the action on each of its machines with all of that machine's devices, so that nothing else runs there, as the
-  last sections say of any devices. That has tests, also with Bazel. When it begins and stops, and what it ends with, is in the next two
-  sections.
+  sections "Devices for an action" and "Which action runs next" say of any devices. That has tests, also with Bazel. When it begins and
+  stops, and what it ends with, is in `spec.claims.Group` and `spec.claims.Combine`.
 - That `Nodes.shapeOf` has the places as the machines say them, and is a valid shape, and that `Nodes.requestOf` asks for a place of
   the type that the action names.
 - That an action which has its machines begins some time. On each machine it waits like any that asks for all devices, behind those that
-  waited there before, and the claims of the last section are about that. But while it waits for one machine it has the others, with nothing
-  running there. If eight older actions hold devices of such machines, and the last machine always has something to do, then nothing moves
-  until whoever asked leaves.
+  waited there before, and the claims of "Which action runs next" are about that. But while it waits for one machine it has the others, with
+  nothing running there. If eight older actions hold devices of such machines, and the last machine always has something to do, then nothing
+  moves until whoever asked leaves.
 - That the machines it gets have little else to do. They are the first that do. -/
 
 section Nodes
@@ -868,7 +869,7 @@ theorem machines_stay_apart (events : List Nodes.Event) :
 
 /-- The oldest goes first, and none overtakes. An action still waits, though it could have machines if no other had any, only if there are
 none for `first` among those that are free: that is itself, or an older one that could have machines too. No action that came after `first`
-is given any. One that can never run is thus in nobody's way. -/
+is given any. One that could have no machines even so, as it waits for one that went, is thus in nobody's way meanwhile. -/
 theorem machines_go_to_the_oldest (s : State) (g : Gang) (waits : g ∈ s.grant.2.waiting)
     (could : s.could g = true) :
     ∃ older first younger, s.waiting = older ++ first :: younger ∧ g ∈ first :: younger ∧
@@ -948,11 +949,11 @@ open Pool.Steps
 
 variable {J W : Type}
 
-/-- The queue is one of the last section, with a `start` after all else that happened. So all that is said there holds of it, and an action
-that waits has a reason to. One more step only adds to what happened: so what is said there of all that ever started, as how many overtook
-an action, is said of all steps together. What waits there are the actions that say so, by their numbers and with their requests, its
-workers are those that are there, and what runs is just what they have: so a device is free again once its action is done, and not before.
-What a worker that was lost still has did start, on that worker. -/
+/-- The queue is one of the section "Which action runs next", with a `start` after all else that happened. So all that is said there holds
+of it, and an action that waits has a reason to. One more step only adds to what happened: so what is said there of all that ever started,
+as how many overtook an action, is said of all steps together. What waits there are the actions that say so, by their numbers and with their
+requests, its workers are those that are there, and what runs is just what they have: so a device is free again once its action is done, and
+not before. What a worker that was lost still has did start, on that worker. -/
 theorem pool_follows_the_queue : ∃ events : List (Step J W) → List Schedule.Event,
     (∀ steps step, ∃ more, events (steps ++ [step]) = events steps ++ more) ∧ ∀ steps,
     let s := (Pool.Steps.after steps).state
