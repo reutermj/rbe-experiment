@@ -34,9 +34,9 @@ It checks, of whatever happens:
 | `answers-name-the-platform` | Whoever is told that no worker is there that could run their action, or that none has the devices for it, reads the platform properties of that action, each with its name and value in quotes, in the action's order, and no property that the server reads itself. Of long properties only a part is repeated, and neither of these answers has more than 500 characters or a second line. |
 | `shared-setups` | An action with `affinity` or `persistentWorkerKey` runs on a worker that has neither, and the line that takes it has what the action says of its key, also if it is for a machine of its own. Its other properties are still the worker's to have. |
 
-The pool stops such an action within a few milliseconds. `group-stopped` says a second, as the threads of the test are late by
-more than that now and then, by 19 ms in a hundred runs on a machine with little else to do: a limit near what the pool needs
-would fail without a fault, and no client could tell it from this one.
+The pool stops an action that failed on one machine within a few milliseconds on the others. `group-stopped` says a second, as
+the threads of the test are late by more than that now and then, by 19 ms in a hundred runs on a machine with little else to do:
+a limit near what the pool needs would fail without a fault, and no client could tell it from this one.
 
 What `pool-reasons` cannot tell apart: a pool that refuses an action for machines whenever some machine went since it was asked
 for, also one that the action did not have. That is about one action in five here.
@@ -48,8 +48,9 @@ success. `group-stopped` fails with nobody told to stop, and if they are told a 
 if an answer is dropped now and then, and if a core stays taken now and then. `pool-reasons` fails if actions for two or more
 machines are refused for want of machines, if an action for a core is told that nobody waits for it, if what succeeds on a
 machine is passed on as a failure, so that the other machines are stopped, if the success of an action for machines is lost on
-the way to whoever asked, and if an action is given up when its worker went once. `pool-nothing-left` fails if the name of a machine that went stays taken, if a machine that went is not among the machines
-when it is back, and if a core stays taken now and then. `nodes-wait` fails if an action is let in
+the way to whoever asked, and if an action is given up when its worker went once. `pool-nothing-left` fails if the name of a
+machine that went stays taken, if a machine that went is not among the machines when it is back, and if a core stays taken now
+and then. `nodes-wait` fails if an action is let in
 without its machines, if nobody gives up when the time is over, if machines are not given to the next when a machine goes, and
 if a machine that went is forgotten at once. `lost-workers` fails if the action is `INTERNAL` after three workers, if it is
 refused when it is asked for once more after that, and if an action for several machines is refused once three machines went
