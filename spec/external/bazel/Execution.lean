@@ -25,7 +25,7 @@ Not modelled yet:
   the test's files. If it fails, the test fails. So what a server reads from a test's variables about its files, as ours does from
   `RBE_AFFINITY`, must not be an error where the files are missing.
 
-Both were read in master at 084219498a, and are seen with 9.3.3 and 10.0.0rc5 in `//tests/e2e:bazel_9_affinity_test` and
+Both were read in master at 084219498a, and are seen with 9.4.0 and 10.0.0rc5 in `//tests/e2e:bazel_9_affinity_test` and
 `bazel_10_affinity_test`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean

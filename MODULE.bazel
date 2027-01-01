@@ -45,15 +45,16 @@ bazel_dep(name = "llvm", version = "0.8.27")
 register_toolchains("@llvm//toolchain:all")
 
 # The Bazels that the end-to-end tests run, one for each major version that spec/external/bazel supports.
-# Bazel 9 is the version in .bazelversion. Bazel 10 is not released yet: this is a release candidate.
+# Bazel 9 is the newest release of it that spec/external/bazel/Capabilities.lean lists as read: what builds this repository is in
+# .bazelversion, and may be older. Bazel 10 is not released yet: this is a release candidate.
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
 http_file(
     name = "bazel_9_linux_x86_64",
     downloaded_file_path = "bazel",
     executable = True,
-    sha256 = "24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334",
-    url = "https://github.com/bazelbuild/bazel/releases/download/9.3.3/bazel-9.3.3-linux-x86_64",
+    sha256 = "f7d70d1e2a3d34957b5dfe9c6af5951d86067c3ae0da424bbd8418c01fad7685",
+    url = "https://github.com/bazelbuild/bazel/releases/download/9.4.0/bazel-9.4.0-linux-x86_64",
 )
 
 http_file(
