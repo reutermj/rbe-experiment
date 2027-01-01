@@ -44,11 +44,17 @@ For each, say where it is made:
   - For "just if", break each half on its own: once so that it happens too often, once so that it happens too seldom.
   - Then look the other way: does a property say more than a client could see or safety needs? Times between looks, which
     entry goes at a limit, an order that nobody reads, exact numbers where being new is enough: these are to stay free
-    (STYLE.md, "Say what matters, and no more"). A property that pins them is a finding, as one that says too little is. A
-    wrong version that passes is a finding only if a client would see the difference, or something would be unsafe.
+    (STYLE.md, "Say what matters, and no more"). A limit or a time that the README or `spec/tested` tells users is not one of
+    these: it is stated exactly (STYLE.md, "A number that is promised is exact"). A property that pins what is to stay free is a
+    finding, as one that says too little is. A wrong version that passes is a finding only if a client would see the difference,
+    or something would be unsafe.
 - **Tested**: there is a statement in `spec/tested/`, and a test that checks it of the real code. Then:
   - Would the test fail if the code were wrong? Break the code on purpose, run the test, and undo it. A test that has not been
     seen to fail is not a test of this.
+  - Run each test that the change adds or alters yourself, not from the cache and several times
+    (`./bazel test --nocache_test_results --runs_per_test=5 <target>`), once alone and once while a build runs beside it: a test
+    that measures or waits may pass alone and fail beside a build. A result that Bazel marks `(cached)` is no run. Say which tests
+    you saw run, and how often.
   - Does it run the thing more than once, with what can go wrong going wrong: workers that go away, callers that leave, events in
     another order?
 - **Assumed**: it is in `spec/assumptions/`, or said under "Not proved" at the top of the file of claims that it belongs to.
@@ -79,6 +85,9 @@ each, say why it has no proof, and judge the reason.
 - For each shortcut, say what the proved shape would be and what it costs, so that whoever wrote the change can do it, or the
   owner can decide to leave it. A shortcut that stays is said as such under "Not proved", with that reason, and not as if it
   had to be so.
+- A shortcut that the change adds means that the change is not ready, even where the file names it honestly. Report it as
+  holding the change: whether it stays is for the owner, not for you or for whoever wrote the change. One that was there before,
+  and that the change does not add to, is reported and does not hold the change.
 
 ## 4. Are the lists true?
 
@@ -93,9 +102,17 @@ each, say why it has no proof, and judge the reason.
   For each such change, is there a test with Bazel, or a reason why not?
 - Limits: every list and table has one. What happens at it?
 - What happens when the thing that the change is about goes wrong in the middle: a machine goes, a caller leaves, a call fails?
+- A change to how things are built (`.bazelrc`, a BUILD file's options, a toolchain): what does it do to the server that a user
+  builds with `./bazel build -c opt //impl:rbe`? Compare the command lines of its compile and link actions with the change and
+  without (`./bazel aquery -c opt 'deps(//impl:rbe)'`). A `build` line in `.bazelrc` holds for every build, the server's too,
+  whatever its comment says of tests: only a line under a `--config`, or one that names the files it is for, does not.
+- A change that replaces code and says that the new behaves as the old: take the old code from the commit before, run both on the
+  same inputs, which you choose so that they would differ if the new were wrong (empty, at a limit, just past it, at random), and
+  say how many there were and how many differed. Do not rely on the numbers of whoever wrote the change.
 
 ## Report
 
 For each decision: where it is made, which of proved, tested, assumed or none it is, and what you tried. Then all that is left
-unproved, each with its reason and whether that reason has to be so or is a shortcut. Then the findings, ranked. Say what you did
-not check. Leave the copy as you found it.
+unproved, each with its reason and whether that reason has to be so or is a shortcut. Then the findings, ranked. Say which tests
+you saw run and how often, and for code that was replaced, on how many inputs you ran the old and the new and how many differed.
+Say what you did not check. Leave the copy as you found it.

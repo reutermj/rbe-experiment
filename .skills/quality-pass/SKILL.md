@@ -44,6 +44,10 @@ of those reviews, asked of the whole repository instead of one change.
   not repeat it.
 - Ask for findings with file and line, ranked by what a client or a reviewer would notice, each with a proposed change and a rough
   cost: days, a week or two, more. Ask what it could not check. No finding without evidence.
+- Each finding says whether it rests on reading alone or on something that was run (a build, a test, Bazel against the server),
+  and what that was. An audit changes nothing, but may run what leaves its copy as it was. Reading is more often right about what
+  the code is than about what to do with it: what Bazel does with an answer, or whether a test can fail, is known only by running
+  it. A finding of that kind that was only read is run before it becomes work (section 4).
 - Before a finding says how the server should behave, look at what Buildbarn and Buildfarm do, and say both.
 
 ## 4. Bring the findings to the owner
@@ -51,12 +55,37 @@ of those reviews, asked of the whole repository instead of one change.
 - Keep each report where the project's work is tracked.
 - Say across the audits: the ten findings that matter most, what is cheap, what is large, and where two audits pull apart, one
   wanting more said and another less.
+- Before a finding is offered as work, look at the code that it names: is it so? For a finding that would make a statement say
+  less, look for a wrong version of the code that the weaker statement lets through and that a client would notice. If there is
+  one, the finding is dropped, and the report says why. A number that the README or `spec/tested` promises stays exact
+  (`STYLE.md`, "A number that is promised is exact").
 - The owner picks. Change nothing that was not picked.
 
 ## 5. Do what was picked
 
-- Small findings in one file go together. Each change goes through `review-change`, one after the other where they touch the same
-  files.
+- Begin in this order: first what makes building and testing faster, as every later change gains from it; then tests that check
+  less than they say; then what the docs say; then proofs. Whatever else was picked comes after, in the owner's order.
+- Small findings in one file go together. Each change goes through `review-change`. Changes that touch the same file of the
+  server, the spec or the proofs go one after the other.
+- At most three changes are in work at a time, each in a copy of its own; its reviewers' copies come on top. This cap is for
+  changes: the audits of section 3 only read. More than three have run a machine out of memory, and they wait for each other's
+  builds.
+- Keep one list of which change touches which files. `spec/COVERAGE.md`, `AGENTS.md`, `tests/checks/Checks.lean` and the BUILD
+  files are touched by many, and do not make changes wait: rebase a change onto `main` just before its review, so that what is
+  reviewed is what is pushed. If `main` moves in those files during the review, rebase again and run `./bazel test //...` before
+  the push; if it moves in any other file of the change, the review is done again.
+- Whoever writes a change leaves no shortcut (`review-change`, step 3) for the review to find. When you are about to write under
+  "Not proved" that something could be proved and was not, stop and prove it. If the proof does not go through, tell the owner
+  where it gets stuck, before the review: only the owner leaves a shortcut in. Otherwise the review sends the change back, and
+  that is one more round.
+- A change that replaces code by code that can be proved, and says that it behaves as before, says in its commit message how the
+  old and the new were run on the same inputs, on how many, and that none differed. The reviewer does that again, with inputs of
+  its own that are chosen to break it (`review-change`, step 5).
+- A change is pushed as commits of which each passes `./bazel test //...` (`AGENTS.md`, "Building").
+- Once a change is pushed, remove its copy and the copies of its reviewers. Bazel keeps what it built for a copy outside it, in a
+  directory of its own for each copy (`./bazel info output_base` names it), and that is several gigabytes: run
+  `./bazel clean --expunge` in the copy first, then delete the copy. The copies of the audits go the same way once their reports
+  are kept.
 - Where a finding shows that a rule is missing or unclear, propose the words of the rule, and put them into `STYLE.md`, `AGENTS.md`
   or a skill once the owner agrees.
 - Say in the end what was found, what was picked, and what was left and why.

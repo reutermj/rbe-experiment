@@ -202,7 +202,8 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
   its test, or tested or unproved, with its test.
 - What a change leaves unproved is said at the top of the file of claims that it belongs to, under "Not proved", with the reason.
   The reason has to be that it cannot be proved here: threads, locks, the clock, sockets, files, processes, other programs. That it
-  was less work is no reason. The review looks at each such line and says which it is (`review-change`, step 3).
+  was less work is no reason. The review looks at each such line and says which it is (`review-change`, step 3), and one that a
+  change adds for less work holds the change, unless the owner leaves it in.
 
 ## Building
 

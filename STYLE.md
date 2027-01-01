@@ -86,6 +86,11 @@ Then:
   in order, the exact next number where being new is all that counts. A property that a reasonable rewrite of the code would
   break, with no client the worse for it, is too strong. Closing a gap that a review found never means pinning all there is:
   pin what would be seen.
+- **A number that is promised is exact.** A limit or a time that the README or `spec/tested` tells users, and that a function of
+  the server decides, is what a client sees: who is refused, and how long an action waits. One property states it, as that number,
+  and the others use its name: with a range, a server with another number passes every proof. This is not the "exact next number"
+  above, which no client is told. What a document gives as a bound that a test measures ("within a second") stays a bound. A
+  number that no document promises stays free, or gets a range where safety needs one.
 - **Pin helpers, not freedoms.** `#pins` proves that only one function satisfies the properties. That is
   the goal for a helper such as `semver_at_least`. For a call it would force us to specify what REAPI
   leaves open: use `upto` for that, and never add a requirement only to get a pin through.
