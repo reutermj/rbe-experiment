@@ -51,7 +51,7 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
 | impl/Messages.lean | unproved | //impl:messages_test |
 | impl/MessagesTest.lean | test | |
-| impl/Nodes.lean | in part | spec/claims/Claims.lean, spec/claims/Waiting.lean, //impl:nodes_test |
+| impl/Nodes.lean | in part | spec/claims/Claims.lean, spec/claims/Machines.lean, spec/claims/Waiting.lean, //impl:nodes_test |
 | impl/NodesTest.lean | test | |
 | impl/Outputs.lean | proved | spec/claims/Claims.lean |
 | impl/OverheadTest.lean | test | |
@@ -84,8 +84,8 @@ What is not proved of the files that are proved in part:
 - `impl/Affinity.lean`. A debt: that each directory is read once for an action and no more than the limits say, and what is said
   to a caller who has left. Has to be so: that hashes do not collide, and what `impl/Execution.lean` and `impl/Pool.lean` do with
   what it says.
-- `impl/Nodes.lean`. A debt: that `Nodes.shapeOf` has the places as the machines say them, and that `Nodes.requestOf` asks for a
-  place of the type that the action names. Neither needs threads or files. That both are valid is proved.
+- `impl/Nodes.lean`. A debt, as it needs no threads or files: that an action has its machines until it is done, over many
+  events. Has to be so: what `impl/Pool.lean` does with it on threads, and with which number it has a machine come.
 - `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting for memory and
   for a turn, which are about sockets, locks and threads.
 - `impl/Shared.lean`. Has to be so: that the files are as it knows them, and that those are removed that it says, which are about

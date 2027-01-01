@@ -61,31 +61,98 @@ theorem eraseDups_length_le {α : Type} [BEq α] (l : List α) : l.eraseDups.len
 termination_by l.length
 decreasing_by simp only [List.length_cons]; exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
+theorem eraseDups_sublist {α : Type} [BEq α] (l : List α) : l.eraseDups.Sublist l := by
+  match l with
+  | [] => simp
+  | a :: as =>
+    rw [List.eraseDups_cons]
+    exact ((eraseDups_sublist _).trans List.filter_sublist).cons₂ a
+termination_by l.length
+decreasing_by simp only [List.length_cons]; exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+/-- No machine is in more places than `depth` says. -/
+theorem le_depth {locations : List (List String)} {l : List String} (h : l ∈ locations) : l.length ≤ depth locations := by
+  have key : ∀ (ls : List (List String)) (m : Nat), m ≤ ls.foldl (fun most l => max most l.length) m ∧
+      ∀ l ∈ ls, l.length ≤ ls.foldl (fun most l => max most l.length) m := by
+    intro ls
+    induction ls with
+    | nil => intro m; exact ⟨Nat.le_refl _, fun _ h => nomatch h⟩
+    | cons a ls ih =>
+      intro m
+      have := ih (max m a.length)
+      simp only [List.foldl_cons]
+      refine ⟨by omega, fun l hl => ?_⟩
+      rcases List.mem_cons.mp hl with rfl | hl
+      · omega
+      · exact this.2 l hl
+  exact (key locations 0).2 l h
+
+theorem mem_placesAt {locations : List (List String)} {i : Nat} {p : List String} :
+    p ∈ placesAt locations i ↔ ∃ l ∈ locations, i < l.length ∧ p = l.take (i + 1) := by
+  simp only [placesAt, List.mem_filterMap]
+  constructor
+  · rintro ⟨l, hl, h⟩
+    split at h
+    · next hi => exact ⟨l, hl, hi, (Option.some.inj h).symm⟩
+    · cases h
+  · rintro ⟨l, hl, hi, rfl⟩
+    exact ⟨l, hl, by rw [if_pos hi]⟩
+
+/-- As many places are in so many others as machines are in more. -/
+theorem placesAt_length (locations : List (List String)) (i : Nat) :
+    (placesAt locations i).length = locations.countP fun l => i < l.length := by
+  induction locations with
+  | nil => rfl
+  | cons a ls ih =>
+    simp only [placesAt, List.filterMap_cons, List.countP_cons] at ih ⊢
+    split <;> simp_all
+
+theorem sum_min_succ (locations : List (List String)) (d : Nat) :
+    (locations.map fun l => min (d + 1) l.length).sum =
+      (locations.map fun l => min d l.length).sum + locations.countP fun l => d < l.length := by
+  induction locations with
+  | nil => rfl
+  | cons a ls ih =>
+    simp only [List.map_cons, List.sum_cons, List.countP_cons, ih, decide_eq_true_eq]
+    split <;> omega
+
+theorem sum_min_le (locations : List (List String)) (d : Nat) :
+    (locations.map fun l => min d l.length).sum ≤ (locations.map (·.length)).sum := by
+  induction locations with
+  | nil => exact Nat.le_refl _
+  | cons a ls ih => simp only [List.map_cons, List.sum_cons]; omega
+
 /-- There are no more places than the machines say they are in, all together. -/
 theorem places_length (locations : List (List String)) : (places locations).length ≤ (locations.map (·.length)).sum := by
+  have key : ∀ d, ((List.range d).flatMap (placesAt locations)).length = (locations.map fun l => min d l.length).sum := by
+    intro d
+    induction d with
+    | zero => induction locations with
+      | nil => rfl
+      | cons a ls ih => simpa using ih
+    | succ d ih => rw [List.range_succ, List.flatMap_append, List.length_append, ih, sum_min_succ]; simp [placesAt_length]
   unfold places
-  rw [(List.mergeSort_perm _ _).length_eq]
-  refine Nat.le_trans (eraseDups_length_le _) ?_
-  rw [List.length_flatMap]
-  simp
+  exact Nat.le_trans (eraseDups_length_le _) (key _ ▸ sum_min_le _ _)
 
 /-- A place is the first so many of the places that some machine is in, one at least. -/
 theorem mem_places {locations : List (List String)} {p : List String} :
     p ∈ places locations ↔ ∃ l ∈ locations, ∃ i < l.length, p = l.take (i + 1) := by
   unfold places
-  rw [(List.mergeSort_perm _ _).mem_iff, List.mem_eraseDups]
-  simp only [List.mem_flatMap, List.mem_map, List.mem_range]
+  rw [List.mem_eraseDups]
+  simp only [List.mem_flatMap, List.mem_range, mem_placesAt]
   constructor
-  · rintro ⟨l, hl, i, hi, rfl⟩; exact ⟨l, hl, i, hi, rfl⟩
-  · rintro ⟨l, hl, i, hi, rfl⟩; exact ⟨l, hl, i, hi, rfl⟩
+  · rintro ⟨i, -, l, hl, hi, rfl⟩; exact ⟨l, hl, i, hi, rfl⟩
+  · rintro ⟨l, hl, i, hi, rfl⟩; exact ⟨i, Nat.lt_of_lt_of_le hi (le_depth hl), l, hl, hi, rfl⟩
 
 /-- The places are in the order of how many places each is in. -/
 theorem places_sorted (locations : List (List String)) : (places locations).Pairwise fun a b => a.length ≤ b.length := by
+  have len {i : Nat} {p : List String} (h : p ∈ placesAt locations i) : p.length = i + 1 := by
+    obtain ⟨l, -, hi, rfl⟩ := mem_placesAt.mp h
+    rw [List.length_take]; omega
   unfold places
-  refine (List.pairwise_mergeSort (le := fun a b : List String => decide (a.length ≤ b.length)) (fun a b c h1 h2 => ?_)
-    (fun a b => ?_) _).imp fun h => by simpa using h
-  · exact decide_eq_true (Nat.le_trans (of_decide_eq_true h1) (of_decide_eq_true h2))
-  · simpa using Nat.le_total a.length b.length
+  refine List.Pairwise.sublist (eraseDups_sublist _) (List.pairwise_flatMap.mpr ⟨fun i _ => ?_, ?_⟩)
+  · exact List.pairwise_of_forall_mem_list fun a ha b hb => by rw [len ha, len hb]; exact Nat.le_refl _
+  · exact List.pairwise_lt_range.imp fun hij a ha b hb => by rw [len ha, len hb]; omega
 
 theorem types_length (ps : List (List String)) : (types ps).length ≤ ps.length := by
   unfold types
@@ -182,6 +249,218 @@ theorem request_valid_nodes (locations : List (List String)) (count : Nat) (with
   refine part_valid_of (by simp [requestOf]) ⟨0, by simp [requestOf], ?_⟩
   simpa [requestOf, Nat.toUInt32, Nat.mod_eq_of_lt (show count < 4294967296 by omega)] using h0
 
+/-! ## What the shape and the request have -/
+
+theorem eraseDups_nodup {α : Type} [BEq α] [LawfulBEq α] (l : List α) : l.eraseDups.Nodup := by
+  match l with
+  | [] => simp
+  | a :: as =>
+    rw [List.eraseDups_cons, List.nodup_cons]
+    exact ⟨fun h => by simpa using (List.mem_filter.mp (List.mem_eraseDups.mp h)).2, eraseDups_nodup _⟩
+termination_by l.length
+decreasing_by simp only [List.length_cons]; exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+/-- No place is there twice. -/
+theorem places_nodup (locations : List (List String)) : (places locations).Nodup := by
+  exact eraseDups_nodup _
+
+/-- A place is one just if some machine is in it: its location begins with the place. -/
+theorem mem_places_iff_prefix {locations : List (List String)} {p : List String} :
+    p ∈ places locations ↔ p ≠ [] ∧ ∃ l ∈ locations, p <+: l := by
+  rw [mem_places]
+  constructor
+  · rintro ⟨l, hl, i, hi, rfl⟩
+    refine ⟨fun e => ?_, l, hl, List.take_prefix _ _⟩
+    have := congrArg List.length e
+    simp only [List.length_take, List.length_nil] at this
+    omega
+  · rintro ⟨h0, l, hl, hp⟩
+    have h1 : p.length ≠ 0 := fun e => h0 (List.length_eq_zero_iff.mp e)
+    have h2 := hp.length_le
+    refine ⟨l, hl, p.length - 1, by omega, ?_⟩
+    rw [show p.length - 1 + 1 = p.length by omega]
+    exact List.prefix_iff_eq_take.mp hp
+
+/-- Where a name is among some tells it from all others, if it is there. -/
+theorem idxOf_inj {α : Type} [BEq α] [LawfulBEq α] {names : List α} {a b : α} (ha : a ∈ names) :
+    names.idxOf a = names.idxOf b ↔ a = b := by
+  refine ⟨fun e => ?_, fun e => e ▸ rfl⟩
+  have h1 := List.idxOf_lt_length_of_mem ha
+  have h2 : names.idxOf b < names.length := e ▸ h1
+  have e1 := List.getElem_idxOf h1
+  have e2 := List.getElem_idxOf h2
+  simp only [e] at e1
+  exact e1.symm.trans e2
+
+/-- And so does its number, if the names are not too many for a number. -/
+theorem numberOf_inj {α : Type} [BEq α] [LawfulBEq α] {names : List α} {a b : α} (ha : a ∈ names)
+    (h : names.length + 1 < UInt32.size) : numberOf names a = numberOf names b ↔ a = b := by
+  refine ⟨fun e => (idxOf_inj ha).mp ?_, fun e => e ▸ rfl⟩
+  have := congrArg UInt32.toNat e
+  rw [numberOf_toNat _ _ h, numberOf_toNat _ _ h] at this
+  omega
+
+/-- The number of a name is not that of the whole worker. -/
+theorem numberOf_ne_whole {α : Type} [BEq α] [LawfulBEq α] (names : List α) (a : α) (h : names.length + 1 < UInt32.size) :
+    numberOf names a ≠ WHOLE_WORKER := by
+  intro e
+  have := numberOf_toNat names a h
+  rw [e] at this
+  simp [WHOLE_WORKER] at this
+
+/-- The type of a place is among the types. -/
+theorem type_mem {ps : List (List String)} {p : List String} (hp : p ∈ ps) (h0 : p ≠ []) :
+    typeOf (p.getLast?.getD "") ∈ types ps := by
+  unfold types
+  rw [List.mem_eraseDups]
+  refine List.mem_map.mpr ⟨p.getLast h0, List.mem_filterMap.mpr ⟨p, hp, List.getLast?_eq_some_getLast h0⟩, ?_⟩
+  rw [List.getLast?_eq_some_getLast h0]
+  rfl
+
+theorem shape_groups (locations : List (List String)) : (shapeOf locations).n_groups = ((places locations).length + 1).toUInt32 := by
+  simp [shapeOf]
+
+/-- The group of a place has the number of its type, and is in the group of the place around it. -/
+theorem shape_type {locations : List (List String)} {k : Nat} (hk : k < (places locations).length) :
+    (shapeOf locations).types[k + 1]! = numberOf (types (places locations)) (typeOf ((places locations)[k].getLast?.getD "")) := by
+  simp [shapeOf, hk]
+
+theorem shape_parent {locations : List (List String)} {k : Nat} (hk : k < (places locations).length) :
+    (shapeOf locations).parents[k + 1]! =
+      if (places locations)[k].length ≤ 1 then 0 else numberOf (places locations) (places locations)[k].dropLast := by
+  simp [shapeOf, hk]
+
+/-- A machine is in the group of the place where it says it is, and is of the one kind. -/
+theorem shape_home {locations : List (List String)} {d : Nat} (hd : d < locations.length) :
+    (shapeOf locations).homes[d]! = if locations[d].isEmpty then 0 else numberOf (places locations) locations[d] := by
+  simp [shapeOf, hd]
+
+theorem shape_kind {locations : List (List String)} {d : Nat} (hd : d < locations.length) : (shapeOf locations).kinds[d]! = 1 := by
+  simp [shapeOf, hd]
+
+/-! ## Which machines are in which place -/
+
+/-- Two of the places are the same only if they are at the same position. -/
+theorem places_getElem_inj {locations : List (List String)} {i k : Nat} (hi : i < (places locations).length)
+    (hk : k < (places locations).length) (e : (places locations)[i] = (places locations)[k]) : i = k := by
+  have hn := List.pairwise_iff_getElem.mp (places_nodup locations)
+  rcases Nat.lt_trichotomy i k with lt | eq | gt
+  · exact absurd e (hn i k hi hk lt)
+  · exact eq
+  · exact absurd e.symm (hn k i hk hi gt)
+
+/-- The place around a place is one, too. -/
+theorem dropLast_mem_places {locations : List (List String)} {p : List String} (h : p ∈ places locations) (hlen : 1 < p.length) :
+    p.dropLast ∈ places locations := by
+  obtain ⟨-, l, hl, hp⟩ := mem_places_iff_prefix.mp h
+  refine mem_places_iff_prefix.mpr ⟨fun e => ?_, l, hl, (List.dropLast_prefix p).trans hp⟩
+  have := congrArg List.length e
+  simp only [List.length_dropLast, List.length_nil] at this
+  omega
+
+theorem prefix_dropLast_iff {a q : List String} (ne : a ≠ q) : a <+: q.dropLast ↔ a <+: q := by
+  refine ⟨fun h => h.trans (List.dropLast_prefix q), fun ⟨t, e⟩ => ?_⟩
+  subst e
+  have ht : t ≠ [] := fun e => ne (by simp [e])
+  rw [List.dropLast_append_of_ne_nil ht]
+  exact List.prefix_append _ _
+
+/-- The group of a place is that of another, or is in it, just if all of the other is said before it. -/
+theorem climb_places (locations : List (List String)) (hb : (locations.map (·.length)).sum + 1 < UInt32.size)
+    (hl : locations.length < UInt32.size) (p : Problem) (hp : ∀ g, p.parent g = (shapeOf locations).parents[g]!.toNat)
+    {k : Nat} (hk : k < (places locations).length) :
+    ∀ (n : Nat) (q : List String), q.length = n → q ∈ places locations →
+      (p.climb (k + 1) ((places locations).idxOf q + 1) = k + 1 ↔ (places locations)[k] <+: q) := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have hP := places_length locations
+  have valid := (shape_valid_spec (shape_valid_nodes locations hb hl)).2.1
+  have hn : (shapeOf locations).n_groups.toNat = (places locations).length + 1 := by
+    rw [shape_groups]
+    simp only [Nat.toUInt32, UInt32.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (by omega)
+  have k0 : (places locations)[k] ≠ [] := (mem_places_iff_prefix.mp (List.getElem_mem hk)).1
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro q hq hm
+    have hi := List.idxOf_lt_length_of_mem hm
+    have hget : (places locations)[(places locations).idxOf q] = q := List.getElem_idxOf hi
+    generalize (places locations).idxOf q = i at hi hget
+    by_cases hle : i + 1 ≤ k + 1
+    · rw [climb_of_le hle]
+      constructor
+      · intro e
+        obtain rfl : i = k := by omega
+        rw [hget]
+        exact List.prefix_refl _
+      · intro pre
+        have : ¬i < k := fun lt => by
+          have h1 := List.pairwise_iff_getElem.mp (places_sorted locations) i k hi hk lt
+          rw [hget] at h1
+          have h2 := pre.length_le
+          have := places_getElem_inj hi hk (hget.trans (pre.eq_of_length (by omega)).symm)
+          omega
+        omega
+    · have ne : (places locations)[k] ≠ q := fun e => by
+        have := places_getElem_inj hk hi (e.trans hget.symm)
+        omega
+      have par := shape_parent (locations := locations) hi
+      rw [hget] at par
+      have below := valid (i + 1) (by omega) (by omega)
+      rw [climb_of_lt (by omega), hp, Nat.min_eq_left (by omega), par]
+      by_cases h1 : q.length ≤ 1
+      · rw [if_pos h1, show (0 : UInt32).toNat = 0 from rfl, climb_of_le (Nat.zero_le _)]
+        refine ⟨fun e => by omega, fun pre => ?_⟩
+        have := pre.length_le
+        have : (places locations)[k].length ≠ 0 := fun e => k0 (List.length_eq_zero_iff.mp e)
+        exact absurd (pre.eq_of_length (by omega)) ne
+      · rw [if_neg h1, numberOf_toNat _ _ (by omega),
+          ih q.dropLast.length (by rw [List.length_dropLast]; omega) q.dropLast rfl (dropLast_mem_places hm (by omega))]
+        exact prefix_dropLast_iff ne
+
+/-- From the group of a machine one comes to that of a place just if the machine says that place. -/
+theorem climb_home_iff (locations : List (List String)) (hb : (locations.map (·.length)).sum + 1 < UInt32.size)
+    (hl : locations.length < UInt32.size) (p : Problem) (hp : ∀ g, p.parent g = (shapeOf locations).parents[g]!.toNat)
+    {d : Nat} (hd : d < locations.length) {k : Nat} (hk : k < (places locations).length) :
+    p.climb (k + 1) (shapeOf locations).homes[d]!.toNat = k + 1 ↔ (places locations)[k] <+: locations[d] := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have hP := places_length locations
+  have home : (shapeOf locations).homes[d]!.toNat =
+      if locations[d].isEmpty then 0 else (places locations).idxOf locations[d] + 1 := by
+    rw [shape_home hd]
+    split
+    · rfl
+    · exact numberOf_toNat _ _ (by omega)
+  rw [home]
+  by_cases he : locations[d].isEmpty = true
+  · have k0 : (places locations)[k] ≠ [] := (mem_places_iff_prefix.mp (List.getElem_mem hk)).1
+    rw [if_pos he, climb_of_le (Nat.zero_le _), List.isEmpty_iff.mp he]
+    exact ⟨fun e => by omega, fun pre => absurd (List.prefix_nil.mp pre) k0⟩
+  · rw [if_neg he]
+    exact climb_places locations hb hl p hp hk _ _ rfl
+      (mem_places_iff_prefix.mpr ⟨by simpa using he, _, List.getElem_mem hd, List.prefix_refl _⟩)
+
+/-- A machine is in the group of all, and in the group of a place just if it says that place. -/
+theorem in_place_iff (locations : List (List String)) (hb : (locations.map (·.length)).sum + 1 < UInt32.size)
+    (hl : locations.length < UInt32.size) {d : Nat} (hd : d < locations.length) :
+    in_group (shapeOf locations) d.toUInt32 0 = true ∧ ∀ k (hk : k < (places locations).length),
+      (in_group (shapeOf locations) d.toUInt32 (k + 1).toUInt32 = true ↔ (places locations)[k] <+: locations[d]) := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have hP := places_length locations
+  have valid := shape_valid_nodes locations hb hl
+  have hdev := shape_devices locations hl
+  have hn : (shapeOf locations).n_groups.toNat = (places locations).length + 1 := by
+    rw [shape_groups]
+    simp only [Nat.toUInt32, UInt32.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (by omega)
+  have has {g : Nat} (hg : g < (places locations).length + 1) := group_has (free := #[]) (request := requestOf locations 1 none) valid
+    (d := d) (g := g) (by omega) (by omega)
+  constructor
+  · exact (has (g := 0) (by omega)).mpr (Nat.le_antisymm (climb_le 0 _) (Nat.zero_le _))
+  · intro k hk
+    rw [has (g := k + 1) (by omega)]
+    exact climb_home_iff locations hb hl _ (fun _ => rfl) hd hk
+
 /-- Machines that are not in too many places, and are not too many, do not say more places than a number can count. -/
 theorem places_fit (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) :
     ((nodes.map (·.location)).map (·.length)).sum + 1 < UInt32.size ∧ (nodes.map (·.location)).length < UInt32.size := by
@@ -263,6 +542,152 @@ theorem find_count (hn : nodes.length < UInt32.size) (h : find nodes free g = so
     have h3 : gets[d]!.toNat ≠ 0 := fun e => h0 (UInt32.toNat_inj.mp e)
     exact UInt32.toNat_inj.mp (by simp; omega)
   · intro e; rw [e]; decide
+
+/-- Machines that do for a request still do when more machines are there, which get nothing. -/
+theorem ok_of_fewer (L E : List (List String)) (hb : ((L ++ E).map (·.length)).sum + 1 < UInt32.size)
+    (hl : (L ++ E).length < UInt32.size) (count : Nat) (within : Option String) (h0 : count ≠ 0) (hc : count < UInt32.size)
+    (free free' : Array Bool) (hfree : ∀ d < (L ++ E).length, free'[d]! = true) (gets : Array UInt32)
+    (ok : placement_ok (shapeOf L) free (requestOf L count within) gets = true) :
+    ∃ gets' : Array UInt32, placement_ok (shapeOf (L ++ E)) free' (requestOf (L ++ E) count within) gets' = true := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have hsum : ((L ++ E).map (·.length)).sum = (L.map (·.length)).sum + (E.map (·.length)).sum := by simp
+  have hlen : (L ++ E).length = L.length + E.length := List.length_append
+  have hbL : (L.map (·.length)).sum + 1 < UInt32.size := by omega
+  have hlL : L.length < UInt32.size := by omega
+  have valid := shape_valid_nodes L hbL hlL
+  have valid' := shape_valid_nodes (L ++ E) hb hl
+  have dS := shape_devices L hlL
+  have dS' := shape_devices (L ++ E) hl
+  have hP := places_length L
+  have hP' := places_length (L ++ E)
+  have hT' := types_length (places (L ++ E))
+  have hT := types_length (places L)
+  have groups (X : List (List String)) (h : (places X).length + 1 < UInt32.size) :
+      (shapeOf X).n_groups.toNat = (places X).length + 1 := by
+    rw [shape_groups]
+    simp only [Nat.toUInt32, UInt32.toNat_ofNat']
+    exact Nat.mod_eq_of_lt h
+  have parts (X : List (List String)) : (requestOf X count within).n_parts.toNat = 1 := by simp [requestOf]
+  have asks (X : List (List String)) : (part_asks (requestOf X count within).parts[0]! 1).toNat = count := by
+    rw [part_asks_eq]
+    simp [requestOf, Nat.toUInt32, Nat.mod_eq_of_lt (show count < 4294967296 by omega)]
+  let gets' : Array UInt32 := ((List.range (L ++ E).length).map fun i => if i < L.length then gets[i]! else 0).toArray
+  have get' (d : Nat) : gets'[d]! = if d < L.length then gets[d]! else 0 := by
+    by_cases hd : d < L.length + E.length
+    · simp [gets', List.getElem?_range hd]
+    · have h1 : ¬d < L.length := by omega
+      have h2 : (List.range (L.length + E.length))[d]? = none := List.getElem?_eq_none (by simp only [List.length_range]; omega)
+      simp [gets', h1, h2, show (default : UInt32) = 0 from rfl]
+  obtain ⟨o1, o2, o3, -⟩ := (ok_iff _ _ _ _).mp ok
+  have one (d : Nat) (hd : d < L.length) (hg : gets[d]! ≠ 0) : gets[d]! = 1 := by
+    have := ((takes_only_free_ones_iff _ _ _ _).mp o1 d (by omega) hg).2.1
+    rw [parts] at this
+    have h3 : gets[d]!.toNat ≠ 0 := fun e => hg (UInt32.toNat_inj.mp e)
+    exact UInt32.toNat_inj.mp (show gets[d]!.toNat = 1 by omega)
+  have zero (p : Problem) : p.climb 0 = fun _ => 0 := funext fun x => Nat.le_antisymm (climb_le 0 x) (Nat.zero_le _)
+  have whole (X : List (List String)) : (shapeOf X).types[0]! = WHOLE_WORKER := by simp [shapeOf]
+  refine ⟨gets', (ok_iff _ _ _ _).mpr ⟨?_, ?_, ?_, ?_⟩⟩
+  · refine (takes_only_free_ones_iff _ _ _ _).mpr fun d hd hg => ?_
+    rw [dS'] at hd
+    rw [get'] at hg ⊢
+    by_cases hlt : d < L.length
+    · rw [if_pos hlt] at hg ⊢
+      rw [one d hlt hg, parts, shape_kind hd]
+      exact ⟨hfree d hd, Nat.le_refl _, fun e => h0 (by rw [← asks (L ++ E)]; exact congrArg UInt64.toNat e)⟩
+    · rw [if_neg hlt] at hg
+      exact absurd rfl hg
+  · refine (gives_iff _ _ _).mpr fun i hi => ?_
+    obtain rfl : i = 0 := by rw [parts] at hi; omega
+    refine (part_gets_iff _ _ _ _).mpr fun j hj => ?_
+    have same : (requestOf (L ++ E) count within).parts[0]!.demands = (requestOf L count within).parts[0]!.demands ∧
+        (requestOf (L ++ E) count within).parts[0]!.n_demands = (requestOf L count within).parts[0]!.n_demands := by
+      simp [requestOf]
+    have old := (part_gets_iff _ _ _ _).mp ((gives_iff _ _ _).mp o2 0 (by rw [parts]; exact Nat.one_pos)) j (same.2 ▸ hj)
+    have asked (k : UInt32) : part_asks (requestOf (L ++ E) count within).parts[0]! k = part_asks (requestOf L count within).parts[0]! k :=
+      UInt64.toNat_inj.mp (by rw [part_asks_eq, part_asks_eq, same.1, same.2])
+    have got (k : UInt32) : part_gets (shapeOf (L ++ E)) gets' (0 : Nat).toUInt32 k = part_gets (shapeOf L) gets (0 : Nat).toUInt32 k := by
+      refine UInt64.toNat_inj.mp ?_
+      rw [part_gets_eq, part_gets_eq, dS, dS', hlen, List.range_add, List.countP_append]
+      have rest : ((List.range E.length).map (L.length + ·)).countP
+          (fun d => gets'[d]! == (0 : Nat).toUInt32 + 1 && (shapeOf (L ++ E)).kinds[d]! == k) = 0 := by
+        refine List.countP_eq_zero.mpr fun d hd => ?_
+        obtain ⟨e, -, rfl⟩ := List.mem_map.mp hd
+        rw [get', if_neg (by omega)]
+        simp
+      rw [rest, Nat.add_zero]
+      refine List.countP_congr fun d hd => ?_
+      have hd := List.mem_range.mp hd
+      rw [get', if_pos hd, shape_kind hd, shape_kind (show d < (L ++ E).length by omega)]
+    rw [same.1, asked, got]
+    exact old
+  · intro i hi
+    obtain rfl : i = 0 := by rw [parts] at hi; omega
+    have no : (0 : Nat).toUInt32 ≠ (requestOf (L ++ E) count within).n_parts := by simp [requestOf]
+    have no' : (0 : Nat).toUInt32 ≠ (requestOf L count within).n_parts := by simp [requestOf]
+    refine (together_iff (free := free') valid' gets' _ _).mpr ?_
+    cases within with
+    | none =>
+      refine ⟨0, by rw [groups _ (by omega)]; omega, by simp [shapeOf, requestOf], fun d _ _ => ?_⟩
+      rw [zero]
+    | some t =>
+      obtain ⟨g, hg, ht, hin⟩ := (together_iff (free := free) valid gets _ _).mp (o3 0 (by rw [parts]; exact Nat.one_pos))
+      rw [groups _ (by omega)] at hg
+      have ht : (shapeOf L).types[g]! = numberOf (types (places L)) t := by rw [ht]; simp [requestOf]
+      have g0 : g ≠ 0 := fun e => numberOf_ne_whole (types (places L)) t (by omega) (by rw [← ht, e, whole])
+      obtain ⟨k, rfl⟩ : ∃ k, g = k + 1 := ⟨g - 1, by omega⟩
+      have hk : k < (places L).length := by omega
+      obtain ⟨ne, l, hl', pre⟩ := mem_places_iff_prefix.mp (List.getElem_mem hk)
+      have typ : typeOf ((places L)[k].getLast?.getD "") = t :=
+        (numberOf_inj (type_mem (List.getElem_mem hk) ne) (by omega)).mp ((shape_type hk).symm.trans ht)
+      have hq : (places L)[k] ∈ places (L ++ E) := mem_places_iff_prefix.mpr ⟨ne, l, List.mem_append_left _ hl', pre⟩
+      have hk' := List.idxOf_lt_length_of_mem hq
+      have hget : (places (L ++ E))[(places (L ++ E)).idxOf (places L)[k]] = (places L)[k] := List.getElem_idxOf hk'
+      generalize (places (L ++ E)).idxOf (places L)[k] = k' at hk' hget
+      refine ⟨k' + 1, by rw [groups _ (by omega)]; omega, ?_, fun d hd hgiven => ?_⟩
+      · rw [shape_type hk', hget, typ]
+        simp [requestOf]
+      · rw [dS'] at hd
+        rw [if_neg no, get'] at hgiven
+        by_cases hlt : d < L.length
+        · rw [if_pos hlt] at hgiven
+          have was := hin d (by omega) (by rw [if_neg no']; exact hgiven)
+          have says := (climb_home_iff L hbL hlL _ (fun _ => rfl) hlt hk).mp was
+          refine (climb_home_iff (L ++ E) hb hl _ (fun _ => rfl) hd hk').mpr ?_
+          rw [hget, List.getElem_append_left hlt]
+          exact says
+        · rw [if_neg hlt] at hgiven
+          exact absurd hgiven (by decide)
+  · refine (together_iff (free := free') valid' gets' _ _).mpr
+      ⟨0, by rw [groups _ (by omega)]; omega, by simp [shapeOf, requestOf], fun d _ _ => ?_⟩
+    rw [zero]
+
+/-- If machines are found among some, then some are found among these and more. -/
+theorem find_of_fewer {extra : List Node} (hm : (nodes ++ extra).length ≤ 2 * maxNodes)
+    (hd : ∀ n ∈ nodes ++ extra, n.location.length ≤ maxDepth) (h : (find nodes (fun _ => true) g).isSome = true) :
+    (find (nodes ++ extra) (fun _ => true) g).isSome = true := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have h400 : maxNodes = 400 := rfl
+  obtain ⟨names, h⟩ := Option.isSome_iff_exists.mp h
+  obtain ⟨gets, ok, -⟩ := find_gives h
+  have hc : g.count ≠ 0 ∧ g.count ≤ nodes.length := by
+    simp only [find] at h
+    split at h
+    · cases h
+    · next hc => simp at hc; omega
+  have hlen : (nodes ++ extra).length = nodes.length + extra.length := List.length_append
+  cases hf : find (nodes ++ extra) (fun _ => true) g with
+  | some _ => rfl
+  | none =>
+    obtain ⟨h1, h2⟩ := places_fit hm hd
+    rw [List.map_append] at h1 h2
+    obtain ⟨gets', ok'⟩ := ok_of_fewer _ _ h1 h2 g.count g.within hc.1 (by omega) _ ((nodes ++ extra).map fun _ => true).toArray
+      (fun d hd => by have hd : d < (nodes ++ extra).length := by simpa using hd
+                      simp only [List.getElem!_toArray, List.getElem!_eq_getElem?_getD, List.getElem?_map,
+                        List.getElem?_eq_getElem hd]
+                      rfl) gets ok
+    have no := find_none hm hd hc.1 (by omega) hf gets'
+    rw [List.map_append, ok'] at no
+    cases no
 
 /-! ## Giving machines -/
 
@@ -599,6 +1024,7 @@ theorem Sound.then {s : State} (h : Sound s) (e : Event) : Sound (s.then e) := b
     simp only [List.length_map] at this
     rw [this]; exact h.few
   | fresh => exact ⟨h.unlike, h.few⟩
+  | forget name => exact ⟨h.unlike, h.few⟩
 
 theorem Sound.fresh {s : State} (h : Sound s) : Sound s.fresh.2 := ⟨h.unlike, h.few⟩
 
@@ -666,6 +1092,8 @@ theorem Shallow.then {s : State} (hs : Sound s) (h : Shallow s) (e : Event) : Sh
     have := h.nodes m hm
     split <;> exact this
   | fresh => exact ⟨h.nodes, h.gone, h.fewGone⟩
+  | forget name =>
+    exact ⟨h.nodes, fun g hg => h.gone g (List.mem_filter.mp hg).1, Nat.le_trans (List.length_filter_le ..) h.fewGone⟩
 
 theorem after_shallow (events : List Event) : Shallow (after events) := by
   have : ∀ s, Sound s → Shallow s → Shallow (events.foldl .then s) := by

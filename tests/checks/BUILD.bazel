@@ -179,6 +179,8 @@ lean_module(
         "//impl/proofs/spec/claims:Platform",
         "//spec/claims/Platform:Layout",
         "//spec/claims:Platform",
+        "//impl/proofs/spec/claims:Machines",
+        "//spec/claims:Machines",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

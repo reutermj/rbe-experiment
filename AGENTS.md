@@ -40,7 +40,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
   function there needs to end, and `spec/model/service/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
-  `Waiting.lean`, `Lost.lean`, `Affinity.lean`, `Metadata.lean`, `Platform.lean`),
+  `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Affinity.lean`, `Metadata.lean`, `Platform.lean`),
   and beside them the definitions that only these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`,
   `Outputs/Model.lean`, and the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`), and the small functions that decide
   something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
@@ -82,7 +82,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `Pool.lean` takes the steps, with a lock for each platform, and does what they say is to be done before it
     lets go. That layer is only tested: decide nothing in it.
   - `Nodes.lean`, which machines an action has that runs on several, and whether it may wait for them: `Claims.lean` and
-    `spec/claims/Waiting.lean` say what is proved of it, over any events of `spec/claims/Nodes/History.lean`. When such an
+    `spec/claims/Waiting.lean` say what is proved of it, over any events of `spec/claims/Nodes/History.lean`, and
+    `spec/claims/Machines.lean` that the machines are devices in the places that they say. When such an
     action begins, is stopped and is answered is decided in `spec/claims/Pool/Group.lean`, and what it ended with in
     `spec/claims/Combine/Rules.lean`: `spec/claims/Group.lean` and `spec/claims/Combine.lean` say what is proved of those.
     `Combine.lean` puts the outputs of the machines together, which is tested only.

@@ -12,6 +12,8 @@ inductive Event where
   /-- A machine comes, which is somebody's already if it says so. -/
   | join (name : String) (location : List String) (gang : Option Nat)
   | lose (name : String) (now : Nat)
+  /-- A machine that went is forgotten before its time. -/
+  | forget (name : String)
   /-- Machines that went long enough ago are forgotten, and those that wait for them give up. -/
   | expire (now grace : Nat)
   /-- An action asks for machines. -/
@@ -29,6 +31,7 @@ def State.then (s : State) : Event → State
     | .ok s => s
     | .error _ => s
   | .lose name now => (s.lose name now).2
+  | .forget name => s.forgotten name
   | .expire now grace => (s.expire now grace).2
   | .arrive count within => (s.arrive count within).2
   | .grant => s.grant.2

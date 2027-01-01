@@ -68,10 +68,17 @@ deriving Inhabited
 /-- The type of a place. -/
 def typeOf (place : String) : String := String.ofList (place.toList.reverse.dropWhile Char.isDigit).reverse
 
-/-- The places of machines that are there, each with all that it is in, and the larger ones first. -/
+/-- The most places that any of some machines is in. -/
+def depth (locations : List (List String)) : Nat := locations.foldl (fun most l => max most l.length) 0
+
+/-- The places that machines say which are in so many others, in the order of the machines: one for each that is in so many. -/
+def placesAt (locations : List (List String)) (i : Nat) : List (List String) :=
+  locations.filterMap fun l => if i < l.length then some (l.take (i + 1)) else none
+
+/-- The places of machines that are there, each with all that it is in and each once: first those that are in no other, then those
+that are in one, and so on. It is made so, and not sorted, so that Lean's kernel can run it for an example. -/
 def places (locations : List (List String)) : List (List String) :=
-  let all := locations.flatMap fun l => (List.range l.length).map fun i => l.take (i + 1)
-  all.eraseDups.mergeSort fun a b => a.length ≤ b.length
+  ((List.range (depth locations)).flatMap (placesAt locations)).eraseDups
 
 /-- The number of a name among some, from 1 on: one more than there are for a name that is not there. -/
 def numberOf [BEq α] (names : List α) (name : α) : UInt32 := (names.idxOf name + 1).toUInt32

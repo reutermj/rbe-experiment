@@ -807,10 +807,9 @@ Not proved:
   moves until whoever asked leaves.
 - That the machines it gets have little else to do. They are the first that do.
 
-Left unproved though it could be proved, for less work and not because it has to be so: that `Nodes.shapeOf` has the places as the
-machines say them, each in the place that it says it is in, and that `Nodes.requestOf` asks for a place of the type that the action
-names. What is proved of them is that the shape and the request are valid. To close it, properties as `spec.claims.Platform` has
-for the shape of a worker: the places in the order in which `Nodes.places` has them, each with the number of its type. -/
+`spec.claims.Machines` says what `Nodes.shapeOf` and `Nodes.requestOf` make, which the theorems here are written with: each machine
+is a device in the groups of the places that it says, and a request asks for so many in one place of the type that the action
+names. -/
 
 section Nodes
 

@@ -124,3 +124,25 @@ lean_module(
         "//impl/proofs/Placement:Model",
     ],
 )
+
+lean_module(
+    name = "Machines",
+    src = "Machines.lean",
+    all_deps = [
+        "//impl:Nodes",
+        "//spec/claims:Affinity",
+        "//spec/claims:Machines",
+        "//spec/claims:Platform",
+        "//spec/claims:Waiting",
+        "//spec/claims/Nodes:History",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Machines",
+    public_deps = [
+        "//impl/proofs:Nodes",
+        "//spec/claims:Machines",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["//impl/proofs/Placement:Model"],
+)

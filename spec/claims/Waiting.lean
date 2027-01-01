@@ -12,12 +12,14 @@ it, and after that those give up that cannot do without it. That is how Buildbar
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then
 while any is remembered; that it remembers them for the time that a property here has (`Pool.new` is given `Nodes.grace`, and tests
-less); that a machine whose worker is refused is forgotten at once (`Nodes.State.forgotten`), with the step that has those give up who
-cannot do without it; and that its clock does not go back. Nor that the number which is taken for an action without machines to wait for
-(`Nodes.State.fresh`) is the next one.
+less); that it has a machine forgotten at once whose worker is refused, and then has those give up who cannot do without it; and
+that its clock does not go back. Nor that no machine is held with the number that is taken for an action without machines to wait
+for: a machine comes with the number that `impl.Pool` says.
 
 The witness at the end has no machines: the build cannot run one with machines, as finding them does not evaluate in Lean's kernel.
-`impl.NodesTest` has that example: an action that waits for a machine that went, and gives up when the time is over. -/
+So the properties that are about actions for which there are the machines have no example that is run. `impl.NodesTest` has them:
+an action that waits for a machine that went, and gives up when the time is over, and actions that wait while others have their
+machines. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -55,6 +57,11 @@ def machines_remain_for (s : machines_state) (now grace : UInt64) (id : UInt32) 
     (Nodes.find ((s.nodes ++ (s.gone.filter fun m => went_of_late m.2 now grace).map (·.1)).map fun n => { n with gang := none })
       (·.gang.isNone) g).isSome
 
+/-- Whether an action would be given so many machines, in such a place, of those that are there, if no action had any: by
+`Nodes.find`. -/
+def there_are_the_machines (s : machines_state) (count : UInt32) (within : place_type) : Bool :=
+  (Nodes.find (s.nodes.map fun n => { n with gang := none }) (·.gang.isNone) { id := 0, count := count.toNat, within }).isSome
+
 /-- Whether a machine is there, and whether it is remembered in `b` as gone at a time, as it was in `a` but nobody's. -/
 def is_there (s : machines_state) (name : machine_name) : Bool := s.nodes.any (·.name == name)
 def is_gone_since (a b : machines_state) (name : machine_name) (time : UInt64) : Bool :=
@@ -73,9 +80,9 @@ def is_coming_of (e : machines_event) (name : machine_name) : Bool := match e wi
   | .join n .. => n == name
   | _ => false
 
-/-- Whether an event is about a machine: one comes, one goes, or the time is over for some. -/
+/-- Whether an event is about a machine: one comes, one goes, one is forgotten, or the time is over for some. -/
 def is_about_machines (e : machines_event) : Bool := match e with
-  | .join .. | .lose .. | .expire .. => true
+  | .join .. | .lose .. | .forget .. | .expire .. => true
   | _ => false
 
 /-- Whether just those machines are remembered in `b` that were in `a` and went of late, in any order. -/
@@ -104,7 +111,7 @@ def gives_up (s : machines_state) (now grace : UInt64) (id : UInt32) : Bool := (
 def after_forgetting (s : machines_state) (now grace : UInt64) : machines_state := (s.expire now.toNat grace.toNat).2
 
 /-- Whether no action that waits has the next number or a later one, and whether no two have one number. Both are so after any
-history, as the last property says. -/
+history, as a property says. -/
 def waiting_numbers_are_old (s : machines_state) : Bool := s.waiting.all (·.id < s.next)
 def each_waits_once (s : machines_state) : Bool := (s.waiting.map (·.id)).Nodup
 def numbers_fit (s : machines_state) : Bool := s.next < UInt32.size && waiting_numbers_are_old s
@@ -115,10 +122,20 @@ def after_giving (s : machines_state) : machines_state := s.grant.2
 def after_event (s : machines_state) (e : machines_event) : machines_state := s.then e
 def after_history (h : machines_history) : machines_state := Nodes.after h
 
-/-- Whether an event is a machine that comes or goes, or a number that is taken for an action that asks for no machines. -/
+/-- Whether an event is a machine that comes, goes or is forgotten, or a number that is taken for an action that asks for no
+machines. -/
 def comes_goes_or_takes_a_number (e : machines_event) : Bool := match e with
-  | .join .. | .lose .. | .fresh => true
+  | .join .. | .lose .. | .forget .. | .fresh => true
   | _ => false
+
+/-- What is so after a machine that went is forgotten before its time, and whether one of a name is remembered as gone. -/
+def after_forgetting_one (s : machines_state) (name : machine_name) : machines_state := s.forgotten name
+def is_remembered (s : machines_state) (name : machine_name) : Bool := s.gone.any (·.1.name == name)
+
+/-- Whether the number that is taken for an action without machines to wait for is that of one that waits, and whether the next
+number is a later one once it is taken. -/
+def taken_number_waits (s : machines_state) : Bool := s.waiting.any (·.id == s.fresh.1)
+def next_is_after_the_taken (s : machines_state) : Bool := s.fresh.1 < s.fresh.2.next
 
 /-- Whether an event takes a number: an action that comes without machines to wait for, or one for machines that is let in. -/
 def takes_a_number (s : machines_state) (e : machines_event) : Bool := match e with
@@ -207,7 +224,8 @@ bool prop_the_usual_grace_is_a_quarter_of_an_hour() {
 }
 
 -- When the time is over for some machines, an action that waits gives up just if there are not the machines for it, with those
--- that went of late. So it never gives up while others only have its machines, or while one of them may still be back.
+-- that went of late. So it never gives up while others only have its machines, as a property at the end says for any history,
+-- or while one of them may still be back.
 bool prop_gives_up_just_if_its_machines_are_gone_for_long(machines_state s, uint64_t now, uint64_t grace, uint32_t id) {
   if (!each_waits_once(s)) return true;
   return gives_up(s, now, grace, id) == (waits(s, id) && !machines_remain_for(s, now, grace, id));
@@ -229,9 +247,18 @@ bool prop_forgetting_changes_nothing_else(machines_state s, uint64_t now, uint64
   return still_waiting_in_order(s, after) && same_next_number(s, after);
 }
 
+-- A machine that went is forgotten before its time if its worker is refused: then it is remembered no more. Nothing else
+-- changes: the others are remembered still, the machines that are there are whose they were, the same actions wait, and the next
+-- number is what it was.
+bool prop_a_machine_that_is_forgotten_is_remembered_no_more(machines_state s, machine_name name) {
+  machines_state after = after_forgetting_one(s, name);
+  if (is_remembered(after, name) || !same_remembered_but(s, after, name)) return false;
+  return same_machines(s, after) && same_waiting(s, after) && same_next_number(s, after);
+}
+
 /-! ## What else happens -/
 
--- A machine that comes or goes, and a number that is taken, change nothing of who waits.
+-- A machine that comes, goes or is forgotten, and a number that is taken, change nothing of who waits.
 bool prop_machines_that_come_and_go_change_no_waiting(machines_state s, machines_event e) {
   if (!comes_goes_or_takes_a_number(e)) return true;
   return same_waiting(s, after_event(s, e));
@@ -257,7 +284,7 @@ bool prop_only_an_action_that_is_let_in_takes_a_number(machines_state s, machine
   return same_next_number(s, after_event(s, e));
 }
 
--- What is remembered of machines changes only when one comes or goes, or when the time is over for some.
+-- What is remembered of machines changes only when one comes, goes or is forgotten, or when the time is over for some.
 bool prop_only_machines_change_what_is_remembered(machines_state s, machines_event e) {
   if (is_about_machines(e)) return true;
   return same_remembered(s, after_event(s, e));
@@ -275,6 +302,30 @@ bool prop_numbers_are_of_one_action_after_any_history(machines_history h) {
 -- more are remembered than a platform may have machines.
 bool prop_no_machine_counts_twice_after_any_history(machines_history h) {
   return none_is_there_and_gone(after_history(h)) && remembers_few(after_history(h));
+}
+
+-- The number that is taken for an action without machines to wait for is that of no action that waits, and the next number is a
+-- later one then: so no action that comes later has it.
+bool prop_a_number_that_is_taken_is_of_no_action_that_waits_after_any_history(machines_history h) {
+  machines_state s = after_history(h);
+  return !taken_number_waits(s) && next_is_after_the_taken(s);
+}
+
+-- An action for which there are the machines, if no action had any, is let in when it comes: those that went of late count as
+-- there too, and more machines never make fewer do.
+bool prop_who_could_have_machines_is_let_in_after_any_history(machines_history h, uint32_t count, place_type within) {
+  machines_state s = after_history(h);
+  if (!there_are_the_machines(s, count, within)) return true;
+  return is_let_in(s, count, within);
+}
+
+-- And one that waits for such machines does not give up when the time is over for others: so none gives up while others only
+-- have its machines. `id` is any action, and `count` and `within` what it asks for.
+bool prop_who_could_have_machines_does_not_give_up_after_any_history(machines_history h, uint64_t now, uint64_t grace,
+    uint32_t id, uint32_t count, place_type within) {
+  machines_state s = after_history(h);
+  if (!asks_for(s, id, count, within) || !there_are_the_machines(s, count, within)) return true;
+  return !gives_up(s, now, grace, id);
 }
 
 /-! ## Example -/

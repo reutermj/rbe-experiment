@@ -219,6 +219,8 @@ exec_properties = {
 }
 ```
 
+A place is told from others by all that it is in: `spine1/leaf3` and `spine2/leaf3` are two places.
+
 These are for a test, as above: without `test.`, what builds the test would have four machines to itself as well.
 
 - The same command runs on each machine. It finds `RBE_NODE_RANK`, from 0 on, `RBE_NODE_COUNT`, in `RBE_NODES` the

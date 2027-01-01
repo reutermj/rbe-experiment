@@ -139,6 +139,8 @@ import all spec.claims.Platform
 import all impl.proofs.spec.claims.Platform
 import all spec.claims.Waiting
 import all impl.proofs.spec.claims.Waiting
+import all spec.claims.Machines
+import all impl.proofs.spec.claims.Machines
 import all spec.claims.Combine
 import all impl.proofs.spec.claims.Combine
 import all spec.claims.Group
@@ -224,7 +226,8 @@ open CStyle.Ext.Api
   impl.proofs.spec.claims.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
   impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,
   impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
-  spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
+  spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Machines, impl.proofs.spec.claims.Machines,
+  spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain,
   spec.claims.Metadata.Rules, spec.claims.Metadata, impl.proofs.spec.claims.Metadata, impl.Shards,
