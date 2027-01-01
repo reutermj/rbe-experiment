@@ -21,7 +21,7 @@ It checks, of whatever happens:
 | `group-success` | If it is answered as a success, it ran on each machine to its end, and succeeded there. | The successes that the lines counted. |
 | `group-stopped` | Once it fails on one machine, it is stopped on the others within a second. | Where it does not fail it goes on until it is stopped, for five seconds at most, and notes when that was. Where it fails, the time is noted once the pool has heard. |
 | `pool-answers` | Whoever asks has an answer within twenty seconds, also if a machine went away or they left. | Each caller waits for its answer. |
-| `pool-reasons` | Whoever asks and stays is told of an error only for a reason. `UNAVAILABLE`: a machine was away when they asked, or one went before the answer, or there are not the machines that they ask for. `ABORTED`: the action failed on one of its machines. `FAILED_PRECONDITION`: it is for cores, and three lines went away since they asked. No other status but `OK`. An action for machines is answered as a failure only if it failed on one. | The test chooses where an action fails, and counts each line that goes before the pool hears of it. |
+| `pool-reasons` | Whoever asks and stays is told of an error only for a reason. `UNAVAILABLE`, for cores: no machine was there at some time since they asked. `UNAVAILABLE`, for machines: a machine was away when they asked, or one went before the answer, or there are not the machines that they ask for. `FAILED_PRECONDITION`: it is for cores, and three lines went away while they had this action. No other status but `OK` here, where nothing asks for what no worker has, and no limit is reached. An action for machines is answered as a failure only if it failed on one. | The test chooses where an action fails, and counts each line that goes, and for which action, before the pool hears of it. What the machines said is put together in the order of `spec/claims/Combine/Rules.lean`, by the test: so a failure on one machine is what the action ends with, and not that the others were stopped. |
 | `pool-nothing-left` | In the end, when no machine goes away any more, each that went is back under its name, and every machine and every core can be had again. | A machine comes again once its lines have ended, and has to be let in. Then one more action for all three machines, which has to succeed, and six for one core each, which have to run all at one time. |
 
 `//impl:pool_test` ([impl/PoolTest.lean](../../impl/PoolTest.lean)) has these as stories, which are run once each:
@@ -38,17 +38,20 @@ The pool stops an action that failed on one machine within a few milliseconds on
 the threads of the test are late by more than that now and then, by 19 ms in a hundred runs on a machine with little else to do:
 a limit near what the pool needs would fail without a fault, and no client could tell it from this one.
 
-What `pool-reasons` cannot tell apart: a pool that refuses an action for machines whenever some machine went since it was asked
-for, also one that the action did not have. That is about one action in five here.
+What `pool-reasons` does not see, so that these wrong pools pass: one that refuses an action for machines because some machine
+was away when it was asked for, or went since, also a machine that the action did not have or need, which is about one action
+in five here; and one that tells an action for cores that no worker is there though one that went is still remembered, when
+all three machines were away at one time. `workers-back` has that wait as a story.
 
 Shown to fail when the code is wrong: with an action that asks for one core of each of its machines and not for all,
 `pool-alone` fails at once. `pool-room` fails if each line of a worker counts as a worker with its cores. `group-all-or-none`
 fails if the first machine begins without the others. `group-success` fails if what fails on a machine is passed on as a
 success. `group-stopped` fails with nobody told to stop, and if they are told a second and a half late. `pool-answers` fails
 if an answer is dropped now and then, and if a core stays taken now and then. `pool-reasons` fails if actions for two or more
-machines are refused for want of machines, if an action for a core is told that nobody waits for it, if what succeeds on a
-machine is passed on as a failure, so that the other machines are stopped, if the success of an action for machines is lost on
-the way to whoever asked, and if an action is given up when its worker went once. `pool-nothing-left` fails if the name of a
+machines are refused for want of machines, if an action for a core is told that nobody waits for it, or that no worker is there
+when its own went and others stay, if what succeeds on a machine is passed on as a failure, if the success of an action for
+machines is lost on the way to whoever asked, if an action is stopped on all its machines as it begins, and if an action is
+given up when its worker went once. `pool-nothing-left` fails if the name of a
 machine that went stays taken, if a machine that went is not among the machines when it is back, and if a core stays taken now
 and then. `nodes-wait` fails if an action is let in
 without its machines, if nobody gives up when the time is over, if machines are not given to the next when a machine goes, and

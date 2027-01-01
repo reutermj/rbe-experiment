@@ -34,7 +34,7 @@ not happen: in milliseconds, and less than the time that an answer has. -/
 def patience : Nat := 5000
 
 /-- Within how many milliseconds an action that failed on one machine is to be seen to stop on each other one. It is a few as a rule.
-The threads of the test are late by more than that now and then, by 19 ms in a hundred runs on a machine with nothing else to do: so a
+The threads of the test are late by more than that now and then, by 19 ms in a hundred runs on a machine with little else to do: so a
 limit that a client could tell from this one would fail without a fault. -/
 def stopWithin : Nat := 1000
 
@@ -55,6 +55,10 @@ structure World where
   there : IO.Ref (List String)
   /-- How many times a line went away with its machine, counted before the pool hears of it. -/
   went : IO.Ref Nat
+  /-- How many times no machine was left there when one was taken out. The pool has no worker only then, or when none is there. -/
+  emptied : IO.Ref Nat
+  /-- For each action, how many lines went away while they had it, counted before the pool hears of it. -/
+  lostWith : Std.Mutex (Std.HashMap Nat Nat)
   /-- How many of the actions that are to run at one time have begun. -/
   together : IO.Ref Nat
   /-- How many actions were answered, by what they asked for and what came of it. -/
@@ -129,8 +133,9 @@ partial def line (w : World) (machine : String) (l : Pool.Line) : IO Unit := do
     let (used, taken) := m.getD machine (0, false)
     m.insert machine (used - (if whole then cores else asked.cores), taken && !whole))
   if !(← w.calm.get) && (← IO.rand 0 99) < 2 then
-    w.there.modify (·.erase machine)
+    if ← w.there.modifyGet fun there => ((there.erase machine).isEmpty, there.erase machine) then w.emptied.modify (· + 1)
     w.went.modify (· + 1)
+    w.lostWith.atomically (modify fun m => m.insert id (m.getD id 0 + 1))
     l.fail true
     return
   let stopped ← work.stopped
@@ -189,7 +194,9 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
   w.asked.atomically (modify (·.insert bytes (id, asked)))
   -- Read before it is asked for: a machine that is away now, or goes from here on, may be why it does not run.
   let wentBefore ← w.went.get
+  let emptiedBefore ← w.emptied.get
   let absent := (← w.there.get).length < machines.length
+  let nobody := (← w.there.get).isEmpty
   let caller ← Execution.Caller.new
   let t ← IO.asTask (prio := .dedicated) (w.pool.run caller bytes none)
   if leaves then
@@ -199,24 +206,29 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
   let some performed ← answerTo w what t | return
   let status := performed.executed.status
   let wentSince := (← w.went.get) - wentBefore
+  let emptiedSince := (← w.emptied.get) - emptiedBefore
+  let lost ← w.lostWith.atomically do return (← get).getD id 0
   -- Two machines are in one place and the third is in another, so there are not three in one.
   let possible := !(asked.nodes == 3 && within)
   -- An error has a reason. More cores than a worker has would be refused, but each has two. Whoever left may be told that nobody
-  -- waits, or what the action came to without them: that it was stopped, or that it did not get its machines.
+  -- waits, or what the action came to without them: that it was stopped, or that it did not get its machines. An action for cores
+  -- runs on any machine, so it is told that no worker is there only if none was. Where an action fails on a machine, that machine
+  -- says why, so nobody who stays is told that it was stopped.
   let unfounded : Option String :=
     if status == RPC_OK then none
     else if status == RPC_INTERNAL then (if leaves then none else some "though whoever asked stayed")
     else if status == RPC_UNAVAILABLE then
-      (if leaves || !possible || absent || wentSince > 0 then none
+      (if asked.nodes == 0 then
+        (if leaves || nobody || emptiedSince > 0 then none else some "though whoever asked stayed, and a machine was there all the time")
+      else if leaves || !possible || absent || wentSince > 0 then none
         else some "though whoever asked stayed, its machines were there, and none went away meanwhile")
     else if status == RPC_ABORTED then
-      (if asked.nodes != 0 && (leaves || asked.failsOn.isSome) then none
-        else some "though it did not fail on a machine, and whoever asked stayed")
+      (if asked.nodes != 0 && leaves then none else some "though whoever asked stayed")
     -- Only for workers that went, and with no blob named: Bazel would not ask again after it.
     else if status == RPC_FAILED_PRECONDITION then
-      (if asked.nodes == 0 && wentSince ≥ 3 && performed.executed.missing.isEmpty
+      (if asked.nodes == 0 && lost ≥ 3 && performed.executed.missing.isEmpty
           && performed.executed.message.contains "workers went away while they ran this" then none
-        else some s!"though it is not one action that lost three workers, of {wentSince} that went")
+        else some s!"though it is not an action for cores that lost three workers: {lost} went away with it")
     else some "which is no answer to this"
   if let some why := unfounded then
     w.wrong s!"{what} was answered with status {status}, {why}: {performed.executed.message}"
@@ -243,12 +255,18 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
 def round (seed rounds : Nat) : IO (Array String × Std.HashMap (String × String) Nat × Nat) := do
   IO.setRandSeed seed
   let w : World := {
-    -- What the machines said, as one: `impl.Combine` is not what is tried here.
-    pool := ← Pool.new (grace := 50) fun all => return {
-      executed := { status := ((all.map (·.executed.status)).find? (· != RPC_OK)).getD RPC_OK }
-      succeeded := all.all (·.succeeded) }
+    -- What the machines said, as one, in the order of `spec.claims.Combine.Rules`: an error of a machine's own first, then a
+    -- failure, then that it was stopped. `impl.Combine` is not what is tried here.
+    pool := ← Pool.new (grace := 50) fun all =>
+      let statuses := all.map (·.executed.status)
+      let status := match statuses.find? (fun s => s != RPC_OK && s != RPC_ABORTED) with
+        | some broke => broke
+        | none => if all.any (fun r => r.executed.status == RPC_OK && !r.succeeded) then RPC_OK
+          else (statuses.find? (· != RPC_OK)).getD RPC_OK
+      return { executed := { status }, succeeded := all.all (·.succeeded) }
     asked := ← Std.Mutex.new ∅, load := ← Std.Mutex.new ∅, members := ← Std.Mutex.new ∅, failedAt := ← Std.Mutex.new ∅
-    stoppedAt := ← Std.Mutex.new ∅, there := ← IO.mkRef [], went := ← IO.mkRef 0, together := ← IO.mkRef 0
+    stoppedAt := ← Std.Mutex.new ∅, there := ← IO.mkRef [], went := ← IO.mkRef 0, emptied := ← IO.mkRef 0,
+    lostWith := ← Std.Mutex.new ∅, together := ← IO.mkRef 0
     tally := ← Std.Mutex.new ∅, slowest := ← IO.mkRef 0
     errors := ← Std.Mutex.new #[], calm := ← IO.mkRef false, over := ← IO.mkRef false }
   let workers ← machines.mapM fun name => IO.asTask (prio := .dedicated) (machine w name)
@@ -297,7 +315,8 @@ def round (seed rounds : Nat) : IO (Array String × Std.HashMap (String × Strin
 public def main (args : List String) : IO UInt32 := do
   let seeds := (args.head?.bind (·.toNat?)).getD 4
   let rounds := ((args.drop 1).head?.bind (·.toNat?)).getD 60
-  let first ← IO.monoMsNow
+  -- The clock alone is the same for copies of the test that start together.
+  let first := (← IO.monoMsNow) + (← IO.getRandomBytes 4).foldl (fun n b => n * 256 + b.toNat) 0
   let mut tally : Std.HashMap (String × String) Nat := ∅
   let mut slowest := 0
   for seed in [first:first + seeds] do
