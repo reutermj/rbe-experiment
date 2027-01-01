@@ -3,3 +3,5 @@ impl/Nodes.lean is unproved by //impl:Hex, which is no test of that package
 impl/Pool.lean is not in tests/checks/bad_coverage.md: say what it rests on
 impl/Nodes.lean is in tests/checks/bad_coverage.md twice
 impl/NoSuchFile.lean is in tests/checks/bad_coverage.md, and is no file of the server
+impl/Shards.lean is in part, and no file of claims is named
+impl/Shared.lean is in part, and no test is named

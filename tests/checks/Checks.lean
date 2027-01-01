@@ -256,7 +256,7 @@ open CStyle.Ext.Api
 -- The exceptions, in this order:
 -- - Constants. `ENTRY_OVERHEAD` was measured, and `spec.claims.Claims` says that the server has the same.
 -- - Helpers that only put a call or a value together, whose C has to be read.
--- - The calls and histories of `model.service`, as above.
+-- - The calls and histories of `spec.model.service`, as above.
 -- - The index and the server's calls and histories. `spec.requirements.Uses` says what each call answers,
 --   stores and uses, and what may go. It leaves open how much more than necessary goes at once.
 #check_pins spec.requirements.Uses, spec.requirements.Uses.Helpers except

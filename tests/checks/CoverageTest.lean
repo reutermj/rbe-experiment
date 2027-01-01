@@ -2,10 +2,10 @@ module
 
 public import Init.System.IO
 
-/-! Fails if a file of the server is not in `spec/COVERAGE.md`, or is there with nothing behind it: a file of claims that is not
-there, or a test that its package's `BUILD.bazel` does not have. Run as `coverage_test COVERAGE.md FILE...`, with every Lean file
-below `impl/` but for proofs and the assembly. With `--expect=FILE` before that, it succeeds just if its complaints are the lines
-of that file, in any order: that is how `//tests/checks:coverage_fails_test` shows that it complains.
+/-! Fails if a file of the server is not in `spec/COVERAGE.md`, or is there with nothing behind it: a file of claims that is not there, or a
+test that its package's `BUILD.bazel` does not have. A file that is proved in part needs both. Run as `coverage_test COVERAGE.md FILE...`,
+with every Lean file below `impl/` but for proofs and the assembly. With `--expect=FILE` before that, it succeeds just if its complaints are
+the lines of that file, in any order: that is how `//tests/checks:coverage_fails_test` shows that it complains.
 
 The build file is read as text, since a test cannot ask Bazel for its targets: a test is a `lean_test(` whose next line names it, as
 Gazelle and `buildifier` write it. -/
@@ -33,16 +33,18 @@ public def main (args : List String) : IO UInt32 := do
     match rows.find? (·.1 == file) with
     | none => wrong := wrong.push s!"{file} is not in {manifest}: say what it rests on"
     | some (_, kind, by_) =>
-      if !["proved", "tested", "unproved", "test"].contains kind then
-        wrong := wrong.push s!"{file}: '{kind}' is not proved, tested, unproved or test"
+      if !["proved", "in part", "tested", "unproved", "test"].contains kind then
+        wrong := wrong.push s!"{file}: '{kind}' is not proved, in part, tested, unproved or test"
       if kind != "test" && by_.isEmpty then wrong := wrong.push s!"{file} is {kind}, and not by anything"
       if kind == "proved" then
         for claims in (by_.splitOn ",").map (·.trimAscii.toString) do
           if !(← System.FilePath.pathExists (System.FilePath.mk claims)) then
             wrong := wrong.push s!"{file} is proved by {claims}, which is not there"
-      if kind == "tested" || kind == "unproved" then
+      if kind == "tested" || kind == "unproved" || kind == "in part" then
         let by_ := (by_.splitOn ",").map (·.trimAscii.toString)
         if !by_.any (·.startsWith "//") then wrong := wrong.push s!"{file} is {kind}, and no test is named"
+        if kind == "in part" && !by_.any (·.startsWith "spec/claims/") then
+          wrong := wrong.push s!"{file} is {kind}, and no file of claims is named"
         for test in by_ do
           if test.startsWith "//" then
             if !(← named test) then wrong := wrong.push s!"{file} is {kind} by {test}, which is no test of that package"

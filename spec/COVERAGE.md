@@ -7,13 +7,20 @@ checks that the files and tests named are there, and not that they say or test a
 `//tests/checks:coverage_fails_test` shows that it complains.
 
 - **proved**: what it decides is stated in the file named, and proved.
+- **in part**: some of what it decides is stated in the file of claims named, and proved. The rest is about sockets, files or
+  processes, or is not proved yet, and the test named runs it. The file of claims says at the top of its section what is not
+  proved.
 - **tested**: it is about threads, sockets, files or processes, or puts the proved parts together. The test named runs it. What
   the test checks is a statement in [tested/](tested) where it says so, and else only what the test's own text says.
-- **unproved**: it decides something without threads or files, and nothing is proved of it yet: the test named is all there is.
-  That is a debt.
+- **unproved**: it decides something without threads or files, and no file of claims says anything of it yet: the test named is
+  all there is. That is a debt.
 - **test**: it is a test.
 
 A file that decides something belongs in the first group.
+
+Three of the unproved files have theorems below `impl/proofs/` that no file of claims states, and so they do not count as shown:
+`impl/proofs/Hex.lean` and `impl/proofs/Messages.lean` prove that decoding a hash's digits eight at a time (`impl/Hex.lean`, and
+`hashAt` in `impl/Messages.lean`) is decoding each, and `impl/proofs/Bytes.lean` has three lemmas about `impl/Bytes.lean`.
 
 | File | Rests on | Where |
 |---|---|---|
@@ -47,7 +54,7 @@ A file that decides something belongs in the first group.
 | impl/Outputs.lean | proved | spec/claims/Claims.lean |
 | impl/Placement.lean | proved | spec/claims/Claims.lean |
 | impl/PlacementTest.lean | test | |
-| impl/Platform.lean | unproved | //impl:pool_test |
+| impl/Platform.lean | in part | spec/claims/Claims.lean, //impl:pool_test |
 | impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, spec/tested/Pool.md |
 | impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Waiting.lean |
 | impl/PoolFuzzTest.lean | test | |
@@ -58,9 +65,9 @@ A file that decides something belongs in the first group.
 | impl/Sha256/Blocks.lean | proved | spec/claims/Claims.lean |
 | impl/Sha256Test.lean | test | |
 | impl/ShardServer.lean | tested | //impl:shards_test |
-| impl/Shards.lean | proved | spec/claims/Claims.lean |
+| impl/Shards.lean | in part | spec/claims/Claims.lean, //impl:shards_test |
 | impl/ShardsTest.lean | test | |
-| impl/Shared.lean | proved | spec/claims/Claims.lean |
+| impl/Shared.lean | in part | spec/claims/Claims.lean, //impl:execution_test |
 | impl/Socket.lean | tested | //impl:cache_test |
 | impl/Storage.lean | proved | spec/claims/Claims.lean |
 | impl/Storage/Threads.lean | proved | spec/claims/Claims.lean |

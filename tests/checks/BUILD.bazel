@@ -197,11 +197,14 @@ lean_test(
         "impl/Hex.lean",
         "impl/Nodes.lean",
         "impl/Pool.lean",
+        "impl/Shards.lean",
+        "impl/Shared.lean",
     ],
     data = [
         "bad_coverage.expected",
         "bad_coverage.md",
         "//impl:BUILD.bazel",
+        "//spec/claims:sources",
     ],
     main = ":CoverageTest",
 )

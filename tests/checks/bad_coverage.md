@@ -1,8 +1,8 @@
 # A list that the check is to complain of
 
-Five things are wrong here, and `//tests/checks:coverage_fails_test` fails unless the check says just the lines of
-`bad_coverage.expected`: a test that is not there, a
-target that is no test, a file that is there twice, a file that the server does not have, and `impl/Pool.lean`, which is missing.
+Seven things are wrong here, and `//tests/checks:coverage_fails_test` fails unless the check says just the lines of
+`bad_coverage.expected`: a test that is not there, a target that is no test, a file that is there twice, a file that the server does
+not have, a file proved in part that names no claims, one that names no test, and `impl/Pool.lean`, which is missing.
 
 | File | Rests on | Where |
 |---|---|---|
@@ -10,3 +10,5 @@ target that is no test, a file that is there twice, a file that the server does 
 | impl/Nodes.lean | unproved | //impl:Hex |
 | impl/Nodes.lean | unproved | //impl:nodes_test |
 | impl/NoSuchFile.lean | test | |
+| impl/Shards.lean | in part | //impl:shards_test |
+| impl/Shared.lean | in part | spec/claims/Claims.lean |
