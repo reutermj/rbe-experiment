@@ -210,7 +210,7 @@ end Metadata
 
 #property prop_each_ending_has_its_status by
   intro how
-  cases how <;> simp [prop_each_ending_has_its_status, finished_as, status_of, Finished.status, EXITED, TIMED_OUT, STOPPED,
+  cases how <;> simp [prop_each_ending_has_its_status, finished_as, status_it_ends_with, Finished.status, EXITED, TIMED_OUT, STOPPED,
     CStyle.CCond.isTrue]
 
 #property prop_a_result_with_its_own_words_is_refused by

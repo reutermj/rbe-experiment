@@ -28,7 +28,7 @@ any number of times, each answered before the next, and in the end `done`. From 
 which has no answer, at once and every few seconds. -/
 
 /-- The first frame, so that a worker of another version is refused. Change it with the protocol. -/
-def version : ByteArray := "rbe-worker 6".toUTF8
+def version : ByteArray := "rbe-worker 7".toUTF8
 
 /-- `encodeHello`. -/
 def Frame.hello : UInt8 := 1

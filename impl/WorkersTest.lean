@@ -281,7 +281,7 @@ def test : IO Unit := do
   let old ← Socket.connect here port
   old.send (frame 1 (putBytes (putBytes .empty 1 "rbe-worker\x1b1".toUTF8) 2 "a token".toUTF8))
   let why ← refusal old
-  check (why.contains "it speaks 'rbe-worker 1', and this server 'rbe-worker 6'") s!"a worker of another version is told: {why}"
+  check (why.contains "it speaks 'rbe-worker 1', and this server 'rbe-worker 7'") s!"a worker of another version is told: {why}"
   let other ← Socket.connect here port
   other.send (frame 12)
   check ((← refusal other).contains "another version") "one that does not say hello is told something else"

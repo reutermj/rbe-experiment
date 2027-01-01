@@ -6,8 +6,8 @@ public import spec.claims.Metadata.Rules
 /-! What is proved of what a result says of the run that made it, REAPI's `ExecutedActionMetadata`, by the rules of
 `spec.claims.Metadata.Rules`: what a clock's answer counts as, the times and the worker's name that `Metadata.stamped` makes of
 what the server's clock said and of what the worker tells, what a worker calls itself, of which commands it tells and what
-their actions end with, and what the server makes of a worker's result with that (`Metadata.made`). Each property holds for every argument: the first lines say when
-it is about them.
+their actions end with, and what the server makes of a worker's result with that (`Metadata.made`). Each property holds for
+every argument: the first lines say when it is about them.
 
 REAPI says what each field is, and requires nothing of them: ExecutedActionMetadata, "The name of the worker which ran the
 execution.", "When was the action added to the queue.", "When the worker received the action.", and so on for each time. What
@@ -16,7 +16,8 @@ filled in: `virtual_execution_duration`, which would be the time of a clock that
 
 Which machine is named for an action that ran on several is in `spec.claims.Combine`.
 
-The properties are about values: a name, nine times, and whether a result says something of a run by itself. None of them is about bytes, so none rests on how a message is encoded or decoded.
+The properties are about values: a name, nine times, and whether a result says something of a run by itself. None of them is
+about bytes, so none rests on how a message is encoded or decoded.
 
 Not proved, each for what is between the rules and the result. `spec/tested/Metadata.md` says what the tests check of it:
 
@@ -116,7 +117,7 @@ def TIMED_OUT : how_it_finished := .timedOut
 def STOPPED : how_it_finished := .stopped
 def finished_as (how other : how_it_finished) : Bool := how = other
 def tells_of_its_run (how : how_it_finished) : Bool := how.tells
-def status_of (how : how_it_finished) : rpc_code := how.status
+def status_it_ends_with (how : how_it_finished) : rpc_code := how.status
 
 /-- Of what a worker hands in: whether its result says something of a run by itself, and whether the worker tells of a run, and
 of this one. -/
@@ -264,10 +265,10 @@ bool prop_a_worker_tells_of_commands_that_exited_or_were_stopped(how_it_finished
 -- `DEADLINE_EXCEEDED`, which Bazel shows as a timeout, and one that was stopped for the action's sake `ABORTED`. One that was
 -- given up for what it wrote is `RESOURCE_EXHAUSTED`.
 bool prop_each_ending_has_its_status(how_it_finished how) {
-  if (finished_as(how, EXITED)) return status_of(how) == RPC_OK;
-  if (finished_as(how, TIMED_OUT)) return status_of(how) == RPC_DEADLINE_EXCEEDED;
-  if (finished_as(how, STOPPED)) return status_of(how) == RPC_ABORTED;
-  return status_of(how) == RPC_RESOURCE_EXHAUSTED;
+  if (finished_as(how, EXITED)) return status_it_ends_with(how) == RPC_OK;
+  if (finished_as(how, TIMED_OUT)) return status_it_ends_with(how) == RPC_DEADLINE_EXCEEDED;
+  if (finished_as(how, STOPPED)) return status_it_ends_with(how) == RPC_ABORTED;
+  return status_it_ends_with(how) == RPC_RESOURCE_EXHAUSTED;
 }
 
 -- A worker is not believed just if its result says something of a run by itself: nothing of such a result goes to a client,

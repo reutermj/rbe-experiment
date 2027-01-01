@@ -5,6 +5,9 @@ lean_module(
     src = "Rules.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.claims.Metadata.Rules",
-    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    public_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "//spec/model/service:Rpc",
+    ],
     visibility = ["//:__subpackages__"],
 )
