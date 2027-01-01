@@ -84,7 +84,8 @@ private structure Gangs where
   waiting : Std.HashMap Nat (IO.Promise (Except Execution.Performed (List String))) := ∅
   /-- How to stop one that has machines, if it has not begun, and to have it end with an error if it has. -/
   abort : Std.HashMap Nat (BaseIO Unit) := ∅
-  /-- Whether a thread is there that has machines forgotten when their time is over: one for the platform, however many went. -/
+  /-- Whether a thread is there that has machines and workers forgotten when their time is over: one for the platform, however many
+  went. -/
   forgetting : Bool := false
 
 /-- The actions and workers of one platform. -/
@@ -92,7 +93,7 @@ structure Site where
   private mk ::
   private state : Driver (State Job (BaseIO Unit))
   private gangs : Std.Mutex Gangs
-  /-- For how long a machine that went is remembered, in milliseconds. -/
+  /-- For how long a machine or a worker that went is remembered, in milliseconds. -/
   private grace : Nat
 
 private def Site.new (grace : Nat) : BaseIO Site :=
@@ -105,7 +106,7 @@ structure _root_.Pool where
   private combine : Array Execution.Performed → IO Execution.Performed
   /-- The actions under which machines went away. -/
   private strikes : Std.Mutex Strikes
-  /-- For how long a machine that went is remembered, in milliseconds: tests have less than `Nodes.grace`. -/
+  /-- For how long a machine or a worker that went is remembered, in milliseconds: tests have less than `Nodes.grace`. -/
   private grace : Nat
 
 /-- The most platforms, and the longest key of one. -/
@@ -187,18 +188,31 @@ private def Gangs.forget (g : Gangs) (grace : Nat) : BaseIO Gangs := do
 private def Site.forget (s : Site) : BaseIO Unit :=
   s.gangs.atomically do set (← (← get).forget s.grace)
 
-/-- Has machines forgotten when their time is over, for as long as any is remembered: it looks every now and then, and
-`Nodes.State.expire` says for which it is time. One thread for the platform. -/
+/-- Has machines and workers forgotten when their time is over, for as long as any is remembered: it looks every now and then.
+`Nodes.State.expire` says for which machines it is time, and the step `expire` of `impl.Pool.Steps` for which workers, and who
+gives up then. One thread for the platform, which `watch` starts. -/
 private partial def Site.keepForgetting (s : Site) : BaseIO Unit := do
   IO.sleep (Nodes.forgetEvery s.grace).toUInt32
   s.forget
+  let now ← IO.monoMsNow
+  s.step fun state => ((), state.expire now s.grace)
   let more ← s.gangs.atomically do
     let g ← get
-    if g.state.gone.isEmpty then
+    if g.state.gone.isEmpty && (← s.state.read (·.went.isEmpty)) then
       set { g with forgetting := false }
       return false
     return true
   if more then s.keepForgetting
+
+/-- Sees to it that a thread is there which forgets, if anything is remembered. Whoever has a machine or a worker go calls this
+after that step: so the thread is there, or it has not looked yet whether it may end, which it does with this lock too. It may
+end when nothing is remembered: `who_waits_could_run` in `spec.claims.Claims` says that no action waits in vain then. -/
+private def Site.watch (s : Site) : BaseIO Unit :=
+  s.gangs.atomically do
+    let g ← get
+    if !g.forgetting && !(g.state.gone.isEmpty && (← s.state.read (·.went.isEmpty))) then
+      discard <| BaseIO.asTask (prio := .dedicated) s.keepForgetting
+      set { g with forgetting := true }
 
 /-- A machine is gone, if it is still the one of that token. The action that has it cannot go on. Those that wait for it may go on
 waiting for as long as it is remembered (`Nodes.State.lose`), unless its worker never came (`remember`). Others that waited behind
@@ -211,10 +225,9 @@ private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember :
     -- One that is forgotten at once may have been waited for meanwhile: who cannot do without it is told so now.
     let g ← if remember then Gangs.grant { g with state, machines := g.machines.erase name }
       else Gangs.forget { g with state := state.forgotten name, machines := g.machines.erase name } s.grace
-    if !g.forgetting && !g.state.gone.isEmpty then
-      discard <| BaseIO.asTask (prio := .dedicated) s.keepForgetting
-    set { g with forgetting := g.forgetting || !g.state.gone.isEmpty }
+    set g
     return gang
+  s.watch
   if let some id := gang then s.drop id
 
 /-- Has an action run on several machines at once, each of which it has to itself. -/
@@ -314,10 +327,13 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
       results := results.push performed
     p.combine results
 
-/-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do. Refused
-are a platform with properties that no worker ever had, or that has no worker now (`Pool.Steps.admit`), an action under which machines
-went away too often of late (`impl.Strikes`), and one for several machines that are not there (`Nodes.State.arrive`), or of which one
-went while it waited and is not back in time (`Nodes.State.expire`). -/
+/-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do, or one that
+went of late may be back. Refused are a platform with properties that no worker ever had, or that has no worker now nor had one of
+late (`Pool.Steps.admit`), an action under which machines went away too often of late (`impl.Strikes`), and one for several machines
+that are not there (`Nodes.State.arrive`), or of which one went while it waited and is not back in time (`Nodes.State.expire`). One
+that waits is told that no worker is there once none is left that could run it, and the time is over for those that went
+(`Pool.Steps.State.expire`), and so is one whose worker goes when none is left nor remembered that could run it
+(`Pool.Steps.State.reenter`). -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
   if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
@@ -395,16 +411,18 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) (node : Op
       site.gangs.atomically do set (← Gangs.grant { (← get) with state := (← get).state.release hold })
     return { site, number, node := node.map (·.name), token }
 
-/-- The machine of a line is gone, if it has one. -/
+/-- The worker of a line is gone, and its machine, if it has one. What is remembered of them is to be forgotten in time. -/
 private def Line.lost (l : Line) : BaseIO Unit := do
   if let some name := l.node then l.site.lost name l.token
+  l.site.watch
 
 /-- Waits for an action. `wait` returns once `wake` was called, or else with `true` if the other end of the line is gone. If it is, then so
 is the worker. Fails if the worker is gone, for whatever reason. -/
 partial def Line.take (l : Line) (wake : BaseIO Unit) (wait : IO Bool) : IO Work := do
   let mut gone := false
   repeat
-    match ← l.site.step (·.look l.number wake gone) with
+    let now ← IO.monoMsNow
+    match ← l.site.step (·.look l.number wake gone now) with
     | .error e => l.lost; throw <| .userError e
     | .ok (some (job, devices)) => return { job, devices }
     | .ok none => pure ()
@@ -418,7 +436,8 @@ def Line.finish (l : Line) (performed : Execution.Performed) : BaseIO Unit :=
 
 /-- The worker went away while it had an action, which `began` unless the worker was gone already. -/
 def Line.fail (l : Line) (began : Bool) : BaseIO Unit := do
-  l.site.step fun s => ((), s.fail l.number began)
+  let now ← IO.monoMsNow
+  l.site.step fun s => ((), s.fail l.number began now)
   l.lost
 
 /-- A worker on this machine, in this process's care: it has the devices that `has` says, and runs what comes on threads of its own, for

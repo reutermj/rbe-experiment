@@ -52,16 +52,106 @@ def takesNothing (what : String) (l : Pool.Line) (wait : IO Unit := pure ()) : I
 def done : Execution.Performed := { executed := { status := RPC_OK } }
 
 def goneWorkers : IO Unit := do
-  -- An action that comes just after the only line of a worker is gone is refused: no worker is there. One that comes once the
-  -- next worker is there runs.
+  -- An action that comes just after the only line of a worker is gone waits for the next worker, which may be the same one, back.
   let p ← Pool.new
   let a ← join p "a" "1 cpu"
   takesNothing "a line that is gone" a
-  check ((← status "just after the only worker had gone" (← run p [])).1 == RPC_UNAVAILABLE) "another status without a worker"
-  let b ← join p "b" "1 cpu"
   let t ← run p []
+  IO.sleep 200
+  check (!(← IO.hasFinished t)) "it did not wait for a worker that went a moment ago"
+  let b ← join p "b" "1 cpu"
   discard <| take "the next worker" b; b.finish done
   check ((← status "after a worker had gone" t).1 == RPC_OK) "it failed"
+
+  -- But not for ever. Here the time is two seconds: an action that the worker had, one that waited, and one that comes after
+  -- the worker went are all told that no worker is there, and one that comes later is told so at once. Then a worker comes.
+  let p ← Pool.new (grace := 2000)
+  let only ← join p "only" "1 cpu"
+  let had ← run p []
+  discard <| take "the only worker" only
+  let waited ← run p []
+  IO.sleep 100
+  let went ← IO.monoMsNow
+  only.fail false
+  let came ← run p []
+  for (what, t) in [("the one that the worker had", had), ("the one that waited", waited), ("the one that came after", came)] do
+    let (code, message) ← status what t
+    check (code == RPC_UNAVAILABLE) s!"another status when the workers did not come back: {what}: {code.toInt} {message}"
+  check ((← IO.monoMsNow) - went ≥ 2000) "they were answered before the time was over"
+  let before ← IO.monoMsNow
+  check ((← status "once the time was over" (← run p [])).1 == RPC_UNAVAILABLE) "another status once the time was over"
+  check ((← IO.monoMsNow) - before < 2000) "it waited though the time was over"
+  let again ← join p "again" "1 cpu"
+  let t ← run p []
+  discard <| take "a worker that came at last" again; again.finish done
+  check ((← status "with a worker again" t).1 == RPC_OK) "it failed"
+
+  -- The only worker that could run an action goes, and a smaller one stays. What the large one had, what waited for it and what
+  -- comes for it meanwhile wait until the time is over, and are told then that no worker is there. The small one works on.
+  let p ← Pool.new (grace := 2000)
+  let small ← join p "small" "1 cpu"
+  let large ← join p "large" "2 cpu"
+  let had ← run p [("devices", "2 cpu")]
+  discard <| take "the large worker" large
+  let waited ← run p [("devices", "2 cpu")]
+  IO.sleep 100
+  let went ← IO.monoMsNow
+  large.fail false
+  let came ← run p [("devices", "2 cpu")]
+  let little ← run p [("devices", "1 cpu")]
+  discard <| take "the small worker, while others wait for the large one" small; small.finish done
+  check ((← status "on the small worker" little).1 == RPC_OK) "it failed on the worker that stayed"
+  for (what, t) in [("the one that the worker had", had), ("the one that waited", waited), ("the one that came after", came)] do
+    let (code, message) ← status what t
+    check (code == RPC_UNAVAILABLE) s!"another status when the large worker did not come back: {what}: {code.toInt} {message}"
+  check ((← IO.monoMsNow) - went ≥ 2000) "they were answered before the time was over for the large worker"
+  -- After that, what only the large one could run is refused at once, as what no worker has, and the small one still works.
+  check ((← status "for a worker that is forgotten" (← run p [("devices", "2 cpu")])).1 == RPC_INVALID_ARGUMENT)
+    "another status for what no worker has any more"
+  let little ← run p [("devices", "1 cpu")]
+  discard <| take "the small worker, after all that" small; small.finish done
+  check ((← status "on the small worker, after all that" little).1 == RPC_OK) "it failed on the worker that stayed"
+
+  -- If the large one comes back first, what waited for it runs, and nothing gives up when the time is over.
+  let p ← Pool.new (grace := 2000)
+  let small ← join p "small" "1 cpu"
+  let large ← join p "large" "2 cpu"
+  takesNothing "the large worker, which goes" large
+  let t ← run p [("devices", "2 cpu")]
+  IO.sleep 200
+  check (!(← IO.hasFinished t)) "it did not wait for the large worker that went a moment ago"
+  let back ← join p "large again" "2 cpu"
+  discard <| take "the large worker, back" back
+  IO.sleep 2300
+  check (!(← IO.hasFinished t)) "it was answered while the worker that came back ran it"
+  back.finish done
+  check ((← status "on the large worker that came back" t).1 == RPC_OK) "it failed"
+  let t ← run p [("devices", "2 cpu")]
+  discard <| take "the large worker, once the one that went is forgotten" back; back.finish done
+  check ((← status "once the one that went is forgotten" t).1 == RPC_OK) "it failed"
+  discard <| pure small
+
+  -- A line of the large worker goes while another of its lines runs an action: the worker is lost, and that line has the action
+  -- still. The worker is forgotten when its time is over. When the line fails after that, the action is told that no worker is
+  -- there, at once, as none is left that could run it nor is one remembered: it does not wait for ever. The next that asks for
+  -- the same is refused, as what no worker has.
+  let p ← Pool.new (grace := 300)
+  let small ← join p "small" "1 cpu"
+  let first ← join p "large" "2 cpu"
+  let second ← join p "large" "2 cpu"
+  let t ← run p [("devices", "2 cpu")]
+  discard <| take "a line of the large worker" first
+  takesNothing "the other line of the large worker, which goes" second
+  IO.sleep 900
+  check (!(← IO.hasFinished t)) "it was answered while a line of the worker that went still ran it"
+  first.fail true
+  let before ← IO.monoMsNow
+  let (code, message) ← status "after the line of a forgotten worker failed" t
+  check (code == RPC_UNAVAILABLE) s!"another status when the line of a forgotten worker failed: {code.toInt} {message}"
+  check ((← IO.monoMsNow) - before < 2000) "it waited though no worker was left nor remembered"
+  check ((← status "the same once more" (← run p [("devices", "2 cpu")])).1 == RPC_INVALID_ARGUMENT)
+    "another status for the same request once its worker is forgotten"
+  discard <| pure small
 
   -- One line goes while the other runs something: the worker does not come back with devices that are taken.
   let p ← Pool.new
@@ -401,16 +491,19 @@ def notAgainAndAgain : IO Unit := do
   discard <| pure x
   -- One for a single worker, too: once three have gone under it, the next that asks is told so at once.
   let q ← Pool.new
+  let mut w ← join q "w0" "2 cpu"
   let t ← run q [("devices", "2 cpu")]
   for i in [0:3] do
-    let w ← join q s!"w{i}" "2 cpu"
     discard <| take s!"worker {i}" w
-    w.fail true
+    -- The first time no worker is there when this one goes: the action waits for the next, as one that went is remembered.
+    -- After that the next worker is there before this one goes.
+    if i == 0 then w.fail true
+    let next ← join q s!"w{i + 1}" "2 cpu"
+    if i != 0 then w.fail true
+    w := next
   check ((← status "three workers went" t).1 == RPC_INTERNAL) "another status after three workers"
-  let w ← join q "w-last" "2 cpu"
   let (code, message) ← status "after three workers went" (← run q [("devices", "2 cpu")])
   check (code == RPC_INTERNAL && message.startsWith "not run") s!"it was run again: {code} {message}"
-  discard <| pure w
 
 /-- A machine that goes before the action began there is no reason not to run the action: it cannot be why. -/
 def notStruckBeforeItBegins : IO Unit := do

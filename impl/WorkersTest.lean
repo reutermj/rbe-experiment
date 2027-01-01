@@ -116,7 +116,7 @@ def test : IO Unit := do
   let mut asked := none
   for _ in [0:MAX_LOST_WORKERS.toNat] do
     let s ← connect
-    -- It is asked for once a worker is there: without one it is refused.
+    -- It is asked for once a worker is there, and so starts on that one.
     if asked.isNone then asked := some (← execute "echo unlucky")
     getsAction s
     s.send (frame 10)

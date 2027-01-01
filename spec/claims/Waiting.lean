@@ -171,8 +171,9 @@ bool prop_who_is_let_in_waits(machines_state s, uint32_t count, place_type withi
 }
 
 -- One that is refused is told so with `UNAVAILABLE`, after which Bazel asks again: the machines may be there by then. It is
--- the same for an action without machines whose platform has no worker, which `refused_without_workers` in
--- `spec.claims.Claims` is about.
+-- the same for an action without machines whose platform has no worker, nor had one of late, and for one that waited until no
+-- worker was left that could run it, which `refused_without_workers` and `who_waits_for_no_worker_gives_up` in
+-- `spec.claims.Claims` are about.
 bool prop_who_is_refused_is_told_unavailable() {
   if (status_without_workers != RPC_UNAVAILABLE) return false;
   return status_without_machines == RPC_UNAVAILABLE && bazel_asks_again_after(status_without_machines);

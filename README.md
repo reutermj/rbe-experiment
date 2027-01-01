@@ -132,11 +132,11 @@ bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/one --job
 bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/two --jobs=4
 ```
 
-Workers can come and go. An action whose worker goes away is run by another, and fails once three have
-gone while they had it. An action that comes while its platform has no
-worker is `UNAVAILABLE` at once; one that waited already when the last worker went waits for the next. All blobs are on the server or
-its shards, and a worker
-keeps what it fetched, up to its own `--memory`.
+Workers can come and go. An action whose worker goes away is run by another, and fails once three have gone while they had it. A
+worker that went is waited for, for a quarter of an hour, as Buildbarn has it: actions that only it could run wait that long, also
+those that come meanwhile, whether other workers are there or not. If it is not back by then they are `UNAVAILABLE`, and what comes
+after that is refused at once, as is an action for a platform that never had a worker. All blobs are on the server or its shards, and
+a worker keeps what it fetched, up to its own `--memory`.
 
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
 
@@ -214,7 +214,10 @@ this machine alone, for workers too, and refuses any other address.
 - A command is stopped, with all it started, after its timeout: at most an hour. If the server or
   worker is killed, commands that run then are not stopped. A worker that is started again does not
   know of them, and gives out all its devices.
-- An action that no worker could run, even with nothing else to do, is refused.
+- An action that no worker could run, even with nothing else to do, is refused when it comes: with `INVALID_ARGUMENT`, or with
+  `UNAVAILABLE` if the platform has no worker at all. Workers that went less than a quarter of an hour ago count for that as if they
+  were there. An action that waits, or whose worker goes, is `UNAVAILABLE` once no worker could run it of those that are there and
+  those that went less than a quarter of an hour ago.
 - Only what succeeded is cached.
 
 [spec/requirements/Execution.lean](spec/requirements/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and

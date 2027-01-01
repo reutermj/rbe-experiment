@@ -15,9 +15,11 @@ Not modelled yet:
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
 - That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many that ask for different devices.
 - Platform properties. `devices` and `within` are what an action needs, by `spec.requirements.Placement`: it is refused with
-  `INVALID_ARGUMENT` if no worker that is there has that, even with nothing else to do. If no worker is there at all, it is refused with
-  `UNAVAILABLE`, after which Bazel asks again. All others have to be the properties of the worker that runs it, and the call ends
-  with `UNAVAILABLE` until there was one. Which action goes first is in `spec.claims.Claims`.
+  `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a
+  quarter of an hour ago. If no worker is there at all, nor was until then, it is refused with `UNAVAILABLE`, after which Bazel asks
+  again. One that waits for a worker that went has the same answer if that is not back a quarter of an hour after it went, and no
+  other worker could run it. All others have to be the properties of the worker that runs it, and the call ends with `UNAVAILABLE`
+  until there was one. Which action goes first, and who waits for a worker that went, is in `spec.claims.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
   on, and its result is cached, unless it fails or its worker is lost.
 - That a run ends with `RESOURCE_EXHAUSTED` if its output is too large, or never ends, or if there is no memory for its outputs. -/

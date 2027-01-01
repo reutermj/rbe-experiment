@@ -11,23 +11,26 @@ namespace Pool.Steps
 
 variable {J W : Type}
 
-/-- A step that a thread may take. The numbers may be any, also of lines and jobs that are not there. -/
+/-- A step that a thread may take. The numbers may be any, also of lines and jobs that are not there, and the times too: `now` is what the
+clock said, in milliseconds, and nothing here needs it to go on. -/
 inductive Step (J W : Type) where
   | arrive (to : J) (wanted : Platform.Wanted) (left : Bool)
   | withdraw (job : Nat)
   | join (token : ByteArray) (items : List Platform.Item)
-  | look (line : Nat) (wake : W) (gone : Bool)
+  | look (line : Nat) (wake : W) (gone : Bool) (now : Nat)
   | finish (line : Nat) (performed : Execution.Performed)
-  | fail (line : Nat) (began : Bool)
+  | fail (line : Nat) (began : Bool) (now : Nat)
+  | expire (now grace : Nat)
 
 /-- The step, without what it gives. -/
 def Step.run (s : State J W) : Step J W → State J W
   | arrive to wanted left => (s.arrive to wanted left).2
   | withdraw job => s.withdraw job
   | join token items => (s.join token items).2
-  | look line wake gone => (s.look line wake gone).2
+  | look line wake gone now => (s.look line wake gone now).2
   | finish line performed => s.finish line performed
-  | fail line began => s.fail line began
+  | fail line began now => s.fail line began now
+  | expire now grace => s.expire now grace
 
 /-- Where an action is that has a worker. -/
 inductive Place where
@@ -57,12 +60,14 @@ def State.Idle (s : State J W) (line : Nat) (wake : W) : Prop :=
   ∃ (worker : Nat) (member : Member W),
     s.members[worker]? = some member ∧ (line, wake) ∈ member.idle
 
-/-- Whether a name of a kind or type is in use: a worker that is there has it, or an action without an answer asks for it. -/
+/-- Whether a name of a kind or type is in use: a worker that is there has it, or an action without an answer asks for it, or a worker had
+it that went of late and is remembered. -/
 def State.Uses (s : State J W) (name : String) : Prop :=
   ∃ number, s.names.numbers[name]? = some number ∧
     ((∃ w ∈ s.queue.workers, number ∈ Platform.numbersOfShape w.shape) ∨
-      ∃ (id : Nat) (job : Job J),
-        s.jobs[id]? = some job ∧ number ∈ Platform.numbersOfRequest job.request)
+      (∃ (id : Nat) (job : Job J),
+        s.jobs[id]? = some job ∧ number ∈ Platform.numbersOfRequest job.request) ∨
+      ∃ g ∈ s.went, number ∈ Platform.numbersOfShape g.1)
 
 structure World (J W : Type) where
   state : State J W := {}
@@ -88,14 +93,14 @@ def World.next (w : World J W) (step : Step J W) : World J W :=
       | _ => w.arrived
     answers := effects.reverse.filterMap Effect.answered ++ w.answers
     failed := match step with
-      | .fail line true => ((w.state.lines[line]?.bind (·.work)).map (·.job)).toList ++ w.failed
+      | .fail line true _ => ((w.state.lines[line]?.bind (·.work)).map (·.job)).toList ++ w.failed
       | _ => w.failed
     left := match step with
       | .arrive _ _ true => w.state.nextJob :: w.left
       | .withdraw job => if job < w.state.nextJob then job :: w.left else w.left
       | _ => w.left
     lost := match step with
-      | .fail line _ | .look line _ _ => (w.state.lostWith state line).toList ++ w.lost
+      | .fail line _ _ | .look line _ _ _ => (w.state.lostWith state line).toList ++ w.lost
       | _ => w.lost
     joined := match step with
       | .join _ items =>

@@ -9,7 +9,8 @@ public import spec.external.reapi.ActionCache
 
 Not modelled, and different in the implementation:
 
-- With no worker the answer is `UNAVAILABLE`, and not that a blob is missing: a worker looks for the command and the inputs.
+- With no worker the answer is `UNAVAILABLE`, at once or after the time that a worker which went is waited for, and not that a blob is
+  missing: a worker looks for the command and the inputs.
 - A worker keeps blobs it has seen. So an action may run although the server has evicted its command or inputs, and then they do not count
   as used. What `spec.requirements.Execution` says of a run without them holds only if the worker's own copies count as there.
 - Only workers that had said they are there count as lost.
