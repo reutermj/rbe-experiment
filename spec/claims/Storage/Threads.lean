@@ -68,6 +68,16 @@ def putP (key : index_key) (data : ByteArray) : Prog n Bool :=
 
 end
 
+end Storage
+
+/-! ## The entries of a part -/
+
+/-- The entries of a table, each with its key as the model has it. A table has an `Entries.Key` for each, which is that key in one object.
+`spec.claims.Claims` says what pins this list: an entry is in it just if looking its key up finds it, and no key is there twice. -/
+def Entries.toList (es : Entries) : List (index_key × Entry) := es.table.toList.map fun x => (x.1.key, x.2)
+
+namespace Storage
+
 /-! ## The memory that entries take -/
 
 def sum (l : List Nat) : Nat := l.foldr (· + ·) 0

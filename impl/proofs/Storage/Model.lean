@@ -226,7 +226,7 @@ theorem sweep_items (group : UInt64) (s : Store) :
       · next hn => rw [ite_eq_left hn] at h; exact absurd hn h
       · rfl
     rw [hs]
-    refine Std.HashMap.toList_filter.trans (.of_eq ?_)
+    refine Entries.toList_filter.trans (.of_eq ?_)
     congr 1
     funext x
     rw [Bool.eq_iff_iff]; simp
@@ -569,7 +569,7 @@ theorem items_with {w : World n} (hh : Home place w) {key : index_key} {e : Entr
     intro x
     rw [Store.mem_iff, Store.mem_iff
       { (w.parts (place key.digest)) with entries := (w.parts (place key.digest)).entries.insert key e }]
-    rw [Std.HashMap.getElem?_insert]
+    rw [Entries.getElem?_insert]
     by_cases hk : key = x.1
     · simp [← hk, he]
     · simp [hk])

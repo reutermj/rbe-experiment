@@ -90,11 +90,11 @@ structure Case where
 /-- What is measured. The bounds are what was measured, with 10 bytes to either side for entries of 100 bytes, and more for larger ones, of
 which there are fewer. -/
 def cases : List Case := [
-  { size := 100, fills := [100000, 200000, 300000, 400000, 500000], least := 218, most := 253, enough := some true },
-  { size := 1000, fills := [50000, 100000, 150000, 200000], least := 230, most := 274, enough := none },
-  { size := 2025, fills := [25000, 50000, 75000, 100000], least := 760, most := 841, enough := some false },
-  { size := 2100, fills := [25000, 50000, 75000, 100000], least := 685, most := 766, enough := some false },
-  { size := 100000, fills := [500, 1000, 1500, 2000], least := 2700, most := 3050, enough := some false }]
+  { size := 100, fills := [100000, 200000, 300000, 400000, 500000], least := 170, most := 205, enough := some true },
+  { size := 1000, fills := [50000, 100000, 150000, 200000], least := 181, most := 225, enough := some true },
+  { size := 2025, fills := [25000, 50000, 75000, 100000], least := 712, most := 793, enough := some false },
+  { size := 2100, fills := [25000, 50000, 75000, 100000], least := 637, most := 718, enough := some false },
+  { size := 100000, fills := [500, 1000, 1500, 2000], least := 2650, most := 3000, enough := some false }]
 
 /-- What a process measured: for each fill what an entry takes besides its data, the nanoseconds that storing an entry and looking one up
 took, and whether some of its memory was in large pages. -/

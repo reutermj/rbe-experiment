@@ -1,6 +1,7 @@
 module
 
 public import spec.claims.Storage.Threads
+public import impl.proofs.Store
 
 /-! Proofs about the storage, for the code that the server runs: every function of `impl.Storage` is a sequence of steps, and a `Prog` is
 one written down.
@@ -43,6 +44,56 @@ theorem bytesOf_filter (es : List (index_key × Entry)) (p : index_key × Entry 
 
 end Storage
 
+/-! ## The entries of a table, as a list
+
+What `Std.HashMap` has of its own list, for the list of `Entries` with the model's keys. -/
+
+namespace Entries
+
+@[simp] theorem toList_empty : (∅ : Entries).toList = [] := by
+  simp [toList, EmptyCollection.emptyCollection]
+
+/-- An entry is in the list just if looking its key up finds it. -/
+theorem mem_toList_iff_getElem?_eq_some {es : Entries} {k : index_key} {v : Entry} : (k, v) ∈ es.toList ↔ es[k]? = some v := by
+  rw [getElem?_eq, ← Std.HashMap.mem_toList_iff_getElem?_eq_some, toList, List.mem_map]
+  constructor
+  · rintro ⟨⟨f, e⟩, h, he⟩
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+    exact h
+  · exact fun h => ⟨_, h, rfl⟩
+
+/-- No key is in the list twice. -/
+theorem distinct_keys_toList {es : Entries} : es.toList.Pairwise fun a b => (a.1 == b.1) = false := by
+  rw [toList, List.pairwise_map]
+  refine (Std.HashMap.distinct_keys_toList (m := es.table)).imp fun {a b} h => ?_
+  rw [← Key.of_beq]
+  exact h
+
+theorem filter_toList (l : List (Key × Entry)) (p : index_key × Entry → Bool) :
+    (l.map fun x => (x.1.key, x.2)).filter p = (l.filter fun x => p (x.1.key, x.2)).map fun x => (x.1.key, x.2) := by
+  rw [List.filter_map]; rfl
+
+theorem toList_insert_perm {es : Entries} {k : index_key} {v : Entry} :
+    (es.insert k v).toList.Perm ((k, v) :: es.toList.filter fun x => decide ¬(k == x.1) = true) := by
+  simp only [toList, filter_toList]
+  refine ((Std.HashMap.toList_insert_perm (m := es.table) (k := .of k) (v := v)).map _).trans (.of_eq ?_)
+  simp only [List.map_cons, Key.key_of]
+  congr 3
+  funext x
+  rw [← Key.of_beq]
+  rfl
+
+theorem fold_eq_foldl_toList {es : Entries} {δ : Type} {f : δ → index_key → Entry → δ} {init : δ} :
+    es.fold f init = es.toList.foldl (fun a b => f a b.1 b.2) init := by
+  simp only [fold, toList, Std.HashMap.fold_eq_foldl_toList, List.foldl_map]
+
+theorem toList_filter {es : Entries} {f : index_key → Entry → Bool} :
+    (es.filter f).toList.Perm (es.toList.filter fun p => f p.1 p.2) := by
+  simp only [toList, filter_toList]
+  exact Std.HashMap.toList_filter.map _
+
+end Entries
+
 namespace Store
 
 open Storage
@@ -51,7 +102,7 @@ theorem nodup (s : Store) : s.entries.toList.Nodup :=
   s.entries.distinct_keys_toList.imp fun h he => by simp [he] at h
 
 theorem mem_iff (s : Store) (e : index_key × Entry) : e ∈ s.entries.toList ↔ s.entries[e.1]? = some e.2 :=
-  Std.HashMap.mem_toList_iff_getElem?_eq_some
+  Entries.mem_toList_iff_getElem?_eq_some
 
 /-- What the entry for a key takes, or 0. -/
 def sizeAt (s : Store) (key : index_key) : Nat := (s.entries[key]?.map fun e : Entry => memoryOf e.data).getD 0
@@ -86,7 +137,7 @@ theorem bytes_without (s : Store) (key : index_key) :
 
 theorem insert_perm (s : Store) (key : index_key) (e : Entry) :
     (s.entries.insert key e).toList.Perm ((key, e) :: s.entries.toList.filter fun e => !(key == e.1)) := by
-  refine Std.HashMap.toList_insert_perm.trans (.of_eq ?_)
+  refine Entries.toList_insert_perm.trans (.of_eq ?_)
   congr 2
 
 theorem erase_perm (s : Store) (key : index_key) :
@@ -95,7 +146,7 @@ theorem erase_perm (s : Store) (key : index_key) :
   rw [List.perm_ext_iff_of_nodup hn (s.nodup.filter _)]
   intro e
   rw [({ s with entries := s.entries.erase key } : Store).mem_iff, List.mem_filter, s.mem_iff]
-  simp only [Std.HashMap.getElem?_erase]
+  simp only [Entries.getElem?_erase]
   by_cases h : key = e.1 <;> simp [h]
 
 theorem bytes_insert (s : Store) (key : index_key) (e : Entry) :
@@ -173,7 +224,7 @@ theorem swept_foldl (group : UInt64) (es : List (index_key × Entry)) (init : Sw
 
 theorem sweep_eq (group : UInt64) (s : Store) :
     (Store.sweep group s).1 = s.entries.toList.foldl (fun swept e => swept.and (sweepOne group e.2)) {} := by
-  simp only [Store.sweep, Std.HashMap.fold_eq_foldl_toList]
+  simp only [Store.sweep, Entries.fold_eq_foldl_toList]
   split <;> rfl
 
 theorem sweep_bytes (group : UInt64) (s : Store) :
@@ -199,7 +250,7 @@ theorem sweep_bytes (group : UInt64) (s : Store) :
       · rfl
     have hp : (Store.sweep group s).2.bytes = bytesOf (s.entries.toList.filter fun e => !decide (e.2.group ≤ group)) := by
       rw [hs]
-      refine (bytesOf_perm Std.HashMap.toList_filter).trans ?_
+      refine (bytesOf_perm Entries.toList_filter).trans ?_
       congr 2
       funext e
       rw [Bool.eq_iff_iff]; simp

@@ -231,6 +231,7 @@ lean_module(
     public_deps = [
         "@rules_lean//lean/stdlib:Init",
         "//spec/claims/Storage:Threads",
+        ":Store",
     ],
     visibility = ["//:__subpackages__"],
 )

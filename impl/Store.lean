@@ -18,6 +18,7 @@ def toBlob (data : ByteArray) : blob := { data, size := data.size.toUInt64 }
 /-- A SHA-256 is as good as random, so eight bytes of it will do. -/
 instance : Hashable Digest := ⟨fun d => CStyle.Words.get d.hash.storage 0⟩
 
+/-- A table has keys of its own, `Entries.Key` below, and hashes them to the same. -/
 instance : Hashable index_key := ⟨fun key => hash key.digest⟩
 
 /-- A blob or an encoded action result, and the group it was last used in (`spec.model.storage.Index`). -/
@@ -26,8 +27,60 @@ structure Entry where
   group : UInt64
 deriving Inhabited
 
+/-- A key as a table has it: the four numbers of the hash, the size and whether it is a result, in one object of 64 bytes. An `index_key`
+is three objects, one inside the other, of 112 bytes together, and a table would have them for every entry. `impl.proofs.Store` proves
+that `of` and `key` undo each other, so that two keys are equal just if they are as these, and that the hash is the same. -/
+structure Entries.Key where
+  w0 : UInt64
+  w1 : UInt64
+  w2 : UInt64
+  w3 : UInt64
+  size : Int64
+  is_result : Bool
+deriving DecidableEq
+
+namespace Entries.Key
+
+instance : Hashable Key := ⟨(·.w0)⟩
+
+def of (key : index_key) : Key :=
+  let ⟨w0, w1, w2, w3⟩ := key.digest.hash.storage
+  { w0, w1, w2, w3, size := key.digest.size_bytes, is_result := key.is_result }
+
+def key (k : Key) : index_key where
+  is_result := k.is_result
+  digest :=
+    { hash := { storage := ⟨k.w0, k.w1, k.w2, k.w3⟩, wf := ⟨rfl, fun _ hj h => (h ⟨Nat.zero_le _, hj⟩).elim⟩ }
+      size_bytes := k.size }
+
+end Entries.Key
+
+/-- The entries of a part, by key: a hash table that takes and gives an `index_key`, and has an `Entries.Key` for it inside. -/
+structure Entries where
+  table : Std.HashMap Entries.Key Entry := ∅
+
+namespace Entries
+
+instance : EmptyCollection Entries := ⟨⟨∅⟩⟩
+instance : Inhabited Entries := ⟨∅⟩
+
+instance : GetElem? Entries index_key Entry (fun es key => Key.of key ∈ es.table) where
+  getElem es key h := es.table[Key.of key]'h
+  getElem? es key := es.table[Key.of key]?
+
+@[inline] def insert (es : Entries) (key : index_key) (e : Entry) : Entries := ⟨es.table.insert (.of key) e⟩
+
+@[inline] def erase (es : Entries) (key : index_key) : Entries := ⟨es.table.erase (.of key)⟩
+
+@[inline] def fold {δ : Type} (f : δ → index_key → Entry → δ) (init : δ) (es : Entries) : δ :=
+  es.table.fold (fun all k e => f all k.key e) init
+
+@[inline] def filter (f : index_key → Entry → Bool) (es : Entries) : Entries := ⟨es.table.filter fun k e => f k.key e⟩
+
+end Entries
+
 structure Store where
-  entries : Std.HashMap index_key Entry := ∅
+  entries : Entries := ∅
 deriving Inhabited
 
 /-- The key of a blob, and of the result of an action. -/

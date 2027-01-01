@@ -20,6 +20,40 @@ set_option linter.deprecated.syntax false
 
 @[expose] public section
 
+/-! ## The keys of a table -/
+
+namespace Entries
+
+/-- A key is what it was, after it was in a table. -/
+theorem Key.key_of (key : index_key) : (Key.of key).key = key := rfl
+
+/-- And a table has no key that is not one of the model's. -/
+theorem Key.of_key (k : Key) : Key.of k.key = k := rfl
+
+theorem Key.of_inj {a b : index_key} : Key.of a = Key.of b ↔ a = b :=
+  ⟨fun h => by rw [← Key.key_of a, h, Key.key_of], fun h => h ▸ rfl⟩
+
+/-- A table calls two keys equal just if they are. -/
+theorem Key.of_beq (a b : index_key) : (Key.of a == Key.of b) = (a == b) := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq, Key.of_inj]
+
+/-- A table hashes a key as the key is hashed. -/
+theorem Key.hash_of (key : index_key) : hash (Key.of key) = hash key := rfl
+
+theorem getElem?_eq (es : Entries) (key : index_key) : es[key]? = es.table[Key.of key]? := rfl
+
+/-- What is looked up after an entry was added. -/
+theorem getElem?_insert {es : Entries} {k a : index_key} {v : Entry} :
+    (es.insert k v)[a]? = if (k == a) = true then some v else es[a]? := by
+  simp only [getElem?_eq, insert, Std.HashMap.getElem?_insert, Key.of_beq]
+
+/-- And after one was removed. -/
+theorem getElem?_erase {es : Entries} {k a : index_key} :
+    (es.erase k)[a]? = if (k == a) = true then none else es[a]? := by
+  simp only [getElem?_eq, erase, Std.HashMap.getElem?_erase, Key.of_beq]
+
+end Entries
+
 theorem toBlob_size (data : ByteArray) (h : data.size < 2 ^ 64) :
     (toBlob data).size.toNat = data.size := by
   simp [toBlob, Nat.mod_eq_of_lt h]
