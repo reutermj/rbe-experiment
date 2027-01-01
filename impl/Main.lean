@@ -52,7 +52,7 @@ def logTo (args : List (String × String)) : IO (Option (String → IO Unit)) :=
       file.putStrLn line
       file.flush
 
-/-- Has each call write a line to the log once it is answered: `Grpc.Reply.logged` says what is in it. -/
+/-- Has each call write a line to the log once it is answered: `Grpc.Reply.logged`, in `impl.Plain`, says what is in it. -/
 def logged (write : String → IO Unit) (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
   let handler ← make
   let start ← IO.monoMsNow
@@ -183,7 +183,8 @@ def machine (args : List (String × String)) : Parse (String × String × Option
   let devices := match node with
     | none => devices
     | some node => s!"{devices}, 1 {Platform.nodeKind node.name}"
-  discard <| ofFlag said (Platform.readItems devices)
+  -- What can be wrong now is what the device of the machine adds, such as one device too many.
+  discard <| ofFlag "--node" ((Platform.readItems devices).mapError fun e => s!"with the device that stands for the machine, {e}")
   return (Platform.keyOf properties, devices, node)
 
 def server (args : List (String × String)) : Parse (IO Unit) := do

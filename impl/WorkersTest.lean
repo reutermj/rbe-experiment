@@ -186,7 +186,7 @@ def test : IO Unit := do
     s.close
     return (String.fromUTF8? (said.extract 9 said.size)).getD ""
   let old ← Socket.connect here port
-  old.send (frame 1 (putBytes (putBytes .empty 1 "rbe-worker 1".toUTF8) 2 "a token".toUTF8))
+  old.send (frame 1 (putBytes (putBytes .empty 1 "rbe-worker\x1b1".toUTF8) 2 "a token".toUTF8))
   let why ← refusal old
   check (why.contains "it speaks 'rbe-worker 1', and this server 'rbe-worker 6'") s!"a worker of another version is told: {why}"
   let other ← Socket.connect here port
@@ -208,7 +208,7 @@ def test : IO Unit := do
     Workers.work here (← refusing.port) (← Worker.new (System.FilePath.mk tmp / "refused")) "" "1 cpu" (← Cache.new 1048576)
       (say := fun line => said.modify (·.push line))
   let comes ← refusing.accept
-  comes.send (frame Workers.Frame.refused "there is a reason".toUTF8)
+  comes.send (frame Workers.Frame.refused "there is\x1ba reason".toUTF8)
   waitFor "the worker to say why it was refused" do return !(← said.get).isEmpty
   check ((← said.get)[0]! == "no connection to the server: the server does not take this worker: there is a reason")
     s!"a worker that is refused says: {← said.get}"

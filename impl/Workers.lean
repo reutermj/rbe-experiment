@@ -1,6 +1,7 @@
 module
 
 public import impl.Frames
+public import impl.Plain
 public import impl.Pool
 public import impl.Socket
 public import spec.model.cluster.Execution
@@ -92,6 +93,10 @@ private def decodeHello (data : ByteArray) : Option Hello := do
       pure (some { name, address := ← String.fromUTF8? (Messages.lastBytes fs 6)
                    location := ← String.fromUTF8? (Messages.lastBytes fs 7) }) }
 
+/-- The most characters of what a server tells a worker that it does not take, and of what the worker says of that, but for three
+dots: each end cuts what it is to write, and has a space for each control character in it (`Plain.of`). -/
+def maxReason : Nat := 1000
+
 /-- Why a first frame is not taken as the `hello` of a worker: for whoever runs that worker. What it says of its version is the
 worker's, and only so much of it is repeated. -/
 def notHello (kind : UInt8) (data : ByteArray) : String :=
@@ -101,11 +106,11 @@ def notHello (kind : UInt8) (data : ByteArray) : String :=
   | none => s!"a worker of another version: this server speaks '{ours}' with workers, so run the rbe that the server is"
   | some theirs =>
     if theirs == ours then "a worker whose first words are malformed"
-    else s!"a worker of another version: it speaks '{Affinity.short theirs}', and this server '{ours}', so run the rbe that the server is"
+    else s!"a worker of another version: it speaks '{Plain.of 100 theirs}', and this server '{ours}', so run the rbe that the server is"
 
 /-- What a worker says of a `refused` that it got. -/
 def refusedFor (why : ByteArray) : String :=
-  s!"the server does not take this worker: {((String.fromUTF8? why).getD "it does not say why in words").take 1000}"
+  Plain.of maxReason s!"the server does not take this worker: {(String.fromUTF8? why).getD "it does not say why in words"}"
 
 private def encodeDone (p : Execution.Performed) : ByteArray :=
   let e := p.executed
@@ -173,6 +178,7 @@ private partial def serveJob (s : Socket) (cache : Cache) (work : Pool.Work) (be
 private def serveWorker (p : Pool) (cache : Cache) (s : Socket) (waker : Waker) : IO Unit := do
   -- One that is not taken is told why, if it is still there, and whoever runs the server reads the same.
   let refuse {α : Type} (why : String) : IO α := do
+    let why := Plain.of maxReason why
     try Frames.send s Frame.refused why.toUTF8 catch _ => pure ()
     throw <| .userError why
   let (kind, data) ← Frames.receive s

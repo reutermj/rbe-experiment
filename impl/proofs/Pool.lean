@@ -4961,56 +4961,101 @@ theorem cut_short (line : String) : (cut line).length ≤ maxShown + 3 := by
     rw [String.length_append, String.length_ofList, List.length_take, this]
     omega
 
-theorem whose_short (key : String) : (whose key).length ≤ 232 := by
+theorem whose_short (lines : List String) : (whose lines).length ≤ 232 := by
   unfold whose
   split
   · decide
-  · have := cut_short (", ".intercalate ((key.splitOn "\n").filter (!·.isEmpty)))
+  · have := cut_short (listed lines)
     have h : "with the platform properties ".length = 29 := by decide
     simp only [toString, String.length_append, h]; unfold maxShown at this
     omega
 
-theorem noWorkersFor_short (key : String) : (noWorkersFor key).length ≤ maxWords := by
+theorem noWorkersFor_short (lines : List String) : (noWorkersFor lines).length ≤ maxWords := by
   unfold noWorkersFor maxWords
-  have := whose_short key
+  have := whose_short lines
   have h1 : "no worker ".length = 10 := by decide
   have h2 : " is there that could run this: start one ".length = 41 := by decide
-  have h3 : ", or change the exec_properties of the action".length = 45 := by decide
+  have h3 : " that has the devices that the action asks for, and a --node if it asks for nodes, or change the exec_properties of \
+    the action".length = 126 := by rfl
   have h4 : "without --platform".length = 18 := by decide
   have h5 : "with these in --platform".length = 24 := by decide
   simp only [toString, String.length_append, h1, h2, h3]
   split <;> simp only [h4, h5] <;> omega
 
-theorem fitsNowhereFor_short (key : String) : (fitsNowhereFor key).length ≤ maxWords := by
+theorem fitsNowhereFor_short (lines : List String) : (fitsNowhereFor lines).length ≤ maxWords := by
   unfold fitsNowhereFor maxWords
-  have := whose_short key
+  have := whose_short lines
   have h1 : "no worker ".length = 10 := by decide
-  have h2 : " has the devices that this asks for, even with nothing else to do: ask for fewer in its exec_properties, \
-    or start a worker with more in --devices".length = 145 := by rfl
+  have h2 : " has the devices that this asks for, even with nothing else to do: ask for fewer in its exec_properties, or start a \
+    worker with more in --devices".length = 145 := by rfl
   simp only [toString, String.length_append, h1, h2]
   omega
 
-theorem worded_words (key : String) (p : Execution.Performed) :
-    worded key p = { p with executed := { p.executed with message := (worded key p).executed.message } } := by
+theorem worded_words (lines : List String) (p : Execution.Performed) :
+    worded lines p = { p with executed := { p.executed with message := (worded lines p).executed.message } } := by
   unfold worded; repeat' split
   all_goals rfl
 
-theorem worded_same (key : String) (p : Execution.Performed) (h1 : isRefusal noWorkers p = false)
-    (h2 : isRefusal fitsNowhere p = false) : worded key p = p := by
+theorem worded_same (lines : List String) (p : Execution.Performed) (h1 : isRefusal noWorkers p = false)
+    (h2 : isRefusal fitsNowhere p = false) : worded lines p = p := by
   simp [worded, h1, h2]
 
-theorem worded_refusals (key : String) :
-    worded key noWorkers = refused RPC_UNAVAILABLE (noWorkersFor key) ∧
-      worded key fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor key) := by
+theorem worded_refusals (lines : List String) :
+    worded lines noWorkers = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
+      worded lines fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor lines) := by
   constructor
   · simp [worded, isRefusal, noWorkers, refused]
   · simp [worded, isRefusal, noWorkers, fitsNowhere, refused]
 
-theorem worded_short (key : String) (p : Execution.Performed) :
-    (worded key p).executed.message.length ≤ max p.executed.message.length maxWords := by
-  have := noWorkersFor_short key
-  have := fitsNowhereFor_short key
+theorem worded_short (lines : List String) (p : Execution.Performed) :
+    (worded lines p).executed.message.length ≤ max p.executed.message.length maxWords := by
+  have := noWorkersFor_short lines
+  have := fitsNowhereFor_short lines
   unfold worded; repeat' split
   all_goals first | omega | (simp only []; omega)
+
+/-- Each line is in the lines as one. -/
+theorem listed_has (lines : List String) : ∀ line ∈ lines, ∃ a b, listed lines = a ++ line ++ b := by
+  induction lines with
+  | nil => intro _ h; cases h
+  | cons x rest ih =>
+    intro line h
+    cases rest with
+    | nil => simp at h; subst h; exact ⟨"", "", by simp [listed]⟩
+    | cons y rest =>
+      rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨"", ", " ++ listed (y :: rest), by simp [listed, String.append_assoc]⟩
+      · obtain ⟨a, b, e⟩ := ih line h
+        exact ⟨x ++ ", " ++ a, b, by simp [listed, e, String.append_assoc]⟩
+
+/-- What is in `whose` is in both of the words. -/
+theorem whose_in_words (lines : List String) (part a b : String) (h : whose lines = a ++ part ++ b) :
+    (∃ a b, noWorkersFor lines = a ++ part ++ b) ∧ ∃ a b, fitsNowhereFor lines = a ++ part ++ b := by
+  constructor
+  · exact ⟨"no worker " ++ a, b ++ (" is there that could run this: start one " ++
+      (if lines.isEmpty then "without --platform" else "with these in --platform") ++ " that has the devices that the action asks \
+      for, and a --node if it asks for nodes, or change the exec_properties of the action"), by
+        simp only [noWorkersFor, toString, h, String.append_assoc]⟩
+  · exact ⟨"no worker " ++ a, b ++ " has the devices that this asks for, even with nothing else to do: ask for fewer in its \
+      exec_properties, or start a worker with more in --devices", by
+        simp only [fitsNowhereFor, toString, h, String.append_assoc]⟩
+
+/-- What is in the lines as one, after they are cut, is in both of the words, if there are any lines. -/
+theorem cut_in_words (lines : List String) (part a b : String) (some : lines ≠ []) (h : cut (listed lines) = a ++ part ++ b) :
+    (∃ a b, noWorkersFor lines = a ++ part ++ b) ∧ ∃ a b, fitsNowhereFor lines = a ++ part ++ b := by
+  refine whose_in_words lines part ("with the platform properties " ++ a) b ?_
+  have : lines.isEmpty = false := by cases lines <;> simp_all
+  simp only [whose, this, toString, h, String.append_assoc]; rfl
+
+theorem words_have_lines (lines : List String) (fits : (listed lines).length ≤ maxShown) (line : String) (h : line ∈ lines) :
+    (∃ a b, noWorkersFor lines = a ++ line ++ b) ∧ ∃ a b, fitsNowhereFor lines = a ++ line ++ b := by
+  obtain ⟨a, b, e⟩ := listed_has lines line h
+  exact cut_in_words lines line a b (List.ne_nil_of_mem h) (by simpa [cut, fits] using e)
+
+theorem words_have_start (lines : List String) (long : maxShown < (listed lines).length) :
+    (∃ a b, noWorkersFor lines = a ++ String.ofList ((listed lines).toList.take maxShown) ++ b) ∧
+      ∃ a b, fitsNowhereFor lines = a ++ String.ofList ((listed lines).toList.take maxShown) ++ b := by
+  refine cut_in_words lines _ "" "..." (fun e => ?_) (by simp [cut, Nat.not_le.mpr long])
+  subst e; simp [listed, maxShown] at long
 
 end Pool.Steps

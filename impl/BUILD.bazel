@@ -225,7 +225,10 @@ lean_module(
     module = "impl.ExecutionTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
-    deps = [":Pool"],
+    deps = [
+        ":Plain",
+        ":Pool",
+    ],
 )
 
 lean_module(
@@ -656,6 +659,7 @@ lean_module(
         "//spec/model/cluster:Execution",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+        ":Plain",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -728,4 +732,16 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Affinity"],
+)
+
+lean_module(
+    name = "Plain",
+    src = "Plain.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Plain",
+    public_deps = [
+        ":Grpc",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
 )

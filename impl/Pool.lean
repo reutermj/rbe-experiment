@@ -338,7 +338,7 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : 
   let wanted ← match Platform.wanted decoded.platform with
     | .ok w => pure w
     | .error e => return refused RPC_INVALID_ARGUMENT e
-  return worded wanted.key (← p.runFor caller action affinity wanted)
+  return worded (Platform.linesOf (Platform.forWorkers decoded.platform)) (← p.runFor caller action affinity wanted)
 
 /-- A worker, for one of its lines. -/
 structure Line where

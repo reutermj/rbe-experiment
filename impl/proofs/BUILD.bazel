@@ -251,3 +251,15 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = ["@rules_lean//lean/stdlib:Std.Tactic.Do"],
 )
+
+lean_module(
+    name = "Plain",
+    src = "Plain.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.Plain",
+    public_deps = [
+        "//impl:Plain",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

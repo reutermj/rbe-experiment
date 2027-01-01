@@ -55,6 +55,7 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Outputs.lean | proved | spec/claims/Claims.lean |
 | impl/Placement.lean | proved | spec/claims/Claims.lean |
 | impl/PlacementTest.lean | test | |
+| impl/Plain.lean | proved | spec/claims/Claims.lean |
 | impl/Platform.lean | in part | spec/claims/Claims.lean, //impl:pool_test |
 | impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, spec/tested/Pool.md |
 | impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Waiting.lean |

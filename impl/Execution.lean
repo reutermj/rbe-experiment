@@ -308,7 +308,7 @@ private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Mess
   let timeout := action.timeout.getD limit
   if timeout < 0 || timeout > limit then
     throw (RPC_INVALID_ARGUMENT,
-      s!"the timeout of the action is not between 0 and {MAX_TIMEOUT_SECONDS} seconds, the most that one may run here: give it less")
+      s!"the timeout of the action is not between 0 and {MAX_TIMEOUT_SECONDS} seconds, the most that one may run here")
   return action
 
 /-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and the run. The command finds `devices` in

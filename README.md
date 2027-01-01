@@ -140,7 +140,8 @@ worker that went is waited for, for a quarter of an hour, as Buildbarn has it: a
 those that come meanwhile, whether other workers are there or not. If it is not back by then they are `UNAVAILABLE`, and what comes
 after that is refused at once, as is an action for a platform that never had a worker. Whoever is refused so reads which platform
 properties the action has, and what to do: `no worker with the platform properties "pool"="gpu" is there that could run this: start
-one with these in --platform, or change the exec_properties of the action`. All blobs are on the server or its shards, and
+one with these in --platform that has the devices that the action asks for, and a --node if it asks for nodes, or change the
+exec_properties of the action`. All blobs are on the server or its shards, and
 a worker keeps what it fetched, up to its own `--memory`.
 
 A worker that the server does not take, such as one of another version, or a second one with the same `--node`, writes why to

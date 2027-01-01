@@ -19,6 +19,7 @@ lean_module(
         "//impl/proofs:Shared",
         "//impl/proofs:Store",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs:Plain",
     ],
     visibility = ["//:__subpackages__"],
 )

@@ -1,5 +1,6 @@
 module
 
+import impl.Plain
 import impl.Pool
 
 /-! Runs actions without a client: what a command gets and leaves, what is cached, and what the server answers to input that is wrong,
@@ -233,9 +234,12 @@ def test : IO Unit := do
   check (cut.status == RPC_RESOURCE_EXHAUSTED) s!"output was cut off: {cut.status}"
 
   -- The log has the status that the client gets: for `Execute` that is in the message, under a call that is `OK`. Its words are
-  -- in the same line, whatever is in them.
+  -- in the same line, whatever is in them: a client's words may have any length, and characters that a terminal obeys.
   let answered : Grpc.Reply := { Grpc.Reply.one (ByteArray.mk #[1, 2, 3]) with
-    told := some { code := RPC_UNAVAILABLE, message := "no worker\nis there" } }
+    told := some { code := RPC_UNAVAILABLE, message := "no worker\nis\x1bthere" } }
+  let long : Grpc.Reply := { answered with told := some { code := RPC_INVALID_ARGUMENT, message := "".pushn 'x' 100000 } }
+  check ((long.logged "Execute" 7).length == Grpc.maxLogged + 3 && (long.logged "Execute" 7).endsWith "xxx...")
+    s!"a line of the log has {(long.logged "Execute" 7).length} characters"
   check (answered.logged "Execute" 7 == s!"Execute {RPC_UNAVAILABLE} 8B 7ms: no worker is there")
     s!"logged as: {answered.logged "Execute" 7}"
   let found : Grpc.Reply := { status := { code := RPC_NOT_FOUND } }

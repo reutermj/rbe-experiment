@@ -295,6 +295,9 @@ def keyOf (properties : Array (String × String)) : String :=
   let line (p : String × String) := s!"{p.1.quote}={p.2.quote}\n"
   (properties.map line |>.qsort (· < ·)).foldl (· ++ ·) ""
 
+/-- Properties for people to read, each in a line, in their order: with its name and its value in quotes. -/
+def linesOf (properties : Array (String × String)) : List String := properties.toList.map fun p => s!"{p.1.quote}={p.2.quote}"
+
 /-- Whether an action has no more properties than it may, all of them, whatever they are for: that is what the server reads. -/
 def withinLimits (properties : Array (String × String)) : Except String Unit :=
   if properties.size > maxProperties then .error s!"more than {maxProperties} platform properties"

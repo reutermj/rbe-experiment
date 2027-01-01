@@ -111,6 +111,8 @@ import all impl.proofs.Platform
 import all impl.Schedule
 import all spec.claims.Schedule.History
 import all impl.proofs.Schedule
+import all impl.Plain
+import all impl.proofs.Plain
 import all impl.Shards
 import all impl.proofs.Shards
 import all impl.Inputs
@@ -200,7 +202,7 @@ open CStyle.Ext.Api
   impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
   spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
-  impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Shards,
+  impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
   spec.claims.Inputs.Model, impl.proofs.Inputs, impl.Outputs, spec.claims.Outputs.Model,
   impl.proofs.Outputs, spec.claims.Claims

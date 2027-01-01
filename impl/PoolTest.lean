@@ -563,14 +563,17 @@ def words : IO Unit := do
     for part in parts do check (message.contains part) s!"{what}: nothing of '{part}' in: {message}"
     check (message.length ≤ Pool.Steps.maxWords && !message.contains "\n") s!"{what}: too long, or more than a line: {message}"
     return message
-  -- A platform that never had a worker: the properties are in their order by name, and a space in one is seen.
-  discard <| told "a platform that nobody has" [("pool", "gpu "), ("arch", "x86")] RPC_UNAVAILABLE
+  -- A platform that never had a worker: the properties are in the action's order, and a space in one is seen.
+  discard <| told "a platform that nobody has" [("arch", "x86"), ("pool", "gpu ")] RPC_UNAVAILABLE
     ["no worker with the platform properties \"arch\"=\"x86\", \"pool\"=\"gpu \" is there", "--platform", "exec_properties"]
+  -- One that asks for machines reads of them, too.
+  discard <| told "machines of a platform that nobody has" [("pool", "cluster"), ("nodes", "2")] RPC_UNAVAILABLE
+    ["no worker with the platform properties \"pool\"=\"cluster\" is there", "--node"]
   discard <| told "no properties, and no worker" [] RPC_UNAVAILABLE ["no worker without platform properties is there", "--platform"]
   -- What is the server's to read is not a property of the platform.
   let message ← told "a platform that nobody has, with devices" [("pool", "gpu"), ("devices", "1 gpu")] RPC_UNAVAILABLE
     ["\"pool\"=\"gpu\" is"]
-  check (!message.contains "devices") s!"what the action asks of a worker's devices is among its platform properties: {message}"
+  check (!message.contains "\"devices\"") s!"what the action asks of a worker's devices is among its platform properties: {message}"
   let long ← told "long properties" [("pool", "".pushn 'x' 5000)] RPC_UNAVAILABLE ["\"pool\"=\"xxxx", "xxxx... is there"]
   check (long.length > Pool.Steps.maxShown) s!"less is repeated than may be: {long}"
   -- A worker that is there, and has less than is asked for.

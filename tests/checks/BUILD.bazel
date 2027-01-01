@@ -154,6 +154,8 @@ lean_module(
         "//impl/proofs/spec/claims:Affinity",
         "//impl:Affinity",
         "//spec/claims:Affinity",
+        "//impl/proofs:Plain",
+        "//impl:Plain",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

@@ -6,6 +6,7 @@ public import impl.proofs.Inputs
 public import impl.proofs.Nodes
 public import impl.proofs.Outputs
 public import impl.proofs.Placement.Model
+public import impl.proofs.Plain
 public import impl.proofs.Pool
 public import impl.proofs.Schedule
 public import impl.proofs.Shards
@@ -933,9 +934,10 @@ Not proved:
 - That `Platform.deviceNames` has the names in the order of the devices in `Platform.shapeOf`. That has tests alone.
 - That `Asked.request` and `Platform.shapeOf`, which turn names into numbers, say what was asked for and what the worker has. They are used
   here as they are.
-- That `impl.Pool` has each answer told with the properties of the action that it is for: `Pool.run` hands the answer and the key
-  that it read from the action to `worded`, in one line without a choice, on the thread of the call. `//impl:pool_test` has a
-  platform without workers and a request that fits nowhere, and reads the words.
+- That `impl.Pool` has each answer told with the properties of the action that it is for: `Pool.run` hands the answer to `worded`
+  with the lines that `Platform.linesOf` makes of the properties that a worker has to have, in one line without a choice, on the
+  thread of the call. `//impl:pool_test` has a platform without workers and a request that fits nowhere, and reads the words.
+  `Platform.linesOf` is one line, which writes each property as its name, `=` and its value, both in quotes: it is there to read.
 
 Left unproved though it could be proved, each for less work and not because it has to be so:
 
@@ -945,10 +947,7 @@ Left unproved though it could be proved, each for less work and not because it h
 - Nothing limits how many actions wait, so the part of `expire` that goes through them with the lock takes as long as there are
   many. To close it, it would go through the different requests that wait, of which there are at most `maxDifferent`.
 - `answers_have_a_reason` says of an action that is told `noWorkers` when a worker goes only that no worker could run it
-  afterwards, and not that the worker which went had it.
-- What `noWorkersFor` and `fitsNowhereFor` say, beyond how long it is: that the properties in the words are those of the key, up to
-  where they are cut. `//impl:pool_test` reads them for two platforms. To close it, a theorem that each line of a key that is
-  short enough is in the words. -/
+  afterwards, and not that the worker which went had it. -/
 
 section Pool
 
@@ -1416,34 +1415,106 @@ theorem nothing_unwanted_waits (steps : List (Step J W)) : ∀ id ∈ (Pool.Step
     ∀ job : Job J, (Pool.Steps.after steps).state.jobs[id]? = some job → job.number = none :=
   fun _ hl _ hj => left_wait_not steps hl hj
 
-/-- What whoever asked is told of an answer (`worded`, with the `Platform.keyOf` of their action's properties) differs from the answer
-in its words alone: the status is the answer's, and so are the result, the blobs that are missing and whether it succeeded. So what
-is said above of the status of an answer is so of what a client gets. -/
-theorem a_client_is_told_the_answer_in_other_words (key : String) (answer : Execution.Performed) :
-    worded key answer = { answer with executed := { answer.executed with message := (worded key answer).executed.message } } :=
-  worded_words key answer
+/-- What whoever asked is told of an answer (`worded`, with the platform properties of their action, each in a line) differs from
+the answer in its words alone: the status is the answer's, and so are the result, the blobs that are missing and whether it
+succeeded. So what is said above of the status of an answer is so of what a client gets. -/
+theorem a_client_is_told_the_answer_in_other_words (lines : List String) (answer : Execution.Performed) :
+    worded lines answer = { answer with executed := { answer.executed with message := (worded lines answer).executed.message } } :=
+  worded_words lines answer
 
 /-- The words differ for two answers alone: that no worker is there that could run the action, and that none has the devices for it.
 Every other answer is told as it is. An answer is one of the two if it has that status and those words. -/
-theorem other_answers_are_told_as_they_are (key : String) (answer : Execution.Performed)
+theorem other_answers_are_told_as_they_are (lines : List String) (answer : Execution.Performed)
     (other : ¬(answer.executed.status = RPC_UNAVAILABLE ∧ answer.executed.message = noWorkers.executed.message))
     (another : ¬(answer.executed.status = RPC_INVALID_ARGUMENT ∧ answer.executed.message = fitsNowhere.executed.message)) :
-    worded key answer = answer :=
-  worded_same key answer (by simpa [isRefusal, noWorkers, refused] using other)
+    worded lines answer = answer :=
+  worded_same lines answer (by simpa [isRefusal, noWorkers, refused] using other)
     (by simpa [isRefusal, fitsNowhere, refused] using another)
 
 /-- These two are told with the words for the platform, under their own status: each has its own. -/
-theorem answers_about_workers_name_the_platform (key : String) :
-    worded key noWorkers = refused RPC_UNAVAILABLE (noWorkersFor key) ∧
-      worded key fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor key) :=
-  worded_refusals key
+theorem answers_about_workers_have_the_words_for_the_platform (lines : List String) :
+    worded lines noWorkers = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
+      worded lines fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor lines) :=
+  worded_refusals lines
+
+/-- `listed` is the lines as one: nothing for none, the line for one, and for more the first, a comma, a space and the rest. -/
+theorem listed_is_the_lines_with_commas (first second : String) (rest : List String) :
+    listed [] = "" ∧ listed [first] = first ∧ listed (first :: second :: rest) = first ++ ", " ++ listed (second :: rest) :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- Both of these words name the platform: each property of the action is in them, as its line is, if the lines as one have at
+most `maxShown` characters. "Is in" is written out: something before it, the line, and something after it. -/
+theorem the_words_have_each_property (lines : List String) (fits : (listed lines).length ≤ maxShown)
+    (line : String) (one : line ∈ lines) :
+    (∃ before after, noWorkersFor lines = before ++ line ++ after) ∧
+      ∃ before after, fitsNowhereFor lines = before ++ line ++ after :=
+  words_have_lines lines fits line one
+
+/-- And if they have more, then their first `maxShown` characters are in both of the words. -/
+theorem the_words_have_the_start_of_long_properties (lines : List String) (long : maxShown < (listed lines).length) :
+    (∃ before after, noWorkersFor lines = before ++ String.ofList ((listed lines).toList.take maxShown) ++ after) ∧
+      ∃ before after, fitsNowhereFor lines = before ++ String.ofList ((listed lines).toList.take maxShown) ++ after :=
+  words_have_start lines long
 
 /-- However long the platform properties of an action are, what is told of an answer has at most `maxWords` characters, or as many as
-the answer had: 500, by the first line. The properties are the client's, and are cut after `maxShown` characters. -/
-theorem what_a_client_is_told_is_short (key : String) (answer : Execution.Performed) :
-    maxWords = 500 ∧ (worded key answer).executed.message.length ≤ max answer.executed.message.length maxWords :=
-  ⟨rfl, worded_short key answer⟩
+the answer had: 500 and 200, by the first line. The properties are the client's, and are cut after `maxShown` characters. -/
+theorem what_a_client_is_told_is_short (lines : List String) (answer : Execution.Performed) :
+    maxWords = 500 ∧ maxShown = 200 ∧
+      (worded lines answer).executed.message.length ≤ max answer.executed.message.length maxWords :=
+  ⟨rfl, rfl, worded_short lines answer⟩
 
 end Pool
+
+/-! ## Words that others wrote, where people read them
+
+A line of the server's log has words of clients and of workers in it, and a server and a worker write what the other said of why
+it is not taken. `Plain.of` makes such text fit to print: so much of it, in one line, with nothing that a terminal obeys.
+
+Not proved: that `impl.Main` writes each line of the log as `Grpc.Reply.logged` gives it, and that `impl.Workers` hands what it
+sends and prints of a refusal to `Plain.of`: those are single calls in code with sockets and threads. And what else is in a line
+of the log, after the name and the code: it is there to read. -/
+
+section Plain
+
+/-- The control characters are those of Unicode: below `U+0020`, `U+007F`, and `U+0080` to `U+009F`. -/
+theorem control_characters (c : Char) :
+    Plain.isControl c = true ↔ c.val < 0x20 ∨ c.val = 0x7f ∨ (0x80 ≤ c.val ∧ c.val ≤ 0x9f) := by
+  simp [Plain.isControl, or_assoc]
+
+/-- Plain text has at most `most` characters and three dots, whatever it was made of. -/
+theorem plain_text_is_short (most : Nat) (text : String) : (Plain.of most text).length ≤ most + 3 :=
+  Plain.of_short most text
+
+/-- It has no control character: so it is one line, and nothing in it moves a cursor or sets a colour. -/
+theorem plain_text_has_no_control_character (most : Nat) (text : String) :
+    ∀ c ∈ (Plain.of most text).toList, Plain.isControl c = false :=
+  Plain.of_plain most text
+
+/-- Text that is short enough and has no control character is left as it is. -/
+theorem short_text_without_control_characters_stays (most : Nat) (text : String) (short : text.length ≤ most)
+    (plain : ∀ c ∈ text.toList, Plain.isControl c = false) : Plain.of most text = text :=
+  Plain.of_same most text short plain
+
+/-- Of any text, the first `most` characters are kept, each as it is, or as a space if it is a control character. -/
+theorem plain_text_begins_as_the_text (most : Nat) (text : String) :
+    (Plain.of most text).toList.take most = (text.toList.map fun c => if Plain.isControl c then ' ' else c).take most :=
+  Plain.of_start most text
+
+/-- A line of the log is plain text of at most 1000 characters and three dots, whatever the client or a worker put into the words
+of a status. -/
+theorem a_line_of_the_log_is_short_and_plain (reply : Grpc.Reply) (method : String) (ms : Nat) :
+    Grpc.maxLogged = 1000 ∧ (reply.logged method ms).length ≤ Grpc.maxLogged + 3 ∧
+      ∀ c ∈ (reply.logged method ms).toList, Plain.isControl c = false :=
+  ⟨rfl, Plain.of_short _ _, Plain.of_plain _ _⟩
+
+/-- It is the plain text of a line that begins with the name of the call, a space, and the number of the status that the client
+has: the one that a message tells, if the reply has such a one, and else the status of the call. -/
+theorem a_line_of_the_log_has_the_status_that_the_client_has (reply : Grpc.Reply) (method : String) (ms : Nat) :
+    ∃ rest, reply.logged method ms =
+      Plain.of Grpc.maxLogged (method ++ " " ++ toString (match reply.told with | some told => told.code | none => reply.status.code)
+        ++ " " ++ rest) := by
+  cases h : reply.told <;> exact ⟨_, by simp [Grpc.Reply.logged, h, toString, String.append_assoc]; rfl⟩
+
+end Plain
 
 end Claims

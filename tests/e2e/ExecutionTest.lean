@@ -10,11 +10,21 @@ Run as `execution_test SERVER BAZEL`. -/
 
 public def main (args : List String) : IO UInt32 :=
   endToEnd args workspace (fun tmp _ => return #[s!"--execute={tmp / "actions"}", "--log"]) fun s => do
-    -- The lines of the log about `Execute` that are not for a success, since the last time this was asked.
+    -- The lines of the log about `Execute` that are not for a success, since `logged` last found them as they should be. Another
+    -- thread reads what the server writes, so a line may come a moment after Bazel is done: `logged` waits for that, for at most
+    -- ten seconds.
     let seen ← IO.mkRef 0
     let refusals : IO (List String) := do
       let all := ((← s.errors).splitOn "\n").filter fun line => line.startsWith "Execute " && !line.startsWith "Execute 0 "
-      return all.drop (← seen.modifyGet fun n => (n, all.length))
+      return all.drop (← seen.get)
+    let logged (what : String) (ok : List String → Bool) : IO Unit := do
+      for _ in [0:1000] do
+        let lines ← refusals
+        if ok lines then
+          seen.modify (· + lines.length)
+          return
+        IO.sleep 10
+      throw (.userError s!"{what}:\n{← refusals}")
     let bazel (name command : String) (args : Array String) : IO Ran :=
       s.run name (#[command, s!"--remote_executor={s.address}", "--spawn_strategy=remote", "--genrule_strategy=remote",
         "--noremote_local_fallback"] ++ args)
@@ -31,17 +41,20 @@ public def main (args : List String) : IO UInt32 :=
     let second ← build "second"
     check (second.log.contains s!"{actions} remote cache hit") s!"not every action was cached:\n{second.log}"
     check (first.outputs == second.outputs) "the outputs differ"
+    for _ in [0:1000] do
+      if (← s.errors).contains "\nExecute 0 " then break
+      IO.sleep 10
     check ((← s.errors).contains "\nExecute 0 " && (← refusals).isEmpty) s!"the log is not of actions that all ran:\n{← refusals}"
 
     -- No worker has the platform of this one. Bazel shows the server's words, which name the properties and say what to do, and
     -- the log has the status that Bazel got, each time it asked.
     let nowhere ← bazel "second" "build" #["//:pair0"]
     let words := "no worker with the platform properties \"pool\"=\"gpus\" is there that could run this: start one with these in \
-      --platform, or change the exec_properties of the action"
+      --platform that has the devices that the action asks for, and a --node if it asks for nodes, or change the exec_properties \
+      of the action"
     check (nowhere.exitCode != 0 && nowhere.log.contains words) s!"not refused in the server's words:\n{nowhere.log}"
-    let logged ← refusals
-    check (!logged.isEmpty && logged.all fun line => line.startsWith "Execute 14 " && line.endsWith s!": {words}")
-      s!"the log does not have what Bazel got:\n{logged}"
+    logged "the log does not have what Bazel got" fun lines =>
+      !lines.isEmpty && lines.all fun line => line.startsWith "Execute 14 " && line.endsWith s!": {words}"
 
     let failed ← bazel "second" "build" #["//:fails"]
     check (failed.exitCode == 1 && failed.log.contains "the reason" && failed.log.contains "Exit 7")
@@ -50,9 +63,7 @@ public def main (args : List String) : IO UInt32 :=
     check (passed.exitCode == 0) s!"the test failed:\n{passed.log}"
     let hung ← bazel "second" "test" #["//:hangs_test", "--test_timeout=3", "--test_output=errors"]
     check (hung.exitCode == 3 && (hung.log ++ hung.out).contains "TIMEOUT") s!"no timeout: {hung.exitCode}\n{hung.log}"
-    let logged ← refusals
-    check (logged.any fun line => line.startsWith "Execute 4 " && line.contains ": stopped after ")
-      s!"the log does not have the timeout:\n{logged}"
+    logged "the log does not have the timeout" (·.any fun line => line.startsWith "Execute 4 " && line.contains ": stopped after ")
     check ((← actionsIn (s.tmp / "actions")) == 0) "directories of actions are left"
 
     -- Whoever starts the program wrongly reads which flag it is about, and what is wrong with it.
