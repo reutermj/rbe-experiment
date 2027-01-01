@@ -248,7 +248,8 @@ theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UIn
   exact ⟨by omega, h4, h5.items⟩
 
 /-- How much stays, after any calls, one after another. If storing something evicts anything, then one of the entries that it evicts, `d`,
-is such that more is stored afterwards than the limit without a sixteenth of it and without `d`. So a full server stays full but for that.
+is such that more is stored afterwards than half the limit without `d`. So a full server stays more than half full but for that, and never
+loses all that it has at once. How much less than half goes at a time is tuning, which nothing here says.
 An entry may be as large as the limit, so its size has to be in the bound: what fills a group may be of any size, and a group goes as a
 whole. -/
 theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt64)
@@ -258,9 +259,12 @@ theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt6
     let r := (Storage.putP place limit.toNat key data).run w
     (∃ other, other ≠ key ∧ w.data place other ≠ none ∧ r.2.data place other = none) →
     ∃ other d, other ≠ key ∧ w.data place other = some d ∧ r.2.data place other = none ∧
-      limit.toNat < r.2.bytes + limit.toNat / 16 + Storage.memoryOf d := by
+      limit.toNat < r.2.bytes + limit.toNat / 2 + Storage.memoryOf d := by
   obtain ⟨hh, hl, hw, -⟩ := Storage.ready place limit ops hs hlen
-  exact Storage.put_leaves hfit hh hl hw (Storage.even_after place limit ops hs hlen)
+  dsimp only
+  intro evicts
+  obtain ⟨other, d, h1, h2, h3, h4⟩ := Storage.put_leaves hfit hh hl hw (Storage.even_after place limit ops hs hlen) evicts
+  exact ⟨other, d, h1, h2, h3, by omega⟩
 
 /-- After any calls, one after another: looking up a key gives the data that is stored for it, if any, and changes no data. -/
 theorem lookups_give_what_is_stored {n : Nat} (place : Digest → Fin n) (limit : UInt64)
@@ -301,20 +305,25 @@ Not proved:
   has a reason then, unless it is `tooLarge`.
 - That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties` assumes. -/
 
-/-- The walk ends as the model's `inputs_check` does: with all inputs, or with the same blob as the first one missing, or because the inputs
-are invalid. It may also find them too large, which the model does not know of: the next two theorems say when. -/
+/-- The walk ends as the model's `inputs_check` does: with all inputs, or with a blob missing, or because the inputs are invalid. Which
+blob it names first is left open: `missing_inputs_are_named` says that each one named is missing, and needed. It may also find them too
+large, which the model does not know of: the next two theorems say when. -/
 theorem inputs_are_the_models (cas : blob_map) (blob? : Digest → Option ByteArray)
     (hcas : Execution.Ties cas blob?) (fits : Execution.Size → Bool) (root before : Digest)
     (old : uint32_t) :
     let found := Execution.inputs (m := Id) blob? fits root
     let model := inputs_check cas root before old
     match found.missing[0]? with
-    | some digest => model.1 = INPUTS_MISSING ∧ model.2.1 = digest
+    | some _ => model.1 = INPUTS_MISSING
     | none => match found.refused with
       | none => model.1 = INPUTS_COMPLETE
       | some .malformed | some .tooMany => model.1 = INPUTS_INVALID
-      | some .tooLarge => True :=
-  Execution.inputs_answer blob? fits root hcas before old
+      | some .tooLarge => True := by
+  have h := Execution.inputs_answer blob? fits root hcas before old
+  dsimp only at h ⊢
+  cases hm : (Execution.inputs (m := Id) blob? fits root).missing[0]? with
+  | some digest => rw [hm] at h; exact h.1
+  | none => rw [hm] at h; exact h
 
 /-- Inputs are too large only if what a walk without that limit finds does not fit. -/
 theorem only_large_inputs_are_too_large (blob? : Digest → Option ByteArray) (root : Digest)

@@ -170,10 +170,10 @@ public section
     by_cases hu : o.status = RPC_OK ∧ o.exit_code = 0 ∧ (requested cas q).do_not_cache = false <;>
       simp [hu, digest_equal_eq, hd, GetActionResult_other _ _ _ _ _ _ hd, results_agree_self]
 
-#property prop_inputs_may_have_many_directories by decide
+#property prop_the_most_input_directories_are_100000_to_10_million by decide
 
-#property prop_actions_may_run_for_an_hour by decide
+#property prop_the_longest_timeout_is_an_hour_to_a_day by decide
 
 #property prop_WaitExecution_knows_no_operation by decide
 
-#property prop_Execute_survives_two_workers by decide
+#property prop_the_most_lost_workers_are_3_to_10 by decide
