@@ -198,12 +198,12 @@ bool prop_a_machine_that_comes_leaves_the_others_remembered(machines_state s, ma
   return same_remembered_but(s, after_event(s, e), name);
 }
 
--- The time for which the server remembers a machine, `Nodes.grace`, is five minutes to an hour: a worker that is started again is
--- back in five minutes, and after an hour nobody waits still for a machine that may be gone for good. It is a quarter of an hour
--- now, as Buildbarn recommends for a platform whose workers went (`PlatformQueueWithNoWorkersTimeout`, "Recommended value: 900s").
--- This is about the number alone: that the server uses it is not proved, as the top of the file says.
-bool prop_the_usual_grace_is_five_minutes_to_an_hour() {
-  return usual_grace >= 300000 && usual_grace <= 3600000;
+-- The time for which the server remembers a machine, `Nodes.grace`, is a quarter of an hour, as Buildbarn recommends for a
+-- platform whose workers went (`PlatformQueueWithNoWorkersTimeout`, "Recommended value: 900s"). It is exact, as the README tells
+-- users how long an action waits. This is about the number alone: that the server uses it is not proved, as the top of the
+-- file says.
+bool prop_the_usual_grace_is_a_quarter_of_an_hour() {
+  return usual_grace == 900000;
 }
 
 -- When the time is over for some machines, an action that waits gives up just if there are not the machines for it, with those

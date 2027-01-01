@@ -148,10 +148,10 @@ bool prop_Execute_uses_only_what_the_cache_gives(action_map ac, blob_map cas, Ex
 -- "for each requested blob not present in the CAS, there is a `Violation` with a `type` of `MISSING`", which the server SHOULD send.
 -- We take a weaker form: we name one blob that is missing, just if one keeps the action from running: the action, its command, or one of
 -- its inputs. Bazel uploads all inputs again then: `exec` in remote/RemoteSpawnRunner.java. It does so only if one is named, and does not
--- read which: `resultClassifier` in remote/ExecuteRetrier.java looks at the types of the violations alone. So which blob is named is left
--- open, unless it is the action: a server may look for the command and the inputs in any order, or at once. Nor is it said here that the
--- action needs the blob that is named, only that it is missing: `missing_inputs_are_named` in `spec.claims.Claims` says of the server
--- that each input it names is one that the action needs.
+-- read which: `resultClassifier` in remote/ExecuteRetrier.java looks at the types of the violations alone. A missing action or command
+-- is named itself. If an input is missing, which blob is named is left open: a server may look through the inputs in any order, or at
+-- once. Nor is it said here that the blob named then is an input of the action, only that it is missing: `missing_inputs_are_named` in
+-- `spec.claims.Claims` says of the server that each input it names is one that the action needs.
 bool prop_Execute_names_a_missing_blob(action_map ac, blob_map cas, ExecuteRequest request,
     const execution_outcome outcome) {
   bool ran = false;
@@ -170,7 +170,9 @@ bool prop_Execute_names_a_missing_blob(action_map ac, blob_map cas, ExecuteReque
       && (action.timeout_seconds < 0 || action.timeout_seconds > MAX_TIMEOUT_SECONDS)) {
     return !response.has_missing;
   }
-  if (!cas_has<&cas>(action.command_digest)) return response.has_missing;
+  if (!cas_has<&cas>(action.command_digest)) {
+    return response.has_missing && digest_equal(response.missing, action.command_digest);
+  }
   blob c = {};
   read_whole<&cas>(action.command_digest, &c);
   command_message command = command_of(c);
@@ -228,11 +230,12 @@ bool prop_Execute_returns_the_outcome(action_map ac, blob_map cas, ExecuteReques
   return response.status == outcome.status && results_agree_at(response.result, outcome.result, i);
 }
 
--- How many workers an action may lose before it is given up, `MAX_LOST_WORKERS`, is 3 to 10. One or two lost workers are not the end of
--- an action, though it may be why they went: another gets it. But not one after the other for ever. This is about the number alone:
--- `spec.claims.Lost` says what is proved of an action that lost so many.
-bool prop_the_most_lost_workers_are_3_to_10(void) {
-  return MAX_LOST_WORKERS > 2 && MAX_LOST_WORKERS <= 10;
+-- How many workers an action may lose before it is given up, `MAX_LOST_WORKERS`, is 3. One or two lost workers are not the end of an
+-- action, though it may be why they went: another gets it. But not one after the other for ever. It is exact, as the README tells users
+-- that an action takes three workers down and no more. This is about the number alone: `spec.claims.Lost` says what is proved of an
+-- action that lost so many.
+bool prop_the_most_lost_workers_are_3(void) {
+  return MAX_LOST_WORKERS == 3;
 }
 
 /-! ## What we do not support
@@ -247,17 +250,17 @@ bool prop_the_most_lost_workers_are_3_to_10(void) {
   bytes, and of bytes in names, which are not modelled. -/
 
 -- The most directories that inputs may have, `MAX_INPUT_DIRECTORIES`, are 100,000 to 10 million, each counted as often as it is referred
--- to. Not any number: a small tree can refer to the same directory again and again. This is about the number alone: the section
--- above says who is refused by it.
+-- to. Not any number: a small tree can refer to the same directory again and again. It is a range, as no document promises the number.
+-- This is about the number alone: the section above says who is refused by it.
 bool prop_the_most_input_directories_are_100000_to_10_million(void) {
   return MAX_INPUT_DIRECTORIES >= 100000 && MAX_INPUT_DIRECTORIES <= 10000000;
 }
 
--- The longest timeout that an action may have, `MAX_TIMEOUT_SECONDS`, is an hour to a day: an action may run for an hour, but not for
--- more than a day, as it keeps others from running. This is about the number alone: `prop_Execute_runs_what_is_complete` says that an
--- action within it runs.
-bool prop_the_longest_timeout_is_an_hour_to_a_day(void) {
-  return MAX_TIMEOUT_SECONDS >= 3600 && MAX_TIMEOUT_SECONDS <= 86400;
+-- The longest timeout that an action may have, `MAX_TIMEOUT_SECONDS`, is an hour: it keeps others from running. It is exact, as the
+-- README tells users that an action with a longer one is refused. This is about the number alone: `prop_Execute_runs_what_is_complete`
+-- says that an action within it runs.
+bool prop_the_longest_timeout_is_an_hour(void) {
+  return MAX_TIMEOUT_SECONDS == 3600;
 }
 
 -- WaitExecution: "`NOT_FOUND`: The operation no longer exists due to any of a transient condition, an unknown operation name", and more.

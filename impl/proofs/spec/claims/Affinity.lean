@@ -606,13 +606,13 @@ theorem only_without {what : String} {all : names_and_values} {name : String} {r
   · rw [ho] at h; cases h
 
 /-- Whether what the input root has at each of some paths is these digests, in that order. -/
-def are_at (blobs : blob_source) (root : Digest) (paths : text_list) (digests : digest_list) : Bool :=
+def found_are (blobs : blob_source) (root : Digest) (paths : text_list) (digests : digest_list) : Bool :=
   paths.map (fun path => found_at blobs root (names_in path)) = digests.map some
 
 /-- The tools are found if the variable names them and each is there. -/
 theorem tools_found {blobs : blob_source} {root : Digest} {variables : names_and_values} {paths : Option (List String)}
     {value : String} {digests : List Digest} (h : pathsOf variables = .ok paths)
-    (hn : is_named_with variables TOOLS_VARIABLE value = true) (ha : are_at blobs root (paths_in value) digests = true) :
+    (hn : is_named_with variables TOOLS_VARIABLE value = true) (ha : found_are blobs root (paths_in value) digests = true) :
     toolsOf blobs root paths = some digests := by
   obtain ⟨x, hx, hv⟩ := (named_with_iff variables _ value).mp hn
   rw [tools_name] at hx
@@ -621,7 +621,7 @@ theorem tools_found {blobs : blob_source} {root : Digest} {variables : names_and
   · rw [hv'] at hx
     rw [List.mem_singleton.mp hx] at hv
     simp only [toolsOf, Option.bind_some, hv]
-    unfold are_at paths_in at ha
+    unfold found_are paths_in at ha
     exact (allFound_some _ digests).mpr (of_decide_eq_true ha)
 
 /-- None are found if the variable is not there, or one of those that it names is not. -/
@@ -643,10 +643,10 @@ theorem tools_missing {blobs : blob_source} {root : Digest} {variables : names_a
 
 /-! ## The properties -/
 
-#property prop_the_most_paths_are_1000_to_10000_in_100000_to_a_million_bytes by
+#property prop_the_most_paths_are_1000_in_100000_bytes by
   decide
 
-#property prop_the_most_directories_are_1000_to_10000_of_4_to_40_MiB_and_a_command_has_1_to_10_MiB by
+#property prop_the_most_directories_are_1000_of_4_MiB_and_a_command_has_1_MiB by
   decide
 
 theorem readTooMuch_iff (l : List Digest) : are_too_much l most_directories most_directory_bytes = !readFits l := by
@@ -712,7 +712,7 @@ theorem readLeads_iff {blobs : blob_source} {root : Digest} {variables : names_a
 
 theorem tools_key {blobs : blob_source} {properties variables : names_and_values} {root : Digest} {value : String}
     {digests : List Digest} (h1 : ¬is_refused (what_is_said blobs properties variables root) = true)
-    (h2 : is_named_with variables TOOLS_VARIABLE value = true) (h3 : are_at blobs root (paths_in value) digests = true) :
+    (h2 : is_named_with variables TOOLS_VARIABLE value = true) (h3 : found_are blobs root (paths_in value) digests = true) :
     has_the_key_of_tools (what_is_said blobs properties variables root) (hash_of (what_is_hashed digests)) = true := by
   obtain ⟨a, ha, hx⟩ := said_ok h1
   obtain ⟨_, _, hp⟩ := asks_ok ha
@@ -764,9 +764,9 @@ theorem named_value {all : names_and_values} {name : String} (h : is_named all n
 
 /-- Where nothing is missing, what is at the paths is `digests_at`. -/
 theorem at_digests {blobs : blob_source} {root : Digest} {paths : List String} (h : ¬one_is_missing blobs root paths = true) :
-    are_at blobs root paths (digests_at blobs root paths) = true := by
+    found_are blobs root paths (digests_at blobs root paths) = true := by
   unfold one_is_missing at h
-  unfold are_at digests_at
+  unfold found_are digests_at
   refine decide_eq_true ?_
   induction paths with
   | nil => rfl

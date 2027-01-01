@@ -172,8 +172,8 @@ public section
 
 #property prop_the_most_input_directories_are_100000_to_10_million by decide
 
-#property prop_the_longest_timeout_is_an_hour_to_a_day by decide
+#property prop_the_longest_timeout_is_an_hour by decide
 
 #property prop_WaitExecution_knows_no_operation by decide
 
-#property prop_the_most_lost_workers_are_3_to_10 by decide
+#property prop_the_most_lost_workers_are_3 by decide

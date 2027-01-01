@@ -260,25 +260,21 @@ def example_digest : Digest := default
 /-! ## The numbers -/
 
 -- A test may name a thousand paths, in a hundred thousand bytes. That is our choice: the tools of a test are a few files, or a
--- program with what it runs with, and a directory or an archive can stand for many files. The server may allow more, but not
--- more than ten times that: it looks all of them up for each action before that runs.
-bool prop_the_most_paths_are_1000_to_10000_in_100000_to_a_million_bytes(void) {
-  return most_paths >= 1000 && most_paths <= 10000 && most_bytes >= 100000 && most_bytes <= 1000000;
+-- program with what it runs with, and a directory or an archive can stand for many files. The numbers are exact, here and in
+-- the next property, as the README tells users who is refused.
+bool prop_the_most_paths_are_1000_in_100000_bytes(void) {
+  return most_paths == 1000 && most_bytes == 100000;
 }
 
--- To look the paths up, a thousand directories are read, whose digests say that they have 4 MiB together, and the variables of
--- a command are read if its digest says that it has 1 MiB. The server may read more, but not more than ten times that, as it is
--- work for each action before that runs: so the three numbers are 1000 to 10,000, 4 MiB to 40 MiB, and 1 MiB to 10 MiB. What
--- follows is why they are what they are now, a thousand, 4 MiB and 1 MiB. These are our choices, too: the paths limit
+-- To look the paths up, a thousand directories are read at most, whose digests say that they have 4 MiB at most, and the
+-- variables of a command are read only if its digest says that it has 1 MiB at most. These are our choices, too: the paths limit
 -- none of them, as a directory on the way may be of any size. A thousand directories, as tools are many files in few
 -- directories: it is not enough for a thousand paths that are each in a directory of its own, which with the directories above
 -- them are more, and are refused. 4 MiB, as that is some forty thousand files in the directories on the way, and all of it
 -- is gone through for each path. 1 MiB, as that is ten times what the variable may have, for the arguments and the other
 -- variables of a test.
-bool prop_the_most_directories_are_1000_to_10000_of_4_to_40_MiB_and_a_command_has_1_to_10_MiB(void) {
-  if (most_directories < 1000 || most_directories > 10000) return false;
-  if (most_directory_bytes < 4194304 || most_directory_bytes > 41943040) return false;
-  return most_command_bytes >= 1048576 && most_command_bytes <= 10485760;
+bool prop_the_most_directories_are_1000_of_4_MiB_and_a_command_has_1_MiB(void) {
+  return most_directories == 1000 && most_directory_bytes == 4194304 && most_command_bytes == 1048576;
 }
 
 /-! ## Who is refused -/

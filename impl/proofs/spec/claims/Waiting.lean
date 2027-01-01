@@ -196,8 +196,8 @@ theorem join_cases (s : machines_state) (name : String) (location : List String)
   | grant => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.grant, same_remembered]
   | release id => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.release, same_remembered]
 
-#property prop_the_usual_grace_is_five_minutes_to_an_hour by
-  simp [prop_the_usual_grace_is_five_minutes_to_an_hour, CStyle.CCond.isTrue, usual_grace, grace]
+#property prop_the_usual_grace_is_a_quarter_of_an_hour by
+  simp [prop_the_usual_grace_is_a_quarter_of_an_hour, CStyle.CCond.isTrue, usual_grace, grace]
 
 /-- The state once machines that went long ago are forgotten. -/
 def recent (s : machines_state) (now grace : Nat) : machines_state := { s with gone := s.gone.filter fun g => now < g.2 + grace }
