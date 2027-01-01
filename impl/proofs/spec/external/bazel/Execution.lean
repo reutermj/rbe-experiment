@@ -24,4 +24,4 @@ public section
   simp at h1 h2
   rw [Bool.eq_iff_iff, h1, h2]
 
-#property prop_bazel_does_not_ask_again_after_a_failed_precondition_without_details by decide
+#property prop_bazel_does_not_ask_again_after_FAILED_PRECONDITION by decide

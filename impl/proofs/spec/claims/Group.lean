@@ -492,9 +492,9 @@ theorem small {h : group_history} {n : Nat} (hn : n < h.count.toNat) : n.toUInt3
     cases a1 : was_answered h <;> cases a2 : all_have_said (and_then h e) <;> cases a3 : verdict_is (and_then h e) answer <;>
       simp [CStyle.CCond.isTrue, a1, a2, a3]
 
-#property prop_one_answer by
+#property prop_an_action_is_answered_once_and_that_is_remembered by
   intro h e answer
-  simp only [prop_one_answer]
+  simp only [prop_an_action_is_answered_once_and_that_is_remembered]
   split
   · rfl
   · have l1 : answer_was (and_then h e) answer = (answer_was h answer || answers_with h e answer) := by
@@ -546,9 +546,9 @@ theorem said_rank (h : group_history) {p : Nat × Said} (hp : p ∈ (stateOf h).
 
 theorem unwanted_is : Said.ofC SAID_UNWANTED = .unwanted := by decide
 
-#property prop_the_result_only_if_it_ran_on_all by
+#property prop_the_verdict_is_the_result_just_if_it_ran_on_all by
   intro h rank
-  simp only [prop_the_result_only_if_it_ran_on_all]
+  simp only [prop_the_verdict_is_the_result_just_if_it_ran_on_all]
   have hall : verdict_is h ANSWER_ALL = true ↔ (stateOf h).verdict = .all := by
     simp [verdict_is, Final.ofC, ANSWER_ALL]
   split

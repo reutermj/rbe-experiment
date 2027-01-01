@@ -250,7 +250,7 @@ bool prop_lost_or_left_calls_it_off(group_history h) {
 
 -- The verdict is what the machines made of it just if it began, no machine went away, and none said that it did not run
 -- there. `one_that_was_unwanted` is how "there is a machine that said so" is written: the property says that it is one.
-bool prop_the_result_only_if_it_ran_on_all(group_history h, uint32_t rank) {
+bool prop_the_verdict_is_the_result_just_if_it_ran_on_all(group_history h, uint32_t rank) {
   if (verdict_is(h, ANSWER_ALL)) return has_begun(h) && !knows_lost(h) && !said_that(h, rank, SAID_UNWANTED);
   if (!has_begun(h) || knows_lost(h)) return true;
   return said_that(h, one_that_was_unwanted(h), SAID_UNWANTED);
@@ -281,7 +281,7 @@ bool prop_answered_when_all_have_said(group_history h, group_event e, enum answe
 }
 
 -- An answer is remembered, and one that was answered is not answered again. It was answered just if with one of the three.
-bool prop_one_answer(group_history h, group_event e, enum answer_kind answer) {
+bool prop_an_action_is_answered_once_and_that_is_remembered(group_history h, group_event e, enum answer_kind answer) {
   if (!event_valid(e) || answer > ANSWER_LOST) return true;
   if (answer_was(and_then(h, e), answer) != (answer_was(h, answer) || answers_with(h, e, answer))) return false;
   if (was_answered(h) && answers_with(h, e, answer)) return false;

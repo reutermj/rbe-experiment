@@ -82,13 +82,14 @@ bool prop_bazel_asks_again_after_eight_codes(rpc_code code) {
   return bazel_asks_again_after(code) == one_of_eight;
 }
 
--- After `FAILED_PRECONDITION` it does not, if the status names no missing blob: the action fails at once, with the server's
--- message. remote/ExecuteRetrier.java, `resultClassifier`, is what has an action uploaded and run again, and it does so only for a
+-- `FAILED_PRECONDITION` is not among the codes after which Bazel asks again. That is all the property says. What else it takes is in
+-- Bazel's source: the status must name no missing blob, and then the action fails at once, with the server's message.
+-- remote/ExecuteRetrier.java, `resultClassifier`, is what has an action uploaded and run again, and it does so only for a
 -- status with details: "if (status == null || status.getDetailsCount() == 0) { return Result.SUCCESS; }", after which
 -- remote/Retrier.java throws what it got. With details it asks again for a `RetryInfo`, or if all violations of a
 -- `PreconditionFailure` are of the type `MISSING`. Bazel counts on this itself: remote/ExecutionStatusException.java turns a
 -- timeout into this code, "Hack: convert to non-retriable exception on timeouts". Read in master at 084219498a. The server
 -- relies on it for an action whose workers went away (`spec.claims.Lost`).
-bool prop_bazel_does_not_ask_again_after_a_failed_precondition_without_details(void) {
+bool prop_bazel_does_not_ask_again_after_FAILED_PRECONDITION(void) {
   return !bazel_asks_again_after(RPC_FAILED_PRECONDITION);
 }
