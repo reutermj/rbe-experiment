@@ -138,8 +138,14 @@ bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/two --job
 Workers can come and go. An action whose worker goes away is run by another, and fails once three have gone while they had it. A
 worker that went is waited for, for a quarter of an hour, as Buildbarn has it: actions that only it could run wait that long, also
 those that come meanwhile, whether other workers are there or not. If it is not back by then they are `UNAVAILABLE`, and what comes
-after that is refused at once, as is an action for a platform that never had a worker. All blobs are on the server or its shards, and
+after that is refused at once, as is an action for a platform that never had a worker. Whoever is refused so reads which platform
+properties the action has, and what to do: `no worker with the platform properties "pool"="gpu" is there that could run this: start
+one with these in --platform, or change the exec_properties of the action`. All blobs are on the server or its shards, and
 a worker keeps what it fetched, up to its own `--memory`.
+
+A worker that the server does not take, such as one of another version, or a second one with the same `--node`, writes why to
+standard error, as the server told it, and tries again every second: `no connection to the server: the server does not take this
+worker: there is a machine called n1 already: give each worker a --node of its own`.
 
 Either way, up to `--jobs` actions run at once, each in a directory of its own below the one given.
 
@@ -307,9 +313,12 @@ A worker cannot have either in its `--platform`. [spec/claims/Affinity.lean](spe
 this.
 
 With `--log`, the server writes a line to standard error for each call once it is answered, and says of each action that is to run
-which kind of key it read, such as `action: a key of its tools, exclusive`. A call that it does not support has no line, nor has one
-that it refuses before the request is complete, such as an upload that is too large. `--log=FILE` adds these lines to that file
-instead.
+which kind of key it read, such as `action: a key of its tools, exclusive`. The line of a call has its name, the number of its
+status, the bytes of the answer and the time, such as `Execute 0 1310B 52ms`, and then the words of the status if it has any. For
+`Execute` the status is that of the action, which Bazel gets in an answer that is itself `OK`: an action for which no worker is
+there is `Execute 14 …: no worker with the platform properties "pool"="gpu" is there that could run this: …`. A call that the
+server does not support has no line, nor has one that it refuses before the request is complete, such as an upload that is too
+large. `--log=FILE` adds these lines to that file instead.
 
 Variables whose names begin with `RBE_` are the server's: it sets `RBE_DEVICES`, `RBE_NODE`, `RBE_NODES`, `RBE_NODE_RANK` and
 `RBE_NODE_COUNT`, and reads `RBE_AFFINITY`. Do not use others of that kind.

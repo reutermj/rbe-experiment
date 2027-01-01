@@ -206,6 +206,12 @@ def parseWriteName (name : ByteArray) : Option Digest := do
 
 /-! ## Requests -/
 
+/-- What a client is told whose request is not read: it is malformed, or not for what `servedHere` says. In ASCII, as a status has
+it. -/
+def notServed : String :=
+  "a request that is malformed, or for an instance name or a digest function that this server does not have: \
+    it has no instance names, so leave out --remote_instance_name, and SHA-256 alone"
+
 /-- Whether a request is for the instance and the digest function we serve: the empty name, and SHA256 (1), said or left out. -/
 def servedHere (fs : Fields) (digestFunctionField : UInt64) : Bool :=
   (lastBytes fs 1).isEmpty && lastVarint fs digestFunctionField ≤ 1

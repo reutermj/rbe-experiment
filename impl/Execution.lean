@@ -264,7 +264,7 @@ private def Worker.runIn (w : Worker) (blobs : Blobs) (directory : System.FilePa
     if data.isEmpty then return none else return some (← store blobs.disk name data)
   let logs : Messages.Outputs := { stdout := ← log "standard output" stdout, stderr := ← log "standard error" stderr }
   match ended with
-  | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog} bytes to its output")
+  | .wroteTooMuch => throw (RPC_RESOURCE_EXHAUSTED, s!"the command wrote more than {maxLog / 1048576} MiB to its output")
   | .neverQuiet => throw (RPC_RESOURCE_EXHAUSTED, "something that the command left running goes on writing to its output")
   | .timedOut => return (some false, logs)
   | .stopped => return (none, logs)
@@ -295,13 +295,20 @@ private def missing (digests : Array Digest) : Messages.Executed :=
 /-- The most an action may run, in milliseconds. -/
 private def limit : Int := MAX_TIMEOUT_SECONDS.toInt * 1000
 
+/-- What an action is told that was stopped when its time was over, after so many milliseconds: in seconds, and whose limit it was,
+the action's `own` or the server's. -/
+def stoppedAfter (ms : Nat) (own : Bool) : String :=
+  let seconds := if ms % 1000 == 0 then s!"{ms / 1000}" else s!"{ms / 1000}.{(toString (1000 + ms % 1000)).drop 1}"
+  s!"stopped after {seconds} s, {if own then "the timeout of the action" else "the most that an action without a timeout runs here"}"
+
 /-- An action that may run: what the model's `execute_start` asks of one before the cache. -/
 private def acceptedAction (data : ByteArray) : Except (rpc_code × String) Messages.Action := do
   let some action := Messages.decodeAction data | throw (RPC_INVALID_ARGUMENT, "malformed action")
   if let .error e := Platform.wanted action.platform then throw (RPC_INVALID_ARGUMENT, e)
   let timeout := action.timeout.getD limit
   if timeout < 0 || timeout > limit then
-    throw (RPC_INVALID_ARGUMENT, s!"the timeout is not between 0 and {MAX_TIMEOUT_SECONDS} seconds")
+    throw (RPC_INVALID_ARGUMENT,
+      s!"the timeout of the action is not between 0 and {MAX_TIMEOUT_SECONDS} seconds, the most that one may run here: give it less")
   return action
 
 /-- Runs an encoded action, whatever is cached: the second half of the model's `execute_start`, and the run. The command finds `devices` in
@@ -327,7 +334,7 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
     if finished.isNone then
       return { executed := { result, status := RPC_ABORTED, message := "stopped, as the action cannot go on" } }
     if finished == some false then
-      return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := s!"stopped after {timeout} ms" } }
+      return { executed := { result, status := RPC_DEADLINE_EXCEEDED, message := stoppedAfter timeout.toNat action.timeout.isSome } }
     return { executed := { result }, succeeded := outputs.exitCode == 0 }
   match result with
   | .ok performed => return performed
@@ -385,7 +392,7 @@ def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest)
 
 private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
   let some request := Messages.decodeExecute data
-    | return .now { status := invalidArgument "malformed or unsupported request" }
+    | return .now { status := invalidArgument Messages.notServed }
   if (← e.calls.modifyGet fun n => (n, n + 1)) ≥ maxCalls then
     e.calls.modify (· - 1)
     return .now { status := resourceExhausted "too many actions run or wait" }
@@ -396,7 +403,9 @@ private def Executor.answer (e : Executor) (data : ByteArray) : IO Answer := do
     let done ← try e.execute caller request catch error => pure (failed error)
     caller.leave
     e.calls.modify (· - 1)
-    return .one (Messages.encodeOperation s!"operations/{n}" request.action_digest done))
+    -- The call itself is `OK` whatever came of the action: the log has what the message says.
+    return { Reply.one (Messages.encodeOperation s!"operations/{n}" request.action_digest done) with
+      told := some { code := done.status, message := done.message } })
 
 /-- The calls of a cache that runs actions, too. -/
 def Executor.service (e : Executor) : Service

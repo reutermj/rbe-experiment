@@ -216,6 +216,9 @@ def test : IO Unit := do
   let start ← IO.monoMsNow
   let late ← run { arguments := sh "echo begun; sleep 100 & sleep 100", timeout := some 1 }
   check (late.status == RPC_DEADLINE_EXCEEDED && (← log late) == "begun\n") s!"no timeout: {late.status} {late.message}"
+  check (late.message == "stopped after 1 s, the timeout of the action") s!"the timeout is told as: {late.message}"
+  check (stoppedAfter 3600000 false == "stopped after 3600 s, the most that an action without a timeout runs here"
+    && (stoppedAfter 1050 true).startsWith "stopped after 1.050 s,") "other words for the time"
   -- One that leaves something running is done when it ends itself.
   let left ← run { arguments := sh "sleep 100 & echo left" }
   check (left.status == RPC_OK && (← log left) == "left\n") "waited for what was left running"
@@ -228,6 +231,15 @@ def test : IO Unit := do
   check (held.status == RPC_OK && (← log held) == "hello\n") s!"output was lost: {held.status}"
   let cut ← run { arguments := sh "head -c 67200000 /dev/zero; echo tail" }
   check (cut.status == RPC_RESOURCE_EXHAUSTED) s!"output was cut off: {cut.status}"
+
+  -- The log has the status that the client gets: for `Execute` that is in the message, under a call that is `OK`. Its words are
+  -- in the same line, whatever is in them.
+  let answered : Grpc.Reply := { Grpc.Reply.one (ByteArray.mk #[1, 2, 3]) with
+    told := some { code := RPC_UNAVAILABLE, message := "no worker\nis there" } }
+  check (answered.logged "Execute" 7 == s!"Execute {RPC_UNAVAILABLE} 8B 7ms: no worker is there")
+    s!"logged as: {answered.logged "Execute" 7}"
+  let found : Grpc.Reply := { status := { code := RPC_NOT_FOUND } }
+  check (found.logged "GetActionResult" 0 == s!"GetActionResult {RPC_NOT_FOUND} 0B 0ms") s!"logged as: {found.logged "GetActionResult" 0}"
 
   -- An action whose caller has left does not begin.
   let gone ← Caller.new

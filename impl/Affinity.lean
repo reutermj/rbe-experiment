@@ -90,8 +90,10 @@ def pathsOf (environment : Array (String × String)) : Except String (Option (Li
   | .error e => .error e
   | .ok none => .ok none
   | .ok (some value) =>
-    if value.utf8ByteSize > maxBytes then .error s!"the variable {toolsName} has more than {maxBytes} bytes"
-    else if (value.splitOn ":").length > maxPaths then .error s!"the variable {toolsName} names more than {maxPaths} paths"
+    if value.utf8ByteSize > maxBytes then
+      .error s!"the variable {toolsName}, which has the test_tools of a rule, has more than {maxBytes} bytes"
+    else if (value.splitOn ":").length > maxPaths then
+      .error s!"the variable {toolsName}, which has the test_tools of a rule, names more than {maxPaths} paths"
     else .ok (some (value.splitOn ":"))
 
 /-- What an action asks for, before anything is looked up. -/
@@ -223,7 +225,8 @@ def Asks.say (a : Asks) (tools : Option (List Digest)) : Option Said :=
 
 /-- Why an action is refused whose paths lead through too much. -/
 def tooMuch : String :=
-  s!"the paths in {toolsName} lead through more than {maxDirectories} directories, or through more than {maxDirectoryBytes} bytes of them"
+  s!"the paths in {toolsName}, which has the test_tools of a rule, lead through more than {maxDirectories} directories, or through \
+    more than {maxDirectoryBytes} bytes of them"
 
 /-- What an action with these platform properties and variables says, whose inputs are below `root`. An error is why it is refused.
 `gone` is whether whoever asked has left: what is said then goes to nobody. -/

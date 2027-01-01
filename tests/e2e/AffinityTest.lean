@@ -158,6 +158,10 @@ public def main (args : List String) : IO UInt32 := do
       s!"not refused in the server's words:\n{wrong.log}\n{wrong.out}"
     let (lines, seen) ← said seen
     check (lines == #["action: refused for what it says of its key"]) s!"the log does not say that it was refused: {lines}"
+    -- And its call has the status that Bazel got, with the words, though the call itself was answered as a success.
+    let calls := ((← IO.FS.readFile (s.tmp / "server-log")).splitOn "\n").filter (·.startsWith "Execute 3 ")
+    check (calls.any (·.contains ": the property affinity is preferred or exclusive, and not always"))
+      s!"the log does not have the status of the action that was refused: {calls}"
 
     -- An action for which Bazel sends a key of its own, once it is told to. That it does is seen from the action being another
     -- one then, which is not in the cache: Bazel marks the tools among its inputs and sends the key under the same condition

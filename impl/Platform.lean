@@ -302,6 +302,9 @@ def withinLimits (properties : Array (String × String)) : Except String Unit :=
     .error s!"more than {maxPropertyBytes} bytes of platform properties"
   else .ok ()
 
+/-- What is wrong with a property, with its name before it, as Bazel's `exec_properties` have it. -/
+private def inProperty (name : String) (r : Except String α) : Except String α := r.mapError fun e => s!"the property {name}: {e}"
+
 /-- What the properties that an action is placed by say, for workers with a key. -/
 def wantedOf (properties : Array (String × String)) (key : String) : Except String Wanted := do
   let one (name : String) : Except String (Option String) :=
@@ -309,20 +312,21 @@ def wantedOf (properties : Array (String × String)) (key : String) : Except Str
     | [] => .ok none
     | [p] => .ok p.2
     | _ => .error s!"the property {name} is there twice"
-  let parts ← (← one "devices").mapM (read parts maxAsked)
-  let within ← (← one "within").mapM (read word maxAsked)
+  let parts ← (← one "devices").mapM (inProperty "devices" <| read parts maxAsked ·)
+  let within ← (← one "within").mapM (inProperty "within" <| read word maxAsked ·)
   let nodes ← (← one "nodes").mapM fun n => match n.trimAscii.toString.toNat? with
-    | some n => if n = 0 || n > maxNodes then .error s!"nodes is a number from 1 to {maxNodes}" else .ok n
-    | none => .error s!"nodes is a number, and not {Affinity.short n}"
-  let nodesWithin ← (← one "nodes-within").mapM (read word maxAsked)
-  if nodes.isNone && nodesWithin.isSome then throw "nodes-within goes with nodes"
+    | some n => if n = 0 || n > maxNodes then .error s!"the property nodes is a number from 1 to {maxNodes}" else .ok n
+    | none => .error s!"the property nodes is a number, and not {Affinity.short n}"
+  let nodesWithin ← (← one "nodes-within").mapM (inProperty "nodes-within" <| read word maxAsked ·)
+  if nodes.isNone && nodesWithin.isSome then throw "the property nodes-within goes with nodes"
   if nodes.isSome && (parts.isSome || within.isSome) then
-    throw "an action has each of its nodes to itself, and so cannot ask for devices too"
+    throw "an action has each of its nodes to itself, and so cannot say devices or within beside nodes"
   let asked := { parts := parts.getD Asked.default.parts, within }
   -- With numbers of its own for names, only for what is asked for to be looked at.
   let request ← asked.request.run' {}
   if !request_valid request then
-    throw s!"devices are for at most {MAX_REQUEST_PARTS} parts, with at most {MAX_PART_DEMANDS} kinds in each, and none is empty"
+    throw s!"the property devices is for at most {MAX_REQUEST_PARTS} parts, with at most {MAX_PART_DEMANDS} kinds in each, and none \
+      is empty"
   return { asked, key, says := parts.isSome || within.isSome, nodes, nodesWithin }
 
 /-- What the properties of an action say. Those that say which actions share a setup count towards the limits like all others, and are

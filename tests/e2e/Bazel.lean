@@ -19,6 +19,8 @@ structure Setup where
   /-- Our program, and the next line that the server prints. -/
   rbe : String
   line : IO String
+  /-- All that the server has written to standard error so far, such as its log. -/
+  errors : IO String
 
 def Setup.workspace (s : Setup) : System.FilePath := s.tmp / "workspace"
 
@@ -72,11 +74,20 @@ def endToEnd (args : List String) (workspace : List (String × String))
   for (name, text) in workspace do IO.FS.writeFile (tmp / "workspace" / name) text
   let rbe := server
   let args ← more tmp rbe
-  let server ← IO.Process.spawn { cmd := rbe, args := #["server", "--listen=127.0.0.1:0"] ++ args, stdout := .piped }
+  let server ← IO.Process.spawn {
+    cmd := rbe, args := #["server", "--listen=127.0.0.1:0"] ++ args, stdout := .piped, stderr := .piped }
+  -- What it writes to standard error is read as it comes, so that it never waits for a reader, and is shown with the test's own.
+  let errors ← IO.mkRef ""
+  discard <| IO.asTask (prio := .dedicated) do
+    repeat
+      let line ← server.stderr.getLine
+      if line.isEmpty then break
+      errors.modify (· ++ line)
+      IO.eprint line
   try
     let address := ((← server.stdout.getLine).trimAscii.toString.splitOn " ").getLast!
     check (address.startsWith "grpc://") s!"no address from the server: {address}"
-    test { tmp, bazel := bazel.toString, address, rbe, line := server.stdout.getLine }
+    test { tmp, bazel := bazel.toString, address, rbe, line := server.stdout.getLine, errors := errors.get }
     check ((← server.tryWait).isNone) "the server stopped"
     return 0
   catch e =>

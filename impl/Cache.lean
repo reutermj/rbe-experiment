@@ -137,7 +137,11 @@ def put (c : Cache) (key : index_key) (data : ByteArray) : IO Bool :=
 
 end Cache
 
-private def malformed : Reply := { status := invalidArgument "malformed or unsupported request" }
+private def malformed : Reply := { status := invalidArgument Messages.notServed }
+
+/-- A status with words for whoever reads Bazel's output, where what decides gives a code alone. `NOT_FOUND` has none: Bazel expects
+it, and shows it to nobody. -/
+private def because (code : rpc_code) (why : String) : Status := { code, message := if code == RPC_NOT_FOUND then "" else why }
 
 /-- The answer when other calls take all the memory that one makes room for, again and again. -/
 private def full : Reply := { status := resourceExhausted "no memory for this now" }
@@ -175,7 +179,8 @@ private def readPiece : Nat := 65536
 /-- The answer to a `Read`, given the blob if there is one. -/
 private def readReply (blob : Option ByteArray) (request : ReadRequest) : Reply := Id.run do
   let (code, blob) := Store.readFrom blob request
-  if code != RPC_OK then return { status := { code } }
+  if code != RPC_OK then
+    return { status := because code "a Read with a read_limit, which this server does not have, or from beyond the end of the blob" }
   -- What comes before each piece, which stays where it is stored.
   let header (n : Nat) : Bytes :=
     let field := Messages.putVarint (ByteArray.empty.push 82) n.toUInt64 -- `data`, field 10
@@ -208,7 +213,9 @@ private def Cache.write (c : Cache) : IO Handler := do
   let upload ← IO.mkRef ({} : Store.Upload)
   let answer (upload : Store.Done) : IO Reply := do
     let (code, data) := Store.verdict (← c.has (← c.group) upload.resource) upload
-    if code != RPC_OK then return { status := { code } }
+    if code != RPC_OK then
+      return { status := because code "an upload that names no blob, or whose bytes are not those of the digest and size in its \
+        name, or are more than max_cas_blob_size_bytes" }
     if let some data := data then
       if !(← c.put (blobKey upload.resource) data) then return full
     return .one (Messages.encodeWrite upload.resource.size_bytes)

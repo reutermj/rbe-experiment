@@ -21,14 +21,24 @@ are about to get. The server can be given any number of shards, always in the sa
 Anyone who can connect to a server that runs actions can run commands as the user that they run as, so such a server and its workers refuse
 any address that is not of this machine, as do shards. Every other user of the machine can still connect. -/
 
+/-- The least memory to give the cache, in GiB: it has to fit any blob that we accept. -/
+def minMemory : Nat := MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat / 1073741824 + 1
+
+/-- What a role has if a flag is left out. -/
+def defaultListen : String := "127.0.0.1:8980"
+def defaultMemory : Nat := 4
+def defaultJobs : Nat := 8
+
 def usage : String :=
-  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log[=FILE]] \
+  s!"usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log[=FILE]] \
     [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
        rbe shard --listen=ADDRESS:PORT [--memory=GIB]
        rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
 MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...] [--node=NAME [--address=HOST] [--location=PLACES]]
 DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'
-PLACES: such as 'spine1/leaf3/ultra2', for actions that run on several machines"
+PLACES: such as 'spine1/leaf3/ultra2', for actions that run on several machines
+If left out: --listen={defaultListen} for a server, --memory={defaultMemory}, in GiB and at least {minMemory}, and --jobs={defaultJobs}. \
+    --log alone writes to standard error."
 
 /-- What takes the lines of the log, if there is one: standard error with `--log` alone, and the file that it names else, to which
 each line is added as it comes. -/
@@ -42,13 +52,13 @@ def logTo (args : List (String × String)) : IO (Option (String → IO Unit)) :=
       file.putStrLn line
       file.flush
 
-/-- Has each call write a line to the log once it is answered. -/
+/-- Has each call write a line to the log once it is answered: `Grpc.Reply.logged` says what is in it. -/
 def logged (write : String → IO Unit) (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
   let handler ← make
   let start ← IO.monoMsNow
   let line (reply : Grpc.Reply) : IO Grpc.Reply := do
     let method := (path.splitOn "/").getLast!
-    write s!"{method} {reply.status.code} {reply.messages.foldl (· + ·.size) 0}B {(← IO.monoMsNow) - start}ms"
+    write (reply.logged method ((← IO.monoMsNow) - start))
     return reply
   return { handler with finish := do
     match ← handler.finish with
@@ -94,26 +104,32 @@ def serve (client : Socket) (service : Grpc.Service) : IO Unit := do
     try waker.close catch _ => pure ()
   try client.close catch _ => pure ()
 
-/-- The least memory to give the cache, in GiB: it has to fit any blob that we accept. -/
-def minMemory : Nat := MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat / 1073741824 + 1
-
-/-- `--name=value` arguments by name, and `--name` ones with nothing. `none` for anything else, or for a name that is not one of these or
-comes twice. -/
-def parseArguments (names : List String) (args : List String) : Option (List (String × String)) :=
-  args.foldlM (init := []) fun all arg => do
-    let name := (arg.splitOn "=").head!
-    if !names.contains name || (all.lookup name).isSome then none
-    return (name, (arg.drop (name.length + 1)).toString) :: all
-
-/-- What is wrong with the arguments. -/
+/-- What is wrong with the arguments: the flag first, where it is about one. -/
 abbrev Parse := Except String
 
-def number (args : List (String × String)) (name : String) (least default : Nat) : Parse Nat :=
+/-- `--name=value` arguments by name, and `--name` ones with nothing. Anything else is refused, and so is a name that is not one of
+these or comes twice: the error says which it is, and what there is. -/
+def parseArguments (names : List String) (args : List String) : Parse (List (String × String)) :=
+  args.foldlM (init := []) fun all arg => do
+    let name := (arg.splitOn "=").head!
+    if !names.contains name then throw s!"{Affinity.short name} is no flag here: there are {" ".intercalate names}"
+    if (all.lookup name).isSome then throw s!"{name} is there twice"
+    return (name, (arg.drop (name.length + 1)).toString) :: all
+
+/-- A flag that is a number `of` something, and what it is if the flag is left out. -/
+def number (args : List (String × String)) (name : String) (least default : Nat) (of : String := "") : Parse Nat :=
   match args.lookup name with
   | none => return default
   | some value => match value.toNat?.filter (· ≥ least) with
     | some n => return n
-    | none => throw s!"{name} is a number, and at least {least}"
+    | none => throw s!"{name} is a number{of}, and at least {least}: not {Affinity.short value}"
+
+/-- What is wrong with the value of a flag, with the flag before it. -/
+def ofFlag (name : String) (r : Except String α) : Parse α := r.mapError fun e => s!"{name}: {e}"
+
+/-- Listens where a flag says. If that cannot be, such as at a port that is taken, the error names the flag. -/
+def listenAt (name value : String) (address : UInt32) (port : UInt16) : IO Socket :=
+  try Socket.listen address port catch e => throw <| .userError s!"{name}: cannot listen at {value}: {e}"
 
 def addressOf (name value : String) (thisMachine : Bool) : Parse (UInt32 × UInt16) := do
   let some (address, port) := Shards.readAddress value | throw s!"{name} is an IPv4 address and a port: {value}"
@@ -123,7 +139,7 @@ def addressOf (name value : String) (thisMachine : Bool) : Parse (UInt32 × UInt
 
 /-- In GiB. -/
 def memoryOf (args : List (String × String)) : Parse Nat :=
-  return (← number args "--memory" minMemory 4) * 1073741824
+  return (← number args "--memory" minMemory defaultMemory " of GiB") * 1073741824
 
 /-- Accepts connections, for ever. -/
 def acceptAll (listening : Socket) (service : Grpc.Service) : IO Unit := do
@@ -143,10 +159,11 @@ def announce (what : String) (listen : String) (s : Socket) : IO Unit := do
 /-- The platform properties of a worker, as `Platform.keyOf`, and its devices: `--jobs` is short for that many cores. -/
 def machine (args : List (String × String)) : Parse (String × String × Option Pool.Node) := do
   if (args.lookup "--jobs").isSome && (args.lookup "--devices").isSome then throw "either --jobs or --devices"
-  let properties ← Platform.readProperties ((args.lookup "--platform").getD "")
+  let properties ← ofFlag "--platform" (Platform.readProperties ((args.lookup "--platform").getD ""))
   if let some why := Platform.refusedOfWorker properties then throw why
-  let devices := (args.lookup "--devices").getD s!"{← number args "--jobs" 1 8} cpu"
-  if (Platform.deviceNames (← Platform.readItems devices)).isEmpty then throw "a worker needs a device"
+  let devices := (args.lookup "--devices").getD s!"{← number args "--jobs" 1 defaultJobs} cpu"
+  let said := if (args.lookup "--devices").isSome then "--devices" else "--jobs"
+  if (Platform.deviceNames (← ofFlag said (Platform.readItems devices))).isEmpty then throw s!"{said}: a worker needs a device"
   let node ← match args.lookup "--node" with
     | none =>
       if (args.lookup "--address").isSome || (args.lookup "--location").isSome then
@@ -166,7 +183,7 @@ def machine (args : List (String × String)) : Parse (String × String × Option
   let devices := match node with
     | none => devices
     | some node => s!"{devices}, 1 {Platform.nodeKind node.name}"
-  discard <| Platform.readItems devices
+  discard <| ofFlag said (Platform.readItems devices)
   return (Platform.keyOf properties, devices, node)
 
 def server (args : List (String × String)) : Parse (IO Unit) := do
@@ -177,7 +194,7 @@ def server (args : List (String × String)) : Parse (IO Unit) := do
   if execute.isNone && ["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any
       (fun name => (args.lookup name).isSome) then
     throw "--jobs, --devices, --platform and --node go with --execute"
-  let listen := (args.lookup "--listen").getD "127.0.0.1:8980"
+  let listen := (args.lookup "--listen").getD defaultListen
   let (address, port) ← addressOf "--listen" listen (execute.isSome || workers.isSome)
   let forWorkers ← workers.mapM (addressOf "--workers" · true)
   let memory ← memoryOf args
@@ -197,10 +214,10 @@ def server (args : List (String × String)) : Parse (IO Unit) := do
     let service := match log with
       | some write => logged write service
       | none => service
-    let listening ← Socket.listen address port
+    let listening ← listenAt "--listen" listen address port
     announce "listening on grpc://" listen listening
     if let some (address, port) := forWorkers then
-      let listening ← Socket.listen address port
+      let listening ← listenAt "--workers" (workers.getD "") address port
       announce "workers connect to " (workers.getD "") listening
       discard <| IO.asTask (prio := .dedicated) (Workers.serve pool cache listening)
     acceptAll listening service
@@ -210,7 +227,7 @@ def shard (args : List (String × String)) : Parse (IO Unit) := do
   let (address, port) ← addressOf "--listen" listen true
   let memory ← memoryOf args
   return do
-    let listening ← Socket.listen address port
+    let listening ← listenAt "--listen" listen address port
     announce "a shard at " listen listening
     ShardServer.serve (← Locked.new memory) listening
 
@@ -224,12 +241,14 @@ def worker (args : List (String × String)) : Parse (IO Unit) := do
     Workers.work address port (← Execution.Worker.new directory) key devices (← Cache.new memory) (node := node)
 
 public def main (args : List String) : IO UInt32 := do
+  -- A flag that is not known is named, above the usage: what is wrong with the value of one that is, is said alone.
+  let parsed (names : List String) (args : List String) := (parseArguments names args).mapError fun e => s!"{e}\n{usage}"
   let role := match args with
-    | "server" :: args => (parseArguments ["--listen", "--memory", "--execute", "--jobs", "--devices", "--platform",
-        "--workers", "--shards", "--log", "--node", "--address", "--location"] args).map server
-    | "shard" :: args => (parseArguments ["--listen", "--memory"] args).map shard
-    | "worker" :: args => (parseArguments ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory",
-        "--node", "--address", "--location"] args).map worker
+    | "server" :: args => some (parsed ["--listen", "--memory", "--execute", "--jobs", "--devices", "--platform",
+        "--workers", "--shards", "--log", "--node", "--address", "--location"] args >>= server)
+    | "shard" :: args => some (parsed ["--listen", "--memory"] args >>= shard)
+    | "worker" :: args => some (parsed ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory",
+        "--node", "--address", "--location"] args >>= worker)
     | _ => none
   match role with
   | none => IO.eprintln usage; return 2

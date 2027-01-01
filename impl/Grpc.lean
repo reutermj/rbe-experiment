@@ -38,7 +38,18 @@ structure Reply where
   messages : Array Bytes := #[]
   /-- What to run, once, when the messages are sent, or nobody waits for them any more. -/
   done : Option (BaseIO Unit) := none
+  /-- How the call went, where a message says so and `status` is `ok` whatever came of it, as with `Execute`: the status that the
+  client has then. For the log alone. -/
+  told : Option Status := none
 deriving Inhabited
+
+/-- A line for the log about a call that was answered after so many milliseconds: its name, the number of the status that the client
+has, which is `told` if that is there, how many bytes the messages have, and the time. Then the words of that status, if it has
+any, in the same line. -/
+def Reply.logged (reply : Reply) (method : String) (ms : Nat) : String :=
+  let status := reply.told.getD reply.status
+  let words := String.ofList (status.message.toList.map fun c => if c == '\n' || c == '\r' then ' ' else c)
+  s!"{method} {status.code} {reply.messages.foldl (· + ·.size) 0}B {ms}ms{if words.isEmpty then "" else ": " ++ words}"
 
 def Reply.one (message : ByteArray) : Reply := { status := ok, messages := #[.ofByteArray (messageHeader message.size ++ message)] }
 
