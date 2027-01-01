@@ -84,6 +84,9 @@ def is_named (all : names_and_values) (name : text) : Bool := all.toList.any (·
 def is_named_twice (all : names_and_values) (name : text) : Bool := (all.toList.filter (·.1 = name)).length ≥ 2
 def is_named_with (all : names_and_values) (name value : text) : Bool := (name, value) ∈ all.toList
 
+/-- The value that a name has: that of the first, if it is there more than once, and no text if it is not there. -/
+def value_of (all : names_and_values) (name : text) : text := (all.toList.lookup name).getD ""
+
 /-- Whether each value of `affinity` is one of the two. -/
 def names_only_modes (properties : names_and_values) : Bool :=
   properties.toList.all fun p => p.1 ≠ MODE_PROPERTY || p.2 = PREFERRED || p.2 = EXCLUSIVE
@@ -193,10 +196,10 @@ def same_answer (a b : affinity_answer) : Bool := match a, b with
   | .error a, .error b => a = b
   | _, _ => false
 
-/-- Whether what the input root has at each of some paths is these digests, in that order, and whether there is a path at which
-it has nothing. -/
-def are_at (blobs : blob_source) (root : Digest) (paths : text_list) (digests : digest_list) : Bool :=
-  paths.map (fun path => found_at blobs root (names_in path)) = digests.map some
+/-- What the input root has at those of some paths at which it has something, in their order, and whether there is a path at
+which it has nothing. -/
+def digests_at (blobs : blob_source) (root : Digest) (paths : text_list) : digest_list :=
+  paths.filterMap fun path => found_at blobs root (names_in path)
 def one_is_missing (blobs : blob_source) (root : Digest) (paths : text_list) : Bool :=
   paths.any fun path => (found_at blobs root (names_in path)).isNone
 
@@ -257,20 +260,25 @@ def example_digest : Digest := default
 /-! ## The numbers -/
 
 -- A test may name a thousand paths, in a hundred thousand bytes. That is our choice: the tools of a test are a few files, or a
--- program with what it runs with, and a directory or an archive can stand for many files.
-bool prop_a_thousand_paths_in_a_hundred_thousand_bytes(void) {
-  return most_paths == 1000 && most_bytes == 100000;
+-- program with what it runs with, and a directory or an archive can stand for many files. The server may allow more, but not
+-- more than ten times that: it looks all of them up for each action before that runs.
+bool prop_the_most_paths_are_1000_to_10000_in_100000_to_a_million_bytes(void) {
+  return most_paths >= 1000 && most_paths <= 10000 && most_bytes >= 100000 && most_bytes <= 1000000;
 }
 
--- To look the paths up, a thousand directories are read at most, whose digests say that they have 4 MiB at most, and the
--- variables of a command are read only if its digest says that it has 1 MiB at most. These are our choices, too: the paths limit
+-- To look the paths up, a thousand directories are read, whose digests say that they have 4 MiB together, and the variables of
+-- a command are read if its digest says that it has 1 MiB. The server may read more, but not more than ten times that, as it is
+-- work for each action before that runs: so the three numbers are 1000 to 10,000, 4 MiB to 40 MiB, and 1 MiB to 10 MiB. What
+-- follows is why they are what they are now, a thousand, 4 MiB and 1 MiB. These are our choices, too: the paths limit
 -- none of them, as a directory on the way may be of any size. A thousand directories, as tools are many files in few
 -- directories: it is not enough for a thousand paths that are each in a directory of its own, which with the directories above
 -- them are more, and are refused. 4 MiB, as that is some forty thousand files in the directories on the way, and all of it
 -- is gone through for each path. 1 MiB, as that is ten times what the variable may have, for the arguments and the other
 -- variables of a test.
-bool prop_a_thousand_directories_of_4_MiB_and_a_command_of_1_MiB(void) {
-  return most_directories == 1000 && most_directory_bytes == 4194304 && most_command_bytes == 1048576;
+bool prop_the_most_directories_are_1000_to_10000_of_4_to_40_MiB_and_a_command_has_1_to_10_MiB(void) {
+  if (most_directories < 1000 || most_directories > 10000) return false;
+  if (most_directory_bytes < 4194304 || most_directory_bytes > 41943040) return false;
+  return most_command_bytes >= 1048576 && most_command_bytes <= 10485760;
 }
 
 /-! ## Who is refused -/
@@ -300,14 +308,31 @@ bool prop_who_says_it_wrongly_is_told_invalid_argument(void) {
 
 /-! ## Which key -/
 
--- If a test names its tools and the input root has something at each path, the key is the hash of what is hashed for these
--- digests, whatever Bazel sent as a key. `digests` is any list: the first lines say that it is what is there, path by path.
-bool prop_the_key_is_of_the_tools_that_are_there(blob_source blobs, names_and_values properties, names_and_values variables,
-    Digest root, text value, digest_list digests) {
+-- If a test names its tools and the input root has something at each path, the key is the hash of what is hashed for the
+-- digests that are there, whatever Bazel sent as a key. If no tools are named, or one of them is not there, the key is what Bazel
+-- sent, as it was sent. That a tool is missing is no error: Bazel gives the variable to a second action of each test, which has
+-- none of the files. And if Bazel sent none either, the action has no key, whatever `affinity` says: that is allowed, and means
+-- nothing. An action that is not refused has the variable and Bazel's key once at most, so `value_of` is the one that it has.
+bool prop_an_action_has_the_key_of_its_tools_or_else_bazels_or_none(blob_source blobs, names_and_values properties,
+    names_and_values variables, Digest root) {
   affinity_answer said = what_is_said(blobs, properties, variables, root);
-  if (is_refused(said) || !is_named_with(variables, TOOLS_VARIABLE, value)) return true;
-  if (!are_at(blobs, root, paths_in(value), digests)) return true;
-  return has_the_key_of_tools(said, hash_of(what_is_hashed(digests)));
+  if (is_refused(said)) return true;
+  text_list paths = paths_in(value_of(variables, TOOLS_VARIABLE));
+  if (is_named(variables, TOOLS_VARIABLE) && !one_is_missing(blobs, root, paths)) {
+    return has_the_key_of_tools(said, hash_of(what_is_hashed(digests_at(blobs, root, paths))));
+  }
+  if (is_named(properties, KEY_PROPERTY)) return has_the_key_sent(said, value_of(properties, KEY_PROPERTY));
+  return has_no_key(said);
+}
+
+-- Bazel's key, with no tools named.
+bool witness_bazels_key_is_used(void) {
+  return has_the_key_sent(what_is_said(no_blobs, named(KEY_PROPERTY, example_key), nothing_named, example_digest), example_key);
+}
+
+-- `affinity` alone.
+bool witness_affinity_alone_is_no_key(void) {
+  return has_no_key(what_is_said(no_blobs, named(MODE_PROPERTY, EXCLUSIVE), nothing_named, example_digest));
 }
 
 -- What is hashed says which digests there are, and no more: it is the same for two lists just if each digest of one is in the
@@ -316,37 +341,6 @@ bool prop_the_key_is_of_the_tools_that_are_there(blob_source blobs, names_and_va
 -- another key, unless SHA-256 collides.
 bool prop_what_is_hashed_says_which_digests(digest_list a, digest_list b) {
   return same_bytes(what_is_hashed(a), what_is_hashed(b)) == same_members(a, b);
-}
-
--- If no tools are named, or one of them is not there, the key is what Bazel sent, as it was sent. That a tool is missing is no
--- error: Bazel gives the variable to a second action of each test, which has none of the files.
-bool prop_else_bazels_key_is_used_as_sent(blob_source blobs, names_and_values properties, names_and_values variables,
-    Digest root, text value, text key) {
-  affinity_answer said = what_is_said(blobs, properties, variables, root);
-  if (is_refused(said) || !is_named_with(properties, KEY_PROPERTY, key)) return true;
-  bool missing = is_named_with(variables, TOOLS_VARIABLE, value) && one_is_missing(blobs, root, paths_in(value));
-  if (is_named(variables, TOOLS_VARIABLE) && !missing) return true;
-  return has_the_key_sent(said, key);
-}
-
--- Bazel's key, with no tools named.
-bool witness_bazels_key_is_used(void) {
-  return has_the_key_sent(what_is_said(no_blobs, named(KEY_PROPERTY, example_key), nothing_named, example_digest), example_key);
-}
-
--- And if Bazel sent none either, the action has no key, whatever `affinity` says: that is allowed, and means nothing.
-bool prop_without_either_there_is_no_key(blob_source blobs, names_and_values properties, names_and_values variables,
-    Digest root, text value) {
-  affinity_answer said = what_is_said(blobs, properties, variables, root);
-  if (is_refused(said) || is_named(properties, KEY_PROPERTY)) return true;
-  bool missing = is_named_with(variables, TOOLS_VARIABLE, value) && one_is_missing(blobs, root, paths_in(value));
-  if (is_named(variables, TOOLS_VARIABLE) && !missing) return true;
-  return has_no_key(said);
-}
-
--- `affinity` alone.
-bool witness_affinity_alone_is_no_key(void) {
-  return has_no_key(what_is_said(no_blobs, named(MODE_PROPERTY, EXCLUSIVE), nothing_named, example_digest));
 }
 
 -- A key is to be used exclusively just if `affinity` says so. So without `affinity` it is preferred.
@@ -413,7 +407,7 @@ bool witness_two_names_without_a_directory(void) {
 
 -- All that is made of an action's platform properties is the same with `affinity` and `persistentWorkerKey` as without them:
 -- the workers that it is for, so that no worker has to have these two, and the devices and machines that it asks for.
-bool prop_no_worker_has_to_have_them(names_and_values properties) {
+bool prop_affinity_properties_change_nothing_of_the_platform(names_and_values properties) {
   if (!is_accepted(platform_of(properties)) || !is_accepted(platform_of(without_affinity(properties)))) return true;
   return same_platform(platform_of(properties), platform_of(without_affinity(properties)));
 }
@@ -427,7 +421,7 @@ bool prop_a_hundred_properties_in_ten_thousand_bytes(void) {
 -- An action with the two properties is accepted just if it is without them, and has no more properties than an action may
 -- with them. So they count like all others: the limit is on what the server reads of an action, whatever it is for, and a
 -- client can count what it sends.
-bool prop_accepted_with_them_as_without_if_they_are_few(names_and_values properties) {
+bool prop_properties_with_affinity_are_accepted_as_without_if_they_are_few(names_and_values properties) {
   return is_accepted(platform_of(properties))
       == (is_accepted(platform_of(without_affinity(properties))) && are_few(properties, most_properties, most_property_bytes));
 }

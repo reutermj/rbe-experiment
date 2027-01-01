@@ -605,6 +605,10 @@ theorem only_without {what : String} {all : names_and_values} {name : String} {r
   · rw [hv] at hv'; cases hv'
   · rw [ho] at h; cases h
 
+/-- Whether what the input root has at each of some paths is these digests, in that order. -/
+def are_at (blobs : blob_source) (root : Digest) (paths : text_list) (digests : digest_list) : Bool :=
+  paths.map (fun path => found_at blobs root (names_in path)) = digests.map some
+
 /-- The tools are found if the variable names them and each is there. -/
 theorem tools_found {blobs : blob_source} {root : Digest} {variables : names_and_values} {paths : Option (List String)}
     {value : String} {digests : List Digest} (h : pathsOf variables = .ok paths)
@@ -639,10 +643,10 @@ theorem tools_missing {blobs : blob_source} {root : Digest} {variables : names_a
 
 /-! ## The properties -/
 
-#property prop_a_thousand_paths_in_a_hundred_thousand_bytes by
-  simp [prop_a_thousand_paths_in_a_hundred_thousand_bytes, most_paths, most_bytes, maxPaths, maxBytes]
+#property prop_the_most_paths_are_1000_to_10000_in_100000_to_a_million_bytes by
+  decide
 
-#property prop_a_thousand_directories_of_4_MiB_and_a_command_of_1_MiB by
+#property prop_the_most_directories_are_1000_to_10000_of_4_to_40_MiB_and_a_command_has_1_to_10_MiB by
   decide
 
 theorem readTooMuch_iff (l : List Digest) : are_too_much l most_directories most_directory_bytes = !readFits l := by
@@ -715,17 +719,6 @@ theorem tools_key {blobs : blob_source} {properties variables : names_and_values
   rw [hx, tools_found hp h2 h3]
   simp [has_the_key_of_tools, Asks.say, Asks.key, hash_of, what_is_hashed]
 
-#property prop_the_key_is_of_the_tools_that_are_there by
-  intro blobs properties variables root value digests
-  simp only [prop_the_key_is_of_the_tools_that_are_there]
-  by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
-  · simp [CStyle.CCond.isTrue, h1]
-  · by_cases h2 : is_named_with variables TOOLS_VARIABLE value = true
-    · by_cases h3 : are_at blobs root (paths_in value) digests = true
-      · simp [CStyle.CCond.isTrue, h1, h2, h3, tools_key h1 h2 h3]
-      · simp [CStyle.CCond.isTrue, h1, h2, h3]
-    · simp [CStyle.CCond.isTrue, h1, h2]
-
 theorem sent_key {blobs : blob_source} {properties variables : names_and_values} {root : Digest} {value key : String}
     (h1 : ¬is_refused (what_is_said blobs properties variables root) = true)
     (h2 : is_named_with properties KEY_PROPERTY key = true)
@@ -737,23 +730,6 @@ theorem sent_key {blobs : blob_source} {properties variables : names_and_values}
   rw [key_name] at h2
   rw [hx, tools_missing hp h3]
   simp [has_the_key_sent, Asks.say, Asks.key, only_with hs h2]
-
-#property prop_else_bazels_key_is_used_as_sent by
-  intro blobs properties variables root value key
-  simp only [prop_else_bazels_key_is_used_as_sent]
-  by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
-  · simp [CStyle.CCond.isTrue, h1]
-  · by_cases h2 : is_named_with properties KEY_PROPERTY key = true
-    · by_cases h3 : is_named variables TOOLS_VARIABLE = true
-      · by_cases h4 : is_named_with variables TOOLS_VARIABLE value = true
-        · by_cases h5 : one_is_missing blobs root (paths_in value) = true
-          · simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5, sent_key h1 h2 (.inr ⟨h4, h5⟩)]
-          · simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5]
-        · simp [CStyle.CCond.isTrue, h1, h2, h3, h4]
-      · simp [CStyle.CCond.isTrue, h1, h2, h3, sent_key (value := value) h1 h2 (.inl h3)]
-    · simp [CStyle.CCond.isTrue, h1, h2]
-
-#witness witness_bazels_key_is_used
 
 theorem no_key {blobs : blob_source} {properties variables : names_and_values} {root : Digest} {value : String}
     (h1 : ¬is_refused (what_is_said blobs properties variables root) = true)
@@ -767,21 +743,55 @@ theorem no_key {blobs : blob_source} {properties variables : names_and_values} {
   rw [hx, tools_missing hp h3]
   simp [has_no_key, Asks.say, Asks.key, only_without hs h2]
 
-#property prop_without_either_there_is_no_key by
-  intro blobs properties variables root value
-  simp only [prop_without_either_there_is_no_key]
+/-- A name that is there has the value that `value_of` gives, among others if it is there more than once. -/
+theorem named_value {all : names_and_values} {name : String} (h : is_named all name = true) :
+    is_named_with all name (value_of all name) = true := by
+  unfold is_named at h
+  unfold is_named_with value_of
+  generalize all.toList = l at h ⊢
+  induction l with
+  | nil => cases h
+  | cons p rest ih =>
+    obtain ⟨n, v⟩ := p
+    by_cases hn : name = n
+    · subst hn; simp [List.lookup]
+    · have hne : (name == n) = false := by simpa using hn
+      have hr : rest.any (·.1 = name) = true := by
+        simpa [List.any_cons, show ¬n = name from fun e => hn e.symm] using h
+      have := ih hr
+      simp only [List.lookup, hne, decide_eq_true_eq, List.mem_cons] at this ⊢
+      exact .inr this
+
+/-- Where nothing is missing, what is at the paths is `digests_at`. -/
+theorem at_digests {blobs : blob_source} {root : Digest} {paths : List String} (h : ¬one_is_missing blobs root paths = true) :
+    are_at blobs root paths (digests_at blobs root paths) = true := by
+  unfold one_is_missing at h
+  unfold are_at digests_at
+  refine decide_eq_true ?_
+  induction paths with
+  | nil => rfl
+  | cons path rest ih =>
+    have h1 : ¬rest.any (fun path => (found_at blobs root (names_in path)).isNone) = true := fun hx => h (by simp [hx])
+    cases hf : found_at blobs root (names_in path) with
+    | none => exact absurd (by simp [hf]) h
+    | some d => simp only [List.map_cons, List.filterMap_cons, hf, ih h1]
+
+#property prop_an_action_has_the_key_of_its_tools_or_else_bazels_or_none by
+  intro blobs properties variables root
+  simp only [prop_an_action_has_the_key_of_its_tools_or_else_bazels_or_none]
   by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
   · simp [CStyle.CCond.isTrue, h1]
-  · by_cases h2 : is_named properties KEY_PROPERTY = true
-    · simp [CStyle.CCond.isTrue, h1, h2]
-    · by_cases h3 : is_named variables TOOLS_VARIABLE = true
-      · by_cases h4 : is_named_with variables TOOLS_VARIABLE value = true
-        · by_cases h5 : one_is_missing blobs root (paths_in value) = true
-          · simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5, no_key h1 h2 (.inr ⟨h4, h5⟩)]
-          · simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5]
-        · simp [CStyle.CCond.isTrue, h1, h2, h3, h4]
-      · simp [CStyle.CCond.isTrue, h1, h2, h3, no_key (value := value) h1 h2 (.inl h3)]
+  · by_cases h3 : is_named variables TOOLS_VARIABLE = true
+    · by_cases h5 : one_is_missing blobs root (paths_in (value_of variables TOOLS_VARIABLE)) = true
+      · by_cases h2 : is_named properties KEY_PROPERTY = true
+        · simp [CStyle.CCond.isTrue, h1, h2, h3, h5, sent_key h1 (named_value h2) (.inr ⟨named_value h3, h5⟩)]
+        · simp [CStyle.CCond.isTrue, h1, h2, h3, h5, no_key h1 h2 (.inr ⟨named_value h3, h5⟩)]
+      · simp [CStyle.CCond.isTrue, h1, h3, h5, tools_key h1 (named_value h3) (at_digests h5)]
+    · by_cases h2 : is_named properties KEY_PROPERTY = true
+      · simp [CStyle.CCond.isTrue, h1, h2, h3, sent_key (value := "") h1 (named_value h2) (.inl h3)]
+      · simp [CStyle.CCond.isTrue, h1, h2, h3, no_key (value := "") h1 h2 (.inl h3)]
 
+#witness witness_bazels_key_is_used
 #witness witness_affinity_alone_is_no_key
 
 theorem exclusive_iff {blobs : blob_source} {properties variables : names_and_values} {root : Digest}
@@ -1068,9 +1078,9 @@ theorem forPlacing_without (properties : names_and_values) :
   by_cases h1 : x.1 = "affinity" <;> by_cases h2 : x.1 = "persistentWorkerKey" <;>
     simp [Platform.placing, MODE_PROPERTY, KEY_PROPERTY, h1, h2]
 
-#property prop_no_worker_has_to_have_them by
+#property prop_affinity_properties_change_nothing_of_the_platform by
   intro properties
-  simp only [prop_no_worker_has_to_have_them]
+  simp only [prop_affinity_properties_change_nothing_of_the_platform]
   cases h1 : platform_of properties with
   | error e => simp [CStyle.CCond.isTrue, is_accepted]
   | ok a =>
@@ -1126,7 +1136,7 @@ theorem few_without {properties : names_and_values} (h : Platform.withinLimits p
 #property prop_a_hundred_properties_in_ten_thousand_bytes by
   decide
 
-#property prop_accepted_with_them_as_without_if_they_are_few by
+#property prop_properties_with_affinity_are_accepted_as_without_if_they_are_few by
   intro properties
   have key : is_accepted (platform_of properties) =
       (is_accepted (platform_of (without_affinity properties)) && are_few properties most_properties most_property_bytes) := by
@@ -1134,7 +1144,7 @@ theorem few_without {properties : names_and_values} (h : Platform.withinLimits p
     constructor
     · rintro ⟨h1, h2⟩; exact ⟨⟨few_without h1, h2⟩, h1⟩
     · rintro ⟨⟨_, h2⟩, h1⟩; exact ⟨h1, h2⟩
-  simp [prop_accepted_with_them_as_without_if_they_are_few, CStyle.CCond.isTrue, key]
+  simp [prop_properties_with_affinity_are_accepted_as_without_if_they_are_few, CStyle.CCond.isTrue, key]
 
 theorem named_any (all : names_and_values) (name : String) : is_named all name = true ↔ ∃ x ∈ all.toList, x.1 = name := by
   simp only [is_named, List.any_eq_true, decide_eq_true_eq]
