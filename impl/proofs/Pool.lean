@@ -5058,4 +5058,16 @@ theorem words_have_start (lines : List String) (long : maxShown < (listed lines)
   refine cut_in_words lines _ "" "..." (fun e => ?_) (by simp [cut, Nat.not_le.mpr long])
   subst e; simp [listed, maxShown] at long
 
+/-- Each property is in both of the words, as `Platform.linesOf` writes it, if the lines fit. -/
+theorem words_have_properties (properties : Array (String × String))
+    (fits : (listed (Platform.linesOf properties)).length ≤ maxShown) (p : String × String) (one : p ∈ properties) :
+    (∃ a b, noWorkersFor (Platform.linesOf properties) = a ++ (p.1.quote ++ "=" ++ p.2.quote) ++ b) ∧
+      ∃ a b, fitsNowhereFor (Platform.linesOf properties) = a ++ (p.1.quote ++ "=" ++ p.2.quote) ++ b :=
+  words_have_lines _ fits _ (by unfold Platform.linesOf; exact List.mem_map.mpr ⟨p, Array.mem_toList_iff.mpr one, rfl⟩)
+
+theorem words_without_properties :
+    (∃ a b, noWorkersFor [] = a ++ "without platform properties" ++ b) ∧
+      ∃ a b, fitsNowhereFor [] = a ++ "without platform properties" ++ b :=
+  whose_in_words [] _ "" "" (by simp [whose])
+
 end Pool.Steps

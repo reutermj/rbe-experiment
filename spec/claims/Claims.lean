@@ -935,9 +935,8 @@ Not proved:
 - That `Asked.request` and `Platform.shapeOf`, which turn names into numbers, say what was asked for and what the worker has. They are used
   here as they are.
 - That `impl.Pool` has each answer told with the properties of the action that it is for: `Pool.run` hands the answer to `worded`
-  with the lines that `Platform.linesOf` makes of the properties that a worker has to have, in one line without a choice, on the
-  thread of the call. `//impl:pool_test` has a platform without workers and a request that fits nowhere, and reads the words.
-  `Platform.linesOf` is one line, which writes each property as its name, `=` and its value, both in quotes: it is there to read.
+  with `Platform.linesOf` of the properties that a worker has to have, in one line without a choice, on the thread of the call.
+  `//impl:pool_test` has a platform without workers and a request that fits nowhere, and reads the words.
 
 Left unproved though it could be proved, each for less work and not because it has to be so:
 
@@ -1456,6 +1455,20 @@ theorem the_words_have_the_start_of_long_properties (lines : List String) (long 
       ∃ before after, fitsNowhereFor lines = before ++ String.ofList ((listed lines).toList.take maxShown) ++ after :=
   words_have_start lines long
 
+/-- So each property of an action is in both of the words, as its name, `=` and its value, both in quotes as `String.quote` has
+them, if the lines that `Platform.linesOf` makes of the properties fit. `properties` are those that `Pool.run` hands over. -/
+theorem the_words_have_each_property_of_the_action (properties : Array (String × String))
+    (fits : (listed (Platform.linesOf properties)).length ≤ maxShown) (p : String × String) (one : p ∈ properties) :
+    (∃ before after, noWorkersFor (Platform.linesOf properties) = before ++ (p.1.quote ++ "=" ++ p.2.quote) ++ after) ∧
+      ∃ before after, fitsNowhereFor (Platform.linesOf properties) = before ++ (p.1.quote ++ "=" ++ p.2.quote) ++ after :=
+  words_have_properties properties fits p one
+
+/-- For an action without such properties, both of the words say so. -/
+theorem the_words_say_if_there_are_no_properties :
+    (∃ before after, noWorkersFor [] = before ++ "without platform properties" ++ after) ∧
+      ∃ before after, fitsNowhereFor [] = before ++ "without platform properties" ++ after :=
+  words_without_properties
+
 /-- However long the platform properties of an action are, what is told of an answer has at most `maxWords` characters, or as many as
 the answer had: 500 and 200, by the first line. The properties are the client's, and are cut after `maxShown` characters. -/
 theorem what_a_client_is_told_is_short (lines : List String) (answer : Execution.Performed) :
@@ -1468,11 +1481,13 @@ end Pool
 /-! ## Words that others wrote, where people read them
 
 A line of the server's log has words of clients and of workers in it, and a server and a worker write what the other said of why
-it is not taken. `Plain.of` makes such text fit to print: so much of it, in one line, with nothing that a terminal obeys.
+it is not taken. `Plain.of` makes such text fit to print: so much of it, in one line, without control characters. Those are the
+characters below `U+0020`, `U+007F`, and `U+0080` to `U+009F`, and no others: what else a terminal may make something of, such as
+characters that turn the direction of writing, stays.
 
 Not proved: that `impl.Main` writes each line of the log as `Grpc.Reply.logged` gives it, and that `impl.Workers` hands what it
-sends and prints of a refusal to `Plain.of`: those are single calls in code with sockets and threads. And what else is in a line
-of the log, after the name and the code: it is there to read. -/
+sends and prints of a refusal to `Plain.of`: those are single calls in code with sockets and threads. And what is in a line of
+the log between the code and the words of the status, the bytes and the time: it is there to read. -/
 
 section Plain
 
@@ -1481,11 +1496,11 @@ theorem control_characters (c : Char) :
     Plain.isControl c = true ↔ c.val < 0x20 ∨ c.val = 0x7f ∨ (0x80 ≤ c.val ∧ c.val ≤ 0x9f) := by
   simp [Plain.isControl, or_assoc]
 
-/-- Plain text has at most `most` characters and three dots, whatever it was made of. -/
+/-- Plain text has at most `most` characters and three more, whatever it was made of. -/
 theorem plain_text_is_short (most : Nat) (text : String) : (Plain.of most text).length ≤ most + 3 :=
   Plain.of_short most text
 
-/-- It has no control character: so it is one line, and nothing in it moves a cursor or sets a colour. -/
+/-- It has no control character: so it is one line, and has no escape sequence. -/
 theorem plain_text_has_no_control_character (most : Nat) (text : String) :
     ∀ c ∈ (Plain.of most text).toList, Plain.isControl c = false :=
   Plain.of_plain most text
@@ -1495,25 +1510,28 @@ theorem short_text_without_control_characters_stays (most : Nat) (text : String)
     (plain : ∀ c ∈ text.toList, Plain.isControl c = false) : Plain.of most text = text :=
   Plain.of_same most text short plain
 
-/-- Of any text, the first `most` characters are kept, each as it is, or as a space if it is a control character. -/
-theorem plain_text_begins_as_the_text (most : Nat) (text : String) :
-    (Plain.of most text).toList.take most = (text.toList.map fun c => if Plain.isControl c then ' ' else c).take most :=
-  Plain.of_start most text
+/-- Of any text, each of the first `most` characters that is no control character stays in its place, and text that is short
+enough keeps its length: something stands for each control character. -/
+theorem plain_text_keeps_what_is_plain (most : Nat) (text : String) :
+    (∀ (i : Nat) (c : Char), i < most → text.toList[i]? = some c → Plain.isControl c = false →
+      (Plain.of most text).toList[i]? = some c) ∧
+    (text.length ≤ most → (Plain.of most text).length = text.length) :=
+  ⟨fun i c first there plain => Plain.of_keeps most text i c first there plain, Plain.of_length most text⟩
 
-/-- A line of the log is plain text of at most 1000 characters and three dots, whatever the client or a worker put into the words
-of a status. -/
-theorem a_line_of_the_log_is_short_and_plain (reply : Grpc.Reply) (method : String) (ms : Nat) :
-    Grpc.maxLogged = 1000 ∧ (reply.logged method ms).length ≤ Grpc.maxLogged + 3 ∧
-      ∀ c ∈ (reply.logged method ms).toList, Plain.isControl c = false :=
-  ⟨rfl, Plain.of_short _ _, Plain.of_plain _ _⟩
+/-- Text that is too long is seen to be cut: what is made of it is more than its first `most` characters. -/
+theorem a_cut_is_marked (most : Nat) (text : String) (long : most < text.length) : most < (Plain.of most text).length :=
+  Plain.of_marked most text long
 
-/-- It is the plain text of a line that begins with the name of the call, a space, and the number of the status that the client
-has: the one that a message tells, if the reply has such a one, and else the status of the call. -/
+/-- A line of the log is plain text, of 1000 characters before it is cut. Before it is made plain, it begins with the name of the
+call, a space, and the number of the status that the client has: the one that a message tells, if the reply has such a one, and
+else the status of the call. And it ends with a colon, a space and the words of that status, if it has any. -/
 theorem a_line_of_the_log_has_the_status_that_the_client_has (reply : Grpc.Reply) (method : String) (ms : Nat) :
-    ∃ rest, reply.logged method ms =
-      Plain.of Grpc.maxLogged (method ++ " " ++ toString (match reply.told with | some told => told.code | none => reply.status.code)
-        ++ " " ++ rest) := by
-  cases h : reply.told <;> exact ⟨_, by simp [Grpc.Reply.logged, h, toString, String.append_assoc]; rfl⟩
+    let status := match reply.told with | some told => told | none => reply.status
+    Grpc.maxLogged = 1000 ∧ ∃ between, reply.logged method ms =
+      Plain.of Grpc.maxLogged (method ++ " " ++ toString status.code ++ " " ++ between
+        ++ if status.message.isEmpty then "" else ": " ++ status.message) := by
+  refine ⟨rfl, toString (reply.messages.foldl (· + ·.size) 0) ++ "B " ++ toString ms ++ "ms", ?_⟩
+  cases h : reply.told <;> simp [Grpc.Reply.logged, h, toString, String.append_assoc]
 
 end Plain
 

@@ -38,4 +38,23 @@ theorem of_start (most : Nat) (s : String) : (of most s).toList.take most = (s.t
   · rw [String.toList_ofList]
   · rw [String.toList_ofList, List.take_append_of_le_length (by rw [List.length_take]; omega), List.take_take]; simp
 
+theorem of_marked (most : Nat) (s : String) (long : most < s.length) : most < (of most s).length := by
+  unfold of; dsimp only
+  have : ¬(s.toList.map clean).length ≤ most := by rw [List.length_map, String.length_toList]; omega
+  simp only [this, ↓reduceIte]
+  rw [String.length_ofList, List.length_append, List.length_take, List.length_map, String.length_toList]
+  simp; omega
+
+theorem of_length (most : Nat) (s : String) (short : s.length ≤ most) : (of most s).length = s.length := by
+  unfold of; dsimp only
+  have : (s.toList.map clean).length ≤ most := by rw [List.length_map, String.length_toList]; omega
+  simp only [this, ↓reduceIte]
+  rw [String.length_ofList, List.length_map, String.length_toList]
+
+theorem of_keeps (most : Nat) (s : String) (i : Nat) (c : Char) (first : i < most) (there : s.toList[i]? = some c)
+    (plain : isControl c = false) : (of most s).toList[i]? = some c := by
+  have h := congrArg (·[i]?) (of_start most s)
+  simp only [List.getElem?_take, first, ↓reduceIte, List.getElem?_map, there, Option.map_some] at h
+  rw [h]; simp [clean, plain]
+
 end Plain

@@ -97,6 +97,10 @@ private def decodeHello (data : ByteArray) : Option Hello := do
 dots: each end cuts what it is to write, and has a space for each control character in it (`Plain.of`). -/
 def maxReason : Nat := 1000
 
+/-- The most characters that are repeated of what the other end calls its version, or its shards, which are no reason by
+themselves. -/
+def maxQuoted : Nat := 100
+
 /-- Why a first frame is not taken as the `hello` of a worker: for whoever runs that worker. What it says of its version is the
 worker's, and only so much of it is repeated. -/
 def notHello (kind : UInt8) (data : ByteArray) : String :=
@@ -106,7 +110,8 @@ def notHello (kind : UInt8) (data : ByteArray) : String :=
   | none => s!"a worker of another version: this server speaks '{ours}' with workers, so run the rbe that the server is"
   | some theirs =>
     if theirs == ours then "a worker whose first words are malformed"
-    else s!"a worker of another version: it speaks '{Plain.of 100 theirs}', and this server '{ours}', so run the rbe that the server is"
+    else s!"a worker of another version: it speaks '{Plain.of maxQuoted theirs}', and this server '{ours}', so run the rbe that \
+      the server is"
 
 /-- What a worker says of a `refused` that it got. -/
 def refusedFor (why : ByteArray) : String :=
@@ -338,7 +343,7 @@ private def Session.finish (s : Session) : IO Bool := do
 private def shardsOf (known : Std.Mutex (Option Shards)) (names : ByteArray) : IO (Option Cache) := do
   let some names := String.fromUTF8? names | throw <| .userError "malformed names of shards"
   if names.isEmpty then return none
-  let some addresses := Shards.readNames names | throw <| .userError s!"these are no shards: {names}"
+  let some addresses := Shards.readNames names | throw <| .userError s!"these are no shards: {Plain.of maxQuoted names}"
   known.atomically do
     if let some s ← get then
       if s.names == names then return some (.shards s)

@@ -315,7 +315,8 @@ this.
 
 With `--log`, the server writes a line to standard error for each call once it is answered, and says of each action that is to run
 which kind of key it read, such as `action: a key of its tools, exclusive`. The line of a call has its name, the number of its
-status, the bytes of the answer and the time, such as `Execute 0 1310B 52ms`, and then the words of the status if it has any. For
+status, the bytes of the answer and the time, such as `Execute 0 1310B 52ms`, and then the words of the status if it has any. A
+line is cut after 1000 characters, and has a space for each control character, as the words may be a client's. For
 `Execute` the status is that of the action, which Bazel gets in an answer that is itself `OK`: an action for which no worker is
 there is `Execute 14 …: no worker with the platform properties "pool"="gpu" is there that could run this: …`. A call that the
 server does not support has no line, nor has one that it refuses before the request is complete, such as an upload that is too

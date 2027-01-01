@@ -88,6 +88,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for their names.
     Proved: that the numbers stand for the same names, whatever names come and go (`Platform.lean`).
     The rest is tested only.
+  - `Plain.lean`, which makes text fit to print that a client or a worker wrote in part: a line of the log (`Reply.logged`), and
+    what a server and a worker say of each other. It is cut to a length, and has a space for each control character.
+    `Claims.lean` says what is proved of it.
   - `Affinity.lean`, which reads the key of an action that shares a setup with others, and how it wants that used: from Bazel's
     `persistentWorkerKey`, or from the tools that a test names in `RBE_AFFINITY`, which it looks up among the inputs.
     `spec/claims/Affinity.lean` says what is proved of it. `impl/Execution.lean` asks it when an action is to run, and `impl/Pool.lean`
