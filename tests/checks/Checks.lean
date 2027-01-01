@@ -106,6 +106,7 @@ import all impl.proofs.spec.requirements.Placement
 import all impl.Placement
 import all impl.proofs.Placement
 import all impl.proofs.Placement.Model
+import all spec.claims.Platform.Layout
 import all impl.Platform
 import all impl.proofs.Platform
 import all impl.Schedule
@@ -134,6 +135,8 @@ import all impl.proofs.spec.claims.Lost
 import all impl.Affinity
 import all spec.claims.Affinity
 import all impl.proofs.spec.claims.Affinity
+import all spec.claims.Platform
+import all impl.proofs.spec.claims.Platform
 import all spec.claims.Waiting
 import all impl.proofs.spec.claims.Waiting
 import all spec.claims.Combine
@@ -217,7 +220,8 @@ open CStyle.Ext.Api
   impl.proofs.Storage.Model, spec.model.service.Placement, spec.requirements.Placement,
   impl.proofs.spec.requirements.Placement, impl.Placement, impl.proofs.Placement,
   impl.proofs.Placement.Model, impl.Schedule, spec.claims.Schedule.History, impl.proofs.Schedule,
-  impl.Platform, impl.proofs.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
+  spec.claims.Platform.Layout, impl.Platform, impl.proofs.Platform, spec.claims.Platform,
+  impl.proofs.spec.claims.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
   impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,
   impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
   spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,

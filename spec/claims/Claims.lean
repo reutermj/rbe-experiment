@@ -28,7 +28,8 @@ What is not proved:
   overlap there may be none: `FindMissingBlobs` looks digests up one by one while others store and evict.
 - Anything about calls that overlap but the limit on memory: which entries go, whether storing succeeds, and what lookups give.
 - Memory for anything but what is stored: uploads in progress take up to the size of a blob each, and replies take some. And that an entry
-  takes `Storage.overhead` bytes beside its data, which was measured.
+  takes about `Storage.overhead` bytes beside its data: `//impl:overhead_test` measures up to 288 for entries of 100 bytes, where
+  the server counts 256, and fails above 384. So the server may have somewhat more memory than its limit says.
 - That `impl/asm/sha256.c` does what `impl.asm.Sha256.Call` says.
 - That what `spec.requirements.Uses` says holds of the calls here. They do not use quite what those of `spec.model.storage.Server` do:
   - A group may start in the middle of a call here, as `FindMissingBlobs` and `GetActionResult` look up one blob after another, and then
@@ -797,15 +798,19 @@ first. The machines are taken for the devices of one large worker, whose groups 
 Not proved:
 
 - That `impl.Pool` asks for the action on each of its machines with all of that machine's devices, so that nothing else runs there, as the
-  sections "Devices for an action" and "Which action runs next" say of any devices. That has tests, also with Bazel. When it begins and
-  stops, and what it ends with, is in `spec.claims.Group` and `spec.claims.Combine`.
-- That `Nodes.shapeOf` has the places as the machines say them, and is a valid shape, and that `Nodes.requestOf` asks for a place of
-  the type that the action names.
+  sections "Devices for an action" and "Which action runs next" say of any devices: it does so on threads. That has tests, also with
+  Bazel. What it asks with is all of the machine's devices: `spec.claims.Platform` says so. When it begins and stops, and what it ends
+  with, is in `spec.claims.Group` and `spec.claims.Combine`.
 - That an action which has its machines begins some time. On each machine it waits like any that asks for all devices, behind those that
   waited there before, and the claims of "Which action runs next" are about that. But while it waits for one machine it has the others, with
   nothing running there. If eight older actions hold devices of such machines, and the last machine always has something to do, then nothing
   moves until whoever asked leaves.
-- That the machines it gets have little else to do. They are the first that do. -/
+- That the machines it gets have little else to do. They are the first that do.
+
+Left unproved though it could be proved, for less work and not because it has to be so: that `Nodes.shapeOf` has the places as the
+machines say them, each in the place that it says it is in, and that `Nodes.requestOf` asks for a place of the type that the action
+names. What is proved of them is that the shape and the request are valid. To close it, properties as `spec.claims.Platform` has
+for the shape of a worker: the places in the order in which `Nodes.places` has them, each with the number of its type. -/
 
 section Nodes
 
@@ -821,15 +826,44 @@ theorem machines_do (nodes : List Node) (free : Node → Bool) (g : Gang) (names
       names = named nodes gets :=
   ⟨find_nodup unlike h, find_count (Nat.lt_of_le_of_lt few few_enough) h, find_gives h⟩
 
-/-- It gets none only if none do. -/
+/-- It gets none only if none do, for a machine or more. The machines are no more than twice `maxNodes`, and none is in more than
+`maxDepth` places: `machines_are_within_limits` says that this is so of those that are there with those that went of late, which is
+all that `find` is ever asked about. Then the shape that is made of them is valid, and so is the request. -/
 theorem machines_are_found (nodes : List Node) (free : Node → Bool) (g : Gang)
-    (hs : shape_valid (shapeOf (nodes.map (·.location))) = true)
-    (hr : request_valid (requestOf (nodes.map (·.location)) g.count g.within) = true)
+    (many : nodes.length ≤ 2 * maxNodes) (shallow : ∀ n ∈ nodes, n.location.length ≤ maxDepth)
     (asks : g.count ≠ 0) (few : g.count ≤ nodes.length) (h : find nodes free g = none)
     (gets : Array UInt32) :
     placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
       (requestOf (nodes.map (·.location)) g.count g.within) gets = false :=
-  find_none hs hr asks few h gets
+  find_none many shallow asks few h gets
+
+/-- Whatever happens, there are at most `maxNodes` machines, and as many that went and are remembered, and none of them is in more
+than `maxDepth` places. -/
+theorem machines_are_within_limits (events : List Nodes.Event) :
+    (Nodes.after events).nodes.length ≤ maxNodes ∧ (Nodes.after events).gone.length ≤ maxNodes ∧
+      (∀ n ∈ (Nodes.after events).nodes, n.location.length ≤ maxDepth) ∧
+      ∀ g ∈ (Nodes.after events).gone, g.1.location.length ≤ maxDepth :=
+  have h := after_shallow events
+  ⟨(after_sound events).few, h.fewGone, h.nodes, h.gone⟩
+
+/-- So of the machines that are there, alone or with those that went of late, which is all that `find` is asked about, it gets none
+only if none do. -/
+theorem machines_that_are_there_are_found (events : List Nodes.Event) (soon : Bool) (free : Node → Bool) (g : Gang)
+    (asks : g.count ≠ 0) :
+    let nodes := (Nodes.after events).nodes ++ if soon then (Nodes.after events).gone.map (·.1) else []
+    g.count ≤ nodes.length → find nodes free g = none → ∀ gets : Array UInt32,
+      placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+        (requestOf (nodes.map (·.location)) g.count g.within) gets = false := by
+  intro nodes few h gets
+  obtain ⟨h1, h2, h3, h4⟩ := machines_are_within_limits events
+  refine machines_are_found nodes free g ?_ (fun n hn => ?_) asks few h gets
+  · cases soon <;> simp only [nodes, List.length_append, List.length_map, List.length_nil, if_true, Bool.false_eq_true, if_false] <;> omega
+  · rcases List.mem_append.mp hn with hn | hn
+    · exact h3 n hn
+    · cases soon
+      · cases hn
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hn
+        exact h4 x hx
 
 /-- What an action is given is what was found for it: for one that waited, among the machines that are there, of which some may have just
 been given to older ones. With `machines_do`, these do for what it asks. -/
@@ -941,12 +975,12 @@ Not proved:
   promises and wakers do what Lean and `socket.c` say.
 - That a line that is woken looks again, that it says that it is done, and that a worker has as many lines as it can have actions. An inbox
   is for the next line that looks, and there has to be one.
-- That `Platform.deviceNames` has the names in the order of the devices in `Platform.shapeOf`. That has tests alone.
-- That `Asked.request` and `Platform.shapeOf`, which turn names into numbers, say what was asked for and what the worker has. They are used
-  here as they are.
 - That `impl.Pool` has each answer told with the properties of the action that it is for: `Pool.run` hands the answer to `worded`
   with `Platform.linesOf` of the properties that a worker has to have, in one line without a choice, on the thread of the call.
   `//impl:pool_test` has a platform without workers and a request that fits nowhere, and reads the words.
+
+`spec.claims.Platform` says what `Asked.request` and `Platform.shapeOf` make of what was asked for and of what a worker has, which are
+used here as they are, and that `Platform.deviceNames` has the names in the order of the devices of the shape.
 
 Left unproved though it could be proved, each for less work and not because it has to be so:
 
@@ -1048,7 +1082,7 @@ theorem names_are_refused_only_if_many (steps : List (Step J W)) (e : String) :
       (∀ name ∈ all, s.Uses name ∨ name ∈ new) ∧ (∃ name ∈ new, ¬ s.Uses name) ∧
       (most < all.length ∨ 2 ^ 32 ≤ s.names.next + all.length)
     (∀ items : List Platform.Item, s.named (Platform.shapeOf items) = .error e →
-      tooMany (items.flatMap (·.names)) Platform.maxNames) ∧
+      tooMany (Platform.laid items).names Platform.maxNames) ∧
     ∀ asked : Platform.Asked, s.named asked.request maxAskedNames = .error e →
       tooMany asked.names (Platform.maxNames / 2) :=
   ⟨fun items h => named_error steps (Platform.takes_shape items) (Nat.le_refl _) h,

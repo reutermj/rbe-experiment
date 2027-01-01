@@ -26,6 +26,12 @@ lean_test(
 )
 
 lean_test(
+    name = "overhead_test",
+    size = "medium",
+    main = ":OverheadTest",
+)
+
+lean_test(
     name = "http2_test",
     size = "small",
     main = ":Http2Test",
@@ -475,6 +481,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Std.Data.HashMap.Basic",
         "@rules_lean//lean/stdlib:Std.Data.HashSet.Basic",
         ":Affinity",
+        "//spec/claims/Platform:Layout",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -702,10 +709,20 @@ lean_module(
     visibility = ["//:__subpackages__"],
 )
 
-# For //tests/checks:coverage_test, which wants every file to be accounted for.
+# For //tests/checks:coverage_test, which wants every file to be accounted for: the Lean files here, and those of every package
+# below but the proofs and the assembly. Each such package has its own `sources`, and the build fails for one that has not.
 filegroup(
     name = "sources",
-    srcs = glob(["*.lean"]),
+    srcs = glob(["*.lean"]) + [
+        "//impl/%s:sources" % package
+        for package in subpackages(
+            include = ["**"],
+            exclude = [
+                "asm",
+                "proofs",
+            ],
+        )
+    ],
     visibility = ["//tests/checks:__pkg__"],
 )
 
@@ -735,6 +752,16 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Affinity"],
+)
+
+lean_module(
+    name = "OverheadTest",
+    src = "OverheadTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.OverheadTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Cache"],
 )
 
 lean_module(

@@ -315,6 +315,54 @@ theorem shape_valid_spec {shape : worker_shape} (h : shape_valid shape = true) :
       · rw [h3] at h; cases h
       · exact h.2
 
+/-- A shape is valid if it has the whole worker, every other group has a type and is in one before it, and every device is in a group. -/
+theorem shape_valid_of {shape : worker_shape} (h0 : shape.n_groups.toNat ≠ 0) (ht : shape.types[0]! = WHOLE_WORKER)
+    (hg : ∀ g, 0 < g → g < shape.n_groups.toNat → shape.types[g]! ≠ WHOLE_WORKER ∧ shape.parents[g]!.toNat < g)
+    (hd : ∀ d < shape.n_devices.toNat, shape.homes[d]!.toNat < shape.n_groups.toNat) : shape_valid shape = true := by
+  have hn := UInt32.toNat_lt shape.n_groups
+  have hm := UInt32.toNat_lt shape.n_devices
+  generalize h : shape_valid shape = r
+  apply Id.of_wp_run_eq h
+  mvcgen -trivial
+  case inv1 => exact fun s => ULift.up (shape.n_groups.toNat - s.2.toNat)
+  case inv2 => exact ⇓ r => match r with
+    | .inl s => ⌜s.1 = none ∧ 0 < s.2.toNat⌝
+    | .inr s => ⌜s.1 = none⌝
+  case inv3 => exact fun s => ULift.up (shape.n_devices.toNat - s.2.toNat)
+  case inv4 => exact ⇓ r => match r with
+    | .inl s => ⌜s.1 = none⌝
+    | .inr s => ⌜s.1 = none⌝
+  all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
+  case vc1 =>
+    rename_i hc
+    rcases hc with e | e
+    · exact h0 (by rw [e]; rfl)
+    · exact e ht
+  case vc2 =>
+    rename_i h4 h3 h2 h1 hinv
+    have := hg _ h2 h4
+    rcases h1 with e | e
+    · exact this.1 e
+    · omega
+  case vc3 =>
+    rename_i h4 h3 h2 h1 hinv
+    rw [next_mod h4 hn]
+    omega
+  case vc5 => omega
+  case vc8 | vc15 =>
+    rename_i hx hnone _
+    rw [hnone] at hx
+    cases hx
+  case vc9 =>
+    rename_i h4 h3 h2 h1 hinv
+    have := hd _ h4
+    omega
+  case vc10 =>
+    rename_i h4 h3 h2 h1 hinv
+    rw [next_mod h4 hm]
+    omega
+  case vc12 => omega
+
 theorem part_valid_spec {part : request_part} (h : part_valid part = true) :
     ∃ i < part.n_demands.toNat, part.demands[i]!.count.toNat ≠ 0 := by
   have hn := UInt32.toNat_lt part.n_demands
@@ -337,6 +385,81 @@ theorem part_valid_spec {part : request_part} (h : part_valid part = true) :
   case vc8 =>
     rename_i hx h1 _
     intro e; exact h1 (by rw [hx, e])
+
+/-- A part that is valid has no more demands than it may. -/
+theorem part_valid_few {part : request_part} (h : part_valid part = true) : part.n_demands.toNat ≤ 16 := by
+  have hn := UInt32.toNat_lt part.n_demands
+  revert h
+  generalize h : part_valid part = r
+  apply Id.of_wp_run_eq h
+  mvcgen -trivial
+  case inv1 => exact fun s => ULift.up (part.n_demands.toNat - s.2.toNat)
+  case inv2 => exact ⇓ r => match r with
+    | .inl s => ⌜part.n_demands.toNat ≤ 16⌝
+    | .inr s => ⌜part.n_demands.toNat ≤ 16⌝
+  all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
+  all_goals (have h16 : MAX_PART_DEMANDS.toNat = 16 := rfl; omega)
+
+/-- A part is valid if it has no more demands than it may, and one of them is for something. -/
+theorem part_valid_of {part : request_part} (hm : part.n_demands.toNat ≤ 16)
+    (hi : ∃ i < part.n_demands.toNat, part.demands[i]!.count.toNat ≠ 0) : part_valid part = true := by
+  have hn := UInt32.toNat_lt part.n_demands
+  generalize h : part_valid part = r
+  apply Id.of_wp_run_eq h
+  mvcgen -trivial
+  case inv1 => exact fun s => ULift.up (part.n_demands.toNat - s.2.toNat)
+  case inv2 => exact ⇓ r => match r with
+    | .inl s => ⌜s.1 = none ∧ ∀ j < s.2.toNat, part.demands[j]!.count.toNat = 0⌝
+    | .inr s => ⌜s.1 = some true ∨ (s.1 = none ∧ ∀ j < part.n_demands.toNat, part.demands[j]!.count.toNat = 0)⌝
+  all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
+  have h16 : MAX_PART_DEMANDS.toNat = 16 := rfl
+  case vc1 => omega
+  case vc3 =>
+    rename_i h4 h3 h2 h1 hinv
+    rw [next_mod h4 hn]
+    exact ⟨by omega, forall_next hinv.2.2 (by rw [h1]; rfl)⟩
+  case vc5 => omega
+  case vc6 =>
+    rename_i h1 hinv
+    exact fun j hj => hinv.2.2 j (by omega)
+  case vc8 =>
+    rename_i hx hinv _
+    rcases hinv with e | ⟨e, -⟩ <;> rw [e] at hx <;> cases hx
+    rfl
+  case vc9 =>
+    rename_i hx hinv _
+    rcases hinv with e | ⟨-, e⟩
+    · rw [e] at hx; cases hx
+    · obtain ⟨i, h1, h2⟩ := hi
+      exact h2 (e i h1)
+
+/-- A request is valid if it has no more parts than it may, and each is valid. -/
+theorem request_valid_of {request : device_request} (hm : request.n_parts.toNat ≤ 8)
+    (hp : ∀ p < request.n_parts.toNat, part_valid request.parts[p]! = true) : request_valid request = true := by
+  have hn := UInt32.toNat_lt request.n_parts
+  generalize h : request_valid request = r
+  apply Id.of_wp_run_eq h
+  mvcgen -trivial
+  case inv1 => exact fun s => ULift.up (request.n_parts.toNat - s.2.toNat)
+  case inv2 => exact ⇓ r => match r with
+    | .inl s => ⌜s.1 = none⌝
+    | .inr s => ⌜s.1 = none⌝
+  all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
+  have h8 : MAX_REQUEST_PARTS.toNat = 8 := rfl
+  case vc1 => omega
+  case vc2 =>
+    rename_i h4 h3 h2 h1 hinv
+    rw [hp _ h4] at h1
+    cases h1
+  case vc3 =>
+    rename_i h4 h3 h2 h1 hinv
+    rw [next_mod h4 hn]
+    omega
+  case vc5 => omega
+  case vc8 =>
+    rename_i hx hnone _
+    rw [hnone] at hx
+    cases hx
 
 theorem request_valid_spec {request : device_request} (h : request_valid request = true) :
     request.n_parts.toNat ≤ 8 ∧ ∀ i < request.n_parts.toNat, part_valid request.parts[i]! = true := by

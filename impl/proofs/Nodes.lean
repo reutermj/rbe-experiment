@@ -50,15 +50,169 @@ theorem find_free (hn : nodes.length < UInt32.size) (h : find nodes free g = som
   obtain rfl : nodes[i] = n := Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hi)
   simpa [hlt] using this
 
-/-- If it gives none, there are none that do, for a request that is valid. -/
-theorem find_none (hs : shape_valid (shapeOf (nodes.map (·.location))) = true)
-    (hr : request_valid (requestOf (nodes.map (·.location)) g.count g.within) = true)
+/-! ## The machines as a shape, and what is asked of it -/
+
+theorem eraseDups_length_le {α : Type} [BEq α] (l : List α) : l.eraseDups.length ≤ l.length := by
+  match l with
+  | [] => simp
+  | a :: as =>
+    rw [List.eraseDups_cons, List.length_cons, List.length_cons]
+    exact Nat.succ_le_succ (Nat.le_trans (eraseDups_length_le _) (List.length_filter_le _ _))
+termination_by l.length
+decreasing_by simp only [List.length_cons]; exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+/-- There are no more places than the machines say they are in, all together. -/
+theorem places_length (locations : List (List String)) : (places locations).length ≤ (locations.map (·.length)).sum := by
+  unfold places
+  rw [(List.mergeSort_perm _ _).length_eq]
+  refine Nat.le_trans (eraseDups_length_le _) ?_
+  rw [List.length_flatMap]
+  simp
+
+/-- A place is the first so many of the places that some machine is in, one at least. -/
+theorem mem_places {locations : List (List String)} {p : List String} :
+    p ∈ places locations ↔ ∃ l ∈ locations, ∃ i < l.length, p = l.take (i + 1) := by
+  unfold places
+  rw [(List.mergeSort_perm _ _).mem_iff, List.mem_eraseDups]
+  simp only [List.mem_flatMap, List.mem_map, List.mem_range]
+  constructor
+  · rintro ⟨l, hl, i, hi, rfl⟩; exact ⟨l, hl, i, hi, rfl⟩
+  · rintro ⟨l, hl, i, hi, rfl⟩; exact ⟨l, hl, i, hi, rfl⟩
+
+/-- The places are in the order of how many places each is in. -/
+theorem places_sorted (locations : List (List String)) : (places locations).Pairwise fun a b => a.length ≤ b.length := by
+  unfold places
+  refine (List.pairwise_mergeSort (le := fun a b : List String => decide (a.length ≤ b.length)) (fun a b c h1 h2 => ?_)
+    (fun a b => ?_) _).imp fun h => by simpa using h
+  · exact decide_eq_true (Nat.le_trans (of_decide_eq_true h1) (of_decide_eq_true h2))
+  · simpa using Nat.le_total a.length b.length
+
+theorem types_length (ps : List (List String)) : (types ps).length ≤ ps.length := by
+  unfold types
+  refine Nat.le_trans (eraseDups_length_le _) ?_
+  rw [List.length_map]
+  exact List.length_filterMap_le _ _
+
+/-- The number of a name is one more than where it is, if the names are not too many for a number. -/
+theorem numberOf_toNat {α : Type} [BEq α] [LawfulBEq α] (names : List α) (x : α) (h : names.length + 1 < UInt32.size) :
+    (numberOf names x).toNat = names.idxOf x + 1 := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have := List.idxOf_le_length (l := names) (a := x)
+  simp only [numberOf, Nat.toUInt32, UInt32.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (by omega)
+
+/-- The machines are a valid shape, if the places that they say they are in are not too many for a number: the whole worker, then
+each place with its type, in a place before it, and each machine in a place. -/
+theorem shape_valid_nodes (locations : List (List String)) (hb : (locations.map (·.length)).sum + 1 < UInt32.size)
+    (hl : locations.length < UInt32.size) : shape_valid (shapeOf locations) = true := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have hP := places_length locations
+  have hT := types_length (places locations)
+  have hn : (shapeOf locations).n_groups.toNat = (places locations).length + 1 := by
+    simp only [shapeOf, Nat.toUInt32, UInt32.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (by omega)
+  have hd : (shapeOf locations).n_devices.toNat = locations.length := shape_devices locations hl
+  refine shape_valid_of (by omega) (by simp [shapeOf]) (fun g g0 gn => ?_) fun d hdev => ?_
+  · rw [hn] at gn
+    obtain ⟨k, rfl⟩ : ∃ k, g = k + 1 := ⟨g - 1, by omega⟩
+    have hk : k < (places locations).length := by omega
+    have e1 : (shapeOf locations).types[k + 1]! =
+        numberOf (types (places locations)) (typeOf ((places locations)[k].getLast?.getD "")) := by
+      simp [shapeOf, hk]
+    have e2 : (shapeOf locations).parents[k + 1]! =
+        if (places locations)[k].length ≤ 1 then 0 else numberOf (places locations) (places locations)[k].dropLast := by
+      simp [shapeOf, hk]
+    constructor
+    · rw [e1]
+      intro e
+      have := numberOf_toNat (types (places locations)) (typeOf ((places locations)[k].getLast?.getD "")) (by omega)
+      rw [e] at this
+      simp [WHOLE_WORKER] at this
+    · rw [e2]
+      split
+      · simp
+      · rename_i hlen
+        rw [numberOf_toNat _ _ (by omega)]
+        obtain ⟨l, hl', i, hi, hpe⟩ := mem_places.mp (List.getElem_mem hk)
+        have plen : (places locations)[k].length = i + 1 := by rw [hpe, List.length_take]; omega
+        have hdm : (places locations)[k].dropLast ∈ places locations :=
+          mem_places.mpr ⟨l, hl', i - 1, by omega, by
+            rw [hpe, List.dropLast_take (by omega)]
+            congr 1
+            omega⟩
+        have dlen : (places locations)[k].dropLast.length = i := by rw [List.length_dropLast, plen]; rfl
+        have hj := List.idxOf_lt_length_of_mem hdm
+        have hget := List.getElem_idxOf hj
+        have : (places locations).idxOf (places locations)[k].dropLast < k := by
+          refine Nat.lt_of_not_le fun hge => ?_
+          rcases Nat.eq_or_lt_of_le hge with e | e
+          · have := congrArg List.length hget
+            simp only [← e] at this
+            omega
+          · have h1 := List.pairwise_iff_getElem.mp (places_sorted locations) k _ hk hj e
+            have h2 := congrArg List.length hget
+            omega
+        omega
+  · rw [hd] at hdev
+    rw [hn]
+    have e : (shapeOf locations).homes[d]! = if locations[d].isEmpty then 0 else numberOf (places locations) locations[d] := by
+      simp [shapeOf, hdev]
+    rw [e]
+    split
+    · simp
+    · rename_i hne
+      rw [numberOf_toNat _ _ (by omega)]
+      have hlen : locations[d].length ≠ 0 := fun e => hne (List.isEmpty_iff.mpr (List.length_eq_zero_iff.mp e))
+      have hmem : locations[d] ∈ places locations :=
+        mem_places.mpr ⟨_, List.getElem_mem hdev, locations[d].length - 1, by omega, by
+          rw [show locations[d].length - 1 + 1 = locations[d].length by omega, List.take_length]⟩
+      have := List.idxOf_lt_length_of_mem hmem
+      omega
+
+/-- What is asked of the machines is a valid request, for a machine or more. -/
+theorem request_valid_nodes (locations : List (List String)) (count : Nat) (within : Option String) (h0 : count ≠ 0)
+    (hc : count < UInt32.size) : request_valid (requestOf locations count within) = true := by
+  have hs : UInt32.size = 4294967296 := rfl
+  refine request_valid_of (by simp [requestOf]) fun p hp => ?_
+  have : p = 0 := by
+    simp only [requestOf] at hp
+    have : (1 : UInt32).toNat = 1 := rfl
+    omega
+  subst this
+  refine part_valid_of (by simp [requestOf]) ⟨0, by simp [requestOf], ?_⟩
+  simpa [requestOf, Nat.toUInt32, Nat.mod_eq_of_lt (show count < 4294967296 by omega)] using h0
+
+/-- Machines that are not in too many places, and are not too many, do not say more places than a number can count. -/
+theorem places_fit (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) :
+    ((nodes.map (·.location)).map (·.length)).sum + 1 < UInt32.size ∧ (nodes.map (·.location)).length < UInt32.size := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have h8 : maxDepth = 8 := rfl
+  have h400 : maxNodes = 400 := rfl
+  have : ∀ l : List Node, (∀ n ∈ l, n.location.length ≤ 8) → ((l.map (·.location)).map (·.length)).sum ≤ l.length * 8 := by
+    intro l
+    induction l with
+    | nil => intro _; simp
+    | cons a l ih =>
+      intro h
+      have h1 := h a (.head _)
+      have h2 := ih fun n hn => h n (.tail _ hn)
+      simp only [List.map_cons, List.sum_cons, List.length_cons]
+      omega
+  have := this nodes (h8 ▸ hd)
+  simp only [List.length_map]
+  omega
+
+/-- If it gives none, there are none that do, for a machine or more, of machines that are not too many nor in too many places. -/
+theorem find_none (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth)
     (h0 : g.count ≠ 0) (hc : g.count ≤ nodes.length) (h : find nodes free g = none) (gets : Array UInt32) :
     placement_ok (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
       (requestOf (nodes.map (·.location)) g.count g.within) gets = false := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have h400 : maxNodes = 400 := rfl
+  obtain ⟨h1, h2⟩ := places_fit hm hd
   simp only [find] at h
   rw [if_neg (by simp; omega)] at h
-  exact place_none hs hr (Option.map_eq_none_iff.mp h) gets
+  exact place_none (shape_valid_nodes _ h1 h2) (request_valid_nodes _ _ _ h0 (by omega)) (Option.map_eq_none_iff.mp h) gets
 
 theorem zipIdx_count {α : Type} (l : List α) (k : Nat) (q : Nat → Bool) :
     ((l.zipIdx k).filter fun p => q p.2).length = (List.range' k l.length).countP q := by
@@ -454,5 +608,70 @@ theorem after_sound (events : List Event) : Sound (after events) := by
     | nil => exact fun _ h => h
     | cons e events ih => exact fun s h => ih _ (h.then e)
   exact this {} ⟨.nil, Nat.zero_le _⟩
+
+/-- What is so of where the machines are at all times, also of those that went: none is in too many places, and those that went are
+not too many. -/
+structure Shallow (s : State) : Prop where
+  nodes : ∀ n ∈ s.nodes, n.location.length ≤ maxDepth
+  gone : ∀ g ∈ s.gone, g.1.location.length ≤ maxDepth
+  fewGone : s.gone.length ≤ maxNodes
+
+theorem Shallow.then {s : State} (hs : Sound s) (h : Shallow s) (e : Event) : Shallow (s.then e) := by
+  cases e with
+  | join name location gang =>
+    simp only [State.then]
+    cases hj : s.join name location gang with
+    | error _ => exact h
+    | ok s' =>
+      unfold State.join at hj
+      split at hj
+      · cases hj
+      · split at hj
+        · cases hj
+        · split at hj
+          · cases hj
+          · next hl =>
+            obtain rfl := Except.ok.inj hj
+            refine ⟨fun n hn => ?_, fun g hg => h.gone g (List.mem_filter.mp hg).1,
+              Nat.le_trans (List.length_filter_le ..) h.fewGone⟩
+            rcases List.mem_append.mp hn with hn | hn
+            · exact h.nodes n hn
+            · obtain rfl := List.mem_singleton.mp hn
+              exact Nat.le_of_not_lt hl
+  | lose name now =>
+    simp only [State.then, State.lose]
+    split
+    · exact h
+    · next node hf =>
+      refine ⟨fun n hn => h.nodes n (List.mem_filter.mp hn).1, fun g hg => ?_, List.length_take_le ..⟩
+      rcases List.mem_cons.mp (List.mem_of_mem_take hg) with rfl | hg
+      · exact h.nodes node (List.mem_of_find?_eq_some hf)
+      · exact h.gone g (List.mem_filter.mp hg).1
+  | expire now grace =>
+    exact ⟨h.nodes, fun g hg => h.gone g (List.mem_filter.mp hg).1, Nat.le_trans (List.length_filter_le ..) h.fewGone⟩
+  | arrive count within =>
+    simp only [State.then, State.arrive]
+    split
+    · exact ⟨h.nodes, h.gone, h.fewGone⟩
+    · exact h
+  | grant =>
+    refine ⟨fun n hn => ?_, h.gone, h.fewGone⟩
+    have hl := (grant_right s hs.few hs.unlike).locations
+    have : n.location ∈ s.nodes.map (·.location) := hl ▸ List.mem_map.mpr ⟨n, hn, rfl⟩
+    obtain ⟨m, hm, e⟩ := List.mem_map.mp this
+    exact e ▸ h.nodes m hm
+  | release id =>
+    refine ⟨fun n hn => ?_, h.gone, h.fewGone⟩
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hn
+    have := h.nodes m hm
+    split <;> exact this
+  | fresh => exact ⟨h.nodes, h.gone, h.fewGone⟩
+
+theorem after_shallow (events : List Event) : Shallow (after events) := by
+  have : ∀ s, Sound s → Shallow s → Shallow (events.foldl .then s) := by
+    induction events with
+    | nil => exact fun _ _ h => h
+    | cons e events ih => exact fun s hs h => ih _ (hs.then e) (h.then hs e)
+  exact this {} ⟨.nil, Nat.zero_le _⟩ ⟨fun _ h => (by cases h), fun _ h => (by cases h), Nat.zero_le _⟩
 
 end Nodes

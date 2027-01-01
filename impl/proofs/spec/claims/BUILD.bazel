@@ -100,3 +100,27 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Platform",
+    src = "Platform.lean",
+    all_deps = [
+        "//impl/proofs:Platform",
+        "//impl:Platform",
+        "//spec/claims/Platform:Layout",
+        "//spec/claims:Affinity",
+        "//spec/claims:Platform",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Platform",
+    public_deps = [
+        "//impl/proofs:Platform",
+        "//spec/claims:Platform",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":Affinity",
+        "//impl/proofs/Placement:Model",
+    ],
+)

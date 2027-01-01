@@ -2,10 +2,10 @@
 
 Every Lean file of the server, below `impl/` but for its proofs and the assembly, with what stands behind it. The build fails
 if a file is not here (`//tests/checks:coverage_test`), so a new file cannot come without somebody saying which it is. The check
-knows the directories `impl/`, `impl/Pool/`, `impl/Sha256/` and `impl/Storage/`: a new one is to be added to it by hand. It
-checks that the files and tests named are there, and not that they say or test anything of the file. It also checks that each
-file but the tests is among those that `tests/checks/Checks.lean` has looked at for missing proofs.
-`//tests/checks:coverage_fails_test` shows that it complains.
+has the files of `impl/` and of every package below it but the proofs and the assembly: a new package has to say which its
+sources are, as `impl/Pool/BUILD.bazel` does, and the build fails until it does. It checks that the files and tests named are
+there, and not that they say or test anything of the file. It also checks that each file but the tests is among those that
+`tests/checks/Checks.lean` has looked at for missing proofs. `//tests/checks:coverage_fails_test` shows that it complains.
 
 - **proved**: what it decides is stated in the file named, and proved.
 - **in part**: some of what it decides is stated in the file of claims named, and proved, and the test named runs the rest. The
@@ -54,10 +54,11 @@ Three of the unproved files have theorems below `impl/proofs/` that no file of c
 | impl/Nodes.lean | in part | spec/claims/Claims.lean, spec/claims/Waiting.lean, //impl:nodes_test |
 | impl/NodesTest.lean | test | |
 | impl/Outputs.lean | proved | spec/claims/Claims.lean |
+| impl/OverheadTest.lean | test | |
 | impl/Placement.lean | proved | spec/claims/Claims.lean |
 | impl/PlacementTest.lean | test | |
 | impl/Plain.lean | proved | spec/claims/Claims.lean |
-| impl/Platform.lean | in part | spec/claims/Claims.lean, //impl:pool_test |
+| impl/Platform.lean | proved | spec/claims/Platform.lean, spec/claims/Affinity.lean, spec/claims/Claims.lean |
 | impl/Pool.lean | tested | //impl:pool_test, //impl:pool_fuzz_test, spec/tested/Pool.md |
 | impl/Pool/Steps.lean | proved | spec/claims/Claims.lean, spec/claims/Lost.lean, spec/claims/Waiting.lean |
 | impl/PoolFuzzTest.lean | test | |
@@ -83,10 +84,8 @@ What is not proved of the files that are proved in part:
 - `impl/Affinity.lean`. A debt: that each directory is read once for an action and no more than the limits say, and what is said
   to a caller who has left. Has to be so: that hashes do not collide, and what `impl/Execution.lean` and `impl/Pool.lean` do with
   what it says.
-- `impl/Nodes.lean`. A debt: that `Nodes.shapeOf` has the places as the machines say them and is a valid shape, and that
-  `Nodes.requestOf` asks for a place of the type that the action names. Neither needs threads or files.
-- `impl/Platform.lean`. A debt: reading the text of `--devices`, `--platform` and of an action's properties, which needs no threads
-  or files. Only the numbers for names are proved.
+- `impl/Nodes.lean`. A debt: that `Nodes.shapeOf` has the places as the machines say them, and that `Nodes.requestOf` asks for a
+  place of the type that the action names. Neither needs threads or files. That both are valid is proved.
 - `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting for memory and
   for a turn, which are about sockets, locks and threads.
 - `impl/Shared.lean`. Has to be so: that the files are as it knows them, and that those are removed that it says, which are about

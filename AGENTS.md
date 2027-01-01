@@ -40,11 +40,11 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
   function there needs to end, and `spec/model/service/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
-  `Waiting.lean`, `Lost.lean`, `Affinity.lean`, `Metadata.lean`),
+  `Waiting.lean`, `Lost.lean`, `Affinity.lean`, `Metadata.lean`, `Platform.lean`),
   and beside them the definitions that only these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`,
   `Outputs/Model.lean`, and the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`), and the small functions that decide
-  something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`). The server in `impl/`
-  imports these.
+  something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
+  `Platform/Layout.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `X86.lean` says what the processor's instructions do.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -87,8 +87,11 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     `spec/claims/Combine/Rules.lean`: `spec/claims/Group.lean` and `spec/claims/Combine.lean` say what is proved of those.
     `Combine.lean` puts the outputs of the machines together, which is tested only.
   - `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for their names.
-    Proved: that the numbers stand for the same names, whatever names come and go (`Platform.lean`).
-    The rest is tested only.
+    `spec/claims/Platform.lean` says what is proved of it: what a text means, when an action is accepted and which workers it is
+    for, that the numbers stand for what was said, that the devices have their names in the order of the numbers, and that asking
+    for a whole machine asks for all of its devices. And
+    that the numbers stand for the same names, whatever names come and go (`Platform.lean`). What reads a text does not
+    call itself without an end: keep it so, as Lean proves nothing of a `partial` function.
   - `Plain.lean`, which makes text fit to print that a client or a worker wrote in part: a line of the log (`Reply.logged`), and
     what a server and a worker say of each other. It is cut to a length, and has a space for each control character.
     `Claims.lean` says what is proved of it.
@@ -130,7 +133,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as
     `Storage.lean` says. Keep it to that. And what an entry takes besides its data (`overhead`), which
-    was measured.
+    `//impl:overhead_test` measures: up to 288 bytes for entries of 100, where the server counts 256, and the test fails above 384.
   - Trusted: `socket.c`, which does what the comments in `Socket.lean` say. Each connection has a
     thread, which waits in its calls: Lean's own sockets pass every byte through one thread for all.
   - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with

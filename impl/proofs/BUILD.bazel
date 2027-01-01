@@ -128,7 +128,10 @@ lean_module(
 lean_module(
     name = "Platform",
     src = "Platform.lean",
-    all_deps = ["//impl:Platform"],
+    all_deps = [
+        "//impl:Platform",
+        "//spec/claims/Platform:Layout",
+    ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Platform",
     public_deps = [
@@ -136,6 +139,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap.Lemmas",
         "@rules_lean//lean/stdlib:Std.Data.HashSet.Lemmas",
+        "@rules_lean//lean/stdlib:Std.Data.String.ToNat",
     ],
     visibility = ["//:__subpackages__"],
 )

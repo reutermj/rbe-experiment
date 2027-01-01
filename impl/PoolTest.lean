@@ -191,6 +191,10 @@ def limits : IO Unit := do
   refused "a long type" [("within", "".pushn 'x' 5000)]
   refused "many properties" (List.replicate 101 ("a", "b"))
   refused "long properties" [("a", "".pushn 'x' 12000)]
+  refused "no machine" [("nodes", "0")]
+  refused "more machines than an action may have" [("nodes", "65")]
+  refused "machines that are no number" [("nodes", "two")]
+  refused "a place for machines, without machines" [("nodes-within", "rack")]
 
   -- However many names come by, there is room for more.
   let a ← join p "a" "2 cpu"
@@ -236,24 +240,33 @@ def limits : IO Unit := do
     let (status, message) ← status "a caller who left" t
     check (status == RPC_INTERNAL || status == RPC_RESOURCE_EXHAUSTED) s!"status {status.toInt}: {message}"
 
-  -- What is refused, as no worker has such devices, takes no names from those that come.
+  -- Actions may give numbers to new names only while there are no more than 500, half of the names that there may be: the other
+  -- half is for workers that come. Here a worker with 500 kinds holds that many names, and is busy, and 34 actions wait behind it
+  -- that ask for its kinds, which are no new names. The worker alone would do for what follows: the actions are there to show that
+  -- those that wait are in nobody's way. One that names a kind more is told that the names are too many, which is another refusal
+  -- than that of devices that no worker has. A worker with 400 kinds of its own can still come, and its action runs, and so do
+  -- those that waited.
   let r ← Pool.new
-  let c ← join r "c" "2 gpu"
-  let many ← (List.range 20).mapM fun i => do
-    let caller ← Execution.Caller.new
-    let kinds (part : Nat) := " + ".intercalate <| (List.range 16).map fun j => s!"1 k{i}-{part}-{j}"
-    return (caller, ← run r [("devices", ", ".intercalate ((List.range 6).map kinds))] (some caller))
-  for (_, t) in many do
-    check ((← status "devices that no worker has" t).1 == RPC_INVALID_ARGUMENT) "another status for devices that no worker has"
-  -- A worker with kinds of its own can still come, and its actions run.
-  let d ← join r "d" "2 fpga"
-  let late ← run r [("devices", "2 fpga")]
-  discard <| take "a kind that came after the refusals" d; d.finish done
-  check ((← status "a kind that came after the refusals" late).1 == RPC_OK) "it failed"
-  let t ← run r [("devices", "2 gpu")]
-  discard <| take "beside many names" c; c.finish done
-  check ((← status "beside many names" t).1 == RPC_OK) "it failed"
-  for (caller, _) in many do caller.leave
+  let half := 500
+  let c ← join r "c" (", ".intercalate ((List.range half).map fun i => s!"1 k{i}x"))
+  let first ← run r [("devices", "1 k0x")]
+  discard <| take "one device of the worker with many kinds" c
+  let waiting ← (List.range (half / 15 + 1)).mapM fun i => do
+    let kinds := (List.range 15).map fun j => s!" + 1 k{1 + (i * 15 + j) % (half - 1)}x"
+    run r [("devices", "1 k0x" ++ String.join kinds)]
+  IO.sleep 100
+  for t in waiting do check (!(← IO.hasFinished t)) "an action did not wait behind the busy worker"
+  let (code, message) ← status "a kind more than actions may name" (← run r [("devices", "1 k0x + 1 more")])
+  check (code == RPC_RESOURCE_EXHAUSTED) s!"another status for a name too many: {code.toInt} {message}"
+  let d ← join r "d" (", ".intercalate ((List.range (half * 4 / 5)).map fun i => s!"1 late{i}x"))
+  let late ← run r [("devices", "1 late0x + 1 late7x")]
+  discard <| take "kinds that came after actions had their half" d; d.finish done
+  check ((← status "kinds that came after actions had their half" late).1 == RPC_OK) "it failed"
+  c.finish done
+  check ((← status "on the worker with many kinds" first).1 == RPC_OK) "it failed"
+  for _ in waiting do
+    discard <| take "what waited behind the busy worker" c; c.finish done
+  for t in waiting do check ((← status "what waited behind the busy worker" t).1 == RPC_OK) "it failed after it waited"
 
 /-- Kind `gpu1` would have a device `gpu10`, and so would `gpu`. -/
 def names : IO Unit := do

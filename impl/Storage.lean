@@ -35,8 +35,8 @@ class Steps (m : Type → Type u) where
 
 namespace Storage
 
-/-- What an entry takes besides its data: the key, the objects and the table's slots. Measured at 250 to 290 bytes, for half a million
-entries or more of 100 and 1,000 bytes. -/
+/-- What an entry takes besides its data: the key, the objects and the table's slots. `//impl:overhead_test` measures it, for some
+hundred thousand entries of 100 bytes, and fails if it is more than half as much again as this. -/
 def overhead : Nat := 256
 
 def memoryOf (data : ByteArray) : Nat := data.size + overhead

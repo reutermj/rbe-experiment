@@ -2,6 +2,7 @@ module
 
 public import impl.Affinity
 public import impl.Placement
+public import spec.claims.Platform.Layout
 public import Std.Data.HashMap.Basic
 public import Std.Data.HashSet.Basic
 
@@ -44,82 +45,137 @@ def maxNodes : Nat := 64
 def maxProperties : Nat := 100
 def maxPropertyBytes : Nat := 10000
 
-/-! ## Reading -/
+/-! ## Reading
+
+A text is read in two steps, and neither calls itself without an end: first its words and signs, then what they say. What reads
+items in items has a number of calls that it may make, which is more than there are words, and each call takes a word. -/
 
 /-- A word, or a sign alone. -/
 abbrev Token := String
 
-private def isWord (t : Token) : Bool := t.all fun c => c.isAlphanum || c == '_' || c == '-' || c == '.'
+/-- What a name is made of, and the signs, each of which is a word by itself. -/
+def isWordChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '-' || c == '.'
+def isSign (c : Char) : Bool := c == '(' || c == ')' || c == ',' || c == '+'
 
-/-- The words and signs in some text, which may not be too long: it is read by functions that call themselves. -/
-private def tokens (s : String) (most : Nat) : Except String (List Token) := do
-  if s.utf8ByteSize > most then throw s!"more than {most} characters: {Affinity.short s}"
-  let mut out := []
-  let mut word := ""
-  for c in (s.push ' ').toList do
-    if isWord c.toString then word := word.push c else
-    if word.length > maxName then throw s!"a name of more than {maxName} characters: {Affinity.short word}"
-    if !word.isEmpty then out := word :: out
-    word := ""
-    if "(),+".contains c then out := c.toString :: out
-    else if !c.isWhitespace then throw s!"'{c}' has no meaning in {Affinity.short s}"
-  return out.reverse
+def isWord (t : Token) : Bool := t.toList.all isWordChar
 
-private abbrev Reader := StateT (List Token) (Except String)
+/-- The word that has these letters, the last first: none if there are none. -/
+def wordOf (letters : List Char) : List Token := if letters.isEmpty then [] else [String.ofList letters.reverse]
 
-private def peek : Reader (Option Token) := return (← get).head?
+/-- The words and signs in characters that come after the letters of a word that has begun. `whole` is the text, for a message. -/
+def scan (whole : String) (letters : List Char) : List Char → Except String (List Token)
+  | [] =>
+    if letters.length > maxName then .error s!"a name of more than {maxName} characters: {Affinity.short (String.ofList letters.reverse)}"
+    else .ok (wordOf letters)
+  | c :: rest =>
+    if isWordChar c then scan whole (c :: letters) rest
+    else if letters.length > maxName then
+      .error s!"a name of more than {maxName} characters: {Affinity.short (String.ofList letters.reverse)}"
+    else if !isSign c && !c.isWhitespace then .error s!"'{c}' has no meaning in {Affinity.short whole}"
+    else match scan whole [] rest with
+      | .error e => .error e
+      | .ok more => .ok (wordOf letters ++ (if isSign c then [String.singleton c] else []) ++ more)
 
-/-- Goes past a sign, if it is next. -/
-private def skip (sign : Token) : Reader Bool := do
-  if (← peek) != some sign then return false
-  modify List.tail
-  return true
+/-- The words and signs in some text, which may not be too long. -/
+def tokens (s : String) (most : Nat) : Except String (List Token) :=
+  if s.utf8ByteSize > most then .error s!"more than {most} characters: {Affinity.short s}" else scan s [] s.toList
 
-private def word : Reader String := do
-  let some t := (← get).head? | throw "something is missing at the end"
-  if !isWord t then throw s!"there should be a name before {t}"
-  modify List.tail
-  return t
+/-- Whether there are two `_` one after the other. -/
+def twice : List Char → Bool
+  | a :: b :: rest => a == '_' && b == '_' || twice (b :: rest)
+  | _ => false
+
+/-- Whether characters are a number as Lean's `String.toNat?` takes one: digits, between which there may be single `_`. -/
+def isNumber (cs : List Char) : Bool :=
+  !cs.isEmpty && cs.all (fun c => c.isDigit || c == '_') && !twice cs && cs.head? != some '_' && cs.getLast? != some '_'
+
+/-- The number that a word is, if it is one: what `String.toNat?` gives, which `impl.proofs.Platform` proves. -/
+def number (w : Token) : Option Nat :=
+  if isNumber w.toList then some ((w.toList.filter (· != '_')).foldl (fun n c => 10 * n + (c.toNat - '0'.toNat)) 0) else none
+
+/-- What was read of words, and the words after it. -/
+abbrev Read (α : Type) := Except String (α × List Token)
+
+/-- The words after a sign or a word, if that is next. -/
+def past (sign : Token) : List Token → Option (List Token)
+  | [] => none
+  | t :: rest => if t = sign then some rest else none
+
+def word : List Token → Read String
+  | [] => .error "something is missing at the end"
+  | t :: rest => if !isWord t then .error s!"there should be a name before {t}" else .ok (t, rest)
+
+/-- The most of a kind, or of groups of a type, that a number may say. -/
+def maxCount : Nat := 1000000
 
 /-- A number, or 1 if there is none, and a name. -/
-private def counted : Reader (Nat × String) := do
-  let w ← word
-  match w.toNat? with
-  | none => return (1, w)
-  | some n => if n > 1000000 then throw s!"{w} is too many" else return (n, ← word)
+def counted (ts : List Token) : Read (Nat × String) :=
+  match word ts with
+  | .error e => .error e
+  | .ok (w, rest) => match number w with
+    | none => .ok ((1, w), rest)
+    | some n => if n > maxCount then .error s!"{w} is too many" else match word rest with
+      | .error e => .error e
+      | .ok (name, rest) => .ok ((n, name), rest)
 
-private def read (r : Reader α) (most : Nat) (s : String) : Except String α := do
-  let (a, rest) ← r.run (← tokens s most)
-  if let some t := rest.head? then throw s!"{t} has no meaning there in {Affinity.short s}"
-  return a
+/-- Whether a name ends in a digit. -/
+def endsInDigit (name : String) : Bool := name.toList.getLast?.any Char.isDigit
 
 /-! ## What a worker has -/
 
-inductive Item where
-  | devices (count : Nat) (kind : String)
-  | groups (count : Nat) (type : String) (items : List Item)
-
-private partial def items : Reader (List Item) := do
-  let (count, name) ← counted
-  let item ← if ← skip "(" then
-      let inner ← items
-      if !(← skip ")") then throw "a ) is missing"
-      pure (.groups count name inner)
-    else
+/-- An item, and the words after it. `inside` reads the items of a group. -/
+def item (inside : List Token → Read (List Item)) (ts : List Token) : Read Item :=
+  match counted ts with
+  | .error e => .error e
+  | .ok ((count, name), ts) => match past "(" ts with
+    | some ts => match inside ts with
+      | .error e => .error e
+      | .ok (items, ts) => match past ")" ts with
+        | some ts => .ok (.groups count name items, ts)
+        | none => .error "a ) is missing"
+    | none =>
       -- Devices get numbers after their kind, and no two may have one name then.
-      if name.back.isDigit then throw s!"a kind of device cannot end in a digit: {Affinity.short name}"
-      pure (.devices count name)
-  if ← skip "," then return item :: (← items) else return [item]
+      if endsInDigit name then .error s!"a kind of device cannot end in a digit: {Affinity.short name}"
+      else .ok (.devices count name, ts)
 
-/-- How many groups and devices there are, together. -/
-private partial def Item.size : Item → Nat
+/-- Items, and the words after them. `calls` is how many times this may still call itself. -/
+def items : Nat → List Token → Read (List Item)
+  | 0, _ => .error "there are more items than words"
+  | calls + 1, ts =>
+    match item (items calls) ts with
+    | .error e => .error e
+    | .ok (first, ts) => match past "," ts with
+      | some ts => match items calls ts with
+        | .error e => .error e
+        | .ok (rest, ts) => .ok (first :: rest, ts)
+      | none => .ok ([first], ts)
+
+/-- What some text says, if all of it is read, with as many calls as it has words and one more. -/
+def read (r : Nat → List Token → Read α) (most : Nat) (s : String) : Except String α :=
+  match tokens s most with
+  | .error e => .error e
+  | .ok ts => match r (ts.length + 1) ts with
+    | .error e => .error e
+    | .ok (a, []) => .ok a
+    | .ok (_, t :: _) => .error s!"{t} has no meaning there in {Affinity.short s}"
+
+mutual
+
+/-- How many groups and devices an item is, laid out, which is known without laying it out: `impl.proofs.Platform` proves that. -/
+def Item.size : Item → Nat
   | .devices n _ => n
-  | .groups n _ items => n * (1 + (items.map size).sum)
+  | .groups n _ items => n * (1 + Item.sizeAll items)
 
-def readItems (s : String) : Except String (List Item) := do
-  let all ← read items maxItems s
-  if (all.map Item.size).sum > maxSize then throw s!"that is more than {maxSize} groups and devices"
-  return all
+def Item.sizeAll : List Item → Nat
+  | [] => 0
+  | item :: rest => item.size + Item.sizeAll rest
+
+end
+
+def readItems (s : String) : Except String (List Item) :=
+  match read items maxItems s with
+  | .error e => .error e
+  | .ok all => if Item.sizeAll all > maxSize then .error s!"that is more than {maxSize} groups and devices" else .ok all
 
 /-- Numbers for the names of kinds and types, from 1 on: 0 is the type of a whole worker. No number is used for another name, even if the
 first one is forgotten. -/
@@ -140,49 +196,45 @@ def Names.only (names : Names) (used : List UInt32) : Names :=
   let used := Std.HashSet.ofList used
   { names with numbers := names.numbers.filter fun _ n => used.contains n }
 
-/-- A shape with one more item in a group. None of something is as good as nothing, and takes no name. -/
-def Item.add (parent : UInt32) (shape : worker_shape) : Item → StateT Names (Except String) worker_shape
-  | .devices 0 _ => return shape
-  | .groups 0 _ _ => return shape
-  | .devices n kind => do
-    let kind ← Names.number kind
-    return { shape with
-      n_devices := shape.n_devices + n.toUInt32
-      kinds := shape.kinds ++ Array.replicate n kind
-      homes := shape.homes ++ Array.replicate n parent }
-  | .groups n type items => do
-    let type ← Names.number type
-    (List.range n).foldlM (init := shape) fun shape _ =>
-      let group := shape.n_groups
-      let shape := { shape with
-        n_groups := group + 1, types := shape.types.push type, parents := shape.parents.push parent }
-      items.attach.foldlM (init := shape) fun shape ⟨item, _⟩ => item.add group shape
-termination_by item => sizeOf item
+/-- A group or a device with the number of its name. -/
+def Placed.numbered (p : Placed) : StateT Names (Except String) (Placed × UInt32) := do return (p, ← Names.number p.name)
 
-/-- What a worker has, with numbers for names. -/
-def shapeOf (all : List Item) : StateT Names (Except String) worker_shape :=
-  let empty : worker_shape :=
-    { n_groups := 1, types := #[WHOLE_WORKER], parents := #[0], n_devices := 0, kinds := #[], homes := #[] }
-  all.foldlM (init := empty) fun shape item => item.add 0 shape
+/-- The shape of groups and devices that have numbers for their names, after the whole worker. -/
+def shapeWith (all : List (Placed × UInt32)) : worker_shape :=
+  let groups := all.filterMap fun p => p.1.asGroup.map fun g => (p.2, g.2.toUInt32)
+  let devices := all.filterMap fun p => p.1.asDevice.map fun d => (p.2, d.2.toUInt32)
+  { n_groups := (groups.length + 1).toUInt32
+    types := (WHOLE_WORKER :: groups.map (·.1)).toArray
+    parents := (0 :: groups.map (·.2)).toArray
+    n_devices := devices.length.toUInt32
+    kinds := (devices.map (·.1)).toArray
+    homes := (devices.map (·.2)).toArray }
 
-/-- The names of kinds and types in what a worker has. -/
-def Item.names : Item → List String
-  | .devices n kind => if n = 0 then [] else [kind]
-  | .groups n type items => if n = 0 then [] else type :: items.attach.flatMap fun ⟨item, _⟩ => item.names
-termination_by item => sizeOf item
+/-- What a worker has, with numbers for names: those of its layout, in its order. None of something is nothing there, and takes no
+name. -/
+def shapeOf (all : List Item) : StateT Names (Except String) worker_shape := do
+  return shapeWith (← (laid all).placed.mapM Placed.numbered)
 
 /-- The numbers of all names in a shape. -/
 def numbersOfShape (shape : worker_shape) : List UInt32 := shape.kinds.toList ++ shape.types.toList
 
-/-- A name for each device: its kind, and a number that starts from 0 for each kind. -/
-partial def deviceNames (all : List Item) : Array String :=
-  (all.foldl add (#[], (∅ : Std.HashMap String Nat))).1
-where
-  add (state : Array String × Std.HashMap String Nat) : Item → Array String × Std.HashMap String Nat
-    | .devices n kind =>
-      let first := state.2.getD kind 0
-      (state.1 ++ (Array.range n).map (s!"{kind}{first + ·}"), state.2.insert kind (first + n))
-    | .groups n _ items => (List.range n).foldl (init := state) fun state _ => items.foldl add state
+/-- The digits of a number, as `toString` writes it, which `impl.proofs.Platform` proves: before `after`, and with more calls than
+the number is. -/
+def digits (calls n : Nat) (after : List Char) : List Char :=
+  match calls with
+  | 0 => after
+  | calls + 1 => if n < 10 then Char.ofNat (48 + n) :: after else digits calls (n / 10) (Char.ofNat (48 + n % 10) :: after)
+
+/-- The kind with a number after it. -/
+def nameOf (kind : String) (n : Nat) : String := kind ++ String.ofList (digits (n + 1) n [])
+
+/-- A name for each device of these kinds, after those of the kinds `before`: its kind, and how many of that kind came before it. -/
+def namesOf (before : List String) : List String → List String
+  | [] => []
+  | kind :: rest => nameOf kind (before.count kind) :: namesOf (kind :: before) rest
+
+/-- A name for each device, in the order of the layout: its kind, and a number that starts from 0 for each kind. -/
+def deviceNames (all : List Item) : Array String := (namesOf [] (laid all).kinds).toArray
 
 /-! ## What an action asks for -/
 
@@ -196,14 +248,43 @@ structure Asked where
   within : Option String
 deriving DecidableEq
 
-private partial def demands : Reader (List (Nat × String)) := do
-  let d ← counted
-  if ← skip "+" then return d :: (← demands) else return [d]
+/-- What a part asks for, and the words after it. -/
+def demands : Nat → List Token → Read (List (Nat × String))
+  | 0, _ => .error "there are more kinds than words"
+  | calls + 1, ts =>
+    match counted ts with
+    | .error e => .error e
+    | .ok (d, ts) => match past "+" ts with
+      | some ts => match demands calls ts with
+        | .error e => .error e
+        | .ok (rest, ts) => .ok (d :: rest, ts)
+      | none => .ok ([d], ts)
 
-private partial def parts : Reader (List Part) := do
-  let demands ← demands
-  let type ← if ← skip "in" then some <$> word else pure none
-  if ← skip "," then return { demands, type } :: (← parts) else return [{ demands, type }]
+/-- A part, and the words after it: what it asks for, and the type of its group if it names one. -/
+def part (calls : Nat) (ts : List Token) : Read Part :=
+  match demands calls ts with
+  | .error e => .error e
+  | .ok (demands, ts) => match past "in" ts with
+    | some ts => match word ts with
+      | .error e => .error e
+      | .ok (type, ts) => .ok ({ demands, type := some type }, ts)
+    | none => .ok ({ demands, type := none }, ts)
+
+/-- Parts, and the words after them. -/
+def parts : Nat → List Token → Read (List Part)
+  | 0, _ => .error "there are more parts than words"
+  | calls + 1, ts =>
+    match part (calls + 1) ts with
+    | .error e => .error e
+    | .ok (first, ts) => match past "," ts with
+      | some ts => match parts calls ts with
+        | .error e => .error e
+        | .ok (rest, ts) => .ok (first :: rest, ts)
+      | none => .ok ([first], ts)
+
+/-- The parts that the text of `devices` says, and the type that the text of `within` or `nodes-within` names. -/
+def readParts (s : String) : Except String (List Part) := read parts maxAsked s
+def readType (s : String) : Except String String := read (fun _ => word) maxAsked s
 
 def Asked.default : Asked := { parts := [{ demands := [(1, "cpu")], type := none }], within := none }
 
@@ -237,26 +318,25 @@ any other asks for some. -/
 /-- The kind of the device that only the machine of a name has. -/
 def nodeKind (name : String) : String := s!"{name}.node"
 
-/-- How many devices of each kind there are in some items. -/
-partial def totals (all : List Item) : List (String × Nat) :=
-  (all.foldl (add 1) (∅ : Std.HashMap String Nat)).toList.mergeSort fun a b => a.1 ≤ b.1
-where
-  add (times : Nat) (counts : Std.HashMap String Nat) : Item → Std.HashMap String Nat
-    | .devices n kind => if n * times = 0 then counts else counts.insert kind (counts.getD kind 0 + n * times)
-    | .groups n _ items => items.foldl (add (n * times)) counts
+/-- How many devices of each kind there are in some items, by the names of the kinds. -/
+def totals (all : List Item) : List (String × Nat) :=
+  let kinds := (laid all).kinds
+  (kinds.eraseDups.map fun kind => (kind, kinds.count kind)).mergeSort fun a b => a.1 ≤ b.1
 
-/-- All devices of a machine: in as many parts as it takes, as a part has only so many kinds. None if there are too many kinds for that. -/
+/-- Parts that ask for so many of each kind: as many parts as it takes, but no more than `most`, as a part has only so many kinds. -/
+def Asked.split (kinds : List (String × Nat)) (most : Nat) : List Part :=
+  match most with
+  | 0 => []
+  | most + 1 =>
+    if kinds.isEmpty then [] else
+    { demands := (kinds.take MAX_PART_DEMANDS.toNat).map fun (kind, n) => (n, kind), type := none }
+      :: split (kinds.drop MAX_PART_DEMANDS.toNat) most
+
+/-- All devices of a machine. None if there are too many kinds for the parts of a request, or no devices. -/
 def Asked.all (has : List Item) : Option Asked :=
-  let rec split (kinds : List (String × Nat)) (fuel : Nat) : List Part :=
-    match fuel with
-    | 0 => []
-    | fuel + 1 =>
-      if kinds.isEmpty then [] else
-      { demands := (kinds.take MAX_PART_DEMANDS.toNat).map fun (kind, n) => (n, kind), type := none }
-        :: split (kinds.drop MAX_PART_DEMANDS.toNat) fuel
   let kinds := totals has
   if kinds.isEmpty || kinds.length > MAX_REQUEST_PARTS.toNat * MAX_PART_DEMANDS.toNat then none
-  else some { parts := split kinds MAX_REQUEST_PARTS.toNat, within := none }
+  else some { parts := Asked.split kinds MAX_REQUEST_PARTS.toNat, within := none }
 
 /-! ## Properties -/
 
@@ -290,10 +370,22 @@ def refusedOfWorker (properties : Array (String × String)) : Option String :=
     some s!"{Affinity.modeName} and {Affinity.keyName} are for actions to say, and not in a worker's --platform"
   else none
 
-/-- Which worker properties these are, whatever their order. -/
+/-- The digit of a number below sixteen. -/
+def hexDigit (n : Nat) : Char := ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'].getD n '*'
+
+/-- A character as it is written between quotes: as Lean's `String.quote` writes it, of which Lean proves nothing. -/
+def quotedChar (c : Char) : List Char :=
+  if c = '\n' then ['\\', 'n'] else if c = '\t' then ['\\', 't'] else if c = '\\' then ['\\', '\\'] else if c = '"' then ['\\', '"']
+  else if c.toNat ≤ 31 ∨ c = '\x7f' then ['\\', 'x', hexDigit (c.toNat / 16), hexDigit (c.toNat % 16)]
+  else [c]
+
+/-- A text between quotes, and a property in a line: its name and its value in quotes, with `=` between them. -/
+def quoted (s : String) : String := String.ofList ('"' :: s.toList.flatMap quotedChar ++ ['"'])
+def lineOf (p : String × String) : String := quoted p.1 ++ "=" ++ quoted p.2 ++ "\n"
+
+/-- Which worker properties these are, whatever their order: their lines, sorted. -/
 def keyOf (properties : Array (String × String)) : String :=
-  let line (p : String × String) := s!"{p.1.quote}={p.2.quote}\n"
-  (properties.map line |>.qsort (· < ·)).foldl (· ++ ·) ""
+  String.join ((properties.toList.map lineOf).mergeSort (· ≤ ·))
 
 /-- Properties for people to read, each in a line, in their order: with its name and its value in quotes. -/
 @[expose] def linesOf (properties : Array (String × String)) : List String :=
@@ -306,22 +398,30 @@ def withinLimits (properties : Array (String × String)) : Except String Unit :=
     .error s!"more than {maxPropertyBytes} bytes of platform properties"
   else .ok ()
 
+/-- On how many machines an action runs, by what `nodes` says: a number from 1 to `maxNodes`, as Lean reads it without the blanks
+around it. -/
+def nodesOf (said : String) : Except String Nat :=
+  match said.trimAscii.toString.toNat? with
+  | some n => if n = 0 || n > maxNodes then .error s!"the property nodes is a number from 1 to {maxNodes}" else .ok n
+  | none => .error s!"the property nodes is a number, and not {Affinity.short said}"
+
 /-- What is wrong with a property, with its name before it, as Bazel's `exec_properties` have it. -/
-private def inProperty (name : String) (r : Except String α) : Except String α := r.mapError fun e => s!"the property {name}: {e}"
+def inProperty (name : String) (r : Except String α) : Except String α := r.mapError fun e => s!"the property {name}: {e}"
+
+/-- The value of the property of a name, if it is there, which it may be once. -/
+def valueOf (properties : Array (String × String)) (name : String) : Except String (Option String) :=
+  match (properties.filter (·.1 == name)).toList with
+  | [] => .ok none
+  | [p] => .ok p.2
+  | _ => .error s!"the property {name} is there twice"
 
 /-- What the properties that an action is placed by say, for workers with a key. -/
 def wantedOf (properties : Array (String × String)) (key : String) : Except String Wanted := do
-  let one (name : String) : Except String (Option String) :=
-    match (properties.filter (·.1 == name)).toList with
-    | [] => .ok none
-    | [p] => .ok p.2
-    | _ => .error s!"the property {name} is there twice"
-  let parts ← (← one "devices").mapM (inProperty "devices" <| read parts maxAsked ·)
-  let within ← (← one "within").mapM (inProperty "within" <| read word maxAsked ·)
-  let nodes ← (← one "nodes").mapM fun n => match n.trimAscii.toString.toNat? with
-    | some n => if n = 0 || n > maxNodes then .error s!"the property nodes is a number from 1 to {maxNodes}" else .ok n
-    | none => .error s!"the property nodes is a number, and not {Affinity.short n}"
-  let nodesWithin ← (← one "nodes-within").mapM (inProperty "nodes-within" <| read word maxAsked ·)
+  let one := valueOf properties
+  let parts ← (← one "devices").mapM (inProperty "devices" <| readParts ·)
+  let within ← (← one "within").mapM (inProperty "within" <| readType ·)
+  let nodes ← (← one "nodes").mapM nodesOf
+  let nodesWithin ← (← one "nodes-within").mapM (inProperty "nodes-within" <| readType ·)
   if nodes.isNone && nodesWithin.isSome then throw "the property nodes-within goes with nodes"
   if nodes.isSome && (parts.isSome || within.isSome) then
     throw "an action has each of its nodes to itself, and so cannot say devices or within beside nodes"
@@ -340,11 +440,33 @@ def wanted (properties : Array (String × String)) : Except String Wanted :=
   | .error e => .error e
   | .ok () => wantedOf (forPlacing properties) (keyOf (forWorkers properties))
 
+/-- The pieces of a text between one of a character and the next: one more than it has of that character. -/
+def pieces (sep : Char) : List Char → List (List Char)
+  | [] => [[]]
+  | c :: rest => if c = sep then [] :: pieces sep rest else match pieces sep rest with
+    | first :: more => (c :: first) :: more
+    | [] => [[c]]
+
+/-- A property: a name, which is not empty, `=` and a value. -/
+def property (p : List Char) : Except String (String × String) :=
+  match pieces '=' p with
+  | [name, value] =>
+    if name.isEmpty then .error s!"a property without a name: {String.ofList p}" else .ok (String.ofList name, String.ofList value)
+  | _ => .error s!"a property is a name, = and a value: {String.ofList p}"
+
+/-- The properties that pieces are, or what is wrong with the first that is none. -/
+def properties : List (List Char) → Except String (List (String × String))
+  | [] => .ok []
+  | p :: more => match property p with
+    | .error e => .error e
+    | .ok first => match properties more with
+      | .error e => .error e
+      | .ok rest => .ok (first :: rest)
+
 /-- `name=value,name=value` -/
-def readProperties (s : String) : Except String (Array (String × String)) := do
-  if s.isEmpty then return #[]
-  (s.splitOn ",").toArray.mapM fun p => match p.splitOn "=" with
-    | [name, value] => if name.isEmpty then throw s!"a property without a name: {p}" else return (name, value)
-    | _ => throw s!"a property is a name, = and a value: {p}"
+def readProperties (s : String) : Except String (Array (String × String)) :=
+  if s.isEmpty then .ok #[] else match properties (pieces ',' s.toList) with
+    | .error e => .error e
+    | .ok all => .ok all.toArray
 
 end Platform
