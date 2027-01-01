@@ -193,7 +193,7 @@ public def main (args : List String) : IO UInt32 := do
       exit ← worker.tryWait
       if exit.isSome then break
       IO.sleep 50
-    if exit.isNone then worker.kill
+    if exit.isNone then stop worker
     let why ← worker.stderr.readToEnd
     check (exit == some 2 && why.contains "affinity and persistentWorkerKey are for actions to say")
       s!"a worker with affinity is not refused: {exit} {why}"

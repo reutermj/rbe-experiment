@@ -57,6 +57,6 @@ public def main (args : List String) : IO UInt32 :=
       check (again.exitCode == 0) s!"the test failed afterwards:\n{again.log}\n{again.out}"
       check (failed.out.contains "rank 0 of 3" && failed.out.contains "rank 2 of 3") s!"not all ran:\n{failed.out}"
     finally
-      try a.kill catch _ => pure ()
-      try b.kill catch _ => pure ()
-      try c.kill catch _ => pure ()
+      stop a
+      stop b
+      stop c

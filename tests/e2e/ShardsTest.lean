@@ -47,6 +47,6 @@ public def main (args : List String) : IO UInt32 := do
       check (0 < same && same < third.outputs.size) s!"{same} of {third.outputs.size} outputs are the same"
       IO.println s!"with one shard of three empty, {same} of {third.outputs.size} outputs are the same"
     finally
-      for w in workers do try IO.Process.Child.kill w catch _ => pure ()
-  for (shard, _) in ← shards.get do try shard.kill catch _ => pure ()
+      for w in workers do stop w
+  for (shard, _) in ← shards.get do stop shard
   return code

@@ -65,6 +65,12 @@ def Setup.run (s : Setup) (name : String) (args : Array String) : IO Ran := do
   check (!result.stderr.contains "Remote Cache:") s!"the {name} build had trouble:\n{result.stderr}"
   return { exitCode := result.exitCode, log := result.stderr, out := result.stdout, outputs }
 
+/-- Ends a program that a test started, and waits until it is gone. Without the wait the test can return while the program's end is
+still being noted by Lean's thread for such events, and that thread aborts the test if it gets there once the exit has begun. -/
+def stop {cfg : IO.Process.StdioConfig} (child : IO.Process.Child cfg) : IO Unit := do
+  try child.kill catch _ => pure ()
+  discard <| child.wait
+
 /-- Runs `test` for `SERVER BAZEL`, with a workspace of these files, and a server that has some arguments more, which may start other
 programs with ours first. -/
 def endToEnd (args : List String) (workspace : List (String × String))
@@ -97,4 +103,4 @@ def endToEnd (args : List String) (workspace : List (String × String))
     IO.eprintln e
     return 1
   finally
-    try server.kill catch _ => pure ()
+    stop server

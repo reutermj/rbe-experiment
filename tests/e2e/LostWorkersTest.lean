@@ -20,11 +20,11 @@ public def main (args : List String) : IO UInt32 :=
   endToEnd args workspace (fun _ _ => return #["--workers=127.0.0.1:0"]) fun s => do
     let address := ((← s.line).trimAscii.toString.splitOn " ").getLast!
     let names := ["one", "two", "three", "four"]
-    -- Each with what kills it.
+    -- Each with what kills it, and waits until it is gone.
     let workers : List (String × IO Unit) ← names.mapM fun (name : String) => do
       let worker ← IO.Process.spawn {
         cmd := s.rbe, args := #["worker", s!"--server={address}", s!"--directory={s.tmp / name}", "--jobs=1"] }
-      return (name, worker.kill)
+      return (name, stop worker)
     try
       -- The action takes two seconds, which is time enough to find the worker that has it.
       let building ← IO.asTask (prio := .dedicated) <| s.run "lost" #["build", s!"--remote_executor={s.address}",
@@ -47,5 +47,4 @@ public def main (args : List String) : IO UInt32 :=
       -- Had Bazel asked again, the worker that is left would have run the action, and the build would have succeeded.
       IO.println "three workers were killed, and the build failed: the action was not asked for again"
     finally
-      for (_, kill) in workers do
-        try kill catch _ => pure ()
+      for (_, kill) in workers do kill

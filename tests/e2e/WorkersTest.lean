@@ -80,6 +80,6 @@ public def main (args : List String) : IO UInt32 :=
       check ((← actionsIn (s.tmp / "one")) == 0) "directories of actions are left"
       IO.println s!"{byOne} and {byTwo} on the two workers; after one was killed, {slowBy "one"} and {slowBy "two"}"
     finally
-      try one.kill catch _ => pure ()
-      try two.kill catch _ => pure ()
-      try three.kill catch _ => pure ()
+      stop one
+      stop two
+      stop three
