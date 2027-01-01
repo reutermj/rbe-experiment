@@ -87,7 +87,7 @@ public def main (args : List String) : IO UInt32 :=
       check (ran.exitCode == 0) s!"the {name} build failed:\n{ran.log}"
       IO.FS.readFile log
     let ran ← spawns "third"
-    check (spawnsSay ran "runner" == ["remote"] && ranFor ran 2) s!"Bazel did not get when the action ran:\n{ran}"
+    check (spawnsSay ran "runner" == ["remote"] && ranForTwoSeconds ran) s!"Bazel did not get when the action ran:\n{ran}"
     let cached ← spawns "fourth"
     check (spawnsSay cached "runner" == ["remote cache hit"]) s!"the action was not cached:\n{cached}"
     check (spawnsSay cached "startTime" == spawnsSay ran "startTime") s!"what is cached began at another time:\n{ran}\n{cached}"
