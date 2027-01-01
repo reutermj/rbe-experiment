@@ -29,6 +29,7 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 | [impl/](impl) | The server |
 | [impl/proofs/](impl/proofs) | All proofs, of what is in `spec/` and of the server, in the same places below it |
 | [impl/asm/](impl/asm) | SHA-256 with the processor's SHA instructions, as a program in Lean |
+| [rules/](rules) | Starlark for the workspaces that build on the server: tests that share a setup |
 | [tests/e2e/](tests/e2e) | Bazel run against the server |
 | [tests/checks/](tests/checks) | Fails the build if a proof is missing or relies on anything but Lean's standard axioms |
 
@@ -148,7 +149,8 @@ bazel-bin/impl/rbe worker ... --devices="board(8 cpu, 2 pair(2 gpu))" --platform
 ```
 
 Actions ask for them in Bazel's `exec_properties`, and get one `cpu` if they do not. Other properties have to be those
-of the worker's `--platform`, all of them, and each such platform has a queue of its own:
+of the worker's `--platform`, all of them, and each such platform has a queue of its own. Only `affinity` and
+`persistentWorkerKey` are no worker's to have: see [below](#actions-that-share-a-setup).
 
 ```python
 exec_properties = {
@@ -225,6 +227,66 @@ this machine alone, for workers too, and refuses any other address.
 
 [spec/requirements/Execution.lean](spec/requirements/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and
 10 run a workspace on it, too, by itself and with two workers, one of which is killed.
+
+### Actions that share a setup
+
+Some actions need something that takes long to make and that many of them can use: a compiler that stays in memory, a database
+that a test fills. Such actions can have a key, and those with the same key are meant to run where that setup already is. The
+setup is yours: a script of your own makes it on the machine when the first action with a key comes, and has to do its own
+locking and cleaning up, as several actions with one key may run there at once, and the server tells nobody when the last one is
+done. **The server does not place actions by their keys yet.** It reads the key of each action and how it wants that used, and
+runs the action like any other.
+
+A key comes in one of two ways:
+
+- For ordinary actions, from Bazel. With `--experimental_remote_mark_tool_inputs`, Bazel sends the platform property
+  `persistentWorkerKey` for each action that says it `supports-workers`, has tools, and takes its arguments from an `@file`: a
+  hash of its tools, arguments and variables. The server uses it as it is sent. The action has to run remotely for that: with
+  the strategy `worker`, Bazel runs it in a worker of its own.
+- For tests, from the tools that a test names. [rules/affinity.bzl](rules/affinity.bzl) has `affinity_test`, which wraps any test:
+
+  ```python
+  load("//rules:affinity.bzl", "affinity_test")
+
+  affinity_test(
+      name = "db_test",
+      test = ":db_test_inner",        # any test, tagged "manual"
+      test_tools = ["//db:server"],   # what the setup is made of
+      exec_properties = {"affinity": "exclusive"},
+  )
+  ```
+
+  The tools are added to the test's files, and the variable `RBE_AFFINITY` of its action lists the paths at which they are among
+  its inputs, sorted, with `:` between them. The server looks up what the inputs have at each path, a file or a directory.
+  **The key is of the contents alone: the hash of those digests, each once and in an order of their own, and not of the paths,
+  their order, or how often one is named.** The paths have the test's own name in them, so a key of the paths would be another
+  one for each test, and no two tests would share a setup. So tests with the same tools have the same key, whatever they and
+  their tools are called, and a tool that changes gives another. If one of the paths is not among the inputs, the variable
+  means nothing, and that is no error: Bazel gives it to a second action of each test too, which writes `test.xml` and has none
+  of the files. The test itself has the variable as well.
+  A rule of your own calls `affinity.tools(ctx, exe)`, which returns the variable and the files to add: `affinity_script_test`
+  there is an example. What the wrapped test says of itself in `args`, `size`, `timeout`, `tags`, `flaky`, `shard_count` and
+  `exec_properties` does not carry over to the wrapper: say these there. The file has more on what is lost.
+
+If an action has both, the key of its tools counts, which says more exactly what it needs. At most 1000 paths, in at most
+100,000 bytes, and the server reads at most 1000 directories to look them up, of 4 MiB together: a test beyond that is refused
+with `INVALID_ARGUMENT`. A tool with more than about a thousand files that it runs with, such as an interpreter with its
+library, is beyond it, and so are a thousand tools that are each in a directory of its own: name a directory instead, which
+counts as one path with all that is in it, or an archive. The variable is read only from a command of at most 1 MiB: a test
+with a larger one runs, and has no key of its tools.
+
+`affinity` in `exec_properties` says how a key is to be used: `preferred`, which is also what a key without it means, or
+`exclusive`. Without a key it means nothing, and is allowed. Any other value, either property twice, or a variable that names too
+much is refused with `INVALID_ARGUMENT`. Both properties count among the 100 properties, of 10,000 bytes, that an action may have.
+A worker cannot have either in its `--platform`. [spec/claims/Affinity.lean](spec/claims/Affinity.lean) has what is proved of
+this.
+
+With `--log`, the server writes a line for each call to standard error, and says of each action that is to run which kind of
+key it read, such as `action: a key of its tools, exclusive`. `--log=FILE` adds these lines to that file instead: until now
+what came after `--log=` was not looked at, and the log went to standard error.
+
+Variables whose names begin with `RBE_` are the server's: it sets `RBE_DEVICES`, `RBE_NODE`, `RBE_NODES`, `RBE_NODE_RANK` and
+`RBE_NODE_COUNT`, and reads `RBE_AFFINITY`. Do not use others of that kind.
 
 ## Licence
 

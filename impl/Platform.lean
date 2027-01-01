@@ -1,11 +1,13 @@
 module
 
+public import impl.Affinity
 public import impl.Placement
 public import Std.Data.HashMap.Basic
 public import Std.Data.HashSet.Basic
 
-/-! What workers say they have, and what actions ask for: `devices` and `within` in Bazel's `exec_properties`. All other properties are
-names and values that mean nothing to us, and an action runs on workers that have the same.
+/-! What workers say they have, and what actions ask for: `devices` and `within` in Bazel's `exec_properties`. `affinity` and
+`persistentWorkerKey` say which actions share a setup, which `impl.Affinity` reads. All other properties are names and values that mean
+nothing to us, and an action runs on workers that have the same.
 
 A worker has devices of some kinds, and groups of some types:
 
@@ -190,10 +192,12 @@ where
 structure Part where
   demands : List (Nat × String)
   type : Option String
+deriving DecidableEq
 
 structure Asked where
   parts : List Part
   within : Option String
+deriving DecidableEq
 
 private partial def demands : Reader (List (Nat × String)) := do
   let d ← counted
@@ -270,16 +274,39 @@ structure Wanted where
   nodes : Option Nat := none
   /-- The type of a place that has all of these machines. -/
   nodesWithin : Option String := none
+deriving DecidableEq
+
+/-- The properties that say what an action needs of its worker's devices and machines. Then all that are for the server to read, with
+those that say which actions share a setup: no worker has to have any of these. -/
+def placing : List String := ["devices", "within", "nodes", "nodes-within"]
+def ours : List String := placing ++ [Affinity.modeName, Affinity.keyName]
+
+/-- The properties of an action that the server places it by, and those that a worker has to have. -/
+def forPlacing (properties : Array (String × String)) : Array (String × String) := properties.filter fun p => placing.contains p.1
+def forWorkers (properties : Array (String × String)) : Array (String × String) := properties.filter fun p => !ours.contains p.1
+
+/-- Why a worker cannot have these properties, if it cannot: none of ours is a worker's to say. One that had such a property would
+never have an action, as no action is for workers with it. -/
+def refusedOfWorker (properties : Array (String × String)) : Option String :=
+  if properties.toList.any fun p => placing.contains p.1 then some "what a worker has goes into --devices, and not into --platform"
+  else if properties.toList.any fun p => ours.contains p.1 then
+    some s!"{Affinity.modeName} and {Affinity.keyName} are for actions to say, and not in a worker's --platform"
+  else none
 
 /-- Which worker properties these are, whatever their order. -/
 def keyOf (properties : Array (String × String)) : String :=
   let line (p : String × String) := s!"{p.1.quote}={p.2.quote}\n"
   (properties.map line |>.qsort (· < ·)).foldl (· ++ ·) ""
 
-def wanted (properties : Array (String × String)) : Except String Wanted := do
-  if properties.size > maxProperties then throw s!"more than {maxProperties} platform properties"
-  if (properties.map fun p => p.1.utf8ByteSize + p.2.utf8ByteSize).sum > maxPropertyBytes then
-    throw s!"more than {maxPropertyBytes} bytes of platform properties"
+/-- Whether an action has no more properties than it may, all of them, whatever they are for: that is what the server reads. -/
+def withinLimits (properties : Array (String × String)) : Except String Unit :=
+  if properties.size > maxProperties then .error s!"more than {maxProperties} platform properties"
+  else if (properties.toList.map fun p => p.1.utf8ByteSize + p.2.utf8ByteSize).sum > maxPropertyBytes then
+    .error s!"more than {maxPropertyBytes} bytes of platform properties"
+  else .ok ()
+
+/-- What the properties that an action is placed by say, for workers with a key. -/
+def wantedOf (properties : Array (String × String)) (key : String) : Except String Wanted := do
   let one (name : String) : Except String (Option String) :=
     match (properties.filter (·.1 == name)).toList with
     | [] => .ok none
@@ -299,9 +326,14 @@ def wanted (properties : Array (String × String)) : Except String Wanted := do
   let request ← asked.request.run' {}
   if !request_valid request then
     throw s!"devices are for at most {MAX_REQUEST_PARTS} parts, with at most {MAX_PART_DEMANDS} kinds in each, and none is empty"
-  let ours := ["devices", "within", "nodes", "nodes-within"]
-  return { asked, key := keyOf (properties.filter fun p => !ours.contains p.1), says := parts.isSome || within.isSome
-           nodes, nodesWithin }
+  return { asked, key, says := parts.isSome || within.isSome, nodes, nodesWithin }
+
+/-- What the properties of an action say. Those that say which actions share a setup count towards the limits like all others, and are
+not looked at otherwise: `impl.Affinity` reads them. -/
+def wanted (properties : Array (String × String)) : Except String Wanted :=
+  match withinLimits properties with
+  | .error e => .error e
+  | .ok () => wantedOf (forPlacing properties) (keyOf (forWorkers properties))
 
 /-- `name=value,name=value` -/
 def readProperties (s : String) : Except String (Array (String × String)) := do

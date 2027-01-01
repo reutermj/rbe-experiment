@@ -343,8 +343,10 @@ def failed (e : IO.Error) : Messages.Executed :=
 structure Executor where
   private mk ::
   cache : Cache
-  /-- Runs an encoded action, here or elsewhere. -/
-  private run : Caller → ByteArray → IO Performed
+  /-- Runs an encoded action, here or elsewhere, given what it says of where it is to run. -/
+  private run : Caller → ByteArray → Option Affinity.Said → IO Performed
+  /-- Takes a line for the log. -/
+  private note : String → IO Unit
   private count : IO.Ref Nat
   /-- How many calls there are now. -/
   private calls : IO.Ref Nat
@@ -352,10 +354,12 @@ structure Executor where
 /-- The most calls at once: each has a thread, mostly to wait, and a process that cannot have another one ends. -/
 def maxCalls : Nat := 5000
 
-def Executor.new (cache : Cache) (run : Caller → ByteArray → IO Performed) : IO Executor :=
-  return { cache, run, count := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
+def Executor.new (cache : Cache) (run : Caller → ByteArray → Option Affinity.Said → IO Performed)
+    (note : String → IO Unit := fun _ => pure ()) : IO Executor :=
+  return { cache, run, note, count := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
 
-/-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and `execute_finish`, in the same order. -/
+/-- `Execute`, but for encoding the answer. The steps are those of the model's `execute_start` and `execute_finish`, in the same order.
+The model has no keys of actions that share a setup: what an action says of that is read once nothing is cached for it. -/
 def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest) : IO Messages.Executed := do
   let c := e.cache
   let group ← c.group
@@ -365,7 +369,14 @@ def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest)
     | .error (status, message) => return { status, message }
   if !request.skip_cache_lookup && !action.doNotCache then
     if let some result ← c.result? group request.action_digest then return { result, cached := true }
-  let performed ← e.run caller data
+  -- Which actions it shares a setup with, by the blobs that are there now: `Affinity.read` decides it, and who is refused.
+  -- Nothing is read for a caller who has left, nor looked up: the pool does not run the action then.
+  let read ← Affinity.read (c.blob? group) (monadLift caller.hasLeft) action
+  e.note (Affinity.logged read)
+  let said ← match read with
+    | .ok said => pure said
+    | .error message => return { status := Affinity.refusedWith, message }
+  let performed ← e.run caller data said
   -- If there is no memory to keep it, or no shard to have it, then the client still has it.
   if performed.succeeded && !action.doNotCache then
     if let .error e ← (c.put (resultKey request.action_digest) performed.executed.result).toBaseIO then

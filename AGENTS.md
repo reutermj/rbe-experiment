@@ -40,7 +40,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `spec/claims/Claims.lean` refers to them. Where this file names a `B/Proofs.lean`, that is
   `impl/proofs/B.lean` now.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
-  `Waiting.lean`, `Lost.lean`),
+  `Waiting.lean`, `Lost.lean`, `Affinity.lean`),
   and beside them the definitions that only these statements need (`History.lean`,
   `Model.lean`), and the small functions that decide something and are read like a model (`Pool/Group.lean`,
   `Combine/Rules.lean`). The server in `impl/` imports these.
@@ -80,6 +80,10 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for their names.
     Proved: that the numbers stand for the same names, whatever names come and go (`Platform/Proofs.lean`).
     The rest is tested only.
+  - `Affinity.lean`, which reads the key of an action that shares a setup with others, and how it wants that used: from Bazel's
+    `persistentWorkerKey`, or from the tools that a test names in `RBE_AFFINITY`, which it looks up among the inputs.
+    `spec/claims/Affinity.lean` says what is proved of it. `impl/Execution.lean` asks it when an action is to run, and `impl/Pool.lean`
+    hands what it says to the line that takes the action. Nothing is placed by it yet.
   - `Inputs.lean`, which inputs an action has: the answer is the model's, all of them are found, each after
     the directory that it is in, and they are within limits (`Inputs/Proofs.lean`), if a `Directory` refers
     to what we decode, which the model leaves open.
@@ -118,6 +122,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with
     `Grpc.answering` or a `Task`, and `Waker` tells the connection's thread that a reply is there.
   - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
+- `rules/`: Starlark for workspaces that build on the server. `affinity.bzl` has the test rules that name a test's tools.
 - `tests/e2e/`: tests that run Bazel against the server, one for each major version we support.
 
 ## Implementation

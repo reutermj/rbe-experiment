@@ -67,3 +67,20 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Affinity",
+    src = "Affinity.lean",
+    all_deps = [
+        "//impl:Affinity",
+        "//impl:Platform",
+        "//spec/claims:Affinity",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Affinity",
+    public_deps = [
+        "//spec/claims:Affinity",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

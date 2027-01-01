@@ -17,9 +17,10 @@ def action (properties : List (String × String)) : ByteArray :=
 
 abbrev Answer := Task (Except IO.Error Execution.Performed)
 
-def run (p : Pool) (properties : List (String × String)) (caller : Option Execution.Caller := none) : IO Answer := do
+def run (p : Pool) (properties : List (String × String)) (caller : Option Execution.Caller := none)
+    (affinity : Option Affinity.Said := none) : IO Answer := do
   let caller ← caller.getDM Execution.Caller.new
-  IO.asTask (prio := .dedicated) (p.run caller (action properties))
+  IO.asTask (prio := .dedicated) (p.run caller (action properties) affinity)
 
 /-- The status and message of an answer, which has ten seconds to come. -/
 def status (what : String) (t : Answer) : IO (rpc_code × String) := do
@@ -522,6 +523,36 @@ def readme : IO Unit := do
   a.finish done
   check ((← status "the example" t).1 == RPC_OK) "it failed"
 
+/-- An action that says which setup it shares is for the workers that have its other properties: none has to have `affinity` or
+`persistentWorkerKey`. The line that takes it has what it says. -/
+def sharedSetups : IO Unit := do
+  let p ← Pool.new
+  let plain ← join p "plain" "1 cpu"
+  let said : Affinity.Said := { key := .sent "5f1a", mode := .exclusive }
+  let t ← run p [("persistentWorkerKey", "5f1a"), ("affinity", "exclusive")] (affinity := some said)
+  let work ← take "one with a key" plain
+  check (work.job.affinity == some said) "the line does not have what the action says"
+  plain.finish done
+  check ((← status "one with a key" t).1 == RPC_OK) "it failed"
+  let gpus ← p.join "gpus".toUTF8 (Platform.keyOf #[("pool", "gpus")]) "1 cpu"
+  let t ← run p [("affinity", "preferred"), ("pool", "gpus")]
+  let work ← take "one with a pool" gpus
+  check (work.job.affinity == none) "the line has something that the action did not say"
+  gpus.finish done
+  check ((← status "one with a pool" t).1 == RPC_OK) "it failed"
+  -- Other properties are still the worker's to have.
+  check ((← status "one with another pool" (← run p [("affinity", "preferred"), ("pool", "other")])).1 == RPC_UNAVAILABLE)
+    "run though no worker has its pool"
+  -- An action for a machine of its own has it too, on that machine.
+  let p ← Pool.new
+  let n ← machine p "n" "spine1/ultra1"
+  let t ← run p [("nodes", "1"), ("persistentWorkerKey", "5f1a"), ("affinity", "exclusive")] (affinity := some said)
+  let work ← take "one for a machine" n
+  check (work.job.affinity == some said) "the line of a machine does not have what the action says"
+  check (← begun "one for a machine" (← begins work)) "it was called off"
+  n.finish done
+  check ((← status "one for a machine" t).1 == RPC_OK) "it failed"
+
 public def main : IO UInt32 := do
   try
     goneWorkers
@@ -531,6 +562,7 @@ public def main : IO UInt32 := do
     refusedWithoutMachines
     lostWorkers
     lostMachines
+    sharedSetups
     readme
     IO.println "all as expected"
     -- Threads that still wait do not keep the process.

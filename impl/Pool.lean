@@ -30,6 +30,8 @@ open Steps
 structure Job where
   private mk ::
   action : ByteArray
+  /-- Which actions it shares a setup with, and how it wants that used, if it says so. Nothing is placed by it yet. -/
+  affinity : Option Affinity.Said := none
   private result : IO.Promise Execution.Performed
   /-- Variables for the command that say which of several machines this is. -/
   private env : Array (String × String) := #[]
@@ -211,7 +213,7 @@ private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember :
 
 /-- Has an action run on several machines at once, each of which it has to itself. -/
 private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (action : ByteArray)
-    (wanted : Platform.Wanted) (count : Nat) : IO Execution.Performed := do
+    (affinity : Option Affinity.Said) (wanted : Platform.Wanted) (count : Nat) : IO Execution.Performed := do
   let granted ← IO.Promise.new
   let arrived : Except Execution.Performed Nat ← s.gangs.atomically do
     let g ← get
@@ -263,7 +265,7 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     | none => act (.said rank .unwanted)
     | some asked =>
       let job : Job := {
-        action, result := ← IO.Promise.new
+        action, affinity, result := ← IO.Promise.new
         env := #[("RBE_NODE_RANK", toString rank), ("RBE_NODE_COUNT", toString names.length), ("RBE_NODES", nodes),
           ("RBE_NODE", name)]
         begin := do
@@ -308,8 +310,12 @@ late (`Pool.Steps.admit`), and an action for several machines that are not there
 it waited and is not back in time (`Nodes.State.expire`). One
 that waits is told that no worker is there once none is left that could run it, and the time is over for those that went
 (`Pool.Steps.State.expire`), and so is one whose worker goes when none is left nor remembered that could run it
-(`Pool.Steps.State.reenter`). -/
-def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Execution.Performed := do
+(`Pool.Steps.State.reenter`).
+
+`affinity` is what the action says of the actions that it shares a setup with (`impl.Affinity`), which whoever has its blobs reads. It
+goes with the action to the line that takes it. -/
+def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : Option Affinity.Said) :
+    IO Execution.Performed := do
   if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
   let wanted ← match Platform.wanted decoded.platform with
@@ -317,8 +323,8 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) : IO Executi
     | .error e => return refused RPC_INVALID_ARGUMENT e
   let some site ← p.sites.atomically do return (← get)[wanted.key]?
     | return refused RPC_UNAVAILABLE "no worker with these platform properties has come yet"
-  if let some count := wanted.nodes then return ← site.runOnNodes p caller action wanted count
-  let job : Job := { action, result := ← IO.Promise.new }
+  if let some count := wanted.nodes then return ← site.runOnNodes p caller action affinity wanted count
+  let job : Job := { action, affinity, result := ← IO.Promise.new }
   let left ← caller.hasLeft
   let id ← site.step (·.arrive job wanted left)
   -- At once if they have left since.

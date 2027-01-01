@@ -8,6 +8,12 @@ lean_binary(
 )
 
 lean_test(
+    name = "affinity_test",
+    size = "small",
+    main = ":AffinityTest",
+)
+
+lean_test(
     name = "hpack_test",
     size = "small",
     main = ":HpackTest",
@@ -462,6 +468,7 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashMap.Basic",
         "@rules_lean//lean/stdlib:Std.Data.HashSet.Basic",
+        ":Affinity",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -698,4 +705,27 @@ filegroup(
 exports_files(
     ["BUILD.bazel"],
     visibility = ["//tests/checks:__pkg__"],
+)
+
+lean_module(
+    name = "Affinity",
+    src = "Affinity.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Affinity",
+    public_deps = [
+        ":ExecutionMessages",
+        ":Sha256",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "AffinityTest",
+    src = "AffinityTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.AffinityTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Affinity"],
 )

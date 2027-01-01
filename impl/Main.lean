@@ -22,20 +22,32 @@ Anyone who can connect to a server that runs actions can run commands as the use
 any address that is not of this machine, as do shards. Every other user of the machine can still connect. -/
 
 def usage : String :=
-  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
+  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log[=FILE]] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
        rbe shard --listen=ADDRESS:PORT [--memory=GIB]
        rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
 MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...] [--node=NAME [--address=HOST] [--location=PLACES]]
 DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'
 PLACES: such as 'spine1/leaf3/ultra2', for actions that run on several machines"
 
-/-- Has each call write a line to standard error once it is answered. -/
-def logged (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
+/-- What takes the lines of the log, if there is one: standard error with `--log` alone, and the file that it names else, to which
+each line is added as it comes. What came after `--log=` was not looked at before there was this. -/
+def logTo (args : List (String × String)) : IO (Option (String → IO Unit)) :=
+  match args.lookup "--log" with
+  | none => return none
+  | some "" => return some (IO.eprintln ·)
+  | some path => do
+    let file ← IO.FS.Handle.mk path .append
+    return some fun line => do
+      file.putStrLn line
+      file.flush
+
+/-- Has each call write a line to the log once it is answered. -/
+def logged (write : String → IO Unit) (service : Grpc.Service) : Grpc.Service := fun path => (service path).map fun make => do
   let handler ← make
   let start ← IO.monoMsNow
   let line (reply : Grpc.Reply) : IO Grpc.Reply := do
     let method := (path.splitOn "/").getLast!
-    IO.eprintln s!"{method} {reply.status.code} {reply.messages.foldl (· + ·.size) 0}B {(← IO.monoMsNow) - start}ms"
+    write s!"{method} {reply.status.code} {reply.messages.foldl (· + ·.size) 0}B {(← IO.monoMsNow) - start}ms"
     return reply
   return { handler with finish := do
     match ← handler.finish with
@@ -131,8 +143,7 @@ def announce (what : String) (listen : String) (s : Socket) : IO Unit := do
 def machine (args : List (String × String)) : Parse (String × String × Option Pool.Node) := do
   if (args.lookup "--jobs").isSome && (args.lookup "--devices").isSome then throw "either --jobs or --devices"
   let properties ← Platform.readProperties ((args.lookup "--platform").getD "")
-  if properties.any fun p => ["devices", "within", "nodes", "nodes-within"].contains p.1 then
-    throw "what a worker has goes into --devices, and not into --platform"
+  if let some why := Platform.refusedOfWorker properties then throw why
   let devices := (args.lookup "--devices").getD s!"{← number args "--jobs" 1 8} cpu"
   if (Platform.deviceNames (← Platform.readItems devices)).isEmpty then throw "a worker needs a device"
   let node ← match args.lookup "--node" with
@@ -177,11 +188,14 @@ def server (args : List (String × String)) : Parse (IO Unit) := do
       | none => Cache.new memory
       | some (names, addresses) => Cache.shards <$> Shards.new names addresses memory
     let pool ← Pool.new (Combine.results (return .ofCache cache (← cache.group)))
+    let log ← logTo args
     if let some directory := execute then
       pool.work (← Execution.Worker.new directory) (return .ofCache cache (← cache.group)) key devices node
     let service ← if execute.isNone && workers.isNone then pure cache.service
-      else pure (← Execution.Executor.new cache pool.run).service
-    let service := if (args.lookup "--log").isSome then logged service else service
+      else pure (← Execution.Executor.new cache pool.run (note := log.getD fun _ => pure ())).service
+    let service := match log with
+      | some write => logged write service
+      | none => service
     let listening ← Socket.listen address port
     announce "listening on grpc://" listen listening
     if let some (address, port) := forWorkers then

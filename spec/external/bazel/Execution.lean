@@ -9,8 +9,24 @@ properties are the same for all. Files are below `src/main/java/com/google/devto
 What it needs that REAPI allows a server to do otherwise, and that our own rules say, is in `spec.requirements.Execution`: that a missing
 blob is named, and that actions with all they need run.
 
-Not modelled yet: Bazel crashes if a finished operation has no `response`, or one without a `result` though its status is `OK`
-(`getOperationResponse` in remote/GrpcRemoteExecutor.java). The model has no operations, and a result in every response. -/
+Not modelled yet:
+
+- Bazel crashes if a finished operation has no `response`, or one without a `result` though its status is `OK`
+  (`getOperationResponse` in remote/GrpcRemoteExecutor.java). The model has no operations, and a result in every response.
+- With `--experimental_remote_mark_tool_inputs`, and only then, Bazel adds the platform property `persistentWorkerKey` to an action
+  whose execution requirements have `supports-workers` as `1` and that has tools (`getToolSignature` and `buildRemoteAction` in
+  remote/RemoteExecutionService.java). Its value is 64 hexadecimal digits: a hash of the tools' contents, of the arguments but for
+  those that name a file of arguments, and of the variables (`computePersistentWorkerSignature` there). Such an action needs an
+  argument that is `@` and a file, or `--flagfile=` and one, or Bazel fails it itself (`splitSpawnArgsIntoWorkerArgsAndFlagFiles` in
+  worker/WorkerParser.java). A server that takes every platform property for something a worker must have runs none of these
+  actions. `spec.claims.Affinity` says what ours makes of the property.
+- A test that writes no `test.xml` has a second action, which makes one from its log (`createXmlGeneratingSpawn` in
+  exec/StandaloneTestStrategy.java). It has the variables of the test's action, and as inputs only the log and a script, so none of
+  the test's files. If it fails, the test fails. So what a server reads from a test's variables about its files, as ours does from
+  `RBE_AFFINITY`, must not be an error where the files are missing.
+
+Both were read in master at 084219498a, and are seen with 9.3.3 and 10.0.0rc5 in `//tests/e2e:bazel_9_affinity_test` and
+`bazel_10_affinity_test`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

@@ -1,0 +1,5 @@
+# Starlark for workspaces that build on this server. //tests/e2e runs it with Bazel.
+exports_files(
+    ["affinity.bzl"],
+    visibility = ["//visibility:public"],
+)

@@ -33,7 +33,11 @@ def test : IO Unit := do
   let cache ← Cache.new 1073741824
   let pool ← Pool.new
   pool.work (← Worker.new directory) (return .ofCache cache (← cache.group)) "" "2 cpu, 2 pair(2 gpu)"
-  let executor ← Executor.new cache pool.run
+  -- What the pool is last given with an action, of the actions that it shares a setup with.
+  let given : IO.Ref (Option Affinity.Said) ← IO.mkRef none
+  let executor ← Executor.new cache fun caller action said => do
+    given.set said
+    pool.run caller action said
   let group ← cache.group
   let store (data : ByteArray) : IO Digest := do
     let d := digestOf data
@@ -240,6 +244,29 @@ def test : IO Unit := do
   check (parts.map List.length == [2, 2] && parts.flatten.eraseDups.length == 4) s!"those are not two parts: {parts}"
   let other ← run { arguments := sh "true", platform := [("os", "other")] }
   check (other.status == RPC_UNAVAILABLE) s!"accepted a platform that nobody has: {other.status}"
+
+  -- An action that says which setup it shares runs like any other, on a worker that has neither property, and its command has the
+  -- variable that names its tools. So does the second action of a test, which has the variable and not the tools.
+  let tool ← store "a tool".toUTF8
+  let shares : Job := { arguments := sh "echo $RBE_AFFINITY; cat tool 2> /dev/null", environment := [("RBE_AFFINITY", "tool")]
+                        platform := [("affinity", "exclusive"), ("persistentWorkerKey", "5f1a")], doNotCache := true }
+  let keyed ← run { shares with root := { empty with files := #[("tool", tool, false)] } }
+  check (keyed.status == RPC_OK && (← log keyed) == "tool\na tool") s!"one with a key: {keyed.status} {keyed.message} {← log keyed}"
+  check ((← given.get) == some { key := .tools (Sha256.hash (Affinity.hashed [tool])), mode := .exclusive })
+    "what was read of the action's tools did not go with it"
+  let without ← run shares
+  check (without.status == RPC_OK && (← log without) == "tool\n") s!"one without its tools: {without.status} {without.message}"
+  check ((← given.get) == some { key := .sent "5f1a", mode := .exclusive }) "Bazel's key did not go with the action"
+  -- For a caller who has left, nothing is read of the action: not its tools, which are there, nor Bazel's key.
+  let gone ← Caller.new
+  gone.leave
+  let left ← executor.execute gone (← request { shares with root := { empty with files := #[("tool", tool, false)] } })
+  check (left.status == RPC_INTERNAL && (← given.get) == Option.none) s!"something was read for a caller who had left: {left.status}"
+  -- One that says it wrongly is refused, and told why.
+  let wrong ← run { arguments := sh "true", platform := [("affinity", "always")] }
+  check (wrong.status == RPC_INVALID_ARGUMENT && wrong.message.contains "affinity") s!"another mode: {wrong.status} {wrong.message}"
+  let many ← run { arguments := sh "true", environment := [("RBE_AFFINITY", ":".intercalate (List.replicate 1001 "tool"))] }
+  check (many.status == RPC_INVALID_ARGUMENT && many.message.contains "RBE_AFFINITY") s!"too many: {many.status} {many.message}"
 
   -- Many at once: a program that was only just written can be executed.
   let tasks ← (List.range 200).mapM fun i => IO.asTask (prio := .dedicated) do

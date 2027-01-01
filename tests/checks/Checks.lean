@@ -129,6 +129,9 @@ import all impl.Nodes
 import all spec.claims.Nodes.History
 import all spec.claims.Lost
 import all impl.proofs.spec.claims.Lost
+import all impl.Affinity
+import all spec.claims.Affinity
+import all impl.proofs.spec.claims.Affinity
 import all spec.claims.Waiting
 import all impl.proofs.spec.claims.Waiting
 import all spec.claims.Combine
@@ -194,6 +197,7 @@ open CStyle.Ext.Api
   impl.proofs.Placement.Model, impl.Schedule, spec.claims.Schedule.History, impl.proofs.Schedule,
   impl.Platform, impl.proofs.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
   impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,
+  impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
   spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Shards,

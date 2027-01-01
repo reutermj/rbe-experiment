@@ -133,7 +133,7 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
   let bytes := action id properties
   w.asked.atomically (modify (·.insert bytes (id, asked)))
   let caller ← Execution.Caller.new
-  let t ← IO.asTask (prio := .dedicated) (w.pool.run caller bytes)
+  let t ← IO.asTask (prio := .dedicated) (w.pool.run caller bytes none)
   if leaves then
     IO.sleep (← IO.rand 0 4).toUInt32
     caller.leave
@@ -184,7 +184,7 @@ def round (seed rounds : Nat) : IO (Array String) := do
       let asked : Asked := if j == 0 then { cores := 0, nodes := 3 } else { cores := 1, nodes := 0 }
       let bytes := action id (if j == 0 then [("nodes", "3")] else [("devices", "1 cpu")])
       w.asked.atomically (modify (·.insert bytes (id, asked)))
-      let t ← IO.asTask (prio := .dedicated) (w.pool.run (← Execution.Caller.new) bytes)
+      let t ← IO.asTask (prio := .dedicated) (w.pool.run (← Execution.Caller.new) bytes none)
       pure (s!"the last action {id}, try {i}", t)
     for (what, t) in all do
       if let some performed ← answerTo w what t then last := last.push (what, performed.executed.status)

@@ -18,6 +18,8 @@ A file that decides something belongs in the first group.
 | File | Rests on | Where |
 |---|---|---|
 | impl/ActionCache.lean | proved | spec/claims/Claims.lean |
+| impl/Affinity.lean | proved | spec/claims/Affinity.lean |
+| impl/AffinityTest.lean | test | |
 | impl/Bytes.lean | unproved | //impl:messages_test |
 | impl/Cache.lean | tested | //impl:cache_test |
 | impl/CacheTest.lean | test | |
