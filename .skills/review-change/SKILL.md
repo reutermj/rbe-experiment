@@ -97,4 +97,5 @@ each, say why it has no proof, and judge the reason.
 ## Report
 
 For each decision: where it is made, which of proved, tested, assumed or none it is, and what you tried. Then all that is left
-unproved, each with its reason and whether that reason has to be so or is a shortcut. Then the findings, ranked. Say what you did not check. Leave the copy as you found it.
+unproved, each with its reason and whether that reason has to be so or is a shortcut. Then the findings, ranked. Say what you did
+not check. Leave the copy as you found it.
