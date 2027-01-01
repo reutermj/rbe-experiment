@@ -79,7 +79,7 @@ For every property in `spec/external/bazel/`:
 
 Also check the calls the model leaves out because "Bazel never" makes them or sets a field:
 
-    grep -rn "Bazel" model reapi clients AGENTS.md
+    grep -rn "Bazel" spec rules AGENTS.md README.md
 
 ## 5. Change the spec
 
@@ -105,7 +105,7 @@ in `tests/e2e/BUILD.bazel`. Releases come with a checksum:
     https://releases.bazel.build/10.0.0/rc5/bazel-10.0.0rc5-linux-x86_64.sha256
     https://releases.bazel.build/10.0.0/rolling/10.0.0-pre.20261006.3/bazel-10.0.0-pre.20261006.3-linux-x86_64.sha256
 
-Run `./bazel test //e2e:all`, with every version, and then `./bazel test //...`. Everything that goes
+Run `./bazel test //tests/e2e:all`, with every version, and then `./bazel test //...`. Everything that goes
 wrong, or that surprises, becomes a property, as `STYLE.md` says under "Where a requirement goes".
 
 This repository's own Bazel, in `.bazelversion`, is a separate choice. Leave it, unless asked. `MODULE.bazel`

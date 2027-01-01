@@ -5,8 +5,9 @@ are in C syntax, through [cstyle-lean](https://github.com/reutermj/cstyle-lean),
 builds with Bazel and [rules_lean](https://github.com/reutermj/rules_lean).
 
 So far there is a remote cache that Bazel can use, and a first version of remote execution, with any
-number of workers but all on one machine, and without a sandbox. The calls are specified. The cache's storage is proved; the rest of the
-server is tested, and still to be proved.
+number of workers but all on one machine, and without a sandbox. The calls are specified. The cache's storage, and what decides
+which action runs where and when, are proved; the network, the messages, running commands and the threads are tested, and still to be
+proved. [spec/COVERAGE.md](spec/COVERAGE.md) says which it is for each file.
 
 ## Layout
 
@@ -39,12 +40,13 @@ Start with [spec/model/service/Cas.lean](spec/model/service/Cas.lean), then
 [spec/external/reapi/Cas.lean](spec/external/reapi/Cas.lean), [spec/model/cluster/Cas.lean](spec/model/cluster/Cas.lean) and
 [spec/model/cluster/Cas/Properties.lean](spec/model/cluster/Cas/Properties.lean). The action cache is in
 [spec/model/service/ActionCache.lean](spec/model/service/ActionCache.lean) and
-[spec/external/reapi/ActionCache.lean](spec/external/reapi/ActionCache.lean). What every correct server does is in `spec/external/reapi/`, and what
-only ours promises in `spec/requirements/`: [spec/requirements/Cas.lean](spec/requirements/Cas.lean),
-[spec/requirements/ActionCache.lean](spec/requirements/ActionCache.lean), [spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) and
-[spec/requirements/Uses.lean](spec/requirements/Uses.lean).
+[spec/external/reapi/ActionCache.lean](spec/external/reapi/ActionCache.lean). What every correct server does is in
+`spec/external/reapi/`, and what only ours promises in `spec/requirements/`:
+[spec/requirements/Cas.lean](spec/requirements/Cas.lean), [spec/requirements/ActionCache.lean](spec/requirements/ActionCache.lean),
+[spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) and [spec/requirements/Uses.lean](spec/requirements/Uses.lean).
 Execution is in [spec/model/service/Execution.lean](spec/model/service/Execution.lean),
-[spec/external/reapi/Execution.lean](spec/external/reapi/Execution.lean) and [spec/requirements/Execution.lean](spec/requirements/Execution.lean).
+[spec/external/reapi/Execution.lean](spec/external/reapi/Execution.lean) and
+[spec/requirements/Execution.lean](spec/requirements/Execution.lean).
 
 A property is a C function returning `bool`; the build proves that it returns `true` for every
 argument. What needs review is the C: whether the properties say what the API's text does, and
@@ -101,7 +103,7 @@ top. [spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) specifie
 Its store, its action cache, its eviction and its SHA-256 are proved to do what the models do, and
 what it stores to stay within the limit however its threads interleave. The network and message
 layers, and what puts the parts together, are only tested so far.
-`./bazel test //e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.
+`./bazel test //tests/e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.
 
 ### Storage on several hosts
 
@@ -111,10 +113,10 @@ bazel-bin/impl/rbe shard --listen=127.0.0.1:9002 --memory=16
 bazel-bin/impl/rbe server --shards=127.0.0.1:9001,127.0.0.1:9002
 ```
 
-The server then stores nothing itself, and its own `--memory` is for blobs that clients are about to get. A digest decides which shard has a blob or a result, by its place in the
-list, so the list has to stay as it is. Workers ask the shards for blobs directly. Each shard evicts on its own. A
-cached result is given out only if all its blobs are there, on whichever shards, when the server asks. A shard that
-comes back is empty, and what it had is made again. While one cannot be reached, calls that need it answer
+The server then stores nothing itself, and its own `--memory` is for blobs that clients are about to get. A digest decides which
+shard has a blob or a result, by its place in the list, so the list has to stay as it is. Workers ask the shards for blobs directly.
+Each shard evicts on its own. A cached result is given out only if all its blobs are there, on whichever shards, when the server
+asks. A shard that comes back is empty, and what it had is made again. While one cannot be reached, calls that need it answer
 `UNAVAILABLE`. For now shards have to be on the machine of the server, as nothing checks who connects to them.
 
 ### Remote execution
@@ -149,8 +151,9 @@ bazel-bin/impl/rbe worker ... --devices="board(8 cpu, 2 pair(2 gpu))" --platform
 ```
 
 Actions ask for them in Bazel's `exec_properties`, and get one `cpu` if they do not. Other properties have to be those
-of the worker's `--platform`, all of them, and each such platform has a queue of its own. Only `affinity` and
-`persistentWorkerKey` are no worker's to have: see [below](#actions-that-share-a-setup).
+of the worker's `--platform`, all of them, and each such platform has a queue of its own. Only the properties that the server reads
+itself are no worker's to have, and a worker that names one in `--platform` is refused: `devices`, `within`, `nodes` and
+`nodes-within`, and `affinity` and `persistentWorkerKey`, for which see [below](#actions-that-share-a-setup).
 
 ```python
 exec_properties = {
@@ -160,7 +163,23 @@ exec_properties = {
 }
 ```
 
-The command finds the names of its devices in `RBE_DEVICES`, such as `gpu2 gpu3;cpu0 cpu1 gpu0`. So a worker cannot
+What a target says in `exec_properties` holds for all its actions. So a test that says it as above is also compiled and linked by
+workers of that pool, with those devices. Bazel takes a property for the action that runs a test alone if its name begins with
+`test.`, and sends it to the server without that beginning: what builds the test then runs on any worker.
+
+```python
+cc_test(
+    name = "gpu_test",
+    srcs = ["gpu_test.cc"],
+    exec_properties = {
+        "test.pool": "gpus",
+        "test.devices": "2 gpu in pair",
+    },
+)
+```
+
+A command that asked for devices, with `devices` or `within`, finds their names in `RBE_DEVICES`, such as
+`gpu2 gpu3;cpu0 cpu1 gpu0`. One that did not has no such variable, whatever it got. So a worker cannot
 have a kind of device whose name ends in a digit: `gpu1` and `gpu` might both have a `gpu10`. This only
 reserves them: nothing keeps a command from others. The oldest action that fits runs first. So small ones may overtake
 one that waits for much. Once 16 did, it holds devices on one worker, which younger ones no longer get. They still get all
@@ -177,16 +196,19 @@ bazel-bin/impl/rbe worker ... --node=n7 --address=n7.cluster --location=spine1/l
 
 ```python
 exec_properties = {
-    "nodes": "4",             # four machines, which run nothing else meanwhile
-    "nodes-within": "ultra",  # all in one ultraserver: a place is of the type that its name is without the digits
+    "test.nodes": "4",             # four machines, which run nothing else meanwhile
+    "test.nodes-within": "ultra",  # all in one ultraserver: a place is of the type that its name is without the digits
 }
 ```
+
+These are for a test, as above: without `test.`, what builds the test would have four machines to itself as well.
 
 - The same command runs on each machine. It finds `RBE_NODE_RANK`, from 0 on, `RBE_NODE_COUNT`, in `RBE_NODES` the
   addresses of all its machines, in that order, and in `RBE_NODE` the name of its own.
 - To Bazel it is one action. It succeeds if it does on every machine. What the machines wrote is all there, each below a
   line that says which machine it is, and what a test left in `TEST_UNDECLARED_OUTPUTS_DIR` is in `machine0`,
-  `machine1` and so on. All other outputs are those of the first machine.
+  `machine1` and so on. All other outputs are those of the first machine. That is so if it ends with an exit code, whichever. If it
+  ends with a timeout or another error on a machine, the result is that machine's alone, and what the others wrote is not there.
 - Once it fails on one machine, it is stopped on the others. If a machine goes away, the action fails as `UNAVAILABLE`,
   so that Bazel asks again.
 - Such actions get machines in the order they came, and none overtakes another, but one that waits for a machine which went: that is in
@@ -216,7 +238,8 @@ this machine alone, for workers too, and refuses any other address.
   writes is what others see that have the file at that time. A file that was changed is not given out again.
 - An action sees its inputs, its environment and the machine's own tools. Nothing keeps it from
   using files that it did not declare.
-- A command is stopped, with all it started, after its timeout: at most an hour. If the server or
+- A command is stopped, with all it started, after its timeout, or after an hour if it has none. An action with a timeout of more
+  than an hour is not cut to that: it is refused with `INVALID_ARGUMENT`. If the server or
   worker is killed, commands that run then are not stopped. A worker that is started again does not
   know of them, and gives out all its devices.
 - An action that no worker could run, even with nothing else to do, is refused when it comes: with `INVALID_ARGUMENT`, or with
@@ -225,8 +248,9 @@ this machine alone, for workers too, and refuses any other address.
   those that went less than a quarter of an hour ago.
 - Only what succeeded is cached.
 
-[spec/requirements/Execution.lean](spec/requirements/Execution.lean) has these choices. `./bazel test //e2e:all` has Bazel 9 and
-10 run a workspace on it, too, by itself and with two workers, one of which is killed.
+[spec/requirements/Execution.lean](spec/requirements/Execution.lean) has these choices. `./bazel test //tests/e2e:all` has Bazel 9
+and 10 run a workspace on it, too: by itself, with three workers, one of which is killed, with workers that an action takes down,
+on several machines, with shards, and with tests that share a setup.
 
 ### Actions that share a setup
 
@@ -246,7 +270,7 @@ A key comes in one of two ways:
 - For tests, from the tools that a test names. [rules/affinity.bzl](rules/affinity.bzl) has `affinity_test`, which wraps any test:
 
   ```python
-  load("//rules:affinity.bzl", "affinity_test")
+  load("//rules:affinity.bzl", "affinity_test")  # where the file is: copy it into your workspace, as tests/e2e does
 
   affinity_test(
       name = "db_test",
@@ -281,9 +305,10 @@ much is refused with `INVALID_ARGUMENT`. Both properties count among the 100 pro
 A worker cannot have either in its `--platform`. [spec/claims/Affinity.lean](spec/claims/Affinity.lean) has what is proved of
 this.
 
-With `--log`, the server writes a line for each call to standard error, and says of each action that is to run which kind of
-key it read, such as `action: a key of its tools, exclusive`. `--log=FILE` adds these lines to that file instead: until now
-what came after `--log=` was not looked at, and the log went to standard error.
+With `--log`, the server writes a line to standard error for each call once it is answered, and says of each action that is to run
+which kind of key it read, such as `action: a key of its tools, exclusive`. A call that it does not support has no line, nor has one
+that it refuses before the request is complete, such as an upload that is too large. `--log=FILE` adds these lines to that file
+instead.
 
 Variables whose names begin with `RBE_` are the server's: it sets `RBE_DEVICES`, `RBE_NODE`, `RBE_NODES`, `RBE_NODE_RANK` and
 `RBE_NODE_COUNT`, and reads `RBE_AFFINITY`. Do not use others of that kind.

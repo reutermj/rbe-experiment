@@ -50,4 +50,5 @@ not take that long. The status that Bazel gets is the one that it had for a plat
 sets the time itself.
 
 Not checked here: that a line that is woken looks again, other than by the answers coming; what the commands themselves do,
-which has no test of its own yet; and workers on other hosts, which `//tests/e2e` has with Bazel.
+which `//impl:execution_test` has; and workers that are other processes, which `//impl:workers_test` has, and `//tests/e2e` with
+Bazel. No test has workers on other hosts: the server refuses any address that is not of this machine.

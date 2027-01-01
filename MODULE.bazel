@@ -44,7 +44,7 @@ bazel_dep(name = "llvm", version = "0.8.27")
 
 register_toolchains("@llvm//toolchain:all")
 
-# The Bazels that the end-to-end tests run, one for each major version that clients/bazel supports.
+# The Bazels that the end-to-end tests run, one for each major version that spec/external/bazel supports.
 # Bazel 9 is the version in .bazelversion. Bazel 10 is not released yet: this is a release candidate.
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 

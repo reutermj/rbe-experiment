@@ -36,59 +36,67 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   Mathlib, which cslib-frontier uses. `Sha256/Standard.lean` proves the copy equal to the original, and
   only `tests/checks/` imports it. `spec/model/service/Sha256.lean` converts to and from the C types.
 - `impl/proofs/`: proofs, and nothing else. The proofs about `spec/a/B.lean` are in `impl/proofs/spec/a/B.lean`, and
-  those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that
-  `spec/claims/Claims.lean` refers to them. Where this file names a `B/Proofs.lean`, that is
-  `impl/proofs/B.lean` now.
+  those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that some theorems of
+  `spec/claims/Claims.lean` have a few lines of proof below them, and `impl/Schedule.lean` has two about lengths that a
+  function there needs to end.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Lost.lean`, `Affinity.lean`),
-  and beside them the definitions that only these statements need (`History.lean`,
-  `Model.lean`), and the small functions that decide something and are read like a model (`Pool/Group.lean`,
-  `Combine/Rules.lean`). The server in `impl/` imports these.
+  and beside them the definitions that only these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`,
+  `Outputs/Model.lean`, and the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`), and the small functions that decide
+  something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`). The server in `impl/` imports these.
+- `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
+- `spec/assumptions/`: what the proofs take for granted. `X86.lean` says what the processor's instructions do.
+- `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
 - Whatever people review is in `spec/`. Nothing in `impl/` needs a review of what it says, only that it has claims or
-  tests.
+  tests. One exception is left: `impl/Storage/Threads.lean` has the words that the claims about memory are written in.
 - `tests/checks/Checks.lean`: runs `#check_api`.
 - `impl/asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, as instructions whose
-  meaning `X86.lean` gives; `Sha256/Proofs.lean` proves that running them compresses blocks as
+  meaning `spec/assumptions/X86.lean` gives; `impl/proofs/asm/Sha256.lean` proves that running them compresses blocks as
   `impl/Sha256/Blocks.lean` does. The build prints the program to a `.S` file.
   - Trusted: that `X86.lean` describes and prints each instruction as Intel's manual does, and that
     `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs both, which is no
     proof. Keep them small, and check every instruction added against the manual.
-- `impl/`: the server, plain Lean. `Claims.lean` states what is proved of it, for people to review, and
-  `Storage/Threads.lean`, `ActionCache/Model.lean`, `Inputs/Model.lean` and `Outputs/Model.lean` what
-  those statements are written in.
+- `impl/`: the server, plain Lean. `spec/claims/` states what is proved of it, for people to review. The proofs named
+  here are below `impl/proofs/`.
   - Proved: `Store.lean`, the store and joining uploads, gives the model's answers, in parts too
-    (`Store/Proofs.lean`), and `Sha256.lean` computes the spec's hash (`Sha256/Proofs.lean`).
+    (`Store.lean` there), and `Sha256.lean` computes the spec's hash (`Sha256.lean`).
     `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
-    number of threads and any interleaving (`Storage/Proofs.lean`), and for calls one after another it
+    number of threads and any interleaving (`Storage.lean`), and for calls one after another it
     holds what `spec/model/storage/`'s index does, so what `spec/requirements/Eviction.lean` says holds
-    (`Storage/Model/Proofs.lean`), and a full server stays nearly full (`Storage/Groups/Proofs.lean`).
+    (`Storage/Model.lean`), and a full server stays nearly full (`Storage/Groups.lean`).
     Not proved: which entries go when calls overlap, and that an upload never fails then because others
     keep taking the room it made. A test with eight threads sees none fail.
-    Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each (`Messages/Proofs.lean`).
     `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
-    (`ActionCache/Proofs.lean`), if a `Tree` refers to what we decode, which the model leaves open.
+    (`ActionCache.lean`), if a `Tree` refers to what we decode, which the model leaves open.
     Not proved: that `spec/requirements/Uses.lean` holds here. `Claims.lean` says how the uses differ.
+  - Decoding a hash's digits eight at a time (`Hex.lean`) is decoding each: that is proved (`Hex.lean` and `Messages.lean`
+    below `impl/proofs/`), but no file of claims states it yet, so `spec/COVERAGE.md` has `Hex.lean` as unproved.
   - `Placement.lean`, which devices of a worker an action gets: they do for it, by `spec/requirements/Placement.lean`,
-    and it finds some if there are any (`Placement/Proofs.lean` is about the search, and
-    `Placement/Model/Proofs.lean` ties it to the spec).
+    and it finds some if there are any (`Placement.lean` is about the search, and
+    `Placement/Model.lean` ties it to the spec).
   - `Schedule.lean`, which action runs next: `Claims.lean` says what is proved of it, over any history of
-    `Schedule/History.lean`.
+    `spec/claims/Schedule/History.lean`.
   - `Pool/Steps.lean`, what happens to actions and workers: `Claims.lean` says what is proved of it, over any
-    steps of `Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.
+    steps of `spec/claims/Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.
     `Pool.lean` takes the steps, with a lock for each platform, and does what they say is to be done before it
     lets go. That layer is only tested: decide nothing in it.
+  - `Nodes.lean`, which machines an action has that runs on several, and whether it may wait for them: `Claims.lean` and
+    `spec/claims/Waiting.lean` say what is proved of it, over any events of `spec/claims/Nodes/History.lean`. When such an
+    action begins, is stopped and is answered is decided in `spec/claims/Pool/Group.lean`, and what it ended with in
+    `spec/claims/Combine/Rules.lean`: `spec/claims/Group.lean` and `spec/claims/Combine.lean` say what is proved of those.
+    `Combine.lean` puts the outputs of the machines together, which is tested only.
   - `Platform.lean`, which reads what workers have and actions ask for, and has the numbers for their names.
-    Proved: that the numbers stand for the same names, whatever names come and go (`Platform/Proofs.lean`).
+    Proved: that the numbers stand for the same names, whatever names come and go (`Platform.lean`).
     The rest is tested only.
   - `Affinity.lean`, which reads the key of an action that shares a setup with others, and how it wants that used: from Bazel's
     `persistentWorkerKey`, or from the tools that a test names in `RBE_AFFINITY`, which it looks up among the inputs.
     `spec/claims/Affinity.lean` says what is proved of it. `impl/Execution.lean` asks it when an action is to run, and `impl/Pool.lean`
     hands what it says to the line that takes the action. Nothing is placed by it yet.
   - `Inputs.lean`, which inputs an action has: the answer is the model's, all of them are found, each after
-    the directory that it is in, and they are within limits (`Inputs/Proofs.lean`), if a `Directory` refers
+    the directory that it is in, and they are within limits (`Inputs.lean`), if a `Directory` refers
     to what we decode, which the model leaves open.
   - `Outputs.lean`, what is stored of an action's outputs: the messages show what there was, and all that
-    they refer to is stored (`Outputs/Proofs.lean`), on a disk that does not change meanwhile.
+    they refer to is stored (`Outputs.lean`), on a disk that does not change meanwhile.
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
     whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
     together.
@@ -101,8 +109,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Shards.lean`, the storage on several hosts, and `ShardServer.lean`, the other end, which has the same
     storage as a server alone. They speak a protocol of our own, in the frames of `Frames.lean`: change
     `version` in `Shards.lean` with it. Proved: that asking each shard for its part and putting the answers
-    together is asking one store (`Shards/Proofs.lean`), also for more blobs than are asked about at once
-    (`ActionCache/Proofs.lean`). The rest is tested only. A shard believes who sends
+    together is asking one store (`Shards.lean`), also for more blobs than are asked about at once
+    (`ActionCache.lean`). The rest is tested only. A shard believes who sends
     it a result, so it keeps to this machine too. The server has nothing in memory that a shard may evict:
     it asks for all blobs of a cached result before it gives that out. The blobs that it reads for clients have a
     limit (`Shards.reserve`), and so has how many calls wait for shards. Trees that it reads for
@@ -110,8 +118,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     what they are to get all the time: one that reads much more at once than there is room for has some refused.
   - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
     one can harm others that have it at that time, until there is a sandbox. Proved: that what is kept stays
-    within its limits, and that all else is said to be removed (`Shared/Proofs.lean`, over what
-    `Shared/History.lean` says can happen). The rest is tested only.
+    within its limits, and that all else is said to be removed (`Shared.lean`, over what
+    `spec/claims/Shared/History.lean` says can happen). The rest is tested only.
   - Trusted: `files.c`, which does what the comments in `Files.lean` say.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as
@@ -121,9 +129,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     thread, which waits in its calls: Lean's own sockets pass every byte through one thread for all.
   - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with
     `Grpc.answering` or a `Task`, and `Waker` tells the connection's thread that a reply is there.
-  - Only `Main.lean` does network I/O. Keep it so: the rest can be specified then.
+  - Sockets are used in `Main.lean`, which has the connections of clients, in `Workers.lean`, `Shards.lean` and
+    `ShardServer.lean`, which accept and connect for workers and shards, and in `Frames.lean`, which reads and writes their
+    messages. What answers a client's call (`Http2.lean`, `Grpc.lean`, `Cache.lean`) does no network I/O itself, but for what it
+    asks of shards through `Shards.lean`. Keep it so: the rest can be specified then.
 - `rules/`: Starlark for workspaces that build on the server. `affinity.bzl` has the test rules that name a test's tools.
-- `tests/e2e/`: tests that run Bazel against the server, one for each major version we support.
+- `tests/e2e/`: tests that run Bazel against the server, each of them with every major version we support.
 
 ## Implementation
 
@@ -158,8 +169,8 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
   is the one that most needs it: what is missing from it is the claim.
 - What a change decides is a function without threads, clock, files or sockets, with properties in `spec/claims/`. Code that takes
   a lock, waits or reads the clock hands what it has to such a function and does what that says (`impl/Driver.lean`).
-- A new file of the server goes into `spec/COVERAGE.md`, or the build fails: proved, with its claims, or tested or unproved, with its
-  test.
+- A new file of the server goes into `spec/COVERAGE.md`, or the build fails: proved, with its claims, in part, with its claims and
+  its test, or tested or unproved, with its test.
 - What a change leaves unproved is said at the top of the file of claims that it belongs to, under "Not proved", with the reason.
   The reason has to be that it cannot be proved here: threads, locks, the clock, sockets, files, processes, other programs. That it
   was less work is no reason. The review looks at each such line and says which it is (`review-change`, step 3).

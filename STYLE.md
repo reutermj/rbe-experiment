@@ -199,9 +199,9 @@ Nobody has to read a proof, but somebody has to repair it.
 - Witnesses run in Lean's kernel, where one SHA-256 takes seconds. Use digests written out by hand
   where the hash does not matter.
 - Assembly and other fast code has to be proved equal to its spec. Tests do not replace the proof.
-- Add every new module under `spec/external/reapi/`, `clients/`, `spec/external/protobuf/`, `spec/requirements/`, `spec/model/` and `impl/asm/`, except
-  tests, and those of `impl/` that are proved, to `tests/checks/Checks.lean`, both to the imports and to
-  `#check_api`. Nothing checks yet that none is missing.
+- Add every new module under `spec/external/`, `spec/requirements/`, `spec/model/`, `spec/claims/` and `impl/asm/`, except tests, and
+  those of `impl/` that are proved, to `tests/checks/Checks.lean`, both to the imports and to `#check_api`. Nothing checks yet that
+  none is missing.
 
 ## Where we do not follow this yet
 
@@ -214,5 +214,13 @@ Too weak:
 Proofs:
 
 - `impl/proofs/spec/requirements/Eviction.lean` proves one property with a loop directly, in 70 lines.
-- `impl/proofs/Storage/Model.lean` has two theorems of 120 lines and more.
+- Some fifteen proofs have 110 lines and more, most of them in `impl/proofs/Pool.lean`, where `Good.give` has over 220, and others in
+  `impl/proofs/Storage/Model.lean`, `impl/proofs/Schedule.lean`, `impl/proofs/Placement.lean` and
+  `impl/proofs/spec/external/protobuf/Encoding.lean`.
 - Nothing turns warnings into errors.
+- `impl/proofs/Storage/Groups.lean` is not in `tests/checks/Checks.lean`.
+
+Layout:
+
+- Rows of tables in Markdown, and the first lines of skills, have more than 140 columns, as they cannot be wrapped. Nothing checks the
+  columns of the rest.
