@@ -181,6 +181,9 @@ has to be right**: a property that says too little passes just as well as a good
 - Refer to what clients see. Only `spec/requirements/` looks inside a model.
 - Take the state from an arbitrary history of events, where a requirement holds only of states that can be
   reached.
+- A rule about what a call leaves behind, or leaves alone, also has to hold after `later` events, as a server may show only then what it
+  did. Either the property takes them, as `prop_UpdateActionResult_leaves_other_actions` does, or another one carries the state on, as
+  `prop_blobs_are_kept` does. Leave out the events that may change it, such as an eviction of that blob.
 - Make every argument an input: a position other than 0, a variable or buffer that held something.
 - Say when input is accepted, and not only what follows when it is. Say what stays unchanged, on refusal
   and outside the bytes written.
@@ -189,9 +192,10 @@ has to be right**: a property that says too little passes just as well as a good
 - Where the API leaves a choice to the server, make the choice an input.
 - No property says a second time what a definition means: the same mistake can be written into both, and it is one more thing to read.
   A definition is right because it is short, and because of what depends on it: the server, tests and Bazel. One that is too long to see
-  that it is right is taken apart.
-- Weakening a property for `spec/external/reapi/` leaves the strict form to be said in `spec/requirements/`. Look for each server that
-  the old one caught.
+  that it is right is taken apart. The one exception is a number that is promised to users, which one property states: see "A number that
+  is promised is exact".
+- If a rule of `spec/external/` is loosened, its strict form goes to `spec/requirements/`, unless our server need not keep to it. Look for
+  each server that the old one caught.
 - When a bad implementation gets past the properties, close the gap and not the example: a witness
   with 3 messages does not cover 4. Prefer a property for every input, by induction if need be.
 

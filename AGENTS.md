@@ -86,7 +86,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     (`ActionCache.lean`), if a `Tree` refers to what we decode, which the model leaves open.
     Not proved: that `spec/requirements/Uses.lean` holds here. `Claims.lean` says how the uses differ.
   - `Hex.lean`, which decodes a hash's digits eight at a time, for `hashAt` in `Messages.lean`: `spec/claims/Hex.lean` says what
-    is proved of that, which is that a hash is read just if there are 64 digits, and has the bytes that they stand for.
+    is proved of that: a hash is read if there are 64 digits, and not otherwise, and it has the bytes that they stand for.
   - `Placement.lean`, which devices of a worker an action gets: they do for it, by `spec/requirements/Placement.lean`,
     and it finds some if there are any (`Placement.lean` is about the search, and
     `Placement/Model.lean` ties it to the spec).
@@ -139,8 +139,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     connects, whether a server runs actions, its memory, and which flags of a worker's machine go together.
     `spec/claims/Listening.lean` says what is proved of it: which arguments are taken, that each role is as its flags say, that
     whoever runs actions, and every shard, is at addresses of this machine alone, that the memory fits the largest blob, and
-    that a machine is taken just if `Platform.lean` reads its `--devices` and `--platform`, with a device among them. `Main.lean`
-    opens the sockets and files that it says, and decides none of that itself.
+    that a machine is taken if its flags go together and `Platform.lean` reads its `--devices` and `--platform`, with a device among
+    them, and not otherwise.
+    `Main.lean` opens the sockets and files that it says, and decides none of that itself.
   - `Shards.lean`, the storage on several hosts, and `ShardServer.lean`, the other end, which has the same
     storage as a server alone. They speak a protocol of our own, in the frames of `Frames.lean`: change
     `version` in `Shards.lean` with it. Proved: that asking each shard for its part and putting the answers
@@ -220,11 +221,16 @@ proofs are written. Read it before adding or changing any. Two rules from it tha
 ## Building
 
 - `./bazel test //...` checks everything; it has to pass before a commit.
-- `./bazel run //:gazelle` after adding a file or changing imports.
+- `./bazel run //:gazelle` after adding, moving or deleting a file, or changing imports. It does not move targets that were written by
+  hand, such as a `lean_test`: move those yourself.
+- `lake build tests.checks.Checks impl.Main` checks all proofs, and is faster while you work. It sees neither BUILD files nor tests, so
+  it does not replace `./bazel test //...`. In a new checkout, first download Mathlib's modules, as below.
+- Import `CStyle`, and none of the modules inside it, such as `CStyle.Property`: Lake finds those, and Bazel does not.
 - Lake is for editors, and for pinning Lean packages: Bazel reads them from `lake-manifest.json`.
   `lakefile.toml` and `MODULE.bazel` pin the same cstyle-lean commit.
 - After changing a package's version, run `lake update` and `./bazel run @lake_lock//:lock`. Lean,
-  rules_lean, cstyle-lean, cslib-frontier and Kraken have to agree on the Lean version.
+  rules_lean, cstyle-lean, cslib-frontier and Kraken have to agree on the Lean version. For cstyle-lean, these change together:
+  `lakefile.toml`, `MODULE.bazel`, `lake-manifest.json`, `lake-config.lock.json` and `MODULE.bazel.lock`.
 - Import nothing of Mathlib or cslib-frontier outside `spec/external/fips/Sha256/Standard.lean`: it is about
   950 modules, which every file above would load and the server would link.
 - For the editor, download the built Mathlib modules that file needs, which otherwise compile for a

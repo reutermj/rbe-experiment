@@ -17,6 +17,10 @@ names of the functions to review, not your reasons for the change.
 List each changed `prop_` and `witness_` function, and each property that calls a changed function,
 directly or through others. For each property, list every function it reaches, down to the model.
 
+If properties were split, moved, renamed, loosened or deleted, make a table: each old property, and whether it is kept, split into
+which, implied by which, or lost. Show "implied" by a proof in a scratch file, or say that you only read it. If a rule of
+`spec/external/` was loosened, its strict form has to be in `spec/requirements/`, unless our server need not keep to it.
+
 ## 2. Say what the C means, before reading any comment
 
 Read each property, and every function it reaches, with the comments removed. For each file:
@@ -41,6 +45,14 @@ https://github.com/googleapis/googleapis, and name the commits you read in the r
   case left out, and a status code checked where the data matters too.
 - Is it in the right place, by `STYLE.md`? Would every correct REAPI server satisfy what is in `spec/external/reapi/`?
 - Is it too strong? Describe a good server that breaks it. A SHOULD or MAY, or an error the API allows, must not be ruled out silently.
+  Ours follows every rule, so it shows nothing here. Try each rule of `spec/external/` on servers that the text allows and that are
+  not like ours:
+  - one that lets a client resume an upload, so that the first piece that it sees does not begin at 0;
+  - one that evicts at any time, also while it answers a call;
+  - one that has no room, or fails for a moment;
+  - one that answers with an error and has stored the data all the same;
+  - one that alters a result when it takes it, or finds a result only once all of its files are there;
+  - for an encoding, the official implementations, by their source.
 
 ## 4. Try to cheat
 
@@ -51,9 +63,11 @@ still satisfies every property. Consider at least:
 - an early return that is always taken, because of the condition or of a helper;
 - a helper that always returns `true`, or always `false`;
 - a function that applies a history of events, such as `Cas.run`, but ignores them;
+- a server that goes wrong only later: after the second upload, after an eviction, or once missing files arrive. A property that looks
+  only right after a call does not see it;
+- a `#provide` that names another function of the same type, or has two parameters of one type in the other order;
 - values the C types allow and nobody means, such as an enum that is none of its names.
 - a function that is right for small input alone: up to the largest size any witness has, and no more;
-- a wrong constant in the model that a property uses too;
 - a function that looks at what an output held before, or leaves a mark outside what it should write;
 - input the properties do not mention at all, such as no messages.
 
@@ -74,6 +88,8 @@ A proof that fails shows only that the proof depended on the code. To tell which
 
 - Read each definition and helper that the change touches: does it do what its name and its comment say? Nothing checks a definition by
   saying it twice, so this reading counts. One that is too long to see it is a finding.
+- Compare each constant that the change touches with the source that its comment names. No property repeats it, so only this reading
+  finds a wrong one.
 - If the change answers an earlier finding, vary that finding: a larger number, another position. A fix
   that catches only the example reported does not count.
 - Each early `return true` has a witness, or a property without it, that gets past it.

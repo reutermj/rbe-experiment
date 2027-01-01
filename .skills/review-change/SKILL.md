@@ -37,11 +37,14 @@ For each, say where it is made:
   - Do the one-line functions that the properties call say what their names say?
   - Take each field of the state in turn, and name the property that says what a step does to it. A field that no property
     names is free: a step may set it to anything.
-  - Read the functions that the properties call. One that only hands on the code's own helper or constant makes the property say
-    that the code agrees with itself. A number is written into a property, and a helper is said in other words.
+  - Read the functions that the properties call, and the constants. A property that only asks whether the code's own helper agrees
+    with itself says nothing. The remedy is a definition in `spec/` that is short enough to read, and not a property that says it a
+    second time (STYLE.md, "No property says a second time what a definition means"). So do not ask for such properties.
+    The one exception is a number that is promised to users: one property states it (STYLE.md, "A number that is promised is exact").
   - Is there a property for what is so after any history, and not only at first and for one more step? What the single steps
     take for granted of a state, such as that no action is there twice, has to be one.
-  - For "just if", break each half on its own: once so that it happens too often, once so that it happens too seldom.
+  - Where a property says when something happens and when not, break each half on its own: once so that it happens too often, once
+    so that it happens too seldom.
   - Then look the other way: does a property say more than a client could see or safety needs? Times between looks, which
     entry goes at a limit, an order that nobody reads, exact numbers where being new is enough: these are to stay free
     (STYLE.md, "Say what matters, and no more"). A limit or a time that the README or `spec/tested` tells users is not one of
