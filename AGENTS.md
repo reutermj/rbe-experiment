@@ -43,21 +43,30 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`), and beside them the definitions that only
   these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`, `Outputs/Model.lean`, the `History.lean` of `Schedule`,
-  `Pool`, `Nodes` and `Shared`, and `Storage/Threads.lean`, which says what threads can do to the storage), and the small
+  `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
+  `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small
   functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
   `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
+- `spec/assumptions/`: what the proofs take for granted. `LeanObject.lean` says where compiled Lean has the parts of a `ByteArray`.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
 - Whatever people review is in `spec/`. Nothing in `impl/` needs a review of what it says, only that it has claims or
   tests.
 - `tests/checks/Checks.lean`: runs `#check_api`.
 - `impl/asm/`: assembly, written and proved in Lean. `Sha256.lean` is the program, in the instructions of
-  [Kraken](https://github.com/AeneasVerif/kraken), a model of x86-64 processors that is tested against Intel's;
-  `impl/proofs/asm/Sha256.lean` proves that running them compresses blocks as `impl/Sha256/Blocks.lean` does
-  (`assembly_computes_blocks` in `Claims.lean`). The build prints the program to a `.S` file, with Kraken's printer.
-  - Trusted: that Kraken describes and prints each instruction as Intel's manual does, that the assembler and the linker make the bytes
-    of it, and that `sha256.c` does what `Sha256/Call.lean` says of it. `//impl:sha256_test` runs all of it, which is no proof. Keep
-    `sha256.c` small.
+  [Kraken](https://github.com/AeneasVerif/kraken), a model of x86-64 processors that is tested against Intel's emulator. Lean calls it
+  with its own objects, with no C between them: it updates a state that nobody else has in place, and jumps to the compiled Lean
+  function `blocksPlain` with every other call, and on the way writes nothing but that state. `impl/proofs/asm/Sha256.lean` proves both
+  of every call (`assembly_computes_blocks` and `assembly_hands_on_the_rest` in `Claims.lean`). The build prints the program to a `.S`
+  file, with Kraken's printer.
+  - Trusted: that Kraken describes and prints each instruction as Intel's manual does; that the assembler and the linker make the bytes
+    of it, with its constants after its code; and that compiled Lean calls it by the calling convention of x86-64 Unix, with objects as
+    `spec/assumptions/LeanObject.lean` has them. `//impl:sha256_test` runs all of it, which is no proof.
+  - Checked by the build: that `lean.h` has the numbers of `LeanObject.lean` (`PrintLayout.lean` prints static assertions of them), and
+    that `blocksPlain` takes and owns the same arguments as what Lean calls (`tests/checks/Signatures.lean`).
+  - Whether the processor has the instructions is read from `/proc/cpuinfo` when the program starts (`Sha256/Call.lean`). The proofs
+    take nothing from it, as a wrong answer ends the program and gives no wrong hash.
+  - Where there is no x86-64 Linux, `Sha256/Elsewhere.lean` has the symbol of the assembly, and is `blocksPlain`.
   - What the server links imports nothing of Kraken: only the program, what prints it and the proofs do, and `Sha256/Call.lean` names
     the assembly by its symbol.
 - `impl/`: the server, plain Lean. `spec/claims/` states what is proved of it, for people to review. The proofs named

@@ -1,0 +1,13 @@
+load("@rules_lean//lean:defs.bzl", "lean_module")
+
+lean_module(
+    name = "Steps",
+    src = "Steps.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Assembly.Steps",
+    public_deps = [
+        "@Kraken//:Kraken.X64.OmniSemantics",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

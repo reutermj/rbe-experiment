@@ -22,7 +22,7 @@ deriving Inhabited
 /-- Compresses the `n` blocks of `data` from byte `i` on, with the SHA instructions if there are any. -/
 def blocksFrom (data : ByteArray) (i n : Nat) (s : State) : State :=
   if h : data.size < USize.size ∧ i + 64 * n ≤ data.size then
-    if n ≠ 0 ∧ Asm.hasInstructions () then
+    if n ≠ 0 ∧ Asm.hasInstructions then
       Asm.decode (Asm.blocksBytes (Asm.encode s) data i.toUSize n.toUSize)
     else blocksFast data h.1 n i.toUSize
       (by rw [show i.toUSize.toNat = i from USize.toNat_ofNat_of_lt' (by omega)]; exact h.2) s

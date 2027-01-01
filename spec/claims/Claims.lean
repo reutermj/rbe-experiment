@@ -33,7 +33,9 @@ What is not proved:
   of some sizes only: 657 to 698 for 2100 bytes, 732 to 773 for 2025, which is just above the size of a block, and 2.8 KB for
   100,000. Where the system gives large pages, all of a large block counts: 17 KB for 100,000, on a quiet machine. So the server may
   have more memory than its limit says, by up to about a fifth, just above a block size.
-- That `impl/asm/sha256.c` does what `impl.asm.Sha256.Call` says.
+- That the processor, the assembler and the linker do with the assembly what Kraken says of its program, and that compiled Lean calls it
+  with objects as `spec.assumptions.LeanObject` has them. And that the processor has the instructions, which `impl.asm.Sha256.Call` asks
+  the system for.
 - That what `spec.requirements.Uses` says holds of the calls here. They do not use quite what those of `spec.model.storage.Server` do:
   - A group may start in the middle of a call here, as `FindMissingBlobs` and `GetActionResult` look up one blob after another, and then
     part of what the call uses goes before the rest. In the model, groups start between calls. `spec.requirements.Uses` allows both. With
@@ -62,33 +64,114 @@ theorem hash_is_sha256 (b : blob) (hb : b.size.toNat = b.data.size) :
   Sha256.hash_eq b hb
 
 section
-open Kraken.X64 Std.ExtHashMap
+open Kraken.X64 Std.ExtHashMap LeanObject
 
-/-- The assembly does what `Sha256.blocks` does, by what Kraken says of the processor's instructions, wherever the program is put.
+/-- How a call passes its four arguments: the address `a` of the state in `rdi`, the address `d` of the data in `rsi`, and the numbers `i`
+and `n` in `rdx` and `rcx`.
 
-Called as the calling convention of x86-64 Unix says, with the address of the state, that of byte `i` of `data`, and a number `n` of blocks,
-it returns to its caller, with the registers that are the caller's as they were, and the new state where the old one was. It needs no stack.
-`⋆` is between parts of memory that do not overlap, and `M.At a` is a part that has the bytes `M` at `a`. The four parts before the call are
-all that the program may use: in Kraken, loading or storing anything else has no result, and neither has loading what is not aligned where
-the instruction asks for that. The last, `R`, is whatever else there is, and is as it was after the call, as `data` and the constants are.
+Why: these are the first four registers for arguments in the calling convention of x86-64 Unix, and compiled Lean passes an object by its
+address. -/
+def Passes (a d : BitVec 64) (i n : USize) (before : MachineData) : Prop :=
+  before.regs.rdi.toBitVec = a ∧ before.regs.rsi.toBitVec = d ∧ before.regs.rdx.toNat = i.toNat ∧ before.regs.rcx.toNat = n.toNat
 
-It assumes that the constants are in memory where the program has them, after its code. The checks of `state`, `n` and `data` are in
-`impl/asm/sha256.c`. -/
+/-- The memory of a call that the assembly does in place. It has five parts, and `⋆` says that they do not overlap:
+1. The reference count of the state, which is 1.
+2. The size and the bytes of the state.
+3. The size and the bytes of the data.
+4. The constants of the program, after its code. `M.At a` is the part with the bytes `M` at address `a`.
+5. `R`, which is all else there is.
+
+Not covered: the count of the data. It is in `R`, as other threads may change it at any time. -/
+def Memory (state data : ByteArray) (a d : BitVec 64) (constants : BitVec 64) (R : DataMem → Prop) : DataMem → Prop :=
+  HasCount a 1 ⋆ HasBytes a state ⋆ HasBytes d data ⋆ Eq (Sha256.Asm.constants.At constants) ⋆ R
+
+/-- If nobody else has the state, and it has 32 bytes, and there are `n` blocks of `data` from byte `i` on, and `n` is not 0, then the
+assembly puts the new state where the old one was:
+1. It returns to its caller, with the address of the state.
+2. The array at that address is now `blocksPlain state data i n`, and its count is still 1.
+3. The data, the constants and `R` are as they were, and so are the stack and the registers that the caller relies on.
+4. It uses nothing of `R`. In Kraken, a load or a store where there is no memory has no result, and `R` may be that there is none.
+5. On the way it writes no byte but the 32 of the state (`step`).
+
+Why: `blocksPlain` is what Lean's proofs say that the call gives. The fifth is there because the others speak of memory when the call is
+over: a program that changes a byte of `data`, or a count, and puts it back would satisfy them, and another thread that reads or changes it
+meanwhile would go wrong.
+
+Not covered: that the processor does what Kraken says, that the constants are where the program has them, and that Lean calls it like this.
+How long it takes is not covered either. And Kraken's memory stands still but for what the program does, so this takes for granted that no
+other thread changes the count, the state or the data during the call. That is so: with a count of 1 nobody else refers to the state
+(`LeanObject.rcOffset`), and nobody changes `data` while it is lent. Its count may change, and is in `R`. -/
 theorem assembly_computes_blocks [Kraken.WellFormedLayout Sha256.Asm.program] (state data : ByteArray) (i n : USize) (a d : BitVec 64)
-    (ra : Int64) (R : DataMem → Prop) (hs : state.size = 32) (h0 : n ≠ 0) (hi : i.toNat + 64 * n.toNat ≤ data.size)
-    (hb : data.size < 2 ^ 64) :
-    let constants := Eq (Sha256.Asm.constants.At (Sha256.Asm.program.toExecutable.labels.label! ".Lconstants").toBitVec)
-    CallSpec Sha256.Asm.program (some "rbe_sha256_blocks") ra
-      (fun before =>
-        SysV.Call 0 (Eq (state.data.toList.At a) ⋆ Eq (data.data.toList.At d) ⋆ constants ⋆ R) ra before ∧
-        before.regs.rdi.toBitVec = a ∧ before.regs.rsi.toBitVec = d + .ofNat 64 i.toNat ∧ before.regs.rdx.toNat = n.toNat)
-      (fun before after =>
-        SysV.Ret 0 (Eq ((Sha256.Asm.blocksBytes state data i n).data.toList.At a) ⋆ Eq (data.data.toList.At d) ⋆ constants ⋆ R)
-          ra before after)
+    (ra : Int64) (R : DataMem → Prop) (h : state.size = 32 ∧ n ≠ 0 ∧ i.toNat + 64 * n.toNat ≤ data.size) :
+    let constants := (Sha256.Asm.program.toExecutable.labels.label! ".Lconstants").toBitVec
+    let inState (x : BitVec 64) := (x - (a + .ofNat 64 dataOffset)).toNat < 32
+    Kraken.CallSpec (step inState) Sha256.Asm.program (some "rbe_sha256_blocks_bytes") ra
+      (fun before => SysV.Call 0 (Memory state data a d constants R) ra before ∧ Passes a d i n before)
+      (fun before after => SysV.Ret 0 (Memory (Sha256.Asm.blocksPlain state data i n) data a d constants R) ra before after ∧
+        SysV.RetU64 after a)
       (by decide +kernel) :=
-  Sha256.Asm.program_correct state data i n a d ra R hs h0 hi hb
+  Sha256.Asm.program_returns state data i n a d ra R h
+
+/-- Every other call the assembly hands on to the compiled `blocksPlain`:
+1. These are the calls with a count that is not 1, a state that has not 32 bytes, no blocks, or blocks that are not all there.
+2. It jumps to the symbol of `blocksPlain`.
+3. The machine is then as it was at the call, with the same arguments, stack and memory, but for `rax` and the flags.
+4. On the way it writes nothing at all (`step`).
+
+Example: if `data` has 100 bytes, then `i = 0` and `n = 2` is such a call, as two blocks have 128.
+
+Why: no function expects anything of `rax` and the flags, so `blocksPlain` runs as if it had been called itself. The fourth is there because
+the third speaks of memory at the jump alone: with a count that is not 1, other threads may read the state and change its count at any time,
+so that writing to either does harm, even if it is put back. With the claim above it also says that nothing is written unless the count
+is 1.
+
+Not covered: what the compiled `blocksPlain` does then, which is Lean's compiler's to get right. And Kraken's memory stands still but for
+what the program does, so this takes for granted that the count does not change during the call. A count of 1 does not, as only who refers
+to an object changes its count, and with that count it is the program alone. Another count may, if other threads have the state. That does
+no harm: the program reads the count once, with its first instruction, and hands the call on if that was not 1, whatever the count is
+later. That it reads it once is to be seen in `impl/asm/Sha256.lean`, and is not proved. The state and the data may be one object here, or
+overlap. -/
+theorem assembly_hands_on_the_rest [Kraken.WellFormedLayout Sha256.Asm.program] (state data : ByteArray) (i n : USize) (a d : BitVec 64)
+    (count : Int32) (h : ¬(count = 1 ∧ state.size = 32 ∧ n ≠ 0 ∧ i.toNat + 64 * n.toNat ≤ data.size)) :
+    let nowhere (_ : BitVec 64) := False
+    Kraken.CallSpec (step nowhere) Sha256.Asm.program (some "rbe_sha256_blocks_bytes")
+      (Sha256.Asm.program.toExecutable.labels.label! "rbe_sha256_blocks_plain")
+      (fun before => (∃ R, before.dmem =⋆ HasCount a count ⋆ HasBytes a state ⋆ R) ∧ (∃ R, before.dmem =⋆ HasBytes d data ⋆ R) ∧
+        Passes a d i n before)
+      (fun before after => after = { before with regs := { before.regs with rax := after.regs.rax }, status := after.status })
+      (by decide +kernel) :=
+  Sha256.Asm.program_hands_on state data i n a d count h
+
+/-- There are calls that the two claims above are about:
+1. The program can be put into memory.
+2. Wherever it is, there is a call with the memory of `assembly_computes_blocks`, for every state and data that fit into half of memory.
+
+Why: both claims begin with what they ask of a call. If nothing could be like that, they would be true of any program. -/
+theorem assembly_can_be_called : Nonempty (Kraken.WellFormedLayout Sha256.Asm.program) ∧
+    ∀ [Kraken.WellFormedLayout Sha256.Asm.program] (state data : ByteArray) (i n : USize) (ra : Int64),
+      state.size + data.size < 2 ^ 63 → ∃ a d R before,
+        SysV.Call 0 (Memory state data a d (Sha256.Asm.program.toExecutable.labels.label! ".Lconstants").toBitVec R) ra before ∧
+          Passes a d i n before :=
+  ⟨⟨Sha256.Asm.layout⟩, Sha256.Asm.call_exists⟩
 
 end
+
+/-- The server takes the processor to have the assembly's instructions if the text of `/proc/cpuinfo` says so, and else not:
+1. What counts is the first line that starts with `flags`. Without one the answer is no.
+2. That line has to have `ssse3` and `sha_ni`, each as a word between spaces.
+
+Example: `flags : fpu sse2 ssse3 sha_ni` is enough, and `flags : fpu sse2 sha_ni` is not.
+
+Why: the assembly uses SSE2, which is part of every x86-64 processor, `pshufb` and `palignr`, which are SSSE3, and the SHA instructions.
+Linux has a line for each processor, with these names.
+
+Not covered: that the system says what is so, and that no more than the first 16 KiB of the file are looked at. With a wrong answer the
+program ends at an instruction that is not there, or is slower: it computes no other hash. -/
+theorem instructions_are_those_listed (text : String) :
+    Sha256.Asm.offers text = true ↔ ∃ before line after, text.splitOn "\n" = before ++ line :: after ∧
+      (∀ other ∈ before, other.startsWith "flags" = false) ∧ line.startsWith "flags" = true ∧
+      ∀ set ∈ ["ssse3", "sha_ni"], set ∈ line.splitOn " " :=
+  Sha256.Asm.offers_iff text
 
 /-! ## Answers of the CAS
 

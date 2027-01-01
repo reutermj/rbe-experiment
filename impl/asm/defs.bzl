@@ -1,22 +1,21 @@
-"""Assembly written by a Lean program."""
+"""Sources written by a Lean program."""
 
-def _printed_assembly_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".S")
+def _printed_source_impl(ctx):
     args = ctx.actions.args()
-    args.add(out)
+    args.add(ctx.outputs.out)
     ctx.actions.run(
         executable = ctx.executable.printer,
         arguments = [args],
-        outputs = [out],
-        mnemonic = "PrintAssembly",
+        outputs = [ctx.outputs.out],
+        mnemonic = "PrintSource",
         progress_message = "Printing %{output}",
     )
-    return [DefaultInfo(files = depset([out]))]
 
-printed_assembly = rule(
-    implementation = _printed_assembly_impl,
-    doc = "Runs a program that writes an assembly file to the path it is given.",
+printed_source = rule(
+    implementation = _printed_source_impl,
+    doc = "Runs a program that writes a source file to the path it is given.",
     attrs = {
+        "out": attr.output(mandatory = True),
         "printer": attr.label(
             mandatory = True,
             executable = True,

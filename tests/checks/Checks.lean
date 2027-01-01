@@ -78,8 +78,11 @@ import all spec.requirements.ActionCache
 import all impl.proofs.spec.requirements.ActionCache
 import all spec.requirements.ActionCache.Helpers
 import all impl.proofs.spec.requirements.ActionCache.Helpers
+import all spec.assumptions.LeanObject
 import all impl.asm.Sha256
+import all impl.asm.Sha256.Plain
 import all impl.asm.Sha256.Call
+import all spec.claims.Assembly.Steps
 import all impl.proofs.asm.Words
 import all impl.proofs.asm.Machine
 import all impl.proofs.asm.Sha256
@@ -231,9 +234,9 @@ open CStyle.Ext.Api
   impl.proofs.spec.requirements.Capabilities, spec.requirements.Cas,
   impl.proofs.spec.requirements.Cas, spec.requirements.ActionCache,
   impl.proofs.spec.requirements.ActionCache, spec.requirements.ActionCache.Helpers,
-  impl.proofs.spec.requirements.ActionCache.Helpers, impl.asm.Sha256,
-  impl.asm.Sha256.Call, impl.proofs.asm.Words, impl.proofs.asm.Machine, impl.proofs.asm.Sha256, impl.Bytes, impl.proofs.Bytes,
-  impl.Sha256.Blocks,
+  impl.proofs.spec.requirements.ActionCache.Helpers, spec.assumptions.LeanObject, impl.asm.Sha256,
+  impl.asm.Sha256.Plain, impl.asm.Sha256.Call, spec.claims.Assembly.Steps, impl.proofs.asm.Words,
+  impl.proofs.asm.Machine, impl.proofs.asm.Sha256, impl.Bytes, impl.proofs.Bytes, impl.Sha256.Blocks,
   impl.Sha256, impl.proofs.Sha256, impl.Hex, impl.proofs.Hex, impl.Messages, impl.proofs.Messages,
   spec.claims.Hex, impl.proofs.spec.claims.Hex,
   impl.Store, impl.proofs.Store, impl.ActionCache, spec.claims.ActionCache.Model,

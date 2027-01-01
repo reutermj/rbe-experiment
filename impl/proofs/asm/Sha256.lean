@@ -2,14 +2,18 @@ module
 
 public import impl.proofs.asm.Machine
 
-/-! Proof that running `Sha256.Asm.program` computes `blocksBytes`, by what Kraken says that the instructions do. -/
+/-! Proof that running `Sha256.Asm.program` computes `blocksPlain` or jumps to it, by what Kraken says that the instructions do. -/
 
 @[expose] public section
 
 namespace Sha256.Asm
 
 open Kraken (Labels WellFormedLayout)
-open Kraken.X64
+open Kraken.X64 LeanObject Std.ExtHashMap
+open Claims (Writes step)
+
+-- Where the program may write.
+variable {W : BitVec 64 → Prop}
 
 /-! ## Rounds and message schedule -/
 
@@ -45,7 +49,7 @@ variable [Labels]
 theorem fourRounds_runs (s : MachineData) (st : State) (o : Nat) (k w : Four) (r : RegMm) (hr : r ≠ .mm0)
     (hw : reg s r = w.pack) (hk : s.dmem.loadInt (s.regs.get64 .rax + .ofNat 64 o) 16 = some (Int.ofBytes k.bytes))
     (h1 : reg s .mm1 = abef st) (h2 : reg s .mm2 = cdgh st) :
-    ∃ t, Runs (fourRounds o r) s t ∧ reg t .mm1 = abef (four st k w) ∧ reg t .mm2 = cdgh (four st k w) ∧
+    ∃ t, Runs W (fourRounds o r) s t ∧ reg t .mm1 = abef (four st k w) ∧ reg t .mm2 = cdgh (four st k w) ∧
       (∀ q, q ≠ .mm0 → q ≠ .mm1 → q ≠ .mm2 → reg t q = reg s q) ∧ Same s t := by
   have e1 := rounds2_pack st k.x0 k.x1 w.x0 w.x1 (k.x2 + w.x2) (k.x3 + w.x3)
   have e2 := rounds2_pack (round (round st k.x0 w.x0) k.x1 w.x1) k.x2 k.x3 w.x2 w.x3 (k.x0 + w.x0) (k.x0 + w.x0)
@@ -61,7 +65,7 @@ theorem fourRounds_runs (s : MachineData) (st : State) (o : Nat) (k w : Four) (r
 theorem schedule_runs (s : MachineData) (r0 r1 r2 r3 : RegMm) (w0 w1 w2 w3 : Four)
     (h7 : r0 ≠ .mm7 ∧ r1 ≠ .mm7 ∧ r2 ≠ .mm7 ∧ r3 ≠ .mm7) (h2 : r2 ≠ r0) (h3 : r3 ≠ r0)
     (e0 : reg s r0 = w0.pack) (e1 : reg s r1 = w1.pack) (e2 : reg s r2 = w2.pack) (e3 : reg s r3 = w3.pack) :
-    ∃ t, Runs (schedule r0 r1 r2 r3) s t ∧ reg t r0 = (nextQuarter w0 w1 w2 w3).pack ∧
+    ∃ t, Runs W (schedule r0 r1 r2 r3) s t ∧ reg t r0 = (nextQuarter w0 w1 w2 w3).pack ∧
       (∀ q, q ≠ r0 → q ≠ .mm7 → reg t q = reg s q) ∧ Same s t := by
   obtain ⟨h70, -, h72, h73⟩ := h7
   have e := msg_pack w0.x0 w0.x1 w0.x2 w0.x3 w1.x0 w1.x1 w1.x2 w1.x3 w2.x1 w2.x2 w2.x3 w3.x0 w3.x1 w3.x2 w3.x3
@@ -104,7 +108,7 @@ theorem Constants.load {s : MachineData} (h : Constants s) (o : Nat) (ho : o + 1
 
 theorem Has.fourRounds {s0 s : MachineData} {st : State} {w0 w1 w2 w3 : Four} (h : Has s0 s st w0 w1 w2 w3) (hc : Constants s0)
     (o : Nat) (ho : o + 16 ≤ 272) (k : Four) (e : (constants.drop o).take 16 = k.bytes) (r : RegMm) (w : Four)
-    (hr : r ≠ .mm0) (hw : reg s r = w.pack) : ∃ t, Runs (Asm.fourRounds o r) s t ∧ Has s0 t (four st k w) w0 w1 w2 w3 := by
+    (hr : r ≠ .mm0) (hw : reg s r = w.pack) : ∃ t, Runs W (Asm.fourRounds o r) s t ∧ Has s0 t (four st k w) w0 w1 w2 w3 := by
   obtain ⟨t, a1, a2, a3, a4, a5⟩ := fourRounds_runs s st o k w r hr hw ((hc.same h.same).load o ho k e) h.state1 h.state2
   have ka4 (q : RegMm) (h : q ≠ .mm0 ∧ q ≠ .mm1 ∧ q ≠ .mm2 := by decide) := a4 q h.1 h.2.1 h.2.2
   exact ⟨t, a1, a2, a3, (ka4 _).trans h.words3, (ka4 _).trans h.words4,
@@ -136,7 +140,7 @@ theorem at_k3 : At 192 k3 := ⟨by decide, by decide +kernel, by decide +kernel,
 
 theorem Has.firstRounds {s0 s : MachineData} {st : State} {w : Words} (h : Has s0 s st (q0 w) (q1 w) (q2 w) (q3 w))
     (hc : Constants s0) (k : Words) (hk : At 0 k) :
-    ∃ t, Runs Asm.firstRounds s t ∧ Has s0 t (rounds st k w) (q0 w) (q1 w) (q2 w) (q3 w) := by
+    ∃ t, Runs W Asm.firstRounds s t ∧ Has s0 t (rounds st k w) (q0 w) (q1 w) (q2 w) (q3 w) := by
   have := hk.fits
   obtain ⟨a, ra, ha⟩ := h.fourRounds hc 0 (by omega) _ hk.k0 .mm3 _ nofun h.words3
   obtain ⟨b, rb, hb⟩ := ha.fourRounds hc 16 (by omega) _ hk.k1 .mm4 _ nofun ha.words4
@@ -147,7 +151,7 @@ theorem Has.firstRounds {s0 s : MachineData} {st : State} {w : Words} (h : Has s
 theorem Has.nextRounds {s0 s : MachineData} {st : State} {w : Words} (h : Has s0 s st (q0 w) (q1 w) (q2 w) (q3 w))
     (hc : Constants s0) (o : Nat) (k : Words) (hk : At o k) :
     let w' := nextWords w
-    ∃ t, Runs (Asm.nextRounds o) s t ∧ Has s0 t (rounds st k w') (q0 w') (q1 w') (q2 w') (q3 w') := by
+    ∃ t, Runs W (Asm.nextRounds o) s t ∧ Has s0 t (rounds st k w') (q0 w') (q1 w') (q2 w') (q3 w') := by
   have := hk.fits
   obtain ⟨a, ra, a1, a2, a3⟩ := schedule_runs s .mm3 .mm4 .mm5 .mm6 _ _ _ _ (by decide) nofun nofun h.words3 h.words4 h.words5 h.words6
   have ka2 (q : RegMm) (h : q ≠ .mm3 ∧ q ≠ .mm7 := by decide) := a2 q h.1 h.2
@@ -208,7 +212,7 @@ theorem load_reversed (data : ByteArray) (j : Nat) (hj : j + 16 ≤ data.size) :
 theorem loadWords_runs (s : MachineData) (o : Nat) (r : RegMm) (hr : r ≠ .mm10) (bs : List UInt8) (w : Four)
     (hl : s.dmem.loadInt (s.regs.get64 .rsi + .ofNat 64 o) 16 = some (Int.ofBytes bs)) (h10 : reg s .mm10 = .ofBytes 128 reversed)
     (hw : pshufb (.ofBytes 128 bs) (.ofBytes 128 reversed) = w.pack) :
-    ∃ t, Runs [load r (at' .rsi o), avx (.pshufb (xmm r) (xmm .mm10))] s t ∧ reg t r = w.pack ∧ (∀ q, q ≠ r → reg t q = reg s q) ∧
+    ∃ t, Runs W [load r (at' .rsi o), avx (.pshufb (xmm r) (xmm .mm10))] s t ∧ reg t r = w.pack ∧ (∀ q, q ≠ r → reg t q = reg s q) ∧
       Same s t := by
   refine ⟨_, ⟨_, does_load s r .rsi o bs hl, _, does_pshufb _ _ _, rfl⟩, ?_, fun q hq => ?_, ⟨rfl, rfl, rfl⟩⟩
   · simp [reg_put, Ne.symm hr, h10, hw]
@@ -218,7 +222,7 @@ theorem loadBlock_runs (s : MachineData) (data : ByteArray) (a : BitVec 64) (i :
     (hb : data.size < 2 ^ 64) (hs : s.regs.get64 .rsi = a + .ofNat 64 i) (hi : i + 64 ≤ data.size)
     (h10 : reg s .mm10 = .ofBytes 128 reversed) :
     let w := Sha256.load data i
-    ∃ t, Runs loadBlock s t ∧ reg t .mm3 = (q0 w).pack ∧ reg t .mm4 = (q1 w).pack ∧ reg t .mm5 = (q2 w).pack ∧
+    ∃ t, Runs W loadBlock s t ∧ reg t .mm3 = (q0 w).pack ∧ reg t .mm4 = (q1 w).pack ∧ reg t .mm5 = (q2 w).pack ∧
       reg t .mm6 = (q3 w).pack ∧ (∀ q, q ≠ .mm3 → q ≠ .mm4 → q ≠ .mm5 → q ≠ .mm6 → reg t q = reg s q) ∧ Same s t := by
   have hl : data.data.toList.length = data.size := rfl
   have l (u : MachineData) (e : Same s u) (o : Nat) (ho : o + 16 ≤ 64) : u.dmem.loadInt (u.regs.get64 .rsi + .ofNat 64 o) 16 =
@@ -246,9 +250,9 @@ theorem block_runs (s : MachineData) (st : State) (data : ByteArray) (a : BitVec
     (hm : Holds s.dmem a data.data.toList) (hb : data.size < 2 ^ 64) (hs : s.regs.get64 .rsi = a + .ofNat 64 i)
     (hi : i + 64 ≤ data.size) (h10 : reg s .mm10 = .ofBytes 128 reversed) (h1 : reg s .mm1 = abef st) (h2 : reg s .mm2 = cdgh st) :
     let st' := compress st (Sha256.load data i)
-    ∃ t, Runs block s t ∧ reg t .mm1 = abef st' ∧ reg t .mm2 = cdgh st' ∧ reg t .mm10 = .ofBytes 128 reversed ∧ Same s t := by
+    ∃ t, Runs W block s t ∧ reg t .mm1 = abef st' ∧ reg t .mm2 = cdgh st' ∧ reg t .mm10 = .ofBytes 128 reversed ∧ Same s t := by
   let s' := put (put s .mm8 (reg s .mm1)) .mm9 (reg (put s .mm8 (reg s .mm1)) .mm2)
-  have r0 : Runs [avx (.movdqa (xmm .mm8) (xmm .mm1)), avx (.movdqa (xmm .mm9) (xmm .mm2))] s s' :=
+  have r0 : Runs W [avx (.movdqa (xmm .mm8) (xmm .mm1)), avx (.movdqa (xmm .mm9) (xmm .mm2))] s s' :=
     ⟨_, does_movdqa _ _ _, _, does_movdqa _ _ _, rfl⟩
   have a8 : reg s' .mm8 = abef st := by simp [s', reg_put, h1]
   have a9 : reg s' .mm9 = cdgh st := by simp [s', reg_put, h2]
@@ -286,14 +290,14 @@ theorem ofNat_sub_one (k : Nat) : BitVec.ofNat 64 (k + 1) - 1 = BitVec.ofNat 64 
 /-- The loop, and what follows it. -/
 def loopThen (rest : Program) : Program :=
   .label ".Lblock" :: (block ++ (regular (.add (.reg (.low .rsi .W64)) (.imm (.int64 64))) ::
-    regular (.sub (.reg (.low .rdx .W64)) (.imm (.int64 1))) :: regular (.jcc .ne ".Lblock") :: rest))
+    regular (.sub (.reg (.low .rcx .W64)) (.imm (.int64 1))) :: regular (.jcc .ne ".Lblock") :: rest))
 
 /-- That the machine is where the loop starts, with `k` blocks to do from byte `i` of `data` on, which is at `a`. -/
 structure Ready (data : ByteArray) (a : BitVec 64) (st : State) (i k : Nat) (s : MachineData) : Prop where
   constants : Constants s
   data : Holds s.dmem a data.data.toList
   next : s.regs.get64 .rsi = a + .ofNat 64 i
-  count : s.regs.get64 .rdx = .ofNat 64 k
+  count : s.regs.get64 .rcx = .ofNat 64 k
   reversed : reg s .mm10 = .ofBytes 128 reversed
   state1 : reg s .mm1 = abef st
   state2 : reg s .mm2 = cdgh st
@@ -302,7 +306,7 @@ structure Ready (data : ByteArray) (a : BitVec 64) (st : State) (i k : Nat) (s :
 structure Kept (s t : MachineData) : Prop where
   dmem : t.dmem = s.dmem
   df : t.df = s.df
-  regs : ∀ r, r ≠ .rsi → r ≠ .rdx → t.regs.get64 r = s.regs.get64 r
+  regs : ∀ r, r ≠ .rsi → r ≠ .rcx → t.regs.get64 r = s.regs.get64 r
 
 /-- Once around. -/
 theorem eventually_once {p : Program} [WellFormedLayout p] (pre rest : Program) (hp : p = pre ++ loopThen rest)
@@ -310,22 +314,22 @@ theorem eventually_once {p : Program} [WellFormedLayout p] (pre rest : Program) 
     (data : ByteArray) (a : BitVec 64) (hb : data.size < 2 ^ 64) {post : Post} (k : Nat) (hk : k < 2 ^ 64) (s : MachineData)
     (st : State) (i : Nat) (hs : Ready data a st i (k + 1) s) (hi : i + 64 ≤ data.size)
     (h : ∀ t, Ready data a (compress st (Sha256.load data i)) (i + 64) k t → Kept s t →
-      Eventually (step1 p.toExecutable) post
+      Eventually (step W p.toExecutable) post
         ⟨t, if k = 0 then p.toExecutable.addrOf (pre.length + block.length + 4) else p.toExecutable.addrOf pre.length⟩) :
-    Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf pre.length⟩ := by
+    Eventually (step W p.toExecutable) post ⟨s, p.toExecutable.addrOf pre.length⟩ := by
   letI := p.toExecutable.labels
   obtain ⟨t, rt, t1, t2, t10, ts⟩ := block_runs s st data a i hs.constants hs.data hb hs.next hi hs.reversed hs.state1 hs.state2
   obtain ⟨f1, d1⟩ := does_add t .rsi 64
   generalize hu : ({ t with regs := t.regs.set64 .rsi (t.regs.get64 .rsi + (64 : Int64).toBitVec), status := f1 } : MachineData) = u
     at d1
-  obtain ⟨f2, z2, d2⟩ := does_sub u .rdx 1
-  generalize hv : ({ u with regs := u.regs.set64 .rdx (u.regs.get64 .rdx - (1 : Int64).toBitVec), status := f2 } : MachineData) = v
+  obtain ⟨f2, z2, d2⟩ := does_sub u .rcx 1
+  generalize hv : ({ u with regs := u.regs.set64 .rcx (u.regs.get64 .rcx - (1 : Int64).toBitVec), status := f2 } : MachineData) = v
     at d2
-  have gr (r : Reg64) (h1 : r ≠ .rsi) (h2 : r ≠ .rdx) : v.regs.get64 r = s.regs.get64 r := by
+  have gr (r : Reg64) (h1 : r ≠ .rsi) (h2 : r ≠ .rcx) : v.regs.get64 r = s.regs.get64 r := by
     rw [← hv, ← hu, ← ts.regs]; simp [get64_set64, h1, h2]
   have gs : v.regs.get64 .rsi = s.regs.get64 .rsi + 64 := by rw [← hv, ← hu, ← ts.regs]; simp [get64_set64]
-  have gu : u.regs.get64 .rdx = s.regs.get64 .rdx := by rw [← hu, ← ts.regs]; simp [get64_set64]
-  have gx : v.regs.get64 .rdx = u.regs.get64 .rdx - 1 := by rw [← hv]; simp [get64_set64]
+  have gu : u.regs.get64 .rcx = s.regs.get64 .rcx := by rw [← hu, ← ts.regs]; simp [get64_set64]
+  have gx : v.regs.get64 .rcx = u.regs.get64 .rcx - 1 := by rw [← hv]; simp [get64_set64]
   have gm : v.dmem = s.dmem := by rw [← hv, ← hu]; exact ts.dmem
   have gz : v.status.zf = (BitVec.ofNat 64 k == 0) := by
     rw [show v.status = f2 by rw [← hv], z2, gu, hs.count]; exact congrArg (· == 0) (ofNat_sub_one k)
@@ -338,8 +342,8 @@ theorem eventually_once {p : Program} [WellFormedLayout p] (pre rest : Program) 
       state1 := by rw [← t1, ← hv, ← hu]; rfl
       state2 := by rw [← t2, ← hv, ← hu]; rfl }
   let once : Program := .label ".Lblock" :: (block ++ [regular (.add (.reg (.low .rsi .W64)) (.imm (.int64 64))),
-    regular (.sub (.reg (.low .rdx .W64)) (.imm (.int64 1)))])
-  have run : Runs once s v := ⟨s, fun _ _ _ _ h => h, rt.append ⟨u, d1, v, d2, rfl⟩⟩
+    regular (.sub (.reg (.low .rcx .W64)) (.imm (.int64 1)))])
+  have run : Runs W once s v := ⟨s, fun _ _ _ _ h => h, rt.append ⟨u, d1, v, d2, rfl⟩⟩
   have len : pre.length + once.length + 1 = pre.length + block.length + 4 := by simp [once]; omega
   refine eventually_runs pre once (regular (.jcc .ne ".Lblock") :: rest) (by simp [hp, loopThen, once]) run ?_
   rw [← List.length_append]
@@ -366,8 +370,8 @@ theorem eventually_loop {p : Program} [WellFormedLayout p] (pre rest : Program) 
     (data : ByteArray) (a : BitVec 64) (hb : data.size < 2 ^ 64) {post : Post} (k : Nat) (hk : k + 1 < 2 ^ 64) (s : MachineData)
     (st : State) (i : Nat) (hs : Ready data a st i (k + 1) s) (hi : i + 64 * (k + 1) ≤ data.size)
     (h : ∀ t, reg t .mm1 = abef (blocks data (k + 1) i st) → reg t .mm2 = cdgh (blocks data (k + 1) i st) → Kept s t →
-      Eventually (step1 p.toExecutable) post ⟨t, p.toExecutable.addrOf (pre.length + block.length + 4)⟩) :
-    Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf pre.length⟩ := by
+      Eventually (step W p.toExecutable) post ⟨t, p.toExecutable.addrOf (pre.length + block.length + 4)⟩) :
+    Eventually (step W p.toExecutable) post ⟨s, p.toExecutable.addrOf pre.length⟩ := by
   induction k generalizing s st i with
   | zero =>
     refine eventually_once pre rest hp hl data a hb 0 (by omega) s st i hs hi fun t ht kt => ?_
@@ -405,7 +409,6 @@ theorem decode_bytes (b : ByteArray) (h : b.size = 32) :
     simp only [List.getElem?_drop, Array.getElem?_toList]
     rfl
 
-open Std.ExtHashMap in
 /-- The two stores replace the 32 bytes of the state. -/
 theorem store_state (m : DataMem) (a : BitVec 64) (old : List UInt8) (hl : old.length = 32) (R : DataMem → Prop)
     (h : m =⋆ Eq (old.At a) ⋆ R) (s : State) :
@@ -435,129 +438,504 @@ theorem store_state (m : DataMem) (a : BitVec 64) (old : List UInt8) (hl : old.l
     rw [b2] at h2
     exact h2
 
-/-! ## The program -/
+/-! ## The checks -/
 
-/-- The program up to the loop, from its label on. -/
+/-- The size that an object has, as it is loaded. -/
+theorem size_loaded {m : DataMem} {a : BitVec 64} {n : Nat} (h : Holds m a (Int.toBytes 8 n)) (hn : n < 2 ^ 64) :
+    m.loadInt (a + .ofNat 64 0) 8 = some (n : Int) := by
+  have e := h.load 0 8 (by rw [Int.toBytes_length]; decide) (by rw [Int.toBytes_length]; decide)
+  rw [e, List.drop_zero, List.take_of_length_le (by rw [Int.toBytes_length]; decide), ofBytes_toBytes]
+  congr 1
+  show (n : Int) % (2 : Int) ^ 64 = n
+  omega
+
+theorem count_loaded {m : DataMem} {a : BitVec 64} {c : Int32} (h : Holds m a (Int.toBytes 4 c.toInt)) :
+    ∃ i, m.loadInt (a + .ofNat 64 0) 4 = some i ∧ BitVec.ofInt 32 i = c.toBitVec := by
+  have e := h.load 0 4 (by rw [Int.toBytes_length]; decide) (by rw [Int.toBytes_length]; decide)
+  rw [List.drop_zero, List.take_of_length_le (by rw [Int.toBytes_length]; decide)] at e
+  exact ⟨_, e, BitVec.ofInt_ofBytes_toBytes 32 4 rfl c.toBitVec⟩
+
+/-- What an array has in memory: its size and its bytes. -/
+structure Object (m : DataMem) (a : BitVec 64) (b : ByteArray) : Prop where
+  fits : b.size < 2 ^ 64
+  size : m.loadInt (a + .ofNat 64 sizeOffset) 8 = some (b.size : Int)
+  bytes : Holds m (a + .ofNat 64 dataOffset) b.data.toList
+
+theorem Object.of_part {m : DataMem} {a : BitVec 64} {b : ByteArray} (h : Part (HasBytes a b) m) : Object m a b := by
+  obtain ⟨hf, p⟩ := h.fact
+  have p8 := size_loaded p.left hf
+  rw [BitVec.add_assoc] at p8
+  exact ⟨hf, p8, p.right⟩
+
+/-- A count, as it is loaded. -/
+def Counted (m : DataMem) (a : BitVec 64) (c : Int32) : Prop :=
+  ∃ i, m.loadInt (a + .ofNat 64 rcOffset) 4 = some i ∧ BitVec.ofInt 32 i = c.toBitVec
+
+theorem Counted.of_part {m : DataMem} {a : BitVec 64} {c : Int32} (h : Part (HasCount a c) m) : Counted m a c := by
+  have p0 := count_loaded h
+  rwa [BitVec.add_assoc] at p0
+
+theorem hasCount_eq (a : BitVec 64) (c : Int32) : HasCount a c = Eq ((Int.toBytes 4 c.toInt).At (a + .ofNat 64 rcOffset)) := rfl
+
+theorem hasBytes_eq {b : ByteArray} (h : b.size < 2 ^ 64) (a : BitVec 64) :
+    HasBytes a b = Eq ((Int.toBytes 8 b.size).At (a + .ofNat 64 sizeOffset)) ⋆ Eq (b.data.toList.At (a + .ofNat 64 dataOffset)) :=
+  funext fun _ => propext ⟨fun h => h.2, fun h' => ⟨h, h'⟩⟩
+
+/-- That only `rax` and the flags differ. -/
+def Near (s t : MachineData) : Prop := ∃ v status, t = { s with regs := s.regs.set64 .rax v, status }
+
+theorem Near.refl (s : MachineData) : Near s s := ⟨s.regs.get64 .rax, s.status, rfl⟩
+
+theorem Near.status {s t : MachineData} (h : Near s t) (status : StatusFlags) : Near s { t with status } := by
+  obtain ⟨v, f, rfl⟩ := h; exact ⟨v, status, rfl⟩
+
+theorem Near.rax {s t : MachineData} (h : Near s t) (v : BitVec 64) (status : StatusFlags) :
+    Near s { t with regs := t.regs.set64 .rax v, status } := by
+  obtain ⟨w, f, rfl⟩ := h; exact ⟨v, status, rfl⟩
+
+theorem Near.regs {s t : MachineData} (h : Near s t) (r : Reg64) (hr : r ≠ .rax) : t.regs.get64 r = s.regs.get64 r := by
+  obtain ⟨v, f, rfl⟩ := h; exact (get64_set64 _ _ _ _).trans (ite_eq_right hr)
+
+theorem Near.dmem {s t : MachineData} (h : Near s t) : t.dmem = s.dmem := by obtain ⟨v, f, rfl⟩ := h; rfl
+
+/-- The program up to where its checks are done. -/
+def checks : Program :=
+  [.align 32 (some 0x90), .label "rbe_sha256_blocks_bytes",
+    .instr (.regular .W64 .W32 (.cmp (.mem (at' .rdi rcOffset)) (.imm (.int64 1)))), regular (.jcc .ne plain),
+    regular (.cmp (.mem (at' .rdi sizeOffset)) (.imm (.int64 32))), regular (.jcc .ne plain),
+    regular (.mov (.reg (.low .rax .W64)) (.mem (at' .rsi sizeOffset))),
+    regular (.sub (.reg (.low .rax .W64)) (.reg (.low .rdx .W64))), regular (.jcc .b plain),
+    regular (.shr (.reg (.low .rax .W64)) (.imm8 (.int64 6))),
+    regular (.cmp (.reg (.low .rax .W64)) (.reg (.low .rcx .W64))), regular (.jcc .b plain),
+    regular (.cmp (.reg (.low .rcx .W64)) (.imm (.int64 0))), regular (.jcc .e plain)]
+
+/-- From the checks to the loop. -/
 def entry : Program :=
-  [.label "rbe_sha256_blocks", regular (.lea (.low .rax .W64) (address ".Lconstants")),
-    load .mm1 (at' .rdi 0), load .mm2 (at' .rdi 16), load .mm10 (at' .rax 256), .align 32 (some 0x90)]
+  [regular (.add (.reg (.low .rsi .W64)) (.reg (.low .rdx .W64))),
+    regular (.add (.reg (.low .rsi .W64)) (.imm (.int64 (.ofNat dataOffset)))),
+    regular (.lea (.low .rax .W64) (address ".Lconstants")),
+    load .mm1 (at' .rdi dataOffset), load .mm2 (at' .rdi (dataOffset + 16)), load .mm10 (at' .rax 256), .align 32 (some 0x90)]
 
 /-- What follows the loop. -/
-def exit : Program := [store (at' .rdi 0) .mm1, store (at' .rdi 16) .mm2]
+def exit : Program :=
+  [store (at' .rdi dataOffset) .mm1, store (at' .rdi (dataOffset + 16)) .mm2,
+    regular (.mov (.reg (.low .rax .W64)) (.reg (.low .rdi .W64)))]
 
 def rest : Program := [.align 16 none, .label ".Lconstants", .byteArray ⟨constants.toArray⟩]
 
-theorem program_eq : program = .align 32 (some 0x90) :: (entry ++ loopThen (exit ++ (regular .ret :: rest))) := by
-  simp [program, code, entry, loopThen, exit, rest]
+theorem program_eq : program = checks ++ (entry ++ loopThen (exit ++ (regular .ret :: rest))) := by
+  simp [program, code, checks, entry, loopThen, exit, rest]
 
-theorem does_align [Labels] (s : MachineData) (n : Nat) : Does (.align n (some 0x90)) s s := by
+/-- That the assembly does a call: nobody else has the state, which has the size of one, and there are blocks, as many as it is to do. -/
+def InPlace (c : Int32) (state data : ByteArray) (i n : Nat) : Prop :=
+  c = 1 ∧ state.size = 32 ∧ n ≠ 0 ∧ i + 64 * n ≤ data.size
+
+/-- One instruction, and then the rest. -/
+theorem eventually_does {p : Program} [WellFormedLayout p] (pre rest : Program) (d : Directive) (hp : p = pre ++ (d :: rest)) {post : Post}
+    {s t : MachineData} (h : @Does W p.toExecutable.labels d s t)
+    (hk : Eventually (step W p.toExecutable) post ⟨t, p.toExecutable.addrOf (pre.length + 1)⟩) :
+    Eventually (step W p.toExecutable) post ⟨s, p.toExecutable.addrOf pre.length⟩ :=
+  eventually_runs pre [d] rest hp ⟨t, h, rfl⟩ hk
+
+/-- The checks go on just if the assembly does the call, and else to `plain`, with no more changed than `rax` and the flags. -/
+theorem eventually_checks [WellFormedLayout program] (s : MachineData) (state data : ByteArray) (i n : Nat) (a d : BitVec 64)
+    (c : Int32) (hc : Counted s.dmem a c) (ho : Object s.dmem a state) (hd : Object s.dmem d data) (hdi : s.regs.get64 .rdi = a)
+    (hsi : s.regs.get64 .rsi = d) (hdx : (s.regs.get64 .rdx).toNat = i) (hcx : (s.regs.get64 .rcx).toNat = n) {post : Post}
+    (yes : InPlace c state data i n → ∀ t, Near s t → Eventually (step W program.toExecutable) post ⟨t, program.toExecutable.addrOf 14⟩)
+    (no : ¬InPlace c state data i n → ∀ t, Near s t →
+      Eventually (step W program.toExecutable) post ⟨t, program.toExecutable.labels.label! plain⟩) :
+    Eventually (step W program.toExecutable) post ⟨s, program.toExecutable.addrOf 2⟩ := by
+  letI := program.toExecutable.labels
+  -- The count.
+  obtain ⟨_, l0, c0⟩ := hc
+  obtain ⟨f1, z1, d1⟩ := does_cmp_mem s .W32 .rdi rcOffset 1 _ (by rw [hdi]; exact l0)
+  refine eventually_does (checks.take 2) _ _ (by rw [program_eq]; rfl) d1 ?_
+  refine eventually_jcc (checks.take 3) _ .ne plain (by rw [program_eq]; rfl) ?_
+  have n1 : Near s { s with status := f1 } := (Near.refl s).status f1
+  have b1 : f1.zf = decide (c = 1) := by
+    rw [z1, show BitVec.ofInt Width.W32.bits _ = c.toBitVec from c0, Bool.eq_iff_iff, decide_eq_true_iff, beq_iff_eq, ← Int32.toBitVec_inj]
+    exact sub_eq_zero _ _
+  by_cases h1 : c = 1
+  case neg =>
+    rw [show CondCode.interp .ne f1 = true by show (!f1.zf) = true; rw [b1, decide_eq_false h1]; rfl, ite_eq_left rfl]
+    exact no (fun h => h1 h.1) _ n1
+  rw [show CondCode.interp .ne f1 = false by show (!f1.zf) = false; rw [b1, decide_eq_true h1]; rfl, ite_eq_right Bool.false_ne_true]
+  -- The size of the state.
+  generalize { s with status := f1 } = t1 at n1
+  obtain ⟨f2, z2, d2⟩ := does_cmp_mem t1 .W64 .rdi sizeOffset 32 _ (by rw [n1.regs _ (by decide), n1.dmem, hdi]; exact ho.size)
+  refine eventually_does (checks.take 4) _ _ (by rw [program_eq]; rfl) d2 ?_
+  refine eventually_jcc (checks.take 5) _ .ne plain (by rw [program_eq]; rfl) ?_
+  have n2 : Near s { t1 with status := f2 } := n1.status f2
+  have b2 : f2.zf = decide (state.size = 32) := by
+    have := ho.fits
+    rw [z2, Bool.eq_iff_iff, decide_eq_true_iff, beq_iff_eq]
+    refine (sub_eq_zero _ _).trans ?_
+    rw [← BitVec.toNat_inj]
+    show (BitVec.ofInt 64 (state.size : Int)).toNat = 32 ↔ _
+    rw [BitVec.ofInt_natCast, BitVec.toNat_ofNat]
+    omega
+  by_cases h2 : state.size = 32
+  case neg =>
+    rw [show CondCode.interp .ne f2 = true by show (!f2.zf) = true; rw [b2, decide_eq_false h2]; rfl, ite_eq_left rfl]
+    exact no (fun h => h2 h.2.1) _ n2
+  rw [show CondCode.interp .ne f2 = false by show (!f2.zf) = false; rw [b2, decide_eq_true h2]; rfl, ite_eq_right Bool.false_ne_true]
+  -- The number of blocks.
+  generalize { t1 with status := f2 } = t2 at n2
+  have d3 := does_mov_mem (W := W) t2 .rax .rsi sizeOffset _ (by rw [n2.regs _ (by decide), n2.dmem, hsi]; exact hd.size)
+  refine eventually_does (checks.take 6) _ _ (by rw [program_eq]; rfl) d3 ?_
+  have n3 := n2.rax (.ofInt 64 (data.size : Int)) t2.status
+  have a3 : (Reg64s.get64 (t2.regs.set64 .rax (.ofInt 64 (data.size : Int))) .rax).toNat = data.size := by
+    rw [get64_set64, ite_eq_left rfl, BitVec.ofInt_natCast, BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt hd.fits
+  generalize ht3 : ({ t2 with regs := t2.regs.set64 .rax (.ofInt 64 (data.size : Int)) } : MachineData) = t3
+  rw [show ({ t2 with regs := t2.regs.set64 .rax (.ofInt 64 (data.size : Int)), status := t2.status } : MachineData) = t3 from ht3] at n3
+  rw [show t2.regs.set64 .rax (.ofInt 64 (data.size : Int)) = t3.regs by rw [← ht3]] at a3
+  obtain ⟨f4, z4, d4⟩ := does_sub_reg t3 .rax .rdx
+  refine eventually_does (checks.take 7) _ _ (by rw [program_eq]; rfl) d4 ?_
+  refine eventually_jcc (checks.take 8) _ .b plain (by rw [program_eq]; rfl) ?_
+  have n4 := n3.rax (t3.regs.get64 .rax - t3.regs.get64 .rdx) f4
+  rw [a3, n3.regs _ (by decide), hdx] at z4
+  by_cases h3 : data.size < i
+  case pos =>
+    rw [show CondCode.interp .b f4 = true by show f4.cf = true; rw [z4, decide_eq_true h3], ite_eq_left rfl]
+    exact no (fun h => by have := h.2.2.2; omega) _ n4
+  rw [show CondCode.interp .b f4 = false by show f4.cf = false; rw [z4, decide_eq_false h3], ite_eq_right Bool.false_ne_true]
+  refine eventually_shr (checks.take 9) _ .rax (by rw [program_eq]; rfl) fun f5 => ?_
+  have a5 : ((t3.regs.get64 .rax - t3.regs.get64 .rdx) >>> 6).toNat = (data.size - i) / 64 := by
+    have e : (t3.regs.get64 .rdx).toNat = i := by rw [n3.regs _ (by decide)]; exact hdx
+    rw [BitVec.toNat_ushiftRight, BitVec.toNat_sub_of_le (by rw [BitVec.le_def, a3, e]; omega), a3, e, Nat.shiftRight_eq_div_pow]
+  have n5 := n4.rax (Reg64s.get64 (t3.regs.set64 .rax (t3.regs.get64 .rax - t3.regs.get64 .rdx)) .rax >>> 6) f5
+  have a5' : ((Reg64s.get64 (t3.regs.set64 .rax (t3.regs.get64 .rax - t3.regs.get64 .rdx)) .rax) >>> 6).toNat = (data.size - i) / 64 := by
+    rw [get64_set64, ite_eq_left rfl]; exact a5
+  generalize Reg64s.get64 (t3.regs.set64 .rax (t3.regs.get64 .rax - t3.regs.get64 .rdx)) .rax >>> 6 = v5 at n5 a5' ⊢
+  generalize ht5 : MachineData.mk (Reg64s.set64 _ .rax v5) _ f5 _ _ = t5 at n5 ⊢
+  have a6 : (t5.regs.get64 .rax).toNat = (data.size - i) / 64 := by
+    rw [← ht5]; show (Reg64s.get64 (Reg64s.set64 _ .rax v5) .rax).toNat = _
+    rw [get64_set64, ite_eq_left rfl]; exact a5'
+  obtain ⟨f6, z6, d6⟩ := does_cmp_reg t5 .rax .rcx
+  refine eventually_does (checks.take 10) _ _ (by rw [program_eq]; rfl) d6 ?_
+  refine eventually_jcc (checks.take 11) _ .b plain (by rw [program_eq]; rfl) ?_
+  have n6 := n5.status f6
+  rw [a6, n5.regs _ (by decide), hcx] at z6
+  by_cases h4 : (data.size - i) / 64 < n
+  case pos =>
+    rw [show CondCode.interp .b f6 = true by show f6.cf = true; rw [z6, decide_eq_true h4], ite_eq_left rfl]
+    exact no (fun h => by have := h.2.2.2; omega) _ n6
+  rw [show CondCode.interp .b f6 = false by show f6.cf = false; rw [z6, decide_eq_false h4], ite_eq_right Bool.false_ne_true]
+  -- That there is one.
+  generalize { t5 with status := f6 } = t6 at n6
+  obtain ⟨f7, z7, d7⟩ := does_cmp_zero t6 .rcx
+  refine eventually_does (checks.take 12) _ _ (by rw [program_eq]; rfl) d7 ?_
+  refine eventually_jcc (checks.take 13) _ .e plain (by rw [program_eq]; rfl) ?_
+  have n7 := n6.status f7
+  have b7 : f7.zf = decide (n = 0) := by
+    rw [z7, n6.regs _ (by decide), Bool.eq_iff_iff, decide_eq_true_iff, beq_iff_eq, ← hcx]
+    refine (sub_eq_zero _ _).trans ?_
+    rw [← BitVec.toNat_inj]; rfl
+  by_cases h5 : n = 0
+  case pos =>
+    rw [show CondCode.interp .e f7 = true by show f7.zf = true; rw [b7, decide_eq_true h5], ite_eq_left rfl]
+    exact no (fun h => h.2.2.1 h5) _ n7
+  rw [show CondCode.interp .e f7 = false by show f7.zf = false; rw [b7, decide_eq_false h5], ite_eq_right Bool.false_ne_true]
+  exact yes ⟨h1, h2, h5, by omega⟩ _ n7
+
+/-! ## The whole program -/
+
+theorem does_align [Labels] (s : MachineData) (n : Nat) : Does W (.align n (some 0x90)) s s := by
   intro p next jmp post hn
-  show (if n == 0 then next s else if p.lower == p.upper then next s else
-    if (0x90 : Nat) == 0x90 then Kraken.Effects.require_exec_access p (fun _ => next s) else _).All post
+  show Writes W post (if n == 0 then next s else if p.lower == p.upper then next s else
+    if (0x90 : Nat) == 0x90 then Kraken.Effects.require_exec_access p (fun _ => next s) else _)
   split
   · exact hn
   · split <;> exact hn
 
 theorem address_loop [WellFormedLayout program] :
-    program.toExecutable.labels.label! ".Lblock" = program.toExecutable.addrOf (.align 32 (some 0x90) :: entry : Program).length :=
+    program.toExecutable.labels.label! ".Lblock" = program.toExecutable.addrOf (checks ++ entry).length :=
   Labels.label!_of_label? (Kraken.label?_eq_some_addrOf (by rw [program_eq]; decide +kernel))
 
 theorem constants_reversed : (constants.drop 256).take 16 = reversed := by decide +kernel
 
-open Std.ExtHashMap in
-/-- **The program computes `blocksBytes`.** -/
-theorem program_correct [WellFormedLayout program] (state data : ByteArray) (i n : USize) (a d : BitVec 64) (ra : Int64)
-    (R : DataMem → Prop) (hs : state.size = 32) (h0 : n ≠ 0) (hi : i.toNat + 64 * n.toNat ≤ data.size) (hb : data.size < 2 ^ 64) :
-    CallSpec program (some "rbe_sha256_blocks") ra
-      (fun s => SysV.Call 0 (Eq (state.data.toList.At a) ⋆ Eq (data.data.toList.At d) ⋆
-          Eq (constants.At (program.toExecutable.labels.label! ".Lconstants").toBitVec) ⋆ R) ra s ∧
-        s.regs.rdi.toBitVec = a ∧ s.regs.rsi.toBitVec = d + .ofNat 64 i.toNat ∧ s.regs.rdx.toNat = n.toNat)
-      (fun s t => SysV.Ret 0 (Eq ((blocksBytes state data i n).data.toList.At a) ⋆ Eq (data.data.toList.At d) ⋆
-        Eq (constants.At (program.toExecutable.labels.label! ".Lconstants").toBitVec) ⋆ R) ra s t) (by decide +kernel) := by
+theorem second_half (x a : BitVec 64) (h : (x - (a + .ofNat 64 16)).toNat < 16) : (x - a).toNat < 32 := by
+  rw [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat] at h
+  rw [BitVec.toNat_sub]; omega
+
+/-- Once the checks are done, the program does the call. -/
+theorem eventually_computes [WellFormedLayout program] (state data : ByteArray) (i n : Nat) (a d : BitVec 64) (ra : Int64)
+    (F : DataMem → Prop) (hsl : state.size = 32) (h0 : n ≠ 0) (hi : i + 64 * n ≤ data.size) (hb : data.size < 2 ^ 64)
+    (s : MachineData) (hm : s.dmem =⋆ Eq (state.data.toList.At a) ⋆ (Stack.RetCell ra (s.regs.get64 .rsp) ⋆ F))
+    (hdm : Holds s.dmem d data.data.toList)
+    (hcm : Holds s.dmem (program.toExecutable.labels.label! ".Lconstants").toBitVec constants)
+    (hdi : s.regs.get64 .rdi + .ofNat 64 dataOffset = a) (hsi : s.regs.get64 .rsi + .ofNat 64 dataOffset = d)
+    (hdx : (s.regs.get64 .rdx).toNat = i) (hcx : (s.regs.get64 .rcx).toNat = n) (hW : ∀ x, (x - a).toNat < 32 → W x) :
+    Eventually (step W program.toExecutable)
+      (fun st => st.pc = ra ∧ st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8 ∧ st.data.df = s.df ∧
+        st.data.regs.get64 .rax = s.regs.get64 .rdi ∧
+        (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15], st.data.regs.get64 r = s.regs.get64 r) ∧
+        (st.data.dmem =⋆ Eq ((encode (blocks data n i (decode state))).data.toList.At a) ⋆ (Stack.RetCell ra (s.regs.get64 .rsp) ⋆ F)))
+      ⟨s, program.toExecutable.addrOf 14⟩ := by
   letI := program.toExecutable.labels
-  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? (k := 1) (by decide +kernel)]
-  rintro s ⟨⟨-, hdf, hm⟩, hrdi, hrsi, hrdx⟩
-  simp only [Stack.Owned.zero, emp_sep, sep_assoc] at hm ⊢
   generalize hC : (Kraken.label! ".Lconstants").toBitVec = C at *
-  have hsl : state.data.toList.length = 32 := hs
-  -- Each part of memory, and the rest.
-  have hcall := hm
-  rw [sep_comm_l] at hm
+  have hsl' : state.data.toList.length = 32 := hsl
   have hst : Holds s.dmem a state.data.toList := ⟨_, hm⟩
-  have hdm : Holds s.dmem d data.data.toList := ⟨_, by
-    have h := hcall; rw [sep_comm_l (Eq (state.data.toList.At a)), sep_comm_l] at h; exact h⟩
-  have hcm : Holds s.dmem C constants := ⟨_, by
-    have h := hcall
-    rw [sep_comm_l (Eq (data.data.toList.At d)), sep_comm_l (Eq (state.data.toList.At a)), sep_comm_l] at h; exact h⟩
-  obtain ⟨e1, e2⟩ := decode_bytes state hs
+  obtain ⟨e1, e2⟩ := decode_bytes state hsl
   -- Up to the loop.
-  let s1 : MachineData := { s with regs := s.regs.set64 .rax C }
+  obtain ⟨f1, d1⟩ := does_add_reg s .rsi .rdx
+  generalize hu1 : ({ s with regs := s.regs.set64 .rsi (s.regs.get64 .rsi + s.regs.get64 .rdx), status := f1 } : MachineData) = u1 at d1
+  obtain ⟨f2, d2⟩ := does_add u1 .rsi (.ofNat dataOffset)
+  generalize hu2 : ({ u1 with regs := u1.regs.set64 .rsi (u1.regs.get64 .rsi + (Int64.ofNat dataOffset).toBitVec), status := f2 } :
+    MachineData) = u2 at d2
+  have d3 := does_lea (W := W) u2 .rax ".Lconstants"
+  rw [hC] at d3
+  generalize hu3 : ({ u2 with regs := u2.regs.set64 .rax C } : MachineData) = s1 at d3
+  have gm : s1.dmem = s.dmem := by rw [← hu3, ← hu2, ← hu1]
+  have gd : s1.df = s.df := by rw [← hu3, ← hu2, ← hu1]
+  have gr (r : Reg64) (h1 : r ≠ .rsi) (h2 : r ≠ .rax) : s1.regs.get64 r = s.regs.get64 r := by
+    rw [← hu3, ← hu2, ← hu1]; simp [get64_set64, h1, h2]
+  have gax : s1.regs.get64 .rax = C := by rw [← hu3]; simp [get64_set64]
+  have gsi : s1.regs.get64 .rsi = d + .ofNat 64 i := by
+    have : s1.regs.get64 .rsi = s.regs.get64 .rsi + s.regs.get64 .rdx + .ofNat 64 dataOffset := by
+      rw [← hu3, ← hu2, ← hu1]; simp [get64_set64]
+    rw [this, ← hsi, ← hdx, BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_assoc, BitVec.add_comm (s.regs.get64 .rdx), BitVec.add_assoc]
+  have gdi : s1.regs.get64 .rdi = s.regs.get64 .rdi := gr .rdi (by decide) (by decide)
+  have a16 : s.regs.get64 .rdi + .ofNat 64 (dataOffset + 16) = a + .ofNat 64 16 := by rw [← hdi, BitVec.add_assoc]; rfl
+  have a0 : s.regs.get64 .rdi + .ofNat 64 dataOffset = a + .ofNat 64 0 := by rw [hdi]; exact (BitVec.add_zero a).symm
   let s2 := put s1 .mm1 (abef (decode state))
   let s3 := put s2 .mm2 (cdgh (decode state))
   let s4 := put s3 .mm10 (.ofBytes 128 reversed)
-  have runs : Runs entry s s4 := by
-    refine ⟨s, fun _ _ _ _ h => h, s1, by simpa only [hC] using does_lea s .rax ".Lconstants", s2, ?_, s3, ?_, s4, ?_, s4,
-      does_align s4 32, rfl⟩
+  have runs : Runs W entry s s4 := by
+    refine ⟨u1, d1, u2, d2, s1, d3, s2, ?_, s3, ?_, s4, ?_, s4, does_align s4 32, rfl⟩
     · rw [show s2 = put s1 .mm1 _ from rfl, ← e1]
-      exact does_load s1 .mm1 .rdi 0 _ (by rw [← hrdi] at hst; exact hst.load 0 16 (by rw [hsl]; decide) (by rw [hsl]; decide))
+      exact does_load s1 .mm1 .rdi dataOffset _ (by rw [gdi, gm, a0]; exact hst.load 0 16 (by rw [hsl']; decide) (by rw [hsl']; decide))
     · rw [show s3 = put s2 .mm2 _ from rfl, ← e2]
-      exact does_load s2 .mm2 .rdi 16 _ (by rw [← hrdi] at hst; exact hst.load 16 16 (by rw [hsl]; decide) (by rw [hsl]; decide))
+      refine does_load s2 .mm2 .rdi (dataOffset + 16) _ ?_
+      rw [show s2.regs = s1.regs from rfl, show s2.dmem = s1.dmem from rfl, gdi, gm, a16]
+      exact hst.load 16 16 (by rw [hsl']; decide) (by rw [hsl']; decide)
     · rw [show s4 = put s3 .mm10 _ from rfl, ← constants_reversed]
-      exact does_load s3 .mm10 .rax 256 _ (hcm.load 256 16 (by rw [constants_length]; decide) (by rw [constants_length]; decide))
-  refine eventually_runs [.align 32 (some 0x90)] entry _ program_eq runs ?_
+      refine does_load s3 .mm10 .rax 256 _ ?_
+      rw [show s3.regs = s1.regs from rfl, show s3.dmem = s1.dmem from rfl, gax, gm]
+      exact hcm.load 256 16 (by rw [constants_length]; decide) (by rw [constants_length]; decide)
+  refine eventually_runs checks entry _ program_eq runs ?_
+  rw [← List.length_append]
   -- The loop.
-  have hpos : n.toNat ≠ 0 := fun h => h0 (USize.toNat_inj.mp h)
-  obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero hpos
-  have ready : Ready data d (decode state) i.toNat (k + 1) s4 :=
-    { constants := hcm
-      data := hdm
-      next := hrsi
+  obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero h0
+  have ready : Ready data d (decode state) i (k + 1) s4 :=
+    { constants := by
+        show Holds s1.dmem (s1.regs.get64 .rax) constants
+        rw [gm, gax]; exact hcm
+      data := by show Holds s1.dmem _ _; rw [gm]; exact hdm
+      next := gsi
       count := by
+        show s1.regs.get64 .rcx = _
         apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show k + 1 < 2 ^ 64 by omega)]
-        exact hrdx.trans hk
+        rw [gr .rcx (by decide) (by decide), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show k + 1 < 2 ^ 64 by omega)]
+        exact hcx.trans hk
       reversed := by simp [s4, reg_put]
       state1 := by simp [s4, s3, s2, reg_put]
       state2 := by simp [s4, s3, reg_put] }
-  refine eventually_loop (.align 32 (some 0x90) :: entry) (exit ++ (regular .ret :: rest)) program_eq address_loop data d hb k
+  refine eventually_loop (checks ++ entry) (exit ++ (regular .ret :: rest)) (by rw [program_eq, List.append_assoc]) address_loop data d hb k
     (by omega) s4 _ _ ready (by omega) fun t t1 t2 kt => ?_
-  rw [show k + 1 = n.toNat from hk.symm] at t1 t2
+  rw [show k + 1 = n from hk.symm] at t1 t2
   -- After it.
-  have hdi : t.regs.get64 .rdi = a := (kt.regs .rdi (by decide) (by decide)).trans hrdi
-  have hsp : t.regs.get64 .rsp = s.regs.get64 .rsp := kt.regs .rsp (by decide) (by decide)
-  obtain ⟨⟨_, l1⟩, ⟨_, l2⟩, hm2⟩ := store_state t.dmem a _ hsl _ (by rw [kt.dmem]; exact hm) (blocks data n.toNat i.toNat (decode state))
-  rw [← hdi] at l1 l2
-  let u1 : MachineData := { t with dmem := t.dmem.storeInt (t.regs.get64 .rdi + .ofNat 64 0) 16 (reg t .mm1).toInt }
-  have d1 : Does (store (at' .rdi 0) .mm1) t u1 := does_store t .mm1 .rdi 0 _ l1
-  let u2 : MachineData := { u1 with dmem := u1.dmem.storeInt (u1.regs.get64 .rdi + .ofNat 64 16) 16 (reg u1 .mm2).toInt }
-  have d2 : Does (store (at' .rdi 16) .mm2) u1 u2 := does_store u1 .mm2 .rdi 16 _ (by rw [← t1] at l2; exact l2)
-  let pre : Program := .align 32 (some 0x90) :: (entry ++ loopThen [])
-  have hpre : pre.length = (.align 32 (some 0x90) :: entry : Program).length + block.length + 4 := by
-    simp [pre, loopThen]; omega
+  have tr (r : Reg64) (h1 : r ≠ .rsi) (h2 : r ≠ .rcx) (h3 : r ≠ .rax) : t.regs.get64 r = s.regs.get64 r :=
+    (kt.regs r h1 h2).trans (gr r h1 h3)
+  have tdi : t.regs.get64 .rdi = s.regs.get64 .rdi := tr .rdi (by decide) (by decide) (by decide)
+  have tsp : t.regs.get64 .rsp = s.regs.get64 .rsp := tr .rsp (by decide) (by decide) (by decide)
+  obtain ⟨⟨_, l1⟩, ⟨_, l2⟩, hm2⟩ :=
+    store_state t.dmem a _ hsl' _ (by rw [kt.dmem]; exact gm ▸ hm) (blocks data n i (decode state))
+  rw [← a0, ← tdi] at l1 l2 hm2
+  rw [← t1, ← a16, ← tdi] at l2 hm2
+  rw [← t2] at hm2
+  have g1 := does_store (W := W) t .mm1 .rdi dataOffset _ l1 fun x hx => hW x (by
+    rw [tdi, a0, BitVec.add_zero] at hx; omega)
+  generalize hv1 : ({ t with dmem := t.dmem.storeInt (t.regs.get64 .rdi + .ofNat 64 dataOffset) 16 (reg t .mm1).toInt } : MachineData) = v1
+    at g1
+  have vm1 : v1.dmem = t.dmem.storeInt (t.regs.get64 .rdi + .ofNat 64 dataOffset) 16 (reg t .mm1).toInt := by rw [← hv1]
+  have vr1 : v1.regs = t.regs := by rw [← hv1]
+  have v2 : reg v1 .mm2 = reg t .mm2 := by rw [← hv1]; rfl
+  have g2 := does_store (W := W) v1 .mm2 .rdi (dataOffset + 16) _ (by rw [vr1, vm1]; exact l2) fun x hx =>
+    hW x (second_half x a (by rw [vr1, tdi, a16] at hx; exact hx))
+  generalize hw1 : ({ v1 with dmem := v1.dmem.storeInt (v1.regs.get64 .rdi + .ofNat 64 (dataOffset + 16)) 16 (reg v1 .mm2).toInt } :
+    MachineData) = w1 at g2
+  have wm1 : w1.dmem = v1.dmem.storeInt (v1.regs.get64 .rdi + .ofNat 64 (dataOffset + 16)) 16 (reg v1 .mm2).toInt := by rw [← hw1]
+  have wr1 : w1.regs = t.regs := by rw [← hw1]; exact vr1
+  rw [vr1, v2, vm1] at wm1
+  rw [← wm1] at hm2
+  have g3 := does_mov (W := W) w1 .rax .rdi
+  generalize hx1 : ({ w1 with regs := w1.regs.set64 .rax (w1.regs.get64 .rdi) } : MachineData) = x1 at g3
+  have xm : x1.dmem = w1.dmem := by rw [← hx1]
+  have xr (r : Reg64) (h : r ≠ .rax) : x1.regs.get64 r = t.regs.get64 r := by rw [← hx1, ← wr1]; simp [get64_set64, h]
+  have xax : x1.regs.get64 .rax = s.regs.get64 .rdi := by rw [← tdi, ← hx1, ← wr1]; simp [get64_set64]
+  have xd : x1.df = s.df := by rw [← hx1, ← hw1, ← hv1]; exact kt.df.trans gd
+  let pre : Program := (checks ++ entry) ++ loopThen []
+  have hpre : pre.length = (checks ++ entry).length + block.length + 4 := by simp [pre, loopThen]; omega
   rw [← hpre]
   refine eventually_runs pre exit (regular .ret :: rest) (by rw [program_eq]; simp [pre, loopThen])
-    (⟨u1, d1, u2, d2, rfl⟩ : Runs exit t u2) ?_
+    (⟨v1, g1, w1, g2, x1, g3, rfl⟩ : Runs W exit t x1) ?_
   rw [← List.length_append]
-  have hu : u2.dmem =⋆ Stack.RetCell ra (u2.regs.get64 .rsp) ⋆ (Eq ((blocksBytes state data i n).data.toList.At a) ⋆
-      (Eq (data.data.toList.At d) ⋆ (Eq (constants.At C) ⋆ R))) := by
-    have e : blocksBytes state data i n = encode (blocks data n.toNat i.toNat (decode state)) := by
-      rw [blocksBytes, ite_eq_left ⟨hs, h0, hi⟩]
-    rw [e, sep_comm_l, show u2.regs.get64 .rsp = s.regs.rsp.toBitVec from hsp]
-    rw [← hdi, ← t1, ← t2] at hm2
-    rw [← hdi]
-    exact hm2
-  refine eventually_ret (pre ++ exit) rest (by rw [program_eq]; simp [pre, loopThen]) hu ⟨rfl, ?_, kt.df.trans hdf, ?_, ?_⟩
-  · exact congrArg (· + 8) hsp
-  · have saved (r : Reg64) (h1 : r ≠ .rsi) (h2 : r ≠ .rdx) (h3 : r ≠ .rax) : t.regs.get64 r = s.regs.get64 r := by
-      rw [kt.regs r h1 h2]; exact (get64_set64 _ _ _ _).trans (ite_eq_right h3)
-    exact ⟨UInt64.toBitVec_inj.mp (saved .rbx (by decide) (by decide) (by decide)),
-      UInt64.toBitVec_inj.mp (saved .rbp (by decide) (by decide) (by decide)),
-      UInt64.toBitVec_inj.mp (saved .r12 (by decide) (by decide) (by decide)),
-      UInt64.toBitVec_inj.mp (saved .r13 (by decide) (by decide) (by decide)),
-      UInt64.toBitVec_inj.mp (saved .r14 (by decide) (by decide) (by decide)),
-      UInt64.toBitVec_inj.mp (saved .r15 (by decide) (by decide) (by decide))⟩
-  · rw [show u2.regs.get64 .rsp = s.regs.rsp.toBitVec from hsp] at hu
-    simp only [Stack.Owned.zero, emp_sep]
-    exact Stack.Owned.intro hu (Int.toBytes_length 8 _)
+  have xsp : x1.regs.get64 .rsp = s.regs.get64 .rsp := (xr .rsp (by decide)).trans tsp
+  refine eventually_ret (pre ++ exit) rest (by rw [program_eq]; simp [pre, loopThen]) (ra := ra)
+    (R := Eq ((encode (blocks data n i (decode state))).data.toList.At a) ⋆ F) ?_
+    ⟨rfl, ?_, xd, ?_, fun r hr => ?_, ?_⟩
+  · rw [xsp, xm, sep_comm_l]; exact hm2
+  · show (x1.regs.set64 .rsp (x1.regs.get64 .rsp + 8)).get64 .rsp = _
+    rw [get64_set64, ite_eq_left rfl, xsp]
+  · show (x1.regs.set64 .rsp (x1.regs.get64 .rsp + 8)).get64 .rax = _
+    rw [get64_set64, ite_eq_right (by decide), xax]
+  · have h : r ≠ .rsi ∧ r ≠ .rcx ∧ r ≠ .rax ∧ r ≠ .rsp := by
+      refine ⟨?_, ?_, ?_, ?_⟩ <;> rintro rfl <;> simp at hr
+    show (x1.regs.set64 .rsp (x1.regs.get64 .rsp + 8)).get64 r = _
+    rw [get64_set64, ite_eq_right h.2.2.2, xr r h.2.2.1, tr r h.1 h.2.1 h.2.2.1]
+  · rw [← xm] at hm2; exact hm2
+
+/-- To get past the label. -/
+theorem eventually_start [WellFormedLayout program] {post : Post} {s : MachineData}
+    (h : Eventually (step W program.toExecutable) post ⟨s, program.toExecutable.addrOf 2⟩) :
+    Eventually (step W program.toExecutable) post ⟨s, program.toExecutable.addrOf 1⟩ :=
+  letI := program.toExecutable.labels
+  eventually_does (checks.take 1) _ (.label "rbe_sha256_blocks_bytes") (by rw [program_eq]; rfl) (t := s) (fun _ _ _ _ h => h) h
+
+/-- **In place.** -/
+theorem program_returns [WellFormedLayout program] (state data : ByteArray) (i n : USize) (a d : BitVec 64) (ra : Int64)
+    (R : DataMem → Prop) (h : state.size = 32 ∧ n ≠ 0 ∧ i.toNat + 64 * n.toNat ≤ data.size) :
+    let constants := Eq (constants.At (program.toExecutable.labels.label! ".Lconstants").toBitVec)
+    Kraken.CallSpec (step fun x => (x - (a + .ofNat 64 dataOffset)).toNat < 32) program (some "rbe_sha256_blocks_bytes") ra
+      (fun s => SysV.Call 0 (HasCount a 1 ⋆ HasBytes a state ⋆ HasBytes d data ⋆ constants ⋆ R) ra s ∧
+        s.regs.rdi.toBitVec = a ∧ s.regs.rsi.toBitVec = d ∧ s.regs.rdx.toNat = i.toNat ∧ s.regs.rcx.toNat = n.toNat)
+      (fun s t => SysV.Ret 0 (HasCount a 1 ⋆ HasBytes a (blocksPlain state data i n) ⋆ HasBytes d data ⋆ constants ⋆ R) ra s t ∧
+        t.regs.rax.toBitVec = a)
+      (by decide +kernel) := by
+  intro K
+  rw [Kraken.CallSpec.eq_of_findIdx? (k := 1) (by decide +kernel)]
+  rintro s ⟨⟨-, hdf, hm⟩, hrdi, hrsi, hrdx, hrcx⟩
+  simp only [Stack.Owned.zero, emp_sep] at hm ⊢
+  have hpos : n.toNat ≠ 0 := fun e => h.2.1 (USize.toNat_inj.mp e)
+  have parts := (Part.all hm).right
+  have hc := Counted.of_part parts.left.left.left.left
+  have ho := Object.of_part parts.left.left.left.right
+  have hd := Object.of_part parts.left.left.right
+  have hk : Holds s.dmem _ _ := parts.left.right
+  refine eventually_start (eventually_checks s state data i.toNat n.toNat a d 1 hc ho hd hrdi hrsi hrdx hrcx (fun _ t nt => ?_)
+    (fun no => absurd ⟨rfl, h.1, hpos, h.2.2⟩ no))
+  have e : blocksPlain state data i n = encode (blocks data n.toNat i.toNat (decode state)) := by rw [blocksPlain, ite_eq_left h]
+  -- The bytes of the state, and all else.
+  let F : DataMem → Prop := HasCount a 1 ⋆ Eq ((Int.toBytes 8 (32 : Nat)).At (a + .ofNat 64 sizeOffset)) ⋆ (HasBytes d data ⋆ K ⋆ R)
+  have split (b : ByteArray) (hb : b.size = 32) (r : DataMem → Prop) :
+      r ⋆ (HasCount a 1 ⋆ HasBytes a b ⋆ HasBytes d data ⋆ K ⋆ R) = Eq (b.data.toList.At (a + .ofNat 64 dataOffset)) ⋆ (r ⋆ F) := by
+    rw [hasBytes_eq (by rw [hb]; decide), hb]
+    simp only [F]
+    ac_rfl
+  have sp : t.regs.get64 .rsp = s.regs.rsp.toBitVec := nt.regs .rsp (by decide)
+  have run := eventually_computes state data i.toNat n.toNat (a + .ofNat 64 dataOffset) (d + .ofNat 64 dataOffset) ra F h.1 hpos h.2.2
+    hd.fits t (by rw [sp, nt.dmem, ← split state h.1]; exact hm) (by rw [nt.dmem]; exact hd.bytes) (by rw [nt.dmem]; exact hk)
+    (by rw [nt.regs _ (by decide)]; exact congrArg (· + _) hrdi) (by rw [nt.regs _ (by decide)]; exact congrArg (· + _) hrsi)
+    (by rw [nt.regs _ (by decide)]; exact hrdx) (by rw [nt.regs _ (by decide)]; exact hrcx) fun _ h => h
+  refine eventually_weaken _ _ _ _ ?_ run
+  rintro u ⟨upc, usp, ud, uax, ur, um⟩
+  have saved (r : Reg64) (hr : r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15]) : u.data.regs.get64 r = s.regs.get64 r :=
+    (ur r hr).trans (nt.regs r (by rintro rfl; simp at hr))
+  refine ⟨upc, ⟨usp.trans (congrArg (· + 8) sp), ud.trans ((by obtain ⟨_, _, rfl⟩ := nt; rfl : t.df = s.df).trans hdf),
+    ⟨UInt64.toBitVec_inj.mp (saved .rbx (by simp)), UInt64.toBitVec_inj.mp (saved .rbp (by simp)),
+      UInt64.toBitVec_inj.mp (saved .r12 (by simp)), UInt64.toBitVec_inj.mp (saved .r13 (by simp)),
+      UInt64.toBitVec_inj.mp (saved .r14 (by simp)), UInt64.toBitVec_inj.mp (saved .r15 (by simp))⟩, ?_⟩,
+    uax.trans ((nt.regs .rdi (by decide)).trans hrdi)⟩
+  rw [sp, ← split _ rfl, ← e] at um
+  simp only [Stack.Owned.zero, emp_sep]
+  exact Stack.Owned.intro um (Int.toBytes_length 8 _)
+
+/-- **Handed on.** -/
+theorem program_hands_on [WellFormedLayout program] (state data : ByteArray) (i n : USize) (a d : BitVec 64) (c : Int32)
+    (h : ¬(c = 1 ∧ state.size = 32 ∧ n ≠ 0 ∧ i.toNat + 64 * n.toNat ≤ data.size)) :
+    Kraken.CallSpec (step fun _ => False) program (some "rbe_sha256_blocks_bytes") (program.toExecutable.labels.label! plain)
+      (fun s => (∃ R, s.dmem =⋆ HasCount a c ⋆ HasBytes a state ⋆ R) ∧ (∃ R, s.dmem =⋆ HasBytes d data ⋆ R) ∧
+        s.regs.rdi.toBitVec = a ∧ s.regs.rsi.toBitVec = d ∧ s.regs.rdx.toNat = i.toNat ∧ s.regs.rcx.toNat = n.toNat)
+      (fun s t => t = { s with regs := { s.regs with rax := t.regs.rax }, status := t.status })
+      (by decide +kernel) := by
+  rw [Kraken.CallSpec.eq_of_findIdx? (k := 1) (by decide +kernel)]
+  rintro s ⟨ho, hd, hrdi, hrsi, hrdx, hrcx⟩
+  refine eventually_start (eventually_checks s state data i.toNat n.toNat a d c
+    (.of_part (Part.left ho)) (.of_part (Part.right ho)) (.of_part hd) hrdi hrsi hrdx hrcx
+    (fun yes => absurd ⟨yes.1, yes.2.1, fun e => yes.2.2.1 (by rw [e]; rfl), yes.2.2.2⟩ h) (fun _ t nt => .done _ ⟨rfl, ?_⟩))
+  obtain ⟨v, status, rfl⟩ := nt
+  rfl
+
+/-! ## That there is such a call -/
+
+/-- Pieces of memory one after the other. -/
+def Row (a : BitVec 64) : List (List UInt8) → DataMem → Prop
+  | [] => emp
+  | l :: ls => Eq (l.At a) ⋆ Row (a + .ofNat 64 l.length) ls
+
+theorem row_exists (ls : List (List UInt8)) (a : BitVec 64) (h : ls.flatten.length ≤ 2 ^ 64) : Row a ls (ls.flatten.At a) := by
+  induction ls generalizing a with
+  | nil => rw [Row, ← Stack.Owned.zero a]; exact ⟨[], rfl, rfl⟩
+  | cons l ls ih =>
+    rw [List.flatten_cons, List.length_append] at h
+    have e := Mem.At_append_sep l ls.flatten a h
+    have : (Eq (l.At a) ⋆ Eq (ls.flatten.At (a + .ofNat 64 l.length))) ((l ++ ls.flatten).At a) := by rw [← e]
+    rw [List.flatten_cons, Row]
+    exact sep_mono (fun _ h => h) (fun _ h => h ▸ ih _ (by omega)) this
+
+/-- What `program_returns` asks of a call can be so, for every state and data that fit memory. -/
+theorem call_exists [WellFormedLayout program] (state data : ByteArray) (i n : USize) (ra : Int64)
+    (h : state.size + data.size < 2 ^ 63) :
+    ∃ (a d : BitVec 64) (R : DataMem → Prop) (s : MachineData),
+      SysV.Call 0 (HasCount a 1 ⋆ HasBytes a state ⋆ HasBytes d data ⋆
+        Eq (constants.At (program.toExecutable.labels.label! ".Lconstants").toBitVec) ⋆ R) ra s ∧
+      s.regs.rdi.toBitVec = a ∧ s.regs.rsi.toBitVec = d ∧ s.regs.rdx.toNat = i.toNat ∧ s.regs.rcx.toNat = n.toNat := by
+  generalize (program.toExecutable.labels.label! ".Lconstants").toBitVec = C
+  -- The return address, room for the stack to be aligned, both objects with the rest of their headers, and the constants.
+  let x := C - .ofNat 64 (56 + state.size + data.size)
+  let k := (x.toNat + 8) % 16
+  let sp := x - .ofNat 64 k
+  let a := sp + .ofNat 64 (8 + k)
+  let d := a + .ofNat 64 (24 + state.size)
+  let pad (n : Nat) : List UInt8 := List.replicate n 0
+  let object (b : ByteArray) : List (List UInt8) := [Int.toBytes 4 (1 : Int32).toInt, pad 4, Int.toBytes 8 b.size, pad 8, b.data.toList]
+  let row := [Int.toBytes 8 ra.toBitVec.toInt, pad k] ++ object state ++ object data ++ [constants]
+  have hs : state.data.toList.length = state.size := rfl
+  have hd : data.data.toList.length = data.size := rfl
+  have hr := row_exists row sp (by
+    simp only [row, object, pad, List.flatten_cons, List.flatten_nil, List.cons_append, List.nil_append, List.length_append,
+      Int.toBytes_length, List.length_replicate, constants_length, hs, hd, List.length_nil]
+    omega)
+  have sum (p q : Nat) : sp + .ofNat 64 p + .ofNat 64 q = sp + .ofNat 64 (p + q) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  have hC : C = sp + .ofNat 64 (56 + k + state.size + data.size) := by
+    rw [show 56 + k + state.size + data.size = k + (56 + state.size + data.size) by omega, ← sum]
+    simp only [sp, x, BitVec.sub_add_cancel]
+  have hsp : sp.toNat % 16 = 8 := by
+    have := x.isLt
+    simp only [sp, BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
+  have ha (o : Nat) : a + .ofNat 64 o = sp + .ofNat 64 (8 + k + o) := sum _ _
+  have hd' (o : Nat) : d + .ofNat 64 o = sp + .ofNat 64 (8 + k + (24 + state.size) + o) := by
+    rw [show d = sp + .ofNat 64 (8 + k + (24 + state.size)) from ha _, sum]
+  have a0 : sp = sp + .ofNat 64 0 := (BitVec.add_zero sp).symm
+  let R : DataMem → Prop := Eq ((pad k).At (sp + .ofNat 64 8)) ⋆ Eq ((pad 4).At (a + .ofNat 64 4)) ⋆ Eq ((pad 8).At (a + .ofNat 64 16)) ⋆
+    HasCount d 1 ⋆ Eq ((pad 4).At (d + .ofNat 64 4)) ⋆ Eq ((pad 8).At (d + .ofNat 64 16))
+  let regs : Reg64s := { rsp := .ofBitVec sp, rdi := .ofBitVec a, rsi := .ofBitVec d, rdx := i.toUInt64, rcx := n.toUInt64 }
+  refine ⟨a, d, R, { regs, dmem := row.flatten.At sp }, ⟨hsp, rfl, ?_⟩, rfl, rfl, USize.toNat_toUInt64 i, USize.toNat_toUInt64 n⟩
+  simp only [Stack.Owned.zero, emp_sep]
+  rw [hasBytes_eq (by omega), hasBytes_eq (by omega)]
+  simp only [R, hasCount_eq, ha, hd', hC, rcOffset, sizeOffset, dataOffset]
+  simp only [row, object, List.cons_append, List.nil_append, Row, Int.toBytes_length, List.length_replicate, pad, hs, hd, sum,
+    sep_emp, Nat.add_zero] at hr ⊢
+  simp only [show 8 + k + 4 + 4 = 8 + k + 8 by omega, show 8 + k + 8 + 8 = 8 + k + 16 by omega, show 8 + k + 16 + 8 = 8 + k + 24 by omega,
+    Nat.add_assoc (8 + k) 24] at hr
+  generalize hD : 8 + k + (24 + state.size) = D at hr ⊢
+  simp only [show D + 4 + 4 = D + 8 by omega, show D + 8 + 8 = D + 16 by omega, show D + 16 + 8 = D + 24 by omega] at hr
+  rw [show 56 + k + state.size + data.size = D + 24 + data.size by omega]
+  rw [show Stack.RetCell ra regs.rsp.toBitVec = Eq ((Int.toBytes 8 ra.toBitVec.toInt).At sp) from rfl]
+  generalize Int.toBytes 4 (1 : Int32).toInt = one at hr ⊢
+  refine (congrFun ?_ _).mp hr
+  ac_rfl
+
+/-- The program can be put into memory: its labels have different names, and it is not too long. -/
+def layout : WellFormedLayout program where
+  start := 0
+  instrSize _ := 1
+  instrSize_pos _ := Nat.one_pos
+  alignSize _ := 0
+  no_overflow := by decide +kernel
+  unique_labels := by decide +kernel
 
 end Sha256.Asm

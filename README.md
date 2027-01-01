@@ -26,6 +26,7 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 | [spec/claims/](spec/claims) | What is proved of the server's own code, and what is not, with the definitions that this is said in |
 | [spec/COVERAGE.md](spec/COVERAGE.md) | Every file of the server, and whether it is proved, proved in part, tested or neither yet: the build checks that none is missing |
 | [spec/tested/](spec/tested) | Statements that are not proved, but checked by tests that run the server at random |
+| [spec/assumptions/](spec/assumptions) | What the proofs take for granted: where compiled Lean has the parts of an array of bytes in memory |
 | [impl/](impl) | The server |
 | [impl/proofs/](impl/proofs) | All proofs, of what is in `spec/` and of the server, in the same places below it |
 | [impl/asm/](impl/asm) | SHA-256 with the processor's SHA instructions, as a program in Lean, proved by [Kraken](https://github.com/AeneasVerif/kraken)'s model of the processor |

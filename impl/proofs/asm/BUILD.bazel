@@ -15,6 +15,7 @@ lean_module(
 lean_module(
     name = "Machine",
     src = "Machine.lean",
+    all_deps = ["@Kraken//:Kraken.Separation"],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.asm.Machine",
     public_deps = [
@@ -24,6 +25,7 @@ lean_module(
         "@Kraken//:Kraken.X64.Sep",
         "@Kraken//:Kraken.X64.SysV",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/claims/Assembly:Steps",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -34,10 +36,10 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.asm.Words",
     public_deps = [
-        "//impl/asm/Sha256:Call",
         "@Kraken//:Kraken.Mem",
         "@Kraken//:Kraken.X64.Sha256",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/asm/Sha256:Plain",
     ],
     visibility = ["//:__subpackages__"],
 )

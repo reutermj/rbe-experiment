@@ -198,6 +198,9 @@ lean_module(
         "//spec/claims:Statuses",
         "//impl/proofs/asm:Machine",
         "//impl/proofs/asm:Words",
+        "//impl/asm/Sha256:Plain",
+        "//spec/assumptions:LeanObject",
+        "//spec/claims/Assembly:Steps",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",
@@ -263,5 +266,24 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Init.System.IO",
     ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Signatures",
+    src = "Signatures.lean",
+    all_deps = [
+        "//impl/asm/Sha256:Call",
+        "//impl/asm/Sha256:Elsewhere",
+        "//impl/asm:Sha256",
+    ],
+    meta_deps = [
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Lean.Compiler.ExportAttr",
+        "@rules_lean//lean/stdlib:Lean.Compiler.ExternAttr",
+        "@rules_lean//lean/stdlib:Lean.Compiler.LCNF.PhaseExt",
+    ],
+    module = "tests.checks.Signatures",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
 )

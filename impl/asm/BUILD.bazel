@@ -1,15 +1,27 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_module")
-load(":defs.bzl", "printed_assembly")
+load(":defs.bzl", "printed_source")
 
 lean_binary(
     name = "print_sha256",
     main = ":PrintSha256",
 )
 
-printed_assembly(
-    name = "sha256_blocks",
+printed_source(
+    name = "sha256_s",
+    out = "sha256.S",
     printer = ":print_sha256",
+)
+
+lean_binary(
+    name = "print_layout",
+    main = ":PrintLayout",
+)
+
+printed_source(
+    name = "layout_c",
+    out = "layout.c",
+    printer = ":print_layout",
 )
 
 config_setting(
@@ -20,14 +32,28 @@ config_setting(
     ],
 )
 
+# The assembly. layout.c has no code: it fails to compile if Lean's objects are not as the assembly takes them to be.
 cc_library(
-    name = "sha256_c",
-    srcs = ["sha256.c"] + select({
-        ":linux_x86_64": [":sha256_blocks"],
-        "//conditions:default": [],
+    name = "sha256",
+    srcs = [
+        "layout.c",
+        "sha256.S",
+    ],
+    target_compatible_with = select({
+        ":linux_x86_64": [],
+        "//conditions:default": ["@platforms//:incompatible"],
     }),
-    visibility = ["//:__subpackages__"],
     deps = ["@rules_lean//lean:lean_h"],
+)
+
+# What `blocksBytes` of //impl/asm/Sha256:Call is, compiled.
+alias(
+    name = "blocks_bytes",
+    actual = select({
+        ":linux_x86_64": ":sha256",
+        "//conditions:default": "//impl/asm/Sha256:Elsewhere",
+    }),
+    visibility = ["//impl/asm/Sha256:__pkg__"],
 )
 
 lean_module(
@@ -52,6 +78,19 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         "@Kraken//:Kraken.X64.Syntax",
         "//impl/Sha256:Blocks",
+        "//spec/assumptions:LeanObject",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "PrintLayout",
+    src = "PrintLayout.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.asm.PrintLayout",
+    public_deps = [
+        "//spec/assumptions:LeanObject",
+        "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
 )

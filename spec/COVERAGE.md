@@ -7,6 +7,10 @@ sources are, as `impl/Pool/BUILD.bazel` does, and the build fails until it does.
 there, and not that they say or test anything of the file. It also checks that each file but the tests is among those that
 `tests/checks/Checks.lean` has looked at for missing proofs. `//tests/checks:coverage_fails_test` shows that it complains.
 
+The assembly, `impl/asm/`, is proved (`spec/claims/Claims.lean`, "SHA-256"), as far as Kraken describes the processor and
+`spec/assumptions/LeanObject.lean` compiled Lean. Reading from the system which instructions there are is not, and
+`//impl:sha256_test` runs all of it.
+
 - **proved**: what it decides is stated in the file named, and proved.
 - **in part**: some of what it decides is stated in the file of claims named, and proved, and the test named runs the rest. The
   file of claims says at the top of its section what is not proved. The list below the table says for each such file whether the

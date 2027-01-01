@@ -2,7 +2,7 @@ module
 
 public import Kraken.Mem
 public import Kraken.X64.Sha256
-public import impl.asm.Sha256.Call
+public import impl.asm.Sha256.Plain
 
 /-! What the functions of `Kraken.X64.SIMD` and `Kraken.X64.Sha256` do to registers that hold four words. -/
 

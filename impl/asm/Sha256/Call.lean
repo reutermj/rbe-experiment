@@ -1,6 +1,6 @@
 module
 
-public import impl.Sha256.Blocks
+public import impl.asm.Sha256.Plain
 
 /-! Calling the assembly from Lean. -/
 
@@ -8,28 +8,24 @@ public import impl.Sha256.Blocks
 
 namespace Sha256.Asm
 
-/-- The state as the program reads and writes it: in the order that the processor's instructions want it. -/
-def encode (s : State) : ByteArray :=
-  ⟨(leBytes s.f ++ leBytes s.e ++ leBytes s.b ++ leBytes s.a ++ leBytes s.h ++ leBytes s.g ++ leBytes s.d ++ leBytes s.c).toArray⟩
-
-def decode (b : ByteArray) : State :=
-  let at' (i : Nat) := b.data[i]?.getD 0
-  let lane (i : Nat) := word (at' (i + 3)) (at' (i + 2)) (at' (i + 1)) (at' i)
-  { f := lane 0, e := lane 4, b := lane 8, a := lane 12
-    h := lane 16, g := lane 20, d := lane 24, c := lane 28 }
-
-/-- The state after the `n` blocks of `data` from byte `i` on. If there are none, or not that many, the state stays the same.
-
-Compiled code calls `blocks_bytes` of `impl/asm/sha256.c`, which makes the same checks and runs the assembly. What proofs rest on is that it
-does what this definition says. -/
+/-- `blocksPlain`. Compiled code calls the assembly of `impl.asm.Sha256`, which needs the processor to have `instructions`. -/
 @[extern "rbe_sha256_blocks_bytes"]
-def blocksBytes (state : ByteArray) (data : @& ByteArray) (i n : USize) : ByteArray :=
-  if state.size = 32 ∧ n ≠ 0 ∧ i.toNat + 64 * n.toNat ≤ data.size then
-    encode (blocks data n.toNat i.toNat (decode state))
-  else state
+def blocksBytes (state : ByteArray) (data : @& ByteArray) (i n : USize) : ByteArray := blocksPlain state data i n
 
-/-- Whether this processor has the instructions. Proofs assume nothing about the answer. -/
-@[extern "rbe_has_sha_instructions"]
-opaque hasInstructions : Unit → Bool
+/-- The names that Linux has for the sets of instructions that the assembly uses, but for SSE2, which every x86-64 processor has. -/
+def instructions : List String := ["ssse3", "sha_ni"]
+
+/-- Whether the text of `/proc/cpuinfo` says that the processor has them: the first line that starts with `flags` is that of the first
+processor, and has a word for each set that there is. -/
+def offers (text : String) : Bool :=
+  match (text.splitOn "\n").find? (·.startsWith "flags") with
+  | some line => instructions.all (line.splitOn " ").contains
+  | none => false
+
+/-- Whether this processor has the instructions, by what the system says when the program starts. Proofs assume nothing of the answer: with
+a wrong one the program ends at an instruction that is not there, or is slower, and computes no other hash. What the system says of one
+processor is within the first 16 KiB, and no more than that is read. -/
+initialize hasInstructions : Bool ← do
+  try return offers ((String.fromUTF8? (← (← IO.FS.Handle.mk "/proc/cpuinfo" .read).read 16384)).getD "") catch _ => return false
 
 end Sha256.Asm

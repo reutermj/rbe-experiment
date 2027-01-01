@@ -3,12 +3,36 @@ load("@rules_lean//lean:defs.bzl", "lean_module")
 lean_module(
     name = "Call",
     src = "Call.lean",
-    cc_deps = ["//impl/asm:sha256_c"],
+    cc_deps = ["//impl/asm:blocks_bytes"],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.asm.Sha256.Call",
     public_deps = [
         "@rules_lean//lean/stdlib:Init",
+        ":Plain",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Elsewhere",
+    src = "Elsewhere.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.asm.Sha256.Elsewhere",
+    public_deps = [
+        ":Plain",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Plain",
+    src = "Plain.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.asm.Sha256.Plain",
+    public_deps = [
         "//impl/Sha256:Blocks",
+        "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
 )
