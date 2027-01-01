@@ -120,7 +120,8 @@ def test : IO Unit := do
   check (alone.succeeded && (← log alone.executed) == "1\n") s!"not alone: {← log alone.executed}"
 
   -- Outputs: files, directories, links, and what is not there.
-  let outputs ← run { arguments := sh "echo x > a/b/file; chmod +x a/b/file; mkdir -p d/same d/other; echo y > d/same/f; echo y > d/other/f; ln -s nowhere d/l; ln -s f link; echo no > unnamed; echo e >&2"
+  let outputs ← run { arguments := sh "echo x > a/b/file; chmod +x a/b/file; mkdir -p d/same d/other; echo y > d/same/f; \
+      echo y > d/other/f; ln -s nowhere d/l; ln -s f link; echo no > unnamed; echo e >&2"
                       outputs := ["a/b/file", "d", "link", "none"] }
   let some fs := fields outputs.result | throw (.userError "a malformed result")
   check ((repeated fs 2).size == 1 && (repeated fs 3).size == 1 && (repeated fs 12).size == 1) "other outputs than named"
@@ -141,7 +142,8 @@ def test : IO Unit := do
   let none ← run { arguments := sh "rmdir f && echo a > f", outputs := ["f/a", "g/a"] }
   check (none.status == RPC_OK && exit none == 0) s!"nothing below a file is an error: {none.message}"
   let pipe ← run { arguments := sh "mkdir -p d/s; mkfifo d/s/p", outputs := ["d"] }
-  check (pipe.status == RPC_INVALID_ARGUMENT && pipe.message == "the output 'd/s/p' is no file, directory or link") s!"stored a pipe: {pipe.message}"
+  check (pipe.status == RPC_INVALID_ARGUMENT && pipe.message == "the output 'd/s/p' is no file, directory or link")
+      s!"stored a pipe: {pipe.message}"
   let all ← run { arguments := sh "mkfifo p", outputs := [""] }
   check (all.message == "the output 'p' is no file, directory or link") s!"stored a pipe: {all.message}"
 
@@ -163,7 +165,8 @@ def test : IO Unit := do
   let before ← run { arguments := sh "true", root := { empty with directories := #[("a", bad), ("b", absent 1)] } }
   check (before.status == RPC_INVALID_ARGUMENT) "accepted a malformed directory"
   -- The first one missing comes first.
-  let ordered ← run { arguments := sh "true", root := { empty with files := (Array.range 50).map fun n => (s!"f{100 + n}", absent n, false) } }
+  let ordered ← run { arguments := sh "true",
+                      root := { empty with files := (Array.range 50).map fun n => (s!"f{100 + n}", absent n, false) } }
   check (ordered.missing == (Array.range 50).map absent) "missing inputs are not named in order"
   -- Those that are missing count, too: else looking for them could take minutes.
   let lost ← store (encodeDirectory { empty with files := (Array.range 100).map fun n => (s!"{n}", absent n, false) })

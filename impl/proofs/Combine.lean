@@ -3,7 +3,8 @@ module
 public import spec.claims.Combine.Rules
 import all spec.claims.Combine.Rules
 
-/-! Proof of what `spec.claims.Claims` says of the result of an action on several machines. -/
+/-! What `impl.proofs.spec.claims.Combine` proves the properties of `spec.claims.Combine` from: what an action on several machines ended
+with. -/
 
 public section
 

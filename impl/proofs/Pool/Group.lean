@@ -3,7 +3,8 @@ module
 public import spec.claims.Pool.Group
 import all spec.claims.Pool.Group
 
-/-! Proof of what `spec.claims.Claims` says of an action on several machines. -/
+/-! What `impl.proofs.spec.claims.Group` proves the properties of `spec.claims.Group` from: what is so of an action on several machines
+after any events. -/
 
 public section
 
@@ -317,73 +318,7 @@ theorem fold_from (events : List Event) (s : State) (done : List Effect) :
         · exact .inl (step_said s _ rank (.inr ⟨what, rfl, hlt⟩))
         · exact .inr ⟨what, h, g1 ▸ hlt⟩
 
-/-! ## What `spec.claims.Claims` says -/
-
-theorem begins_together (count : Nat) (events : List Event) :
-    (begun (after count events).2).length ≤ 1 ∧
-    (true ∈ begun (after count events).2 →
-      (after count events).1.ready.Nodup ∧ (after count events).1.ready.length = count ∧
-      ∀ rank ∈ (after count events).1.ready, rank < count ∧ .ready rank ∈ events) := by
-  have h := after_inv count events
-  obtain ⟨hc, hr, -, -, -⟩ := fold_from events { count } []
-  rw [← after_eq] at hc hr
-  have hc : (after count events).1.count = count := hc
-  rw [h.begins]
-  refine ⟨by cases (after count events).1.began <;> simp, fun hb => ?_⟩
-  have hb : (after count events).1.began = some true := by
-    cases hb' : (after count events).1.began <;> simp_all
-  refine ⟨h.ready.1, (h.ready.2.2 hb).trans hc, fun rank hm =>
-    ⟨by have := h.ready.2.1 rank hm; rw [hc] at this; exact this, ?_⟩⟩
-  exact (hr rank hm).resolve_left (fun h => nomatch h)
-
-theorem answers_once (count : Nat) (events : List Event) (some : events ≠ []) :
-    (answers (after count events).2).length ≤ 1 ∧
-    ((answers (after count events).2 ≠ []) ↔ ∀ rank < count, ∃ what, .said rank what ∈ events) := by
-  have h := after_inv count events
-  have ht := after_there count events some
-  obtain ⟨hc, -, hs, -, hk⟩ := fold_from events { count } []
-  rw [← after_eq] at hc hs hk
-  have hc : (after count events).1.count = count := hc
-  rw [h.answered]
-  refine ⟨by cases (after count events).1.final <;> simp, ?_⟩
-  have iff : (after count events).1.final.toList ≠ [] ↔ (after count events).1.final.isSome = true := by
-    cases (after count events).1.final <;> simp
-  rw [iff]
-  constructor
-  · intro hf rank hr
-    have := said_of_all (h.time hf) (hc ▸ hr)
-    obtain ⟨p, hp, e⟩ := List.any_eq_true.mp this
-    have e : p.1 = rank := by simpa using e
-    exact ⟨p.2, e ▸ (hs p hp).resolve_left (fun h => nomatch h)⟩
-  · intro hall
-    refine ht ?_
-    simp only [State.allSaid, List.all_eq_true, List.mem_range, hc]
-    intro rank hr
-    obtain ⟨what, hw⟩ := hall rank hr
-    exact hk rank (.inr ⟨what, hw, hr⟩)
-
-/-- What it is answered with: that of all machines only if it began on all, and each ran it. -/
-theorem answer_right (count : Nat) (events : List Event) (h : Final.all ∈ answers (after count events).2) :
-    true ∈ begun (after count events).2 ∧
-      ∀ rank < count, .said rank .succeeded ∈ events ∨ .said rank .failed ∈ events := by
-  have hi := after_inv count events
-  obtain ⟨hc, -, hs, -, -⟩ := fold_from events { count } []
-  rw [← after_eq] at hc hs
-  have hc : (after count events).1.count = count := hc
-  rw [hi.answered] at h
-  have hf : (after count events).1.final = some .all := by
-    cases hf : (after count events).1.final <;> simp_all
-  obtain ⟨hb, hu⟩ := hi.all hf
-  refine ⟨by rw [hi.begins, hb]; simp, fun rank hr => ?_⟩
-  obtain ⟨p, hp, e⟩ := List.any_eq_true.mp (said_of_all (hi.time (by simp [hf])) (hc ▸ hr))
-  have e : p.1 = rank := by simpa using e
-  have hev := (hs p hp).resolve_left (fun h => nomatch h)
-  have hne := hu p hp
-  rw [e] at hev
-  cases hw : p.2 with
-  | succeeded => exact .inl (hw ▸ hev)
-  | failed => exact .inr (hw ▸ hev)
-  | unwanted => exact absurd hw hne
+/-! ## When it is stopped -/
 
 /-- It is stopped where it runs once it fails on one machine, and wherever it is once it cannot go on. -/
 theorem stops_right (count : Nat) (events : List Event) :

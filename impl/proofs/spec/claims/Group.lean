@@ -15,8 +15,6 @@ theorem state_then (h : group_history) (e : group_event) :
     stateOf (and_then h e) = ((stateOf h).step (.ofC e)).1 := by
   simp [stateOf, and_then, after, List.foldl_append]
 
-theorem then_count (h : group_history) (e : group_event) : (and_then h e).count = h.count := by simp [and_then]
-
 theorem state_count (h : group_history) : (stateOf h).count = h.count.toNat := by
   have := (fold_from (h.events.toList.map .ofC) { count := h.count.toNat } []).1
   rwa [← after_eq] at this
@@ -56,11 +54,6 @@ theorem said_inj {a b : said_what} (ha : a ≤ SAID_UNWANTED) (hb : b ≤ SAID_U
 theorem said_succeeded {a : said_what} (ha : a ≤ SAID_UNWANTED) : Said.ofC a = .succeeded ↔ a = SAID_SUCCEEDED := by
   simp only [SAID_UNWANTED] at ha
   rcases below_two a ha with rfl | rfl | rfl <;> simp [Said.ofC, SAID_SUCCEEDED, SAID_FAILED]
-
-theorem final_inj {a b : answer_kind} (ha : a ≤ ANSWER_LOST) (hb : b ≤ ANSWER_LOST) : Final.ofC a = Final.ofC b ↔ a = b := by
-  simp only [ANSWER_LOST] at ha hb
-  rcases below_two a ha with rfl | rfl | rfl <;> rcases below_two b hb with rfl | rfl | rfl <;>
-    simp [Final.ofC, ANSWER_ALL, ANSWER_NOBODY]
 
 #property prop_lost_and_left_are_known by
   intro h e

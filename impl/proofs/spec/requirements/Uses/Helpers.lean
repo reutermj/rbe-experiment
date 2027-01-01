@@ -338,10 +338,6 @@ theorem latest_eq {S : Type} [CArray S server_event] (limit : uint64_t) (events 
 
 /-! ## Histories -/
 
-theorem same_after (s : server_state) (key : index_key) (i : uint32_t) :
-    (same_stored s.2.1 s.2.2 s.2.1 s.2.2 key i && index_size s.1 key == index_size s.1 key) = true := by
-  simp [same_stored_self]
-
 #property prop_server_apply_makes_the_call by
   intro limit S _ events n event T _ later m key i
   simp only [prop_server_apply_makes_the_call]

@@ -93,8 +93,6 @@ theorem scheduleRev_words (n : Nat) (w : Words) (rest : List Nat) :
 theorem kNat_eq : sha256KNat = nats k0.list ++ (nats k1.list ++ (nats k2.list ++ (nats k3.list ++ []))) := by
   decide +kernel
 
-theorem nats_length (l : List UInt32) : (nats l).length = l.length := by simp [nats]
-
 theorem schedule_eq (w : Words) :
     sha256ScheduleRev 48 (nats w.list.reverse) =
       nats w.list ++ (nats (nextWords w).list ++ (nats (nextWords (nextWords w)).list ++

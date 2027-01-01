@@ -220,7 +220,8 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
   case vc9 =>
     rename_i hn hgt hst s _ _ _ _ _ hfit _ _ hhas _ _ hlate hinv
     obtain ⟨h0, h1, h2⟩ := hinv
-    simp +zetaDelta only [h0, h1, h2, decide_eq_true_eq, Bool.or_eq_true, not_or, gt_iff_lt, UInt64.not_lt, Bool.not_not] at hfit hhas hlate ⊢
+    simp +zetaDelta only [h0, h1, h2, decide_eq_true_eq,
+      Bool.or_eq_true, not_or, gt_iff_lt, UInt64.not_lt, Bool.not_not] at hfit hhas hlate ⊢
     have hs := held.limit ▸ hfit.1
     obtain ⟨g, p⟩ := held.put_spec (room (by simpa using hn)) key size hs
     have hs := started_of (p := fun i => (event_at events i).kind = INDEX_START_GROUP) (n := n) (s := start)

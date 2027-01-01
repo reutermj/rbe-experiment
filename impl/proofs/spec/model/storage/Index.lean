@@ -423,13 +423,6 @@ theorem storage_index.length_ents (ix : storage_index) (hw : ix.Wf) : ix.ents.le
   have : ix.n.toNat ≤ ix.entries.size := hw
   simp [ents]; omega
 
-theorem storage_index.at_ents (ix : storage_index) (hw : ix.Wf) {i : UInt64} (hi : i < ix.n) :
-    ix.ents[i.toNat]? = some ix.entries[i.toNat]! := by
-  have h1 := UInt64.lt_iff_toNat_lt.mp hi
-  have h2 : ix.n.toNat ≤ ix.entries.size := hw
-  rw [getElem!_pos _ _ (by omega)]
-  simp [ents, h1]
-
 /-- An entry that a use moved to the newest group. -/
 def used (key : index_key) (newest : UInt64) (e : index_entry) : index_entry :=
   if e.key = key then { e with group := newest } else e
@@ -647,7 +640,8 @@ theorem index_make_room_spec (ix : storage_index) (size : uint64_t) (hw : ix.Wf)
     show sizes s.2.1.ents ≤ _
     simp [he, sizes, UInt64.le_iff_toNat_le]
   case vc6 =>
-    exact ⟨trivial, by simp [UInt64.le_iff_toNat_le], ⟨0, .start ix hw, fun g' ⟨_, _, _, h⟩ => absurd h (Nat.not_lt_zero _)⟩, by simp [ix.length_ents hw], fun _ => trivial⟩
+    exact ⟨trivial, by simp [UInt64.le_iff_toNat_le],
+      ⟨0, .start ix hw, fun g' ⟨_, _, _, h⟩ => absurd h (Nat.not_lt_zero _)⟩, by simp [ix.length_ents hw], fun _ => trivial⟩
   case vc7 =>
     rename_i hx hinv
     rw [hinv.1 _ hx]
@@ -679,9 +673,12 @@ theorem index_put_spec (ix : storage_index) (key : index_key) (size : uint64_t) 
   invariants
   | inv1 => fun s => ULift.up ((index_make_room (index_remove ix key).2 size).2.n.toNat - s.2.toNat)
   | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.2 ≤ (index_make_room (index_remove ix key).2 size).2.n ∧ s.1.size = (index_make_room (index_remove ix key).2 size).2.n.toNat + 1 ∧
+    | .inl s => ⌜s.2 ≤ (index_make_room (index_remove ix key).2 size).2.n ∧
+        s.1.size = (index_make_room (index_remove ix key).2 size).2.n.toNat + 1 ∧
         s.1.toList.take s.2.toNat = (index_make_room (index_remove ix key).2 size).2.entries.toList.take s.2.toNat⌝
-    | .inr s => ⌜s.1.size = (index_make_room (index_remove ix key).2 size).2.n.toNat + 1 ∧ s.1.toList.take (index_make_room (index_remove ix key).2 size).2.n.toNat = (index_make_room (index_remove ix key).2 size).2.ents⌝
+    | .inr s => ⌜s.1.size = (index_make_room (index_remove ix key).2 size).2.n.toNat + 1
+        ∧ s.1.toList.take (index_make_room (index_remove ix key).2 size).2.n.toNat =
+        (index_make_room (index_remove ix key).2 size).2.ents⌝
   all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 =>
     rename_i hs'
@@ -696,9 +693,11 @@ theorem index_put_spec (ix : storage_index) (key : index_key) (size : uint64_t) 
     · simp +zetaDelta [hs] at hv ⊢
       omega
     · exact (size_modify _ _ _).trans h2
-    · show (s.1.modify s.2.toNat fun _ => (index_make_room (index_remove ix key).2 size).2.entries[s.2.toNat]!).toList.take (s.2 + 1).toNat =
+    · show (s.1.modify s.2.toNat fun _ => (index_make_room (index_remove ix key).2 size).2.entries[s.2.toNat]!).toList.take
+        (s.2 + 1).toNat =
         (index_make_room (index_remove ix key).2 size).2.entries.toList.take (s.2 + 1).toNat
-      rw [hs, (index_make_room (index_remove ix key).2 size).2.next hw hi', take_next _ _ (by rw [size_modify]; omega), take_modify _ _ _ _ (Nat.le_refl _),
+      rw [hs, (index_make_room (index_remove ix key).2 size).2.next hw hi',
+        take_next _ _ (by rw [size_modify]; omega), take_modify _ _ _ _ (Nat.le_refl _),
         h3, get_modify _ _ _ _ (by omega)]
       simp
   case vc5 =>

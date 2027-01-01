@@ -112,7 +112,8 @@ public def main : IO UInt32 := do
     let free ← (Array.range devices.length).mapM fun _ => return decide ((← IO.rand 0 4) > 0)
     check (shape_valid s) "the test made a wrong shape"
     let ok (got : Array UInt32) : Bool := placement_ok s free r got
-    let said := s!"case {i}: groups {groups}, devices {devices}, free {free}, within {r.within}, parts {parts.map fun p => (p.type, p.demands.map fun d => (d.kind, d.count))}"
+    let said := s!"case {i}: groups {groups}, devices {devices}, free {free}, within {r.within}, " ++
+        s!"parts {parts.map fun p => (p.type, p.demands.map fun d => (d.kind, d.count))}"
     match place s free r with
     | some got => fitting := fitting + 1; check (ok got) s!"{said}: {got} does not do"
     | none => check (!anyOf devices.length parts.length ok) s!"{said}: missed one that does"
@@ -129,5 +130,6 @@ public def main : IO UInt32 := do
   let middle ← IO.monoNanosNow
   check (place big (Array.replicate (2 * pairs) true) (request 0 (List.replicate 8 pair))).isSome "no eight pairs"
   let last ← IO.monoNanosNow
-  IO.println s!"8 parts, {2 * pairs} devices, {1 + sockets + pairs} groups: {(middle - start) / 1000} us without room, {(last - middle) / 1000} us with"
+  IO.println (s!"8 parts, {2 * pairs} devices, {1 + sockets + pairs} groups: {(middle - start) / 1000} us without room, " ++
+      s!"{(last - middle) / 1000} us with")
   return 0

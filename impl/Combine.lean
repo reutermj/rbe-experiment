@@ -17,7 +17,7 @@ public import impl.Execution
 - All other outputs are those of the first machine. So is an archive of what a test left, if Bazel is told to make one
   (`--zip_undeclared_test_outputs`).
 
-What it ended with is proved to be as `spec.claims.Claims` says. The rest is tested. -/
+What it ended with is proved to be as `spec.claims.Combine` says. The rest is tested. -/
 
 public section
 
@@ -50,7 +50,7 @@ private abbrev Try := ExceptT (rpc_code × String) IO
 private def stored (blobs : Blobs) (what : String) (data : ByteArray) : Try Digest := do
   if data.size > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat then
     throw (RPC_RESOURCE_EXHAUSTED, s!"{what} of all machines together is larger than max_cas_blob_size_bytes")
-  let digest : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
+  let digest := digestOf data
   if ← blobs.put digest data then return digest
   throw (RPC_RESOURCE_EXHAUSTED, s!"no memory for {what} of all machines")
 
@@ -103,7 +103,7 @@ private def besides (blobs : Blobs) (path : String) (parts : Array (Option Diges
     let some tree ← blobs.get digest | throw (RPC_INTERNAL, s!"{path} of machine {machine} is not stored")
     let some fs := fields tree | throw (RPC_INTERNAL, s!"{path} of machine {machine} is malformed")
     let root := lastBytes fs 1
-    roots := roots.push (machineName machine, { hash := Sha256.hash root, size_bytes := root.size.toInt64 })
+    roots := roots.push (machineName machine, digestOf root)
     children := (children.push root) ++ repeated fs 2
   let root := encodeDirectory { files := #[], directories := roots.qsort (·.1 < ·.1), symlinks := #[] }
   stored blobs path (encodeTree root children)

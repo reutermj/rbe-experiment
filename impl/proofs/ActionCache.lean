@@ -283,7 +283,8 @@ theorem Ties.refers {data : ByteArray} {r : Messages.ResultBlobs} {result : Acti
         exact ⟨files, rfl, (contain_mem files (h.files t data files hb hx) d).mp hd⟩
 
 /-- `GetActionResult` answers as the model, and if it gives a result, it has looked up all that this refers to. -/
-theorem get_is_the_models {hasAll : Array Digest → StateM (List Digest) Bool} (hall : AsksAll blob? hasAll) (ac : action_map) (q : GetActionResultRequest) (out : ActionResult)
+theorem get_is_the_models {hasAll : Array Digest → StateM (List Digest) Bool} (hall : AsksAll blob? hasAll)
+    (ac : action_map) (q : GetActionResultRequest) (out : ActionResult)
     (found : Option ByteArray) (hac : ac.find q.action_digest = found.bind toModel)
     (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
       r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :

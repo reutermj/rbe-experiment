@@ -162,15 +162,6 @@ theorem blob_equal_self (b : blob) : blob_equal b b = true :=
 
 theorem empty_blob_size : empty_blob.size = 0 := rfl
 
-/-- A blob with the empty blob's digest is empty, since a digest holds the size. -/
-theorem blob_equal_empty (b : blob) (h : digest_of b = digest_of empty_blob) :
-    blob_equal empty_blob b = true := by
-  have h' : b.size.toInt64 = empty_blob.size.toInt64 := by
-    simpa [digest_of, CStyle.CCast.cast] using congrArg Digest.size_bytes h
-  have hs : b.size = empty_blob.size := by simpa using congrArg Int64.toUInt64 h'
-  refine blob_equal_of _ _ hs.symm fun i hi => ?_
-  simp [empty_blob_size] at hi
-
 /-! What setting a member of a `lean struct` changes. -/
 
 @[simp] theorem blob_data_data (b : blob) (f) : (b.modify_data f).data = f b.data := rfl

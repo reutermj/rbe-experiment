@@ -224,7 +224,8 @@ theorem Held.touch {limit k last starts ix p ix'} (h : Held limit k last starts 
     rintro _ ⟨e, he, rfl⟩
     exact hg e he
   · have := h.last_le key
-    rcases Bool.eq_false_or_eq_true (p key && index_has ix key) with hq | hq <;> simp only [hq, Bool.false_eq_true, ite_true, ite_false] <;> omega
+    rcases Bool.eq_false_or_eq_true (p key && index_has ix key) with hq | hq <;>
+      simp only [hq, Bool.false_eq_true, ite_true, ite_false] <;> omega
   · rw [t.ents]
     simp only [List.mem_map]
     rintro _ ⟨a, ha, rfl⟩ _ ⟨b, hb, rfl⟩ hlt

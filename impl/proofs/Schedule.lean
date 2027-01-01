@@ -1309,7 +1309,8 @@ theorem round_sizes (freed : List Nat) (stuck : List Line) (workers : List Worke
     ∀ s ∈ (round freed stuck workers now todo).starts, s.worker.holders.size = s.worker.shape.n_devices.toNat := by
   induction stuck, workers, now, todo using round.induct (freed := freed) with
   | case1 stuck workers now => rw [round]; exact hn
-  | case2 stuck workers now l todo holds hf ih => rw [round]; simp only [show find l.request l.able (holdsOf stuck l.first) none workers = none from hf]; exact ih hz hn
+  | case2 stuck workers now l todo holds hf ih =>
+    rw [round]; simp only [show find l.request l.able (holdsOf stuck l.first) none workers = none from hf]; exact ih hz hn
   | case3 stuck workers now l todo holds w gets hf s hn' ih =>
     rw [round]
     simp only [show find l.request l.able (holdsOf stuck l.first) none workers = some (w, gets) from hf]
@@ -1503,7 +1504,8 @@ theorem round_same (freed : List Nat) (stuck : List Line) (workers : List Worker
         r.workers.map (fun w => (w.id, w.shape)) = workers.map (fun w => (w.id, w.shape)) ∧
         ∀ t ∈ r.starts, t ∈ now ∨ ((∃ n ∈ stuck ++ l :: todo, t.action ∈ n.waiting) ∧
           (t.worker.id, t.worker.shape) ∈ workers.map (fun w => (w.id, w.shape))) := by
-    have back (a : Nat) : (∃ m ∈ overtake stuck (started workers s) s ++ lines, a ∈ m.waiting) → ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting := by
+    have back (a : Nat) : (∃ m ∈ overtake stuck (started workers s) s ++ lines, a ∈ m.waiting) →
+        ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting := by
       rintro ⟨m, hm, ha⟩
       rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨n, hn, older, rfl, -⟩ := overtake_from hm
@@ -1522,7 +1524,8 @@ theorem round_same (freed : List Nat) (stuck : List Line) (workers : List Worker
   | case2 stuck workers now l todo holds hf ih =>
     rw [round]
     simp only [show find l.request l.able (holdsOf stuck l.first) none workers = none from hf]
-    have back (a : Nat) : (∃ m ∈ l.settled (holdsOf stuck l.first) freed workers :: stuck ++ todo, a ∈ m.waiting) → ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting :=
+    have back (a : Nat) : (∃ m ∈ l.settled (holdsOf stuck l.first) freed workers :: stuck ++ todo, a ∈ m.waiting) →
+        ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting :=
       fun ⟨m, hm, ha⟩ => by
         rcases List.mem_cons.mp hm with rfl | hm
         · exact ⟨l, by simp, settled_waiting .. ▸ ha⟩
@@ -2352,7 +2355,8 @@ theorem oldest_waits_for_less (events : List Event) {action : Nat} {hold : Hold}
   obtain ⟨v, hv, -, h10, -⟩ := hc'.fits k h9
   rw [hq] at hc hv
   obtain ⟨m, hm, h8⟩ := hback c hc c.first (first_mem c)
-  have h11 : (c.first, m.request) = (c.first, c.request) := one_request hg.numbers ((hg.lines m hm).asked _ h8) (harr ▸ hc'.asked _ (first_mem c)) rfl
+  have h11 : (c.first, m.request) = (c.first, c.request) :=
+    one_request hg.numbers ((hg.lines m hm).asked _ h8) (harr ▸ hc'.asked _ (first_mem c)) rfl
   have h12 := (Prod.mk.inj h11).2
   have h13 : (v.id, v.shape) ∈ (after events).queue.workers.map (fun w => (w.id, w.shape)) :=
     hsame ▸ List.mem_map_of_mem hv
@@ -2374,7 +2378,8 @@ theorem release_busy {w : Worker} (hw : w.holders.size = w.shape.n_devices.toNat
       · exact h
   refine ⟨le _ fun d hd => List.mem_range.mp hd, fun ⟨d, hd, h0, ha⟩ => ?_⟩
   have key : ∀ ds : List Nat, (∀ d ∈ ds, d < w.shape.n_devices.toNat) → d ∈ ds →
-      ds.countP (fun d => gets[d]! != 0 && (w.release a).holders[d]!.isSome) < ds.countP fun d => gets[d]! != 0 && w.holders[d]!.isSome := by
+      ds.countP (fun d => gets[d]! != 0 && (w.release a).holders[d]!.isSome) <
+        ds.countP fun d => gets[d]! != 0 && w.holders[d]!.isSome := by
     intro ds
     induction ds with
     | nil => intro _ h; cases h

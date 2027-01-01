@@ -348,7 +348,8 @@ theorem request_valid_spec {request : device_request} (h : request_valid request
   case inv1 => exact fun s => ULift.up (request.n_parts.toNat - s.2.toNat)
   case inv2 => exact ⇓ r => match r with
     | .inl s => ⌜s.1 = none ∧ ∀ i < s.2.toNat, part_valid request.parts[i]! = true⌝
-    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat, part_valid request.parts[i]! = true) ∨ (s.1 = none ∧ ∀ i < request.n_parts.toNat, part_valid request.parts[i]! = true)⌝
+    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat, part_valid request.parts[i]! = true)
+        ∨ (s.1 = none ∧ ∀ i < request.n_parts.toNat, part_valid request.parts[i]! = true)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc2 =>
     rename_i hc hinv
@@ -383,8 +384,12 @@ theorem part_gets_iff (shape : worker_shape) (part : request_part) (given : Arra
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up (part.n_demands.toNat - s.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = given ∧ ∀ i < s.2.2.toNat, part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind⌝
-    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < part.n_demands.toNat, part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind) ∨ (s.1 = none ∧ s.2.1 = given ∧ ∀ i < part.n_demands.toNat, part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind)⌝
+    | .inl s => ⌜s.1 = none ∧ s.2.1 = given ∧ ∀ i < s.2.2.toNat,
+        part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind⌝
+    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < part.n_demands.toNat,
+        part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind)
+        ∨ (s.1 = none ∧ s.2.1 = given ∧ ∀ i < part.n_demands.toNat,
+        part_gets shape given p part.demands[i]!.kind = part_asks part part.demands[i]!.kind)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 =>
     rename_i hc hinv
@@ -417,7 +422,10 @@ theorem gives_iff (shape : worker_shape) (request : device_request) (given : Arr
   case inv1 => exact fun s => ULift.up (request.n_parts.toNat - s.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
     | .inl s => ⌜s.1 = none ∧ s.2.1 = given ∧ ∀ i < s.2.2.toNat, part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true⌝
-    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat, part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true) ∨ (s.1 = none ∧ s.2.1 = given ∧ ∀ i < request.n_parts.toNat, part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true)⌝
+    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat,
+        part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true)
+        ∨ (s.1 = none ∧ s.2.1 = given ∧ ∀ i < request.n_parts.toNat,
+        part_gets_what_it_asks_for shape request.parts[i]! given i.toUInt32 = true)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 =>
     rename_i hc hinv
@@ -451,8 +459,12 @@ theorem ok_iff (shape : worker_shape) (free : Array Bool) (request : device_requ
   mvcgen -trivial
   case inv1 => exact fun s => ULift.up (request.n_parts.toNat - s.2.2.2.toNat)
   case inv2 => exact ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.1 = request ∧ s.2.2.1 = given ∧ ∀ i < s.2.2.2.toNat, placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true⌝
-    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat, placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true) ∨ (s.1 = none ∧ s.2.1 = request ∧ s.2.2.1 = given ∧ ∀ i < request.n_parts.toNat, placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true)⌝
+    | .inl s => ⌜s.1 = none ∧ s.2.1 = request ∧ s.2.2.1 = given ∧ ∀ i < s.2.2.2.toNat,
+        placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true⌝
+    | .inr s => ⌜(s.1 = some false ∧ ¬ ∀ i < request.n_parts.toNat,
+        placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true)
+        ∨ (s.1 = none ∧ s.2.1 = request ∧ s.2.2.1 = given ∧ ∀ i < request.n_parts.toNat,
+        placement_is_together shape request given i.toUInt32 request.parts[i]!.type = true)⌝
   all_goals simp +zetaDelta [WhileVariant.eval, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le] at *
   case vc1 => rename_i h; intro h1; simp [h] at h1
   case vc2 => rename_i h; intro _ h1; simp [h] at h1

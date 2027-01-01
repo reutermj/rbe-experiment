@@ -496,7 +496,8 @@ theorem makeRoom_run (limit size : Nat) (hsize : size ≤ limit) (xs : List Item
           omega
       · rw [hl.bytes, hr] at hfull
         exact absurd hsize (by simpa [bytesOf] using hfull)
-    have := ih { ledger := { w.ledger with bytes := w.ledger.bytes - sw.bytes, oldest := max w.ledger.oldest (sw.oldest.getD w.ledger.newest) }, parts := parts1 }
+    have := ih { ledger := { w.ledger with bytes := w.ledger.bytes - sw.bytes,
+                                           oldest := max w.ledger.oldest (sw.oldest.getD w.ledger.newest) }, parts := parts1 }
       h3 hsays _ hp' hf' hr'
     exact ⟨this.group, this.home, this.newest, this.filled, this.bytes, this.fits, this.oldest, this.order, this.items⟩
 
@@ -854,7 +855,8 @@ theorem Same.find {limit : Nat} {w : World n} {ix : storage_index} (h : Same pla
     rw [(find_iff h.home y.1 y.2).mpr hy]; rfl
 
 /-- The next group may start after a call. -/
-theorem Same.start {limit : Nat} {w : World n} {ix : storage_index} (h : Same place limit { w with ledger := { w.ledger with newest := ix.newest } } ix)
+theorem Same.start {limit : Nat} {w : World n} {ix : storage_index}
+    (h : Same place limit { w with ledger := { w.ledger with newest := ix.newest } } ix)
     (hn : w.ledger.newest = ix.newest + 1) (hlt : ix.newest.toNat + 1 < 2 ^ 64) :
     Same place limit w (index_start_group ix).2 := by
   have h1 : ix.newest ≤ w.ledger.newest := by

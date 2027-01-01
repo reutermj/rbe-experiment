@@ -389,7 +389,8 @@ theorem takes_add (item : Item) (parent : UInt32) (shape : worker_shape) : Takes
     have hn : n ≠ 0 := by simpa using hn
     simp only [hn, if_false]
     refine ((takes_number type).bind fun t => Takes.fold (l := fun _ => items.attach.flatMap fun (i : { x // x ∈ items }) => i.1.names)
-      (List.range n) (fun b _ _ => Takes.fold (l := fun (i : { x // x ∈ items }) => i.1.names) _ (fun b a _ => takes_add a.1 _ b) _) _).congr ?_
+      (List.range n) (fun b _ _ => Takes.fold (l := fun (i : { x // x ∈ items }) => i.1.names) _
+        (fun b a _ => takes_add a.1 _ b) _) _).congr ?_
     intro s
     have : ∃ i, i < n := ⟨0, Nat.pos_of_ne_zero hn⟩
     simp only [List.mem_append, List.mem_singleton, List.mem_cons, List.mem_flatMap, List.mem_range]

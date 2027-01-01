@@ -1233,7 +1233,8 @@ theorem give_right {arounds : Array (List Nat)} (ha : arounds = (Array.range p.d
         rw [Problem.gets, countP_erase _ _ d, Problem.gets, countP_erase (fun x => got[x]! == _ && _) _ d]
         have h2 : (got[d]! == (i + 1).toUInt32) = false := by
           rw [d3]; simpa using (number_ne_zero hi).symm
-        rw [if_neg (c := d < p.devices ∧ (got[d]! == (i + 1).toUInt32 && p.kind d == k) = true) (fun h => by have := h.2; rw [h2] at this; simp at this), Nat.add_zero]
+        rw [if_neg (c := d < p.devices ∧ (got[d]! == (i + 1).toUInt32 && p.kind d == k) = true)
+            (fun h => by have := h.2; rw [h2] at this; simp at this), Nat.add_zero]
         congr 1
         · refine List.countP_congr fun x hx => ?_
           rw [hset x (List.mem_range.mp hx)]

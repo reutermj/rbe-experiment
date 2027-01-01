@@ -51,21 +51,18 @@ abbrev Token := String
 
 private def isWord (t : Token) : Bool := t.all fun c => c.isAlphanum || c == '_' || c == '-' || c == '.'
 
-/-- The start of some text, for a message. -/
-private def short (s : String) : String := if s.length ≤ 100 then s else s!"{s.take 100}..."
-
 /-- The words and signs in some text, which may not be too long: it is read by functions that call themselves. -/
 private def tokens (s : String) (most : Nat) : Except String (List Token) := do
-  if s.utf8ByteSize > most then throw s!"more than {most} characters: {short s}"
+  if s.utf8ByteSize > most then throw s!"more than {most} characters: {Affinity.short s}"
   let mut out := []
   let mut word := ""
   for c in (s.push ' ').toList do
     if isWord c.toString then word := word.push c else
-    if word.length > maxName then throw s!"a name of more than {maxName} characters: {short word}"
+    if word.length > maxName then throw s!"a name of more than {maxName} characters: {Affinity.short word}"
     if !word.isEmpty then out := word :: out
     word := ""
     if "(),+".contains c then out := c.toString :: out
-    else if !c.isWhitespace then throw s!"'{c}' has no meaning in {short s}"
+    else if !c.isWhitespace then throw s!"'{c}' has no meaning in {Affinity.short s}"
   return out.reverse
 
 private abbrev Reader := StateT (List Token) (Except String)
@@ -93,7 +90,7 @@ private def counted : Reader (Nat × String) := do
 
 private def read (r : Reader α) (most : Nat) (s : String) : Except String α := do
   let (a, rest) ← r.run (← tokens s most)
-  if let some t := rest.head? then throw s!"{t} has no meaning there in {short s}"
+  if let some t := rest.head? then throw s!"{t} has no meaning there in {Affinity.short s}"
   return a
 
 /-! ## What a worker has -/
@@ -110,7 +107,7 @@ private partial def items : Reader (List Item) := do
       pure (.groups count name inner)
     else
       -- Devices get numbers after their kind, and no two may have one name then.
-      if name.back.isDigit then throw s!"a kind of device cannot end in a digit: {short name}"
+      if name.back.isDigit then throw s!"a kind of device cannot end in a digit: {Affinity.short name}"
       pure (.devices count name)
   if ← skip "," then return item :: (← items) else return [item]
 
@@ -316,7 +313,7 @@ def wantedOf (properties : Array (String × String)) (key : String) : Except Str
   let within ← (← one "within").mapM (read word maxAsked)
   let nodes ← (← one "nodes").mapM fun n => match n.trimAscii.toString.toNat? with
     | some n => if n = 0 || n > maxNodes then .error s!"nodes is a number from 1 to {maxNodes}" else .ok n
-    | none => .error s!"nodes is a number, and not {short n}"
+    | none => .error s!"nodes is a number, and not {Affinity.short n}"
   let nodesWithin ← (← one "nodes-within").mapM (read word maxAsked)
   if nodes.isNone && nodesWithin.isSome then throw "nodes-within goes with nodes"
   if nodes.isSome && (parts.isSome || within.isSome) then

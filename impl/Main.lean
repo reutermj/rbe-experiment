@@ -22,7 +22,8 @@ Anyone who can connect to a server that runs actions can run commands as the use
 any address that is not of this machine, as do shards. Every other user of the machine can still connect. -/
 
 def usage : String :=
-  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log[=FILE]] [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
+  "usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log[=FILE]] \
+    [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
        rbe shard --listen=ADDRESS:PORT [--memory=GIB]
        rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
 MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...] [--node=NAME [--address=HOST] [--location=PLACES]]
@@ -30,7 +31,7 @@ DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'
 PLACES: such as 'spine1/leaf3/ultra2', for actions that run on several machines"
 
 /-- What takes the lines of the log, if there is one: standard error with `--log` alone, and the file that it names else, to which
-each line is added as it comes. What came after `--log=` was not looked at before there was this. -/
+each line is added as it comes. -/
 def logTo (args : List (String × String)) : IO (Option (String → IO Unit)) :=
   match args.lookup "--log" with
   | none => return none

@@ -904,7 +904,8 @@ structure Limits (f : Found) : Prop where
 
 theorem inputs_limits : Limits (inputs (m := Id) blob? Size.fits root) := by
   refine walked_keeps blob? Size.fits (P := Limits) (fun f i hr h => ?_) (fun f d _ hr h => ?_) (fun f d _ h => ?_)
-    (fun f why _ h => ⟨h.counted, h.exact, fun hn => by simp [Found.refuse] at hn, h.last⟩) (left := 99999) (stack := [("", root)]) (f := {})
+    (fun f why _ h => ⟨h.counted, h.exact, fun hn => by simp [Found.refuse] at hn, h.last⟩)
+      (left := 99999) (stack := [("", root)]) (f := {})
     ⟨Size.le_refl _, fun _ => rfl, fun _ => by decide, by decide⟩
   · have hf := h.fits hr
     refine ⟨?_, fun hm => ?_, fun hn => ?_, ?_⟩
@@ -914,7 +915,8 @@ theorem inputs_limits : Limits (inputs (m := Id) blob? Size.fits root) := by
       simp only [Found.add] at hc hn
       simp [hc] at hn
     · simp only [Found.add, Array.pop_push]; exact fits_of_le h.counted hf
-  · refine ⟨by rw [Found.missFile_inputs]; exact Size.le_file h.counted, fun hm => absurd hm (f.miss_some d), fun hn => ?_, by simpa using h.last⟩
+  · refine ⟨by rw [Found.missFile_inputs]; exact Size.le_file h.counted, fun hm => absurd hm (f.miss_some d),
+      fun hn => ?_, by simpa using h.last⟩
     refine Classical.byContradiction fun hc => ?_
     simp only [Found.missFile] at hc hn
     simp [hc] at hn

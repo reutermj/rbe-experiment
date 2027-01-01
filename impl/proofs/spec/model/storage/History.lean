@@ -67,12 +67,6 @@ def used_after (limit : UInt64) (events : S) (key : index_key) : Nat → Nat
         (event_at events k).key = key then k + 1
     else used_after limit events key k
 
-theorem used_after_le (limit : UInt64) (events : S) (key : index_key) (k : Nat) :
-    used_after limit events key k ≤ k := by
-  induction k with
-  | zero => simp [used_after]
-  | succ k ih => rw [used_after]; split <;> omega
-
 theorem event_at_toNat (events : S) (i : UInt64) :
     event_at events i.toNat = CArray.get events i.toNat := by
   rfl

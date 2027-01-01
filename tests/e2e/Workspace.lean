@@ -20,7 +20,8 @@ echo deep > \"$dir/a/b/deep\"
 ln -s a/b/deep \"$dir/link\"
 echo \"tool ran for $file\"
 "),
-  ("BUILD.bazel", "load(\":defs.bzl\", \"devices\", \"exits\", \"outputs\", \"slow\", \"pair_test\", \"waits_test\", \"nodes\", \"nodes_test\")
+  ("BUILD.bazel", "load(\":defs.bzl\", \"devices\", \"exits\", \"outputs\", \"slow\", \"pair_test\", \"waits_test\", \
+  \"nodes\", \"nodes_test\")
 [outputs(name = \"o%d\" % i) for i in range(40)]
 outputs(name = \"dependent\", deps = [\":o1\", \":o2\"])
 [slow(name = \"slow%d\" % i, tags = [\"manual\"]) for i in range(12)]

@@ -514,15 +514,6 @@ theorem said_eq (blobs : blob_source) (properties variables : names_and_values) 
       simp only [hx]
       cases x <;> simp
 
-theorem refused_iff (blobs : blob_source) (properties variables : names_and_values) (root : Digest) :
-    is_refused (what_is_said blobs properties variables root) = true ↔
-      ((∃ e, asks properties variables = .error e) ∨
-        ∃ a, asks properties variables = .ok a ∧ tooMuchFor blobs root a.paths = true) := by
-  rw [said_eq]
-  cases asks properties variables with
-  | error e => simp [is_refused]
-  | ok a => cases h : tooMuchFor blobs root a.paths <;> simp [is_refused, h]
-
 /-- What is said by an action that is not refused. -/
 theorem said_ok {blobs : blob_source} {properties variables : names_and_values} {root : Digest}
     (h : ¬is_refused (what_is_said blobs properties variables root) = true) :

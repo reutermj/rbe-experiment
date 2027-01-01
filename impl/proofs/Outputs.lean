@@ -195,7 +195,8 @@ theorem storeDirectory_good (top : List (String × Node)) (depth : Nat) : ∀ (p
         · rw [hf] at h
           have hsmall := hs.1
           have hs : ∀ x ∈ s₀, x ∈ (digestOf data, data) :: s₀ := fun _ h => List.mem_cons_of_mem _ h
-          exact next ({ out with files := out.files.push (name, digestOf data, executable) }, c₀) _ ⟨g1.mono hs, g2, fun x h => hs x (g3 x h),
+          exact next ({ out with files := out.files.push (name, digestOf data, executable) }, c₀) _
+            ⟨g1.mono hs, g2, fun x h => hs x (g3 x h),
             .file (g4.mono (fun _ h => h) hs) List.mem_cons_self hsmall⟩ h
         · rw [hf] at h; cases h
       | directory below =>

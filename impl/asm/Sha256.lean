@@ -15,11 +15,6 @@ open X86 X86.Instr
 def abef (s : State) : V := ⟨s.f, s.e, s.b, s.a⟩
 def cdgh (s : State) : V := ⟨s.h, s.g, s.d, s.c⟩
 
-/-- The four quarters of 16 words. -/
-def Words.quarters (w : Words) : List V :=
-  [⟨w.w0, w.w1, w.w2, w.w3⟩, ⟨w.w4, w.w5, w.w6, w.w7⟩, ⟨w.w8, w.w9, w.w10, w.w11⟩,
-    ⟨w.w12, w.w13, w.w14, w.w15⟩]
-
 /-- Reverses the bytes of each lane. -/
 def swapBytes : V := ⟨0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f⟩
 

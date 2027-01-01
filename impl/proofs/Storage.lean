@@ -143,7 +143,8 @@ theorem put_bytes (key : index_key) (e : Entry) (s : Store) :
     (Store.put key e s).2.bytes + (Store.put key e s).1 = s.bytes + memoryOf e.data := by
   have := s.bytes_insert key e
   simp only [Store.put]
-  cases he : s.entries[key]? <;> simpa only [Store.sizeAt, he, Option.map_some, Option.map_none, Option.getD_some, Option.getD_none] using this
+  cases he : s.entries[key]? <;>
+    simpa only [Store.sizeAt, he, Option.map_some, Option.map_none, Option.getD_some, Option.getD_none] using this
 
 theorem renew_eq (key : index_key) (e : Entry) (s : Store) :
     (∃ old, s.entries[key]? = some old ∧ memoryOf old.data = memoryOf e.data ∧

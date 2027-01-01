@@ -10,8 +10,6 @@ open Messages Execution
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
 
-def hashed (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
-
 /-- Blobs in memory. -/
 def blobs : IO Blobs := do
   let all ← IO.mkRef (∅ : Std.HashMap ByteArray ByteArray)
@@ -23,7 +21,7 @@ def blobs : IO Blobs := do
 
 /-- What a machine says that exited with a code and wrote something. -/
 def exited (b : Blobs) (code : UInt32) (wrote : String) : IO Performed := do
-  let stdout := hashed wrote.toUTF8
+  let stdout := digestOf wrote.toUTF8
   discard <| b.put stdout wrote.toUTF8
   return { executed := { result := encodeActionResult { exitCode := code, stdout := some stdout } }
            succeeded := code == 0 }
