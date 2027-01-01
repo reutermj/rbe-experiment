@@ -304,25 +304,11 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
       results := results.push performed
     p.combine results
 
-/-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do, or one that
-went of late may be back. Refused are a platform with properties that no worker ever had, or that has no worker now nor had one of
-late (`Pool.Steps.admit`), and an action for several machines that are not there (`Nodes.State.arrive`), or of which one went while
-it waited and is not back in time (`Nodes.State.expire`). One
-that waits is told that no worker is there once none is left that could run it, and the time is over for those that went
-(`Pool.Steps.State.expire`), and so is one whose worker goes when none is left nor remembered that could run it
-(`Pool.Steps.State.reenter`).
-
-`affinity` is what the action says of the actions that it shares a setup with (`impl.Affinity`), which whoever has its blobs reads. It
-goes with the action to the line that takes it. -/
-def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : Option Affinity.Said) :
-    IO Execution.Performed := do
-  if action.size > maxAction then return refused RPC_INVALID_ARGUMENT s!"an action of more than {maxAction} bytes"
-  let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
-  let wanted ← match Platform.wanted decoded.platform with
-    | .ok w => pure w
-    | .error e => return refused RPC_INVALID_ARGUMENT e
-  let some site ← p.sites.atomically do return (← get)[wanted.key]?
-    | return refused RPC_UNAVAILABLE "no worker with these platform properties has come yet"
+/-- Has a worker run an action for the workers with some properties, and waits for that: what `run` does once it has read the
+action. -/
+private def runFor (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : Option Affinity.Said)
+    (wanted : Platform.Wanted) : IO Execution.Performed := do
+  let some site ← p.sites.atomically do return (← get)[wanted.key]? | return noWorkers
   if let some count := wanted.nodes then return ← site.runOnNodes p caller action affinity wanted count
   let job : Job := { action, affinity, result := ← IO.Promise.new }
   let left ← caller.hasLeft
@@ -331,6 +317,28 @@ def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : 
   caller.onLeaving (site.step fun s => ((), s.withdraw id))
   let some performed ← IO.wait job.result.result? | throw <| .userError "the action was dropped"
   return performed
+
+/-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do, or one that
+went of late may be back. Refused are a platform with properties that no worker ever had, or that has no worker now nor had one of
+late (`Pool.Steps.admit`), and an action for several machines that are not there (`Nodes.State.arrive`), or of which one went while
+it waited and is not back in time (`Nodes.State.expire`). One
+that waits is told that no worker is there once none is left that could run it, and the time is over for those that went
+(`Pool.Steps.State.expire`), and so is one whose worker goes when none is left nor remembered that could run it
+(`Pool.Steps.State.reenter`). Whoever is told so, or that no worker has the devices, reads which platform properties the action has,
+and what to do: `Pool.Steps.worded` has the words, for every answer.
+
+`affinity` is what the action says of the actions that it shares a setup with (`impl.Affinity`), which whoever has its blobs reads. It
+goes with the action to the line that takes it. -/
+def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : Option Affinity.Said) :
+    IO Execution.Performed := do
+  if action.size > maxAction then
+    return refused RPC_INVALID_ARGUMENT
+      s!"an action of more than {maxAction} bytes, which is mostly its platform properties: give it fewer or shorter exec_properties"
+  let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
+  let wanted ← match Platform.wanted decoded.platform with
+    | .ok w => pure w
+    | .error e => return refused RPC_INVALID_ARGUMENT e
+  return worded wanted.key (← p.runFor caller action affinity wanted)
 
 /-- A worker, for one of its lines. -/
 structure Line where
@@ -371,7 +379,7 @@ def join (p : Pool) (token : ByteArray) (key : String) (has : String) (node : Op
         let g ← get
         if let some machine := g.machines[node.name]? then
           return if machine.token == token then .ok none
-            else .error s!"there is a machine called {node.name} already"
+            else .error s!"there is a machine called {node.name} already: give each worker a --node of its own"
         let location := (node.location.splitOn "/").filter (!·.isEmpty)
         let (hold, state) := g.state.fresh
         match state.join node.name location (some hold) with

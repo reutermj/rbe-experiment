@@ -933,6 +933,9 @@ Not proved:
 - That `Platform.deviceNames` has the names in the order of the devices in `Platform.shapeOf`. That has tests alone.
 - That `Asked.request` and `Platform.shapeOf`, which turn names into numbers, say what was asked for and what the worker has. They are used
   here as they are.
+- That `impl.Pool` has each answer told with the properties of the action that it is for: `Pool.run` hands the answer and the key
+  that it read from the action to `worded`, in one line without a choice, on the thread of the call. `//impl:pool_test` has a
+  platform without workers and a request that fits nowhere, and reads the words.
 
 Left unproved though it could be proved, each for less work and not because it has to be so:
 
@@ -942,7 +945,10 @@ Left unproved though it could be proved, each for less work and not because it h
 - Nothing limits how many actions wait, so the part of `expire` that goes through them with the lock takes as long as there are
   many. To close it, it would go through the different requests that wait, of which there are at most `maxDifferent`.
 - `answers_have_a_reason` says of an action that is told `noWorkers` when a worker goes only that no worker could run it
-  afterwards, and not that the worker which went had it. -/
+  afterwards, and not that the worker which went had it.
+- What `noWorkersFor` and `fitsNowhereFor` say, beyond how long it is: that the properties in the words are those of the key, up to
+  where they are cut. `//impl:pool_test` reads them for two platforms. To close it, a theorem that each line of a key that is
+  short enough is in the words. -/
 
 section Pool
 
@@ -1409,6 +1415,34 @@ a worker has it. -/
 theorem nothing_unwanted_waits (steps : List (Step J W)) : ∀ id ∈ (Pool.Steps.after steps).left,
     ∀ job : Job J, (Pool.Steps.after steps).state.jobs[id]? = some job → job.number = none :=
   fun _ hl _ hj => left_wait_not steps hl hj
+
+/-- What whoever asked is told of an answer (`worded`, with the `Platform.keyOf` of their action's properties) differs from the answer
+in its words alone: the status is the answer's, and so are the result, the blobs that are missing and whether it succeeded. So what
+is said above of the status of an answer is so of what a client gets. -/
+theorem a_client_is_told_the_answer_in_other_words (key : String) (answer : Execution.Performed) :
+    worded key answer = { answer with executed := { answer.executed with message := (worded key answer).executed.message } } :=
+  worded_words key answer
+
+/-- The words differ for two answers alone: that no worker is there that could run the action, and that none has the devices for it.
+Every other answer is told as it is. An answer is one of the two if it has that status and those words. -/
+theorem other_answers_are_told_as_they_are (key : String) (answer : Execution.Performed)
+    (other : ¬(answer.executed.status = RPC_UNAVAILABLE ∧ answer.executed.message = noWorkers.executed.message))
+    (another : ¬(answer.executed.status = RPC_INVALID_ARGUMENT ∧ answer.executed.message = fitsNowhere.executed.message)) :
+    worded key answer = answer :=
+  worded_same key answer (by simpa [isRefusal, noWorkers, refused] using other)
+    (by simpa [isRefusal, fitsNowhere, refused] using another)
+
+/-- These two are told with the words for the platform, under their own status: each has its own. -/
+theorem answers_about_workers_name_the_platform (key : String) :
+    worded key noWorkers = refused RPC_UNAVAILABLE (noWorkersFor key) ∧
+      worded key fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor key) :=
+  worded_refusals key
+
+/-- However long the platform properties of an action are, what is told of an answer has at most `maxWords` characters, or as many as
+the answer had: 500, by the first line. The properties are the client's, and are cut after `maxShown` characters. -/
+theorem what_a_client_is_told_is_short (key : String) (answer : Execution.Performed) :
+    maxWords = 500 ∧ (worded key answer).executed.message.length ≤ max answer.executed.message.length maxWords :=
+  ⟨rfl, worded_short key answer⟩
 
 end Pool
 

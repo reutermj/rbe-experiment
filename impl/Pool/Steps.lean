@@ -102,11 +102,13 @@ def abandoned : Execution.Performed := refused RPC_INTERNAL "nobody waits for th
 /-- What an action is told whose worker went away as often as it is tried. Bazel does not ask again after this status, as it names no
 missing blob (`spec.claims.Lost`): after `INTERNAL` it would, and each time the action could take as many workers again. -/
 def tooManyLost (lost : Nat) : Execution.Performed :=
-  refused RPC_FAILED_PRECONDITION s!"{lost} workers went away while they ran this"
+  refused RPC_FAILED_PRECONDITION
+    s!"{lost} workers went away while they ran this, so it is not tried again: see whether it ends them, such as by taking all their memory"
 
 /-- What an action is told whose machines are not there. -/
 def noMachines : Execution.Performed :=
-  refused RPC_UNAVAILABLE "there are not the machines that this asks for"
+  refused RPC_UNAVAILABLE
+    "there are not the machines that this asks for with nodes and nodes-within: start workers with --node for them, or ask for fewer"
 
 def machineLost (why : Option String := none) : Execution.Performed :=
   refused RPC_UNAVAILABLE <| match why with
@@ -114,14 +116,54 @@ def machineLost (why : Option String := none) : Execution.Performed :=
     | some why => s!"a machine of this action went away, or it did not get all of its machines: {why}"
 
 /-- What an action is told if its platform has no worker now, nor had one until of late, and one that waited until no worker that could
-run it was left: one may come, and nothing tells that from one that never will. -/
-def noWorkers : Execution.Performed := refused RPC_UNAVAILABLE "no worker is there for these platform properties"
+run it was left: one may come, and nothing tells that from one that never will. `worded` has what the client reads, which names the
+platform. -/
+def noWorkers : Execution.Performed := refused RPC_UNAVAILABLE "no worker is there that could run this"
 
+/-- `worded` has what the client reads, which names the platform. -/
 def fitsNowhere : Execution.Performed :=
   refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do"
 
 def tooManyDifferent : Execution.Performed :=
   refused RPC_RESOURCE_EXHAUSTED "too many different requests for devices wait for a worker"
+
+/-! ## What a client is told
+
+The steps answer for a platform, and do not know which one it is. Whoever asked reads of the properties that their action has, in
+words that say what to do: `impl.Pool` hands each answer to `worded` with them, which changes the words of the two answers about
+a platform's workers and nothing else. The properties are the client's, so only so much of them is repeated. -/
+
+/-- The most characters of platform properties that an answer repeats, and the most that `worded` makes an answer have. -/
+def maxShown : Nat := 200
+def maxWords : Nat := 500
+
+/-- A line of at most `maxShown` characters, and three dots for what is left out. -/
+def cut (line : String) : String :=
+  if line.length ≤ maxShown then line else String.ofList (line.toList.take maxShown) ++ "..."
+
+/-- Which workers an action is for, by the `Platform.keyOf` of its properties, which has each in a line, with its name and its value
+in quotes: so a space that is part of one is seen. -/
+def whose (key : String) : String :=
+  if key.isEmpty then "without platform properties"
+  else s!"with the platform properties {cut (", ".intercalate ((key.splitOn "\n").filter (!·.isEmpty)))}"
+
+def noWorkersFor (key : String) : String :=
+  s!"no worker {whose key} is there that could run this: start one \
+    {if key.isEmpty then "without --platform" else "with these in --platform"}, or change the exec_properties of the action"
+
+def fitsNowhereFor (key : String) : String :=
+  s!"no worker {whose key} has the devices that this asks for, even with nothing else to do: ask for fewer in its exec_properties, \
+    or start a worker with more in --devices"
+
+/-- Whether an answer is this refusal, by its status and its words. -/
+def isRefusal (refusal p : Execution.Performed) : Bool :=
+  p.executed.status == refusal.executed.status && p.executed.message == refusal.executed.message
+
+/-- What whoever asked is told of an answer, given the `Platform.keyOf` of the properties that their action has. -/
+def worded (key : String) (p : Execution.Performed) : Execution.Performed :=
+  if isRefusal noWorkers p then { p with executed := { p.executed with message := noWorkersFor key } }
+  else if isRefusal fitsNowhere p then { p with executed := { p.executed with message := fitsNowhereFor key } }
+  else p
 
 variable {J W : Type}
 

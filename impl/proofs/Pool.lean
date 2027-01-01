@@ -4951,4 +4951,66 @@ theorem device_list (names : Array String) (start : Start) : ∃ parts : List (L
       simp only [Nat.toUInt32, UInt32.toNat_ofNat']; omega
     rw [List.mem_filter, List.mem_range, beq_iff_eq, ← UInt32.toNat_inj, this]
 
+/-! ## What a client is told -/
+
+theorem cut_short (line : String) : (cut line).length ≤ maxShown + 3 := by
+  unfold cut
+  split
+  · omega
+  · have : "...".length = 3 := by decide
+    rw [String.length_append, String.length_ofList, List.length_take, this]
+    omega
+
+theorem whose_short (key : String) : (whose key).length ≤ 232 := by
+  unfold whose
+  split
+  · decide
+  · have := cut_short (", ".intercalate ((key.splitOn "\n").filter (!·.isEmpty)))
+    have h : "with the platform properties ".length = 29 := by decide
+    simp only [toString, String.length_append, h]; unfold maxShown at this
+    omega
+
+theorem noWorkersFor_short (key : String) : (noWorkersFor key).length ≤ maxWords := by
+  unfold noWorkersFor maxWords
+  have := whose_short key
+  have h1 : "no worker ".length = 10 := by decide
+  have h2 : " is there that could run this: start one ".length = 41 := by decide
+  have h3 : ", or change the exec_properties of the action".length = 45 := by decide
+  have h4 : "without --platform".length = 18 := by decide
+  have h5 : "with these in --platform".length = 24 := by decide
+  simp only [toString, String.length_append, h1, h2, h3]
+  split <;> simp only [h4, h5] <;> omega
+
+theorem fitsNowhereFor_short (key : String) : (fitsNowhereFor key).length ≤ maxWords := by
+  unfold fitsNowhereFor maxWords
+  have := whose_short key
+  have h1 : "no worker ".length = 10 := by decide
+  have h2 : " has the devices that this asks for, even with nothing else to do: ask for fewer in its exec_properties, \
+    or start a worker with more in --devices".length = 145 := by rfl
+  simp only [toString, String.length_append, h1, h2]
+  omega
+
+theorem worded_words (key : String) (p : Execution.Performed) :
+    worded key p = { p with executed := { p.executed with message := (worded key p).executed.message } } := by
+  unfold worded; repeat' split
+  all_goals rfl
+
+theorem worded_same (key : String) (p : Execution.Performed) (h1 : isRefusal noWorkers p = false)
+    (h2 : isRefusal fitsNowhere p = false) : worded key p = p := by
+  simp [worded, h1, h2]
+
+theorem worded_refusals (key : String) :
+    worded key noWorkers = refused RPC_UNAVAILABLE (noWorkersFor key) ∧
+      worded key fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor key) := by
+  constructor
+  · simp [worded, isRefusal, noWorkers, refused]
+  · simp [worded, isRefusal, noWorkers, fitsNowhere, refused]
+
+theorem worded_short (key : String) (p : Execution.Performed) :
+    (worded key p).executed.message.length ≤ max p.executed.message.length maxWords := by
+  have := noWorkersFor_short key
+  have := fitsNowhereFor_short key
+  unfold worded; repeat' split
+  all_goals first | omega | (simp only []; omega)
+
 end Pool.Steps

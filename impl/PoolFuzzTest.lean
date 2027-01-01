@@ -145,7 +145,7 @@ def ask (w : World) (id : Nat) (asked : Asked) (within : Bool) (leaves : Bool) :
   -- More cores than a worker has would be refused, but each has two. More machines than there are is `RPC_UNAVAILABLE`.
   -- Only for workers that went, and with no blob named: Bazel would not ask again after it.
   if status == RPC_FAILED_PRECONDITION
-      && !(performed.executed.missing.isEmpty && performed.executed.message.endsWith "workers went away while they ran this") then
+      && !(performed.executed.missing.isEmpty && performed.executed.message.contains "workers went away while they ran this") then
     w.wrong s!"{what} was answered with status {status}: {performed.executed.message}"
   if status == RPC_INVALID_ARGUMENT then
     w.wrong s!"{what} was refused: {performed.executed.message}"

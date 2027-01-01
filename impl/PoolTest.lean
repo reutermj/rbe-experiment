@@ -479,7 +479,7 @@ def lostWorkers : IO Unit := do
     if i != 0 then w.fail true
     w := next
   let (code, message) ← status "three workers went" t
-  check (code == RPC_FAILED_PRECONDITION && message.endsWith "workers went away while they ran this")
+  check (code == RPC_FAILED_PRECONDITION && message.contains "workers went away while they ran this")
     s!"after three workers: {code} {message}"
   let again ← run p [("devices", "2 cpu")]
   discard <| take "the same action, asked for once more" w
@@ -553,10 +553,39 @@ def sharedSetups : IO Unit := do
   n.finish done
   check ((← status "one for a machine" t).1 == RPC_OK) "it failed"
 
+/-- Whoever is told that no worker could run their action, or that none has the devices for it, reads which platform properties
+the action has, and what to do: only so much of them as an answer may repeat. -/
+def words : IO Unit := do
+  let p ← Pool.new
+  let told (what : String) (properties : List (String × String)) (code : rpc_code) (parts : List String) : IO String := do
+    let (status, message) ← status what (← run p properties)
+    check (status == code) s!"{what}: status {status.toInt}: {message}"
+    for part in parts do check (message.contains part) s!"{what}: nothing of '{part}' in: {message}"
+    check (message.length ≤ Pool.Steps.maxWords && !message.contains "\n") s!"{what}: too long, or more than a line: {message}"
+    return message
+  -- A platform that never had a worker: the properties are in their order by name, and a space in one is seen.
+  discard <| told "a platform that nobody has" [("pool", "gpu "), ("arch", "x86")] RPC_UNAVAILABLE
+    ["no worker with the platform properties \"arch\"=\"x86\", \"pool\"=\"gpu \" is there", "--platform", "exec_properties"]
+  discard <| told "no properties, and no worker" [] RPC_UNAVAILABLE ["no worker without platform properties is there", "--platform"]
+  -- What is the server's to read is not a property of the platform.
+  let message ← told "a platform that nobody has, with devices" [("pool", "gpu"), ("devices", "1 gpu")] RPC_UNAVAILABLE
+    ["\"pool\"=\"gpu\" is"]
+  check (!message.contains "devices") s!"what the action asks of a worker's devices is among its platform properties: {message}"
+  let long ← told "long properties" [("pool", "".pushn 'x' 5000)] RPC_UNAVAILABLE ["\"pool\"=\"xxxx", "xxxx... is there"]
+  check (long.length > Pool.Steps.maxShown) s!"less is repeated than may be: {long}"
+  -- A worker that is there, and has less than is asked for.
+  discard <| join p "a" "1 cpu"
+  discard <| told "more than the worker has" [("devices", "2 gpu")] RPC_INVALID_ARGUMENT
+    ["no worker without platform properties has the devices that this asks for", "--devices"]
+  discard <| p.join "b".toUTF8 (Platform.keyOf #[("pool", "gpu")]) "1 cpu"
+  discard <| told "more than the worker of a platform has" [("pool", "gpu"), ("devices", "2 gpu")] RPC_INVALID_ARGUMENT
+    ["no worker with the platform properties \"pool\"=\"gpu\" has the devices that this asks for"]
+
 public def main : IO UInt32 := do
   try
     goneWorkers
     limits
+    words
     names
     severalMachines
     refusedWithoutMachines
