@@ -71,13 +71,20 @@ public def main (args : List String) : IO UInt32 :=
       check (tested.exitCode == 0) s!"the test got no pair:\n{tested.log}\n{tested.out}"
 
       let slow := (Array.range 12).map (s!"//:slow{·}")
-      let building ← IO.asTask (prio := .dedicated) (bazel "third" (slow.push "--jobs=12"))
+      let spawns := s.tmp / "spawns.json"
+      let building ← IO.asTask (prio := .dedicated)
+        (bazel "third" (slow ++ #["--jobs=12", s!"--execution_log_json_file={spawns}"]))
       waitFor "the second worker to have two actions" do return (← actionsIn (s.tmp / "two")) == 2
       two.kill
       let third ← IO.ofExcept (← IO.wait building)
       let slowBy (worker : String) := madeBy worker third (·.contains "slow")
       check (slowBy "one" + slowBy "two" == 12 && slowBy "one" > 0) s!"one made {slowBy "one"} of 12, and two {slowBy "two"}"
       check ((← actionsIn (s.tmp / "one")) == 0) "directories of actions are left"
+      -- Bazel gets what each result says of its run, from a worker on another connection: how long the command took there,
+      -- also for those that ran again after their worker was killed.
+      let took := spawnsSay (← IO.FS.readFile spawns) "executionWallTime"
+      check (took.length == 12 && took.all fun t => wholeSeconds t ≥ 2 && wholeSeconds t < 600)
+        s!"Bazel did not get how long twelve actions ran: {took}"
       IO.println s!"{byOne} and {byTwo} on the two workers; after one was killed, {slowBy "one"} and {slowBy "two"}"
     finally
       stop one

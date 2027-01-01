@@ -4,7 +4,8 @@ import tests.e2e.Bazel
 import tests.e2e.Workspace
 
 /-! Bazel has our server run all actions of `tests.e2e.Workspace`, forgets everything it has, and builds again. The server's log, on
-standard error, has the status that Bazel got for each action.
+standard error, has the status that Bazel got for each action. Bazel reads from a result when the action ran, also if the result
+is from the cache.
 
 Run as `execution_test SERVER BAZEL`. -/
 
@@ -77,4 +78,17 @@ public def main (args : List String) : IO UInt32 :=
         (#["server", s!"--listen={(s.address.splitOn "//").getLast!}"], 1, "--listen: cannot listen at 127.0.0.1:")] do
       let ran ← IO.Process.output { cmd := s.rbe, args }
       check (ran.exitCode == code && ran.stderr.contains words) s!"rbe {args} ended with {ran.exitCode} and said: {ran.stderr}"
+
+    -- Bazel gets what a result says of its run: how long the command took, and when it began. From the cache it gets what the
+    -- result said when it was stored, so the same beginning.
+    let spawns (name : String) : IO String := do
+      let log := s.tmp / s!"{name}.json"
+      let ran ← bazel name "build" #["//:slow0", s!"--execution_log_json_file={log}"]
+      check (ran.exitCode == 0) s!"the {name} build failed:\n{ran.log}"
+      IO.FS.readFile log
+    let ran ← spawns "third"
+    check (spawnsSay ran "runner" == ["remote"] && ranFor ran 2) s!"Bazel did not get when the action ran:\n{ran}"
+    let cached ← spawns "fourth"
+    check (spawnsSay cached "runner" == ["remote cache hit"]) s!"the action was not cached:\n{cached}"
+    check (spawnsSay cached "startTime" == spawnsSay ran "startTime") s!"what is cached began at another time:\n{ran}\n{cached}"
     IO.println s!"{actions} actions run and cached, {second.outputs.size} outputs the same"

@@ -20,8 +20,13 @@ public def main (args : List String) : IO UInt32 :=
     let b ← worker "b" "ultra2"
     let c ← worker "c" "ultra2"
     try
-      let built ← s.run "first" (#["build", "//:on_nodes", "--remote_print_execution_messages=all"] ++ remote)
+      let spawns := s.tmp / "spawns.json"
+      let built ← s.run "first" (#["build", "//:on_nodes", "--remote_print_execution_messages=all",
+        s!"--execution_log_json_file={spawns}"] ++ remote)
       check (built.exitCode == 0) s!"the build failed:\n{built.log}"
+      -- The one result of both machines says when the command started, which is in our days.
+      let began := spawnsSay (← IO.FS.readFile spawns) "startTime"
+      check (began.length == 1 && began.all (·.startsWith "20")) s!"Bazel did not get when the action ran: {began}"
       let some (_, bytes) := built.outputs.find? (·.1.endsWith "on_nodes") | throw (.userError "no output")
       -- The two of one ultraserver, whichever came first.
       let wrote := String.fromUTF8! bytes

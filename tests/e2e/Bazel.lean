@@ -71,6 +71,23 @@ def stop {cfg : IO.Process.StdioConfig} (child : IO.Process.Child cfg) : IO Unit
   try child.kill catch _ => pure ()
   discard <| child.wait
 
+/-- What Bazel's log of what it ran, which `--execution_log_json_file` has it write, says under a name, for each action that it
+says it of: the texts between quotes. -/
+def spawnsSay (log name : String) : List String :=
+  ((log.splitOn s!"\"{name}\": \"").drop 1).map fun rest => (rest.splitOn "\"").head!
+
+/-- The seconds in a duration as that log writes it, such as `2.004s`, or 0 if it is none. -/
+def wholeSeconds (duration : String) : Nat := ((duration.splitOn ".").head!.takeWhile Char.isDigit).toString.toNat?.getD 0
+
+/-- Whether an action of that log took at least so many seconds to run where it ran, by what its result says of that: Bazel takes
+the time from the result's `ExecutedActionMetadata`, if that names a worker, and leaves it out if it is nothing. And whether it
+began in our days, which is the time at which the result says that the command started. -/
+def ranFor (log : String) (seconds : Nat) : Bool :=
+  let took := spawnsSay log "executionWallTime"
+  let began := spawnsSay log "startTime"
+  took.length == 1 && took.all (fun t => wholeSeconds t ≥ seconds && wholeSeconds t < 600)
+    && began.length == 1 && began.all (·.startsWith "20")
+
 /-- Runs `test` for `SERVER BAZEL`, with a workspace of these files, and a server that has some arguments more, which may start other
 programs with ours first. -/
 def endToEnd (args : List String) (workspace : List (String × String))
