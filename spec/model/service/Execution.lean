@@ -44,7 +44,7 @@ ExecuteResponse Execution.start<const action_map *ac, const blob_map *cas>(Execu
     bool *run) {
   *run = false;
   Blob b = {};
-  if (Cas.read_whole<cas>(request.action_digest, &b) != RPC_OK) {
+  if (Cas.read_whole(cas, request.action_digest, &b) != RPC_OK) {
     return Execution.refused_for_blob(request.action_digest);
   }
   action_message action = action_of(b);
@@ -56,17 +56,17 @@ ExecuteResponse Execution.start<const action_map *ac, const blob_map *cas>(Execu
   if (!request.skip_cache_lookup && !action.do_not_cache) {
     GetActionResultRequest lookup = { .action_digest = request.action_digest };
     ExecuteResponse cached = { .cached_result = true };
-    if (GetActionResult<ac, cas>(lookup, &cached.result) == RPC_OK) return cached;
+    if (ActionCache.GetActionResult<ac, cas>(lookup, &cached.result) == RPC_OK) return cached;
   }
   Blob c = {};
-  if (Cas.read_whole<cas>(action.command_digest, &c) != RPC_OK) {
+  if (Cas.read_whole(cas, action.command_digest, &c) != RPC_OK) {
     return Execution.refused_for_blob(action.command_digest);
   }
   command_message command = command_of(c);
   if (!command.valid) return Execution.refused(RPC_INVALID_ARGUMENT);
   Digest missing = {};
   uint32_t count = 0;
-  enum inputs_status inputs = Inputs.check<cas>(action.input_root_digest, &missing, &count);
+  enum inputs_status inputs = Inputs.check(cas, action.input_root_digest, &missing, &count);
   if (inputs == INPUTS_MISSING) return Execution.refused_for_blob(missing);
   if (inputs != INPUTS_COMPLETE) return Execution.refused(RPC_INVALID_ARGUMENT);
   *run = true;
@@ -80,7 +80,7 @@ ExecuteResponse Execution.finish<action_map *ac>(ExecuteRequest request, bool do
   if (outcome.status == RPC_OK && outcome.exit_code == 0 && !do_not_cache) {
     UpdateActionResultRequest update = { .action_digest = request.action_digest };
     update.action_result = ActionResult.copy(outcome.result);
-    UpdateActionResult<ac>(update, &response.result);
+    ActionCache.UpdateActionResult<ac>(update, &response.result);
     return response;
   }
   response.result = ActionResult.copy(outcome.result);
@@ -88,14 +88,14 @@ ExecuteResponse Execution.finish<action_map *ac>(ExecuteRequest request, bool do
 }
 
 -- `outcome` is what running the action gives, if it is run. `ran` says whether it was.
-export ExecuteResponse Execute<action_map *ac, const blob_map *cas>(ExecuteRequest request,
+export ExecuteResponse Execution.Execute<action_map *ac, const blob_map *cas>(ExecuteRequest request,
     const execution_outcome outcome, bool *ran) {
   bool run = false;
   ExecuteResponse response = Execution.start<ac, cas>(request, &run);
   *ran = run;
   if (!run) return response;
   Blob b = {};
-  Cas.read_whole<cas>(request.action_digest, &b);
+  Cas.read_whole(cas, request.action_digest, &b);
   action_message action = action_of(b);
   return Execution.finish<ac>(request, action.do_not_cache, outcome);
 }

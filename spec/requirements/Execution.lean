@@ -134,11 +134,8 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-open cas_server action_cache_server execution_server
-
 -- In all that follows, `server` is any server that runs actions, at any moment, `outcome` is what comes of the command if it runs, and
 -- `ran` whether it did.
-variable {Server : Type} [execution_server Server]
 
 /-! ## What runs
 
@@ -172,79 +169,79 @@ bool is_refused_for_blob(ExecuteResponse response, bool ran) {
 
 -- Whether the server allows the timeout of an action. It allows none at all, or one from 0 to its longest. REAPI does not say what a
 -- timeout below 0 would mean.
-bool has_allowed_timeout<const Server *server>(action_message action) {
-  return !action.has_timeout || (action.timeout_seconds >= 0 && action.timeout_seconds <= max_timeout_seconds<server>());
+bool has_allowed_timeout(const execution_server *server, action_message action) {
+  return !action.has_timeout || (action.timeout_seconds >= 0 && action.timeout_seconds <= max_timeout_seconds(server));
 }
 
 -- Whether the action cache has an answer to a request: it may be used, and `GetActionResult` finds a result.
-bool is_cached<const Server *server>(ExecuteRequest request) {
+bool is_cached(const execution_server *server, ExecuteRequest request) {
   ActionResult result = {};
-  return may_use_cache<server>(request) && ActionCache.look_up<server>(request.action_digest, &result) == RPC_OK;
+  return may_use_cache(server, request) && ActionCache.look_up(server, request.action_digest, &result) == RPC_OK;
 }
 
 -- Whether a request asks for a run: its action is valid, with a timeout that is allowed, and the cache has no answer.
-bool asks_for_run<const Server *server>(ExecuteRequest request) {
-  action_message action = requested_action<server>(request);
-  return action.valid && has_allowed_timeout<server>(action) && !is_cached<server>(request);
+bool asks_for_run(const execution_server *server, ExecuteRequest request) {
+  action_message action = requested_action(server, request);
+  return action.valid && has_allowed_timeout(server, action) && !is_cached(server, request);
 }
 
 -- The command of the action that a request asks for. Not `valid` if it cannot be read.
-command_message requested_command<const Server *server>(ExecuteRequest request) {
-  action_message action = requested_action<server>(request);
+command_message requested_command(const execution_server *server, ExecuteRequest request) {
+  action_message action = requested_action(server, request);
   Blob b = {};
   command_message none = {};
-  if (Cas.read_whole<server>(action.command_digest, &b) != RPC_OK) return none;
+  if (Cas.read_whole(server, action.command_digest, &b) != RPC_OK) return none;
   return command_of(b);
 }
 
 end Execution
 
 -- If the action itself cannot be read, it is refused, and named as the missing blob.
-bool prop_Execute_names_a_missing_action(Server server, ExecuteRequest request, const execution_outcome outcome) {
-  if (Cas.can_be_read<&server>(request.action_digest)) return true;
+bool prop_Execute_names_a_missing_action(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
+  if (Cas.can_be_read(&server, request.action_digest)) return true;
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   return Execution.is_refused_for_blob(response, ran) && Digest.is_same(response.missing, request.action_digest);
 }
 
 -- An action that can be read is refused as invalid if it is no valid action, or has a timeout that the server does not allow.
-bool prop_Execute_refuses_an_invalid_action(Server server, ExecuteRequest request, const execution_outcome outcome) {
-  if (!Cas.can_be_read<&server>(request.action_digest)) return true;
-  action_message action = Execution.requested_action<&server>(request);
-  if (action.valid && Execution.has_allowed_timeout<&server>(action)) return true;
+bool prop_Execute_refuses_an_invalid_action(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
+  if (!Cas.can_be_read(&server, request.action_digest)) return true;
+  action_message action = Execution.requested_action(&server, request);
+  if (action.valid && Execution.has_allowed_timeout(&server, action)) return true;
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   return Execution.is_refused_as_invalid(response, ran);
 }
 
 -- A valid action with an allowed timeout is not run if the cache has an answer. It is answered with `OK`, also if its command or an input
 -- is missing. That the answer is the cached result is in `spec.external.reapi.Execution`.
-bool prop_Execute_uses_the_cache(Server server, ExecuteRequest request, const execution_outcome outcome) {
-  action_message action = Execution.requested_action<&server>(request);
-  if (!action.valid || !Execution.has_allowed_timeout<&server>(action)) return true;
-  if (!Execution.is_cached<&server>(request)) return true;
+bool prop_Execute_uses_the_cache(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
+  action_message action = Execution.requested_action(&server, request);
+  if (!action.valid || !Execution.has_allowed_timeout(&server, action)) return true;
+  if (!Execution.is_cached(&server, request)) return true;
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   return response.status == RPC_OK && !ran && !response.has_missing;
 }
 
 -- If a run is asked for and the command cannot be read, the action is refused, and the command is named as the missing blob.
-bool prop_Execute_names_a_missing_command(Server server, ExecuteRequest request, const execution_outcome outcome) {
-  if (!Execution.asks_for_run<&server>(request)) return true;
-  Digest command = Execution.requested_action<&server>(request).command_digest;
-  if (Cas.can_be_read<&server>(command)) return true;
+bool prop_Execute_names_a_missing_command(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
+  if (!Execution.asks_for_run(&server, request)) return true;
+  Digest command = Execution.requested_action(&server, request).command_digest;
+  if (Cas.can_be_read(&server, command)) return true;
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   return Execution.is_refused_for_blob(response, ran) && Digest.is_same(response.missing, command);
 }
 
 -- If it can be read and is no valid command, the action is refused as invalid.
-bool prop_Execute_refuses_an_invalid_command(Server server, ExecuteRequest request, const execution_outcome outcome) {
-  if (!Execution.asks_for_run<&server>(request)) return true;
-  Digest command = Execution.requested_action<&server>(request).command_digest;
-  if (!Cas.can_be_read<&server>(command) || Execution.requested_command<&server>(request).valid) return true;
+bool prop_Execute_refuses_an_invalid_command(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
+  if (!Execution.asks_for_run(&server, request)) return true;
+  Digest command = Execution.requested_action(&server, request).command_digest;
+  if (!Cas.can_be_read(&server, command) || Execution.requested_command(&server, request).valid) return true;
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   return Execution.is_refused_as_invalid(response, ran);
 }
 
@@ -257,29 +254,30 @@ bool prop_Execute_refuses_an_invalid_command(Server server, ExecuteRequest reque
 -- Not covered: which blob 2 names, if several are missing. A server may look through the inputs in any order, or at once. Nor that it is
 -- an input of the action, only that it is missing (`prop_Execute_names_only_missing_blobs`). `missing_inputs_are_named` in
 -- `spec.claims.Claims` says of our server that each input it names is one that the action needs.
-bool prop_Execute_runs_with_complete_inputs_and_only_then(Server server, ExecuteRequest request, const execution_outcome outcome) {
-  if (!Execution.asks_for_run<&server>(request) || !Execution.requested_command<&server>(request).valid) return true;
-  action_message action = Execution.requested_action<&server>(request);
-  enum inputs_status inputs = Inputs.status<&server>(action.input_root_digest);
+bool prop_Execute_runs_with_complete_inputs_and_only_then(execution_server server, ExecuteRequest request,
+    const execution_outcome outcome) {
+  if (!Execution.asks_for_run(&server, request) || !Execution.requested_command(&server, request).valid) return true;
+  action_message action = Execution.requested_action(&server, request);
+  enum inputs_status inputs = Inputs.status(&server, action.input_root_digest);
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   if (inputs == INPUTS_COMPLETE) return ran;
   if (inputs == INPUTS_MISSING) return Execution.is_refused_for_blob(response, ran);
   return Execution.is_refused_as_invalid(response, ran);
 }
 
 -- A blob that is named as missing cannot be read, and the action did not run.
-bool prop_Execute_names_only_missing_blobs(Server server, ExecuteRequest request, const execution_outcome outcome) {
+bool prop_Execute_names_only_missing_blobs(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   if (!response.has_missing) return true;
-  return !ran && !Cas.can_be_read<&server>(response.missing);
+  return !ran && !Cas.can_be_read(&server, response.missing);
 }
 
 -- A refused action has no result, and the response does not say that one is from the cache.
-bool prop_Execute_gives_no_result_with_a_refusal(Server server, ExecuteRequest request, const execution_outcome outcome) {
+bool prop_Execute_gives_no_result_with_a_refusal(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   if (ran || response.status == RPC_OK) return true;
   ActionResult nothing = {};
   return !response.cached_result && ActionResult.is_same(response.result, nothing);
@@ -290,9 +288,9 @@ bool prop_Execute_gives_no_result_with_a_refusal(Server server, ExecuteRequest r
 -- What ran is answered with its outcome, also if it failed: with its status and its result.
 --
 -- Why: Bazel shows what a failed command wrote.
-bool prop_Execute_returns_the_outcome(Server server, ExecuteRequest request, const execution_outcome outcome) {
+bool prop_Execute_returns_the_outcome(execution_server server, ExecuteRequest request, const execution_outcome outcome) {
   bool ran = false;
-  ExecuteResponse response = Execute<&server>(request, outcome, &ran);
+  ExecuteResponse response = Execute(&server, request, outcome, &ran);
   return !ran || (response.status == outcome.status && ActionResult.is_same(response.result, outcome.result));
 }
 
@@ -302,8 +300,8 @@ namespace Execution
 --
 -- REAPI lets a server cache failures, too. Bazel runs an action again rather than take a failure from the cache: `exec` in
 -- remote/RemoteSpawnRunner.java.
-bool succeeded<const Server *server>(ExecuteRequest request, const execution_outcome outcome, bool ran) {
-  return ran && outcome.status == RPC_OK && outcome.exit_code == 0 && !requested_action<server>(request).do_not_cache;
+bool succeeded(const execution_server *server, ExecuteRequest request, const execution_outcome outcome, bool ran) {
+  return ran && outcome.status == RPC_OK && outcome.exit_code == 0 && !requested_action(server, request).do_not_cache;
 }
 
 end Execution
@@ -314,36 +312,36 @@ end Execution
 --
 -- Not covered: a limit on memory. If there is none left for a result, the client has it, but it is not found later. See
 -- `spec.requirements.Eviction`.
-bool prop_Execute_caches_what_succeeded(Server server, ExecuteRequest request, const execution_outcome outcome, const cas_event later[],
-    uint32_t n) {
-  Server after = server;
+bool prop_Execute_caches_what_succeeded(execution_server server, ExecuteRequest request, const execution_outcome outcome,
+    const cas_event later[], uint32_t n) {
+  execution_server after = server;
   bool ran = false;
-  Execute<&after>(request, outcome, &ran);
-  if (!Execution.succeeded<&server>(request, outcome, ran)) return true;
-  Cas.run<&after>(later, n);
-  if (!ActionResult.is_complete<&after>(outcome.result)) return true;
+  Execute(&after, request, outcome, &ran);
+  if (!Execution.succeeded(&server, request, outcome, ran)) return true;
+  Cas.run(&after, later, n);
+  if (!ActionResult.is_complete(&after, outcome.result)) return true;
   ActionResult found = {};
-  return ActionCache.look_up<&after>(request.action_digest, &found) == RPC_OK && ActionResult.is_same(found, outcome.result);
+  return ActionCache.look_up(&after, request.action_digest, &found) == RPC_OK && ActionResult.is_same(found, outcome.result);
 }
 
 -- Apart from that, a call of `Execute` has no effect at all on what is found in the action cache. For each action, `any`, the answer after
 -- it is the same as without it, unless `any` is the action that succeeded. `later` is any uploads and evictions of blobs since.
 --
 -- Why: our choice. REAPI lets a server cache more, or evict something for it.
-bool prop_Execute_changes_no_other_result(Server server, ExecuteRequest request, const execution_outcome outcome, const cas_event later[],
-    uint32_t n, Digest any) {
-  Server with = server;
+bool prop_Execute_changes_no_other_result(execution_server server, ExecuteRequest request, const execution_outcome outcome,
+    const cas_event later[], uint32_t n, Digest any) {
+  execution_server with = server;
   bool ran = false;
-  Execute<&with>(request, outcome, &ran);
-  if (Execution.succeeded<&server>(request, outcome, ran) && Digest.is_same(request.action_digest, any)) return true;
+  Execute(&with, request, outcome, &ran);
+  if (Execution.succeeded(&server, request, outcome, ran) && Digest.is_same(request.action_digest, any)) return true;
 
-  Cas.run<&with>(later, n);
+  Cas.run(&with, later, n);
   ActionResult found_with = {};
-  rpc_code status = ActionCache.look_up<&with>(any, &found_with);
-  Server without = server;
-  Cas.run<&without>(later, n);
+  rpc_code status = ActionCache.look_up(&with, any, &found_with);
+  execution_server without = server;
+  Cas.run(&without, later, n);
   ActionResult found_without = {};
-  return ActionCache.look_up<&without>(any, &found_without) == status && ActionResult.is_same(found_with, found_without);
+  return ActionCache.look_up(&without, any, &found_without) == status && ActionResult.is_same(found_with, found_without);
 }
 
 -- A blob that could be read before can still be read after, and is the same.
@@ -351,13 +349,13 @@ bool prop_Execute_changes_no_other_result(Server server, ExecuteRequest request,
 -- Why: our choice. REAPI lets a server evict blobs to make room for what the command left.
 --
 -- Not covered: whether blobs are added. A server puts what the command left into the CAS, which our model does not show.
-bool prop_Execute_keeps_blobs(Server server, ExecuteRequest request, const execution_outcome outcome, Digest d) {
+bool prop_Execute_keeps_blobs(execution_server server, ExecuteRequest request, const execution_outcome outcome, Digest d) {
   Blob before = {};
-  if (Cas.read_whole<&server>(d, &before) != RPC_OK) return true;
+  if (Cas.read_whole(&server, d, &before) != RPC_OK) return true;
   bool ran = false;
-  Execute<&server>(request, outcome, &ran);
+  Execute(&server, request, outcome, &ran);
   Blob after = {};
-  return Cas.read_whole<&server>(d, &after) == RPC_OK && Blob.is_same(before, after);
+  return Cas.read_whole(&server, d, &after) == RPC_OK && Blob.is_same(before, after);
 }
 
 /-! ## What we do not support
@@ -376,6 +374,6 @@ bool prop_Execute_keeps_blobs(Server server, ExecuteRequest request, const execu
 -- Why: our choice, as an action keeps others from running. It is exact, as the README tells users that an action with a longer one is
 -- refused. That it is, is `prop_Execute_rejects_too_long_a_timeout`, and that one within it may run is
 -- `prop_Execute_runs_with_complete_inputs_and_only_then`.
-bool prop_the_longest_timeout_is_an_hour(Server server) {
-  return max_timeout_seconds<&server>() == 3600;
+bool prop_the_longest_timeout_is_an_hour(execution_server server) {
+  return max_timeout_seconds(&server) == 3600;
 }

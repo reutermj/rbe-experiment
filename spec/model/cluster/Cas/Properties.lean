@@ -17,13 +17,13 @@ public section
 bool prop_cluster_Read_looks_like_one_store(const cas_event events[], uint32_t n,
     ReadRequest request) {
   blob_map one = Cas.new();
-  cluster_store shards = cas_server.new();
-  Cas.run<&one>(events, n);
-  Cas.run<&shards>(events, n);
+  cluster_store shards = Cluster.new();
+  Cas.run(&one, events, n);
+  Cas.run(&shards, events, n);
 
   ReadResponse got = {};
   ReadResponse want = {};
-  if (cluster_Read(shards, request, &got) != Read<&one>(request, &want)) return false;
+  if (Cluster.Read(shards, request, &got) != Cas.Read<&one>(request, &want)) return false;
   return Blob.is_same(got.data, want.data);
 }
 
@@ -33,14 +33,14 @@ bool prop_cluster_Read_looks_like_one_store(const cas_event events[], uint32_t n
 bool prop_cluster_Write_looks_like_one_store(const cas_event events[], uint32_t n,
     const WriteRequest requests[], uint32_t n_requests) {
   blob_map one = Cas.new();
-  cluster_store shards = cas_server.new();
-  Cas.run<&one>(events, n);
-  Cas.run<&shards>(events, n);
+  cluster_store shards = Cluster.new();
+  Cas.run(&one, events, n);
+  Cas.run(&shards, events, n);
 
   WriteResponse got = {};
   WriteResponse want = {};
-  if (cluster_Write(shards, requests, n_requests, &got)
-      != Write<&one>(requests, n_requests, &want)) {
+  if (Cluster.Write(shards, requests, n_requests, &got)
+      != Cas.Write<&one>(requests, n_requests, &want)) {
     return false;
   }
   return got.committed_size == want.committed_size;
@@ -52,12 +52,12 @@ bool prop_cluster_Write_looks_like_one_store(const cas_event events[], uint32_t 
 bool prop_cluster_FindMissingBlobs_looks_like_one_store(const cas_event events[], uint32_t n,
     FindMissingBlobsRequest request, Digest d) {
   blob_map one = Cas.new();
-  cluster_store shards = cas_server.new();
-  Cas.run<&one>(events, n);
-  Cas.run<&shards>(events, n);
+  cluster_store shards = Cluster.new();
+  Cas.run(&one, events, n);
+  Cas.run(&shards, events, n);
 
-  FindMissingBlobsResponse got = cluster_FindMissingBlobs(shards, request);
-  FindMissingBlobsResponse want = FindMissingBlobs<&one>(request);
+  FindMissingBlobsResponse got = Cluster.FindMissingBlobs(shards, request);
+  FindMissingBlobsResponse want = Cas.FindMissingBlobs<&one>(request);
   return Digest.is_among(got.missing_blob_digests, got.n_missing_blob_digests, d)
     == Digest.is_among(want.missing_blob_digests, want.n_missing_blob_digests, d);
 }

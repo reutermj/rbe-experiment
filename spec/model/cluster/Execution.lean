@@ -38,5 +38,5 @@ execution_outcome cluster_outcome(const worker_attempt attempts[]) {
 -- Answers as one server does for that outcome.
 ExecuteResponse cluster_Execute<action_map *ac, const blob_map *cas>(ExecuteRequest request,
     const worker_attempt attempts[], bool *ran) {
-  return Execute<ac, cas>(request, cluster_outcome(attempts), ran);
+  return Execution.Execute<ac, cas>(request, cluster_outcome(attempts), ran);
 }

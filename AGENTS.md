@@ -15,16 +15,16 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 
 ## Layout
 
-- `spec/external/reapi/`: what the Remote Execution API requires, as properties about any server, which the files `Server.lean` in
-  `Cas/`, `ActionCache/` and `Execution/` define. `impl/proofs/Rules.lean` has the commands that prove them of one.
+- `spec/external/reapi/`: what the Remote Execution API requires, as properties about any server. What that is, is a C header: the files
+  `Server.lean` in `Cas/`, `ActionCache/`, `Execution/` and `Capabilities/`. STYLE.md says how one is written.
 - `spec/external/bazel/`: what Bazel requires beyond REAPI, as properties that cite its source. They hold for
   every version of Bazel we support, now 9 and 10: the table in `Capabilities.lean` says at which
   releases the source was read. The `onboard-bazel-version` skill adds one.
 - `spec/requirements/`: what we require of the server ourselves, as properties: what REAPI only says it SHOULD do, our
   picks where it leaves them to us, what we do not support, what is evicted, and which calls count as uses.
 - `spec/external/grpc/`: gRPC's status codes and their numbers.
-- `spec/external/protobuf/`: what protobuf's encoding guide requires of whatever reads or writes the wire format, which `Coder.lean`
-  defines, as properties.
+- `spec/external/protobuf/`: what protobuf's encoding guide requires of whatever reads or writes the wire format, as properties.
+  `Coder.lean` has the header.
 - `spec/model/wire/`: our functions that decode and encode messages.
 - `spec/model/service/`: the executable model of what clients see, one logical server.
 - `spec/model/storage/`: what one server keeps in memory, by name and size, and what it evicts. Clients cannot

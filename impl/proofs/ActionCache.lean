@@ -289,7 +289,7 @@ theorem get_is_the_models {hasAll : Array Digest → StateM (List Digest) Bool} 
     (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
       r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
     let r := (get (recorded blob?) hasAll (find found)).run []
-    ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
+    ∃ result, ActionCache.GetActionResult ac cas q out = (r.1.1, result) ∧
       if r.1.1 = RPC_OK then toModel r.1.2 = some result ∧
           ∀ d, ActionResult.refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
       else result = out := by

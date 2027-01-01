@@ -181,7 +181,7 @@ theorem instructions_are_those_listed (text : String) :
 /-- `FindMissingBlobs`: the model lists the digests that the server does, in the same order. `has` is what the server looks up. -/
 theorem FindMissingBlobs_is_the_models (cas : blob_map) (has : Digest → Bool)
     (hhas : ∀ d, has d = Cas.has cas d) (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
-    let r := FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 }
+    let r := Cas.FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 }
     r.missing_blob_digests.toList.take r.n_missing_blob_digests.toNat =
       (ds.filter (!has ·)).toList := by
   obtain ⟨-, h1, h2⟩ := Store.FindMissingBlobs_lists cas has hhas ds hn
@@ -194,7 +194,7 @@ theorem Read_is_the_models (cas : blob_map) (q : ReadRequest) (out : ReadRespons
     (hb : (if q.resource = Digest.of Blob.empty then some Blob.empty else cas.find q.resource) =
       b.map toBlob)
     (hsize : ∀ data, b = some data → data.size < 2 ^ 63) :
-    Read cas q out = ((Store.readFrom b q).1,
+    Cas.Read cas q out = ((Store.readFrom b q).1,
       if (Store.readFrom b q).1 = RPC_OK then { data := toBlob (Store.readFrom b q).2 } else out) :=
   Store.readFrom_eq cas q out b hb hsize
 
@@ -209,7 +209,7 @@ theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes)
     (hs : (rs.toList.map fun r => r.2.toByteArray.size).sum < 2 ^ 63) :
     let u := (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.PartialUpload)).done
     let r := Store.verdict (Cas.has cas u.resource) u
-    Write cas (rs.map message) rs.size.toUInt32 out =
+    Cas.Write cas (rs.map message) rs.size.toUInt32 out =
       (r.1, match r.2 with
         | none => cas
         | some data => blob_map_put cas u.resource (toBlob data),
@@ -252,7 +252,7 @@ theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
     (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
       r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
     let r := (ActionCache.get (ActionCache.recorded blob?) hasAll (ActionCache.find found)).run []
-    ∃ result, GetActionResult ac cas q out = (r.1.1, result) ∧
+    ∃ result, ActionCache.GetActionResult ac cas q out = (r.1.1, result) ∧
       if r.1.1 = RPC_OK then
         ActionCache.toModel r.1.2 = some result ∧
           ∀ d, ActionResult.refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
@@ -285,10 +285,10 @@ theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : 
       | none => (RPC_INVALID_ARGUMENT, [])
       | some result =>
         if put data then
-          ((UpdateActionResult ac { action_digest := d, action_result := result } out).1, [data])
+          ((ActionCache.UpdateActionResult ac { action_digest := d, action_result := result } out).1, [data])
         else (RPC_RESOURCE_EXHAUSTED, [data])) ∧
     ∀ result, ActionCache.toModel data = some result →
-      let r := UpdateActionResult ac { action_digest := d, action_result := result } out
+      let r := ActionCache.UpdateActionResult ac { action_digest := d, action_result := result } out
       r.2.2 = result ∧ r.2.1.find d = (some data).bind ActionCache.toModel ∧
         ∀ other, other ≠ d → r.2.1.find other = ac.find other := by
   constructor

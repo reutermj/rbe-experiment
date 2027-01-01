@@ -9,6 +9,7 @@ lean_module(
         ":Server",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/external/reapi/ActionCache:History",
     ],
     visibility = ["//:__subpackages__"],
 )

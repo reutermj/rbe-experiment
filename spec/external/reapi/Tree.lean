@@ -25,16 +25,12 @@ typedef lean struct {
 proved holds whichever function it is. -/
 opaque tree_of (b : Blob) : tree_files
 
-open cas_server
-
-variable {Server : Type} [cas_server Server]
-
 namespace Cas
 
 -- Whether all of `n` blobs can be read.
-bool can_all_be_read<const Server *server>(const Digest digests[], uint32_t n) {
+bool can_all_be_read(const cas_server *server, const Digest digests[], uint32_t n) {
   for (uint32_t i = 0; i < n; i += 1) {
-    if (!can_be_read<server>(digests[i])) return false;
+    if (!can_be_read(server, digests[i])) return false;
   }
   return true;
 }
@@ -44,17 +40,17 @@ end Cas
 namespace Tree
 
 -- A tree is complete on a server if it can be read, is an encoded `Tree`, and every file in it can be read.
-bool is_complete<const Server *server>(Digest d) {
+bool is_complete(const cas_server *server, Digest d) {
   Blob b = {};
-  if (Cas.read_whole<server>(d, &b) != RPC_OK) return false;
+  if (Cas.read_whole(server, d, &b) != RPC_OK) return false;
   tree_files tree = tree_of(b);
-  return tree.valid && Cas.can_all_be_read<server>(tree.files, tree.n_files);
+  return tree.valid && Cas.can_all_be_read(server, tree.files, tree.n_files);
 }
 
 -- Whether all of `n` trees are complete.
-bool are_complete<const Server *server>(const Digest digests[], uint32_t n) {
+bool are_complete(const cas_server *server, const Digest digests[], uint32_t n) {
   for (uint32_t i = 0; i < n; i += 1) {
-    if (!is_complete<server>(digests[i])) return false;
+    if (!is_complete(server, digests[i])) return false;
   }
   return true;
 }

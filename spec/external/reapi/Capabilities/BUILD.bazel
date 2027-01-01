@@ -12,3 +12,16 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Server",
+    src = "Server.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.external.reapi.Capabilities.Server",
+    public_deps = [
+        ":Messages",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

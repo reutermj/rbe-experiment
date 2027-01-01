@@ -17,16 +17,6 @@ set_option linter.deprecated.syntax false
 
 @[expose] public section
 
-/-! Our store as a server: its calls are those of the model. -/
-
-@[simp] theorem cas_server_new : (cas_server.new : blob_map) = Cas.new := rfl
-@[simp] theorem cas_server_evict (cas : blob_map) (d : Digest) : cas_server.evict cas d = Cas.evict cas d := rfl
-@[simp] theorem cas_server_Read (cas : blob_map) (q : ReadRequest) (out : ReadResponse) : cas_server.Read cas q out = Read cas q out := rfl
-@[simp] theorem cas_server_Write {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n : uint32_t) (out : WriteResponse) :
-    cas_server.Write cas rs n out = Write cas rs n out := rfl
-@[simp] theorem cas_server_FindMissingBlobs (cas : blob_map) (r : FindMissingBlobsRequest) :
-    cas_server.FindMissingBlobs cas r = FindMissingBlobs cas r := rfl
-
 /-- Digests with the same hash, byte by byte, and size are the same. -/
 theorem digest_ext {a b : Digest} (hs : a.size_bytes = b.size_bytes)
     (hd : ∀ i : UInt32, i < 32 → a.hash.bytes[i.toNat]! = b.hash.bytes[i.toNat]!) : a = b := by
@@ -350,11 +340,11 @@ theorem lists_missing_end (h : lists_missing has r d out r.n_blob_digests) :
 end
 
 theorem FindMissingBlobs_contain (cas : blob_map) (r : FindMissingBlobsRequest) (d : Digest) :
-    Digest.is_among (FindMissingBlobs cas r).missing_blob_digests
-      (FindMissingBlobs cas r).n_missing_blob_digests d =
+    Digest.is_among (Cas.FindMissingBlobs cas r).missing_blob_digests
+      (Cas.FindMissingBlobs cas r).n_missing_blob_digests d =
     (Digest.is_among r.blob_digests r.n_blob_digests d && !Cas.has cas d) := by
   apply lists_missing_end
-  generalize h : FindMissingBlobs cas r = out
+  generalize h : Cas.FindMissingBlobs cas r = out
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -404,7 +394,7 @@ theorem cas_get_eq (cas : blob_map) (d : Digest) (b : Blob) (hs : stored cas d =
     simp [Cas.get, is_digest_of_eq, h, blob_map_get, hs]
 
 theorem Read_eq (cas : blob_map) (q : ReadRequest) (out : ReadResponse) :
-    Read cas q out =
+    Cas.Read cas q out =
       if q.read_limit ≠ 0 then (RPC_UNIMPLEMENTED, out) else
       match stored cas q.resource with
       | none => (RPC_NOT_FOUND, out)
@@ -413,15 +403,15 @@ theorem Read_eq (cas : blob_map) (q : ReadRequest) (out : ReadResponse) :
         else (RPC_OK, { data := Blob.rest b q.read_offset.toUInt64 }) := by
   by_cases hl : q.read_limit = 0
   · cases hs : stored cas q.resource with
-    | none => simp [Read, hl, cas_has_eq, hs, int64_zero]
+    | none => simp [Cas.Read, hl, cas_has_eq, hs, int64_zero]
     | some b =>
       have hb := cas_get_eq cas q.resource b hs
       by_cases h1 : q.read_offset < 0
-      · simp [Read, Blob.can_start_at, hl, cas_has_eq, hs, h1, hb, int64_zero]
+      · simp [Cas.Read, Blob.can_start_at, hl, cas_has_eq, hs, h1, hb, int64_zero]
       · by_cases h2 : b.size < q.read_offset.toUInt64 <;>
-          simp [Read, Blob.can_start_at, hl, cas_has_eq, hs, h1, h2, hb, int64_zero, CStyle.CCast.cast]
+          simp [Cas.Read, Blob.can_start_at, hl, cas_has_eq, hs, h1, h2, hb, int64_zero, CStyle.CCast.cast]
         rfl
-  · simp [Read, hl, int64_zero]
+  · simp [Cas.Read, hl, int64_zero]
 
 theorem read_whole_eq (cas : blob_map) (d : Digest) (x : Blob) :
     Cas.read_whole cas d x = match stored cas d with
@@ -437,7 +427,7 @@ theorem read_whole_eq (cas : blob_map) (d : Digest) (x : Blob) :
 
 theorem Write_eq {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n : uint32_t)
     (out : WriteResponse) :
-    Write cas rs n out =
+    Cas.Write cas rs n out =
       if Upload.names_blob rs n = false then (RPC_INVALID_ARGUMENT, cas, out) else
       if (stored cas (CArray.get rs 0).resource).isSome then
         (RPC_OK, cas, out.modify_committed_size fun _ => (CArray.get rs 0).resource.size_bytes) else
@@ -449,13 +439,13 @@ theorem Write_eq {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n
       else (RPC_INVALID_ARGUMENT, cas, out) := by
   have hl : (MAX_CAS_BLOB_SIZE_BYTES == (⟨0⟩ : Int64)) = false := by decide
   by_cases h0 : Upload.names_blob rs n = false
-  · simp [Write, h0]
+  · simp [Cas.Write, h0]
   · by_cases h1 : (stored cas (CArray.get rs 0).resource).isSome = true
-    · simp [Write, h0, h1, cas_has_eq]
+    · simp [Cas.Write, h0, h1, cas_has_eq]
     · by_cases hm : MAX_CAS_BLOB_SIZE_BYTES < (CArray.get rs 0).resource.size_bytes <;>
         by_cases h3 : (CArray.get rs 0).resource = Digest.of (Upload.data rs n) <;>
         by_cases h2 : Upload.is_whole rs n = true <;>
-        simp_all [Write, Upload.is_good, Upload.is_within_limit, cas_has_eq, is_digest_of_eq]
+        simp_all [Cas.Write, Upload.is_good, Upload.is_within_limit, cas_has_eq, is_digest_of_eq]
       exact fun h => absurd h (Int64.not_lt.mpr hm)
 
 theorem can_be_read_eq (cas : blob_map) (d : Digest) : Cas.can_be_read cas d = (stored cas d).isSome := by
@@ -466,7 +456,7 @@ theorem is_missing_eq (cas : blob_map) (d : Digest) : Cas.is_missing cas d = (st
 
 theorem lists_as_missing_eq (cas : blob_map) (r : FindMissingBlobsRequest) (d : Digest) :
     Cas.lists_as_missing cas r d = (Cas.asks_about r d && (stored cas d).isNone) := by
-  simp only [Cas.lists_as_missing, Cas.asks_about, cas_server_FindMissingBlobs, FindMissingBlobs_contain, cas_has_eq]
+  simp only [Cas.lists_as_missing, Cas.asks_about, blob_map.provides.cas_server.FindMissingBlobs, FindMissingBlobs_contain, cas_has_eq]
   cases stored cas d <;> simp
 
 theorem names_missing_blob_eq {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n : uint32_t) :
@@ -737,8 +727,8 @@ theorem is_whole_array_iff (rs : Array WriteRequest) (n : uint32_t) :
 
 /-- What one event does. -/
 def cas_step {Server : Type} [cas_server Server] (cas : Server) (e : cas_event) : Server :=
-  if e.kind == CAS_WRITE then (cas_server.Write cas e.requests e.n_requests default).2.1
-  else if e.kind == CAS_EVICT then (cas_server.evict cas e.evicted).2
+  if e.kind == CAS_WRITE then (Write cas e.requests e.n_requests default).2.1
+  else if e.kind == CAS_EVICT then (evict_blob cas e.evicted).2
   else cas
 
 /-- The server after the first `k` events. -/
@@ -842,8 +832,8 @@ def cas_matches (cas : blob_map) : Prop := ∀ d b, cas.find d = some b → d = 
 /-- `Write` leaves the store alone, or adds a blob that was not there under its own digest. -/
 theorem Write_store {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n : uint32_t)
     (out : WriteResponse) :
-    (Write cas rs n out).2.1 = cas ∨ ∃ b, stored cas (Digest.of b) = none ∧
-      (Write cas rs n out).2.1 = blob_map_put cas (Digest.of b) b := by
+    (Cas.Write cas rs n out).2.1 = cas ∨ ∃ b, stored cas (Digest.of b) = none ∧
+      (Cas.Write cas rs n out).2.1 = blob_map_put cas (Digest.of b) b := by
   rw [Write_eq]
   split
   · exact .inl rfl
@@ -861,7 +851,7 @@ theorem cas_step_matches (cas : blob_map) (e : cas_event) (h : cas_matches cas) 
     cas_matches (cas_step cas e) := by
   intro d b hb
   unfold cas_step at hb
-  simp only [cas_server_Write, cas_server_evict] at hb
+  simp only [blob_map.provides.cas_server.Write, blob_map.provides.cas_server.evict_blob] at hb
   split at hb
   · rcases Write_store cas e.requests e.n_requests default with hw | ⟨b', -, hw⟩ <;> rw [hw] at hb
     · exact h d b hb
@@ -902,7 +892,7 @@ theorem cas_step_stored (cas : blob_map) (e : cas_event) (d : Digest) (b : Blob)
     (h : e.kind = CAS_EVICT → e.evicted ≠ d) (hs : stored cas d = some b) :
     stored (cas_step cas e) d = some b := by
   unfold cas_step
-  simp only [cas_server_Write, cas_server_evict]
+  simp only [blob_map.provides.cas_server.Write, blob_map.provides.cas_server.evict_blob]
   split
   · rcases Write_store cas e.requests e.n_requests default with hw | ⟨b', hn, hw⟩ <;> rw [hw]
     · exact hs

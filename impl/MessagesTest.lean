@@ -25,8 +25,8 @@ public def main : IO UInt32 := do
   -- SHA256; updates; absolute symlinks; blobs of up to 1 GiB; REAPI 2.0 to 2.1.
   let capabilities : ByteArray := ⟨#[0x0a, 15, 0x0a, 1, 1, 0x12, 2, 8, 1, 0x28, 2, 0x40, 128, 128, 128, 128, 4,
     0x22, 2, 8, 2, 0x2a, 4, 8, 2, 16, 1]⟩
-  if encodeCapabilities (GetCapabilities false) != capabilities then
-    IO.eprintln s!"other capabilities: {encodeCapabilities (GetCapabilities false)}"
+  if encodeCapabilities (Capabilities.GetCapabilities false) != capabilities then
+    IO.eprintln s!"other capabilities: {encodeCapabilities (Capabilities.GetCapabilities false)}"
     failed := 1
   for i in [0:3000] do
     let d := digest i.toUInt64
@@ -72,8 +72,8 @@ public def main : IO UInt32 := do
   for i in [0:64] do
     for v in [(1 : UInt64) <<< i.toUInt64, (1 : UInt64) <<< i.toUInt64 - 1] do
       let e := putVarint .empty v
-      let (ok, stop, got) := varint_decode e e.size.toUInt64 0 0
-      if !ok || got != v || stop != e.size.toUInt64 || varint_size v != stop then
+      let (ok, stop, got) := Protobuf.varint_decode e e.size.toUInt64 0 0
+      if !ok || got != v || stop != e.size.toUInt64 || Protobuf.varint_size v != stop then
         IO.eprintln s!"varint {v}: got {got}"
         failed := 1
   return failed

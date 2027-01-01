@@ -33,8 +33,6 @@ export void evict<blob_map *cas>(Digest d) {
   *cas = blob_map_remove(*cas, d);
 }
 
-end Cas
-
 export FindMissingBlobsResponse FindMissingBlobs<const blob_map *cas>(
     FindMissingBlobsRequest request) {
   FindMissingBlobsResponse response = {};
@@ -47,3 +45,5 @@ export FindMissingBlobsResponse FindMissingBlobs<const blob_map *cas>(
   }
   return response;
 }
+
+end Cas

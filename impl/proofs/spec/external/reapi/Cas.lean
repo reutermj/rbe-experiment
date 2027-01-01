@@ -2,8 +2,6 @@ module
 
 public import CStyle
 public import spec.external.reapi.Cas
-public import impl.proofs.Rules
-public meta import impl.proofs.Rules
 import impl.proofs.spec.model.service.Cas
 import Std.Tactic.Do
 
@@ -43,7 +41,7 @@ attribute [local simp] names_missing_blob_eq can_be_read_eq is_missing_eq Cas.st
 /-- An upload of a new blob that is not of a whole blob is refused, and changes nothing. -/
 private theorem Write_of_part {S : Type} [CArray S WriteRequest] (cas : blob_map) (rs : S) (n : uint32_t) (out : WriteResponse)
     (hs : stored cas (CArray.get rs 0).resource = none) (hw : Upload.is_whole rs n ≠ true) :
-    Write cas rs n out = (RPC_INVALID_ARGUMENT, cas, out) := by
+    Cas.Write cas rs n out = (RPC_INVALID_ARGUMENT, cas, out) := by
   rw [Write_eq]
   repeat' split
   all_goals simp_all
@@ -145,7 +143,7 @@ private theorem is_finished_of {S : Type} [CArray S WriteRequest] (rs : S) (n i 
       · have hp := stored_put cas _ (CArray.get requests 0).resource (Upload.data requests n) hs
         have hc : (CArray.get requests 0).resource.size_bytes =
           (Upload.data requests n).size.toInt64 := by rw [hd]; rfl
-        simp only [prop_Write_stores_what_was_sent, cas_server_Write, Write_eq, eq_false hz]
+        simp only [prop_Write_stores_what_was_sent, blob_map.provides.cas_server.Write, Write_eq, eq_false hz]
         simp [read_whole_eq, hs, hw, ← hd, hn, hp, hc, is_same_rest_of_blob, RPC_OK, CStyle.CCast.cast]
       · simp [prop_Write_stores_what_was_sent, Write_eq, hs, hw, hn, hz, hd, RPC_OK, RPC_INVALID_ARGUMENT]
     · by_cases hb : Upload.names_blob requests n = true <;> simp [prop_Write_stores_what_was_sent, hs, hb, hw]

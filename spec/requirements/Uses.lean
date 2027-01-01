@@ -39,7 +39,7 @@ public section
 bool Server.has<const blob_map *cas, const action_map *ac>(index_key key) {
   if (key.is_result) return action_map_has(*ac, key.digest);
   Blob b = {};
-  return Cas.read_whole<cas>(key.digest, &b) == RPC_OK;
+  return Cas.read_whole(cas, key.digest, &b) == RPC_OK;
 }
 
 -- The empty blob is always there, and nothing stores it.
@@ -100,7 +100,7 @@ bool prop_FindMissingBlobs_answers_as_the_service(uint64_t limit, const server_e
   blob_map cas = Cas.new();
   action_map ac = ActionCache.new();
   Server.run<&ix, &cas, &ac>(events, n);
-  FindMissingBlobsResponse expected = FindMissingBlobs<&cas>(request);
+  FindMissingBlobsResponse expected = Cas.FindMissingBlobs<&cas>(request);
   FindMissingBlobsResponse response = server_FindMissingBlobs<&ix, &cas>(request);
   if (response.n_missing_blob_digests != expected.n_missing_blob_digests) return false;
   return i >= response.n_missing_blob_digests
@@ -115,7 +115,7 @@ bool prop_Read_answers_as_the_service(uint64_t limit, const server_event events[
   action_map ac = ActionCache.new();
   Server.run<&ix, &cas, &ac>(events, n);
   ReadResponse expected = {};
-  rpc_code expected_status = Read<&cas>(request, &expected);
+  rpc_code expected_status = Cas.Read<&cas>(request, &expected);
   ReadResponse response = {};
   rpc_code status = server_Read<&ix, &cas>(request, &response);
   return status == expected_status && Blob.is_same(response.data, expected.data);
@@ -140,7 +140,7 @@ bool prop_Write_answers_as_the_service_if_it_fits(uint64_t limit, const server_e
   bool fits = Server.has<&cas, &ac>(Server.blob_key(d)) || Server.can_fit(limit, (uint64_t)d.size_bytes);
   blob_map service = cas;
   WriteResponse expected = {};
-  rpc_code expected_status = Write<&service>(requests, n_requests, &expected);
+  rpc_code expected_status = Cas.Write<&service>(requests, n_requests, &expected);
 
   WriteResponse response = {};
   rpc_code status = server_Write<&ix, &cas, &ac>(requests, n_requests, &response);
@@ -156,7 +156,7 @@ bool prop_GetActionResult_answers_as_the_service(uint64_t limit, const server_ev
   action_map ac = ActionCache.new();
   Server.run<&ix, &cas, &ac>(events, n);
   ActionResult expected = {};
-  rpc_code expected_status = GetActionResult<&ac, &cas>(request, &expected);
+  rpc_code expected_status = ActionCache.GetActionResult<&ac, &cas>(request, &expected);
   ActionResult result = {};
   rpc_code status = server_GetActionResult<&ix, &cas, &ac>(request, &result);
   return status == expected_status && ActionResult.is_same(result, expected);
@@ -174,7 +174,7 @@ bool prop_UpdateActionResult_answers_as_the_service_if_it_fits(uint64_t limit,
   Server.run<&ix, &cas, &ac>(events, n);
   action_map service = ac;
   ActionResult expected = {};
-  rpc_code expected_status = UpdateActionResult<&service>(request, &expected);
+  rpc_code expected_status = ActionCache.UpdateActionResult<&service>(request, &expected);
 
   ActionResult result = {};
   rpc_code status = server_UpdateActionResult<&ix, &cas, &ac>(request, size, &result);
@@ -194,9 +194,9 @@ bool Server.have_same<const blob_map *cas, const action_map *ac, const blob_map 
     return ActionResult.is_same(action_map_get(*ac, key.digest), action_map_get(*ac2, key.digest));
   }
   Blob a = {};
-  Cas.read_whole<cas>(key.digest, &a);
+  Cas.read_whole(cas, key.digest, &a);
   Blob b = {};
-  Cas.read_whole<cas2>(key.digest, &b);
+  Cas.read_whole(cas2, key.digest, &b);
   return Blob.is_same(a, b);
 }
 
@@ -215,7 +215,7 @@ bool prop_Write_stores_as_the_service(uint64_t limit, const server_event events[
   bool there = Server.has<&cas, &ac>(stored);
   blob_map service = cas;
   WriteResponse expected = {};
-  Write<&service>(requests, n_requests, &expected);
+  Cas.Write<&service>(requests, n_requests, &expected);
 
   blob_map cas_before = cas;
   action_map ac_before = ac;
@@ -240,7 +240,7 @@ bool prop_UpdateActionResult_stores_as_the_service(uint64_t limit, const server_
   index_key stored = Server.result_key(request.action_digest);
   action_map service = ac;
   ActionResult expected = {};
-  UpdateActionResult<&service>(request, &expected);
+  ActionCache.UpdateActionResult<&service>(request, &expected);
 
   blob_map cas_before = cas;
   action_map ac_before = ac;
@@ -314,7 +314,7 @@ bool prop_only_uploads_without_room_evict(uint64_t limit, const server_event eve
 bool Tree.one_contains<const blob_map *cas>(const Digest digests[], uint32_t n, Digest d) {
   for (uint32_t i = 0; i < n; i += 1) {
     Blob b = {};
-    Cas.read_whole<cas>(digests[i], &b);
+    Cas.read_whole(cas, digests[i], &b);
     tree_files tree = tree_of(b);
     if (Digest.is_among(tree.files, tree.n_files, d)) return true;
   }
@@ -348,7 +348,7 @@ bool Server.uses(storage_index ix, blob_map cas, action_map ac, const server_eve
   }
   if (event.kind == SERVER_READ) {
     ReadResponse response = {};
-    return Read<&cas>(event.read, &response) == RPC_OK
+    return Cas.Read<&cas>(event.read, &response) == RPC_OK
         && index_key_equal(key, Server.blob_key(event.read.resource)) && Server.has<&cas, &ac>(key);
   }
   -- Whether the blob was there already or not.

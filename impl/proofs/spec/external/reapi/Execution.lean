@@ -3,9 +3,8 @@ module
 public import CStyle
 public import spec.external.reapi.Execution
 public import spec.model.service.Execution.Server
-public import impl.proofs.Rules
-public meta import impl.proofs.Rules
 public import impl.proofs.spec.model.service.Execution.Server
+import impl.proofs.spec.external.reapi.ActionCache
 import Std.Tactic.Do
 
 /-! Proves that our model of one server follows `spec.external.reapi.Execution`. The build checks these proofs: review the rules. -/
@@ -21,7 +20,8 @@ public section
   have h := (execute_started s.ac s.cas q).cached
   have hd : (default : ExecuteResponse).cached_result = false := rfl
   have hn : (default : action_message).do_not_cache = false := rfl
-  simp only [prop_Execute_skips_the_cache_if_told_to, Execution.may_use_cache, one_server_Execute, one_server_requested_action]
+  simp only [prop_Execute_skips_the_cache_if_told_to, Execution.may_use_cache, one_server.provides.execution_server.Execute,
+    one_server_Execute, one_server_requested_action]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | true => simp [hd]
   | false =>
@@ -34,13 +34,13 @@ public section
 #property prop_Execute_says_that_it_ran of one_server by
   intro s q o
   have hd : (default : ExecuteResponse).cached_result = false := rfl
-  simp only [prop_Execute_says_that_it_ran, one_server_Execute]
+  simp only [prop_Execute_says_that_it_ran, one_server.provides.execution_server.Execute, one_server_Execute]
   cases hs : (Execution.start s.ac s.cas q false).2 <;> simp [hd]
 
 #property prop_Execute_says_that_it_used_the_cache of one_server by
   intro s q o
   have h := (execute_started s.ac s.cas q).ok
-  simp only [prop_Execute_says_that_it_used_the_cache, one_server_Execute]
+  simp only [prop_Execute_says_that_it_used_the_cache, one_server.provides.execution_server.Execute, one_server_Execute]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | true => simp
   | false => by_cases h1 : (Execution.start s.ac s.cas q false).1.status = RPC_OK <;> simp_all
@@ -49,7 +49,8 @@ public section
   intro s q o
   have h := (execute_started s.ac s.cas q).result
   have hd : (default : ExecuteResponse).cached_result = false := rfl
-  simp only [prop_Execute_answers_with_what_was_cached, one_server_Execute, ActionCache.look_up, one_server_GetActionResult]
+  simp only [prop_Execute_answers_with_what_was_cached, one_server.provides.execution_server.Execute, one_server_Execute,
+    ActionCache.look_up, one_server.provides.action_cache_server.GetActionResult, one_server_GetActionResult]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | true => simp [hd]
   | false =>
@@ -71,7 +72,7 @@ theorem results_after (s : one_server) (q : ExecuteRequest) (o : execution_outco
 
 #property prop_Execute_leaves_other_actions of one_server by
   intro s q o d
-  simp only [prop_Execute_leaves_other_actions, one_server_Execute]
+  simp only [prop_Execute_leaves_other_actions, one_server.provides.execution_server.Execute, one_server_Execute]
   by_cases hd : q.action_digest = d
   · simp [is_same_digest_eq, hd]
   cases hs : (Execution.start s.ac s.cas q false).2 with
@@ -83,7 +84,8 @@ theorem results_after (s : one_server) (q : ExecuteRequest) (o : execution_outco
 
 #property prop_Execute_does_not_cache_failures of one_server by
   intro s q o d
-  simp only [prop_Execute_does_not_cache_failures, one_server_Execute, Execution.may_be_cached]
+  simp only [prop_Execute_does_not_cache_failures, one_server.provides.execution_server.Execute, one_server_Execute,
+    Execution.may_be_cached]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | false => by_cases h : (ActionCache.look_up s d default).1 = RPC_OK <;> simp [h, same_result_self]
   | true =>
@@ -100,7 +102,8 @@ theorem results_after (s : one_server) (q : ExecuteRequest) (o : execution_outco
   have h := (execute_started s.ac s.cas q).timeout
   have hr := (execute_started s.ac s.cas q).runs
   have hn : (default : action_message).has_timeout = false := rfl
-  simp only [prop_Execute_rejects_too_long_a_timeout, one_server_Execute, one_server_requested_action, one_server_max_timeout_seconds]
+  simp only [prop_Execute_rejects_too_long_a_timeout, one_server.provides.execution_server.Execute, one_server_Execute,
+    one_server_requested_action, one_server.provides.execution_server.max_timeout_seconds, one_server_max_timeout_seconds]
   by_cases ha : Cas.has s.cas q.action_digest = true
   case neg => simp [ha, hn]
   simp only [ha, ite_true]
@@ -213,65 +216,49 @@ theorem execution_induct {S : Type} [CArray S execution_event] (P : uint32_t →
 /-- A result that is there after an event was there before, or the event cached it. -/
 theorem happen_results (s : one_server) (e : execution_event) (d : Digest) (r : ActionResult)
     (h : (Execution.happen s e).2.ac.find d = some r) : s.ac.find d = some r ∨ Execution.caches s e d r = true := by
-  simp only [Execution.happen, one_server_Write, one_server_evict, one_server_UpdateActionResult, one_server_evict_result] at h
-  by_cases h1 : e.kind = EXECUTION_WRITE
-  · exact .inl (by simpa [h1] using h)
-  by_cases h2 : e.kind = EXECUTION_EVICT_BLOB
-  · exact .inl (by simpa [h1, h2] using h)
-  by_cases h3 : e.kind = EXECUTION_UPDATE_RESULT
-  · simp only [Execution.caches, h3, one_server_UpdateActionResult, is_same_digest_eq]
-    by_cases hd : e.update.action_digest = d
-    · simp [h1, h2, h3, action_map_put, hd] at h
-      exact .inr (by simp [hd, h, same_result_self])
-    · simp [h1, h2, h3, action_map_put, Ne.symm hd] at h
-      exact .inl h
-  by_cases h4 : e.kind = EXECUTION_EVICT_RESULT
-  · simp [h1, h2, h3, h4, ActionCache.evict, action_map_remove] at h
-    exact .inl h.2
-  by_cases h5 : e.kind = EXECUTION_EXECUTE
-  · simp only [Execution.caches, Execution.may_be_cached, h5, is_same_digest_eq]
-    simp only [h1, h2, h3, h4, h5, one_server_Execute] at h ⊢
-    cases hs : (Execution.start s.ac s.cas e.execute false).2 with
+  cases he : e.is_execution with
+  | false =>
+    simp only [Execution.happen, Execution.caches, he] at h ⊢
+    exact uploaded_results s e.other d r (by simpa using h)
+  | true =>
+    simp only [Execution.happen, Execution.caches, Execution.may_be_cached, is_same_digest_eq, he,
+      one_server.provides.execution_server.Execute, one_server_Execute] at h ⊢
+    cases hs : (Execution.start s.ac s.cas e.request false).2 with
     | false => exact .inl (by simpa [hs] using h)
     | true =>
       simp [hs] at h
-      rcases results_after s e.execute e.outcome d with h' | ⟨hd, h', h6, h7⟩
+      rcases results_after s e.request e.outcome d with h' | ⟨hd, h', h6, h7⟩
       · exact .inl (by rw [← h', h])
       · rw [h'] at h
         exact .inr (by simp [one_server_requested_ran hs, hd, h6, h7, ← Option.some.inj h, same_result_self])
-  · exact .inl (by simpa [h1, h2, h3, h4, h5] using h)
 
 #property prop_results_are_what_was_cached of one_server by
   intro S _ events n d
   simp only [prop_results_are_what_was_cached, one_server_look_up]
   have h := execution_induct (P := fun k s => ∀ r, s.ac.find d = some r → ∃ j : uint32_t, j < k ∧
-      Execution.caches (execution_after cas_server.new events j.toNat) (CArray.getU events (UInt32.toUSize j)) d r = true)
-    cas_server.new events n (fun r h => by simp [ActionCache.new, action_map_empty, default] at h) fun i hi ih r h => by
+      Execution.caches (execution_after new_server events j.toNat) (CArray.getU events (UInt32.toUSize j)) d r = true)
+    new_server events n (fun r h => by simp [ActionCache.new, action_map_empty, default] at h) fun i hi ih r h => by
       have hlt : i < i + 1 := UInt32.lt_iff_toNat_lt.mpr (by rw [(succ_u32 hi).1]; omega)
       rcases happen_results _ _ d r h with h | h
       · obtain ⟨j, hj, hc⟩ := ih r h
         exact ⟨j, UInt32.lt_trans hj hlt, hc⟩
       · exact ⟨i, hlt, h⟩
-  cases hf : (Execution.run (cas_server.new : one_server) events n).2.ac.find d with
-  | none => simp [-one_server_new, hf, RPC_OK, RPC_NOT_FOUND]
+  cases hf : (Execution.run (new_server : one_server) events n).2.ac.find d with
+  | none => simp [-one_server.provides.cas_server.new_server, hf, RPC_OK, RPC_NOT_FOUND]
   | some r =>
-    by_cases hc : ActionResult.is_complete (Execution.run (cas_server.new : one_server) events n).2.cas r = true <;>
-      simp [-one_server_new, RPC_OK, RPC_NOT_FOUND, hf, hc, one_caches_of _ events n d r (h r hf)]
+    by_cases hc : ActionResult.is_complete (Execution.run (new_server : one_server) events n).2.cas r = true <;>
+      simp [-one_server.provides.cas_server.new_server, RPC_OK, RPC_NOT_FOUND, hf, hc, one_caches_of _ events n d r (h r hf)]
 
 /-- An event leaves only blobs that match their digests. -/
 theorem happen_matches (s : one_server) (e : execution_event) (h : cas_matches s.cas) : cas_matches (Execution.happen s e).2.cas := by
-  simp only [Execution.happen, one_server_Write, one_server_evict, one_server_UpdateActionResult, one_server_evict_result,
-    one_server_Execute]
-  by_cases h1 : e.kind = EXECUTION_WRITE
-  · simpa [h1, cas_step] using
-      cas_step_matches s.cas { (default : cas_event) with kind := CAS_WRITE, requests := e.writes, n_requests := e.n_writes } h
-  by_cases h2 : e.kind = EXECUTION_EVICT_BLOB
-  · simpa [h1, h2, cas_step] using cas_step_matches s.cas { (default : cas_event) with kind := CAS_EVICT, evicted := e.evicted } h
-  repeat' split
-  all_goals simp_all
+  cases he : e.is_execution with
+  | false => simpa [Execution.happen, he] using uploaded_matches s e.other h
+  | true =>
+    simp only [Execution.happen, he, one_server.provides.execution_server.Execute, one_server_Execute]
+    cases hs : (Execution.start s.ac s.cas e.request false).2 <;> simpa [hs] using h
 
 #property prop_Read_data_matches_the_digest_whatever_ran of one_server by
   intro S _ events n d
-  have h := execution_induct (P := fun _ s => cas_matches s.cas) cas_server.new events n
+  have h := execution_induct (P := fun _ s => cas_matches s.cas) new_server events n
     (fun d b h => by simp [Cas.new, blob_map_empty, default] at h) fun i _ h => happen_matches _ _ h
   exact read_whole_matches _ h d

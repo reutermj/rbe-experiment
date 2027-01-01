@@ -34,7 +34,7 @@ def fieldsOf (data : Bytes) : Option Fields := do
   let mut out := #[]
   let mut pos : UInt64 := data.start.toUInt64
   while pos < n do
-    let (ok, next, f) := field_decode data.buffer n pos default
+    let (ok, next, f) := Protobuf.field_decode data.buffer n pos default
     if !ok then none
     out := out.push ⟨f.number, f.wire_type, f.value, f.start, f.size⟩
     pos := next
@@ -267,7 +267,7 @@ encoding that the response needs. -/
 def encodeDigests (digests : Array Digest) : ByteArray :=
   digests.foldl (init := .emptyWithCapacity (75 * digests.size)) fun out d =>
     let size := d.size_bytes.toUInt64
-    putDigest (putVarint (out.push 18) (if size = 0 then 66 else 67 + varint_size size)) d
+    putDigest (putVarint (out.push 18) (if size = 0 then 66 else 67 + Protobuf.varint_size size)) d
 
 def decodeRead (data : ByteArray) : Option ReadRequest := do
   let fs ← fields data

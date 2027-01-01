@@ -3,8 +3,6 @@ module
 public import CStyle
 public import spec.requirements.Execution
 public import spec.model.service.Execution.Server
-public import impl.proofs.Rules
-public meta import impl.proofs.Rules
 import impl.proofs.spec.model.service.Execution.Server
 
 /-! Proves that our model of one server follows `spec.requirements.Execution`. The build checks these proofs: review the rules. -/
@@ -27,9 +25,10 @@ local macro "by_case " rule:ident : tactic => `(tactic| (
   have n5 : INPUTS_COMPLETE ≠ INPUTS_INVALID := by decide
   have e := execute_start_eq s.ac s.cas q
   simp only [execute_missing_eq, execute_refused_eq, cachedFor, commanded] at e
-  simp only [$rule:ident, one_server_Execute, Execution.asks_for_run, Execution.is_cached, Execution.may_use_cache,
-    Execution.is_refused_as_invalid, Execution.is_refused_for_blob, one_server_requested_command, one_server_requested_action,
-    one_server_allowed, one_server_inputs, one_server_can_be_read, ActionCache.look_up, one_server_GetActionResult]
+  simp only [$rule:ident, one_server.provides.execution_server.Execute, one_server_Execute, Execution.asks_for_run, Execution.is_cached,
+    Execution.may_use_cache, Execution.is_refused_as_invalid, Execution.is_refused_for_blob, one_server_requested_command,
+    one_server_requested_action, one_server_allowed, one_server_inputs, one_server_can_be_read, ActionCache.look_up,
+    one_server.provides.action_cache_server.GetActionResult, one_server_GetActionResult]
   generalize Execution.start s.ac s.cas q false = start at e
   by_cases h1 : Cas.has s.cas q.action_digest = true
   case neg => simp_all [is_same_digest_eq]
@@ -44,7 +43,7 @@ local macro "by_case " rule:ident : tactic => `(tactic| (
     by_cases h5 : (Inputs.check s.cas a.input_root_digest default 0).1 = INPUTS_COMPLETE <;>
     by_cases h6 : (Inputs.check s.cas a.input_root_digest default 0).1 = INPUTS_MISSING <;>
     cases h7 : q.skip_cache_lookup <;> cases h8 : a.do_not_cache <;>
-    by_cases h9 : (GetActionResult s.ac s.cas ((default : GetActionResultRequest).modify_action_digest
+    by_cases h9 : (ActionCache.GetActionResult s.ac s.cas ((default : GetActionResultRequest).modify_action_digest
       fun _ => q.action_digest) default).1 = RPC_OK <;>
     simp_all [is_same_digest_eq]))
 
@@ -64,7 +63,8 @@ local macro "by_case " rule:ident : tactic => `(tactic| (
   intro s q o
   have h := execute_started s.ac s.cas q
   have hm : (default : ExecuteResponse).has_missing = false := rfl
-  simp only [prop_Execute_names_only_missing_blobs, one_server_Execute, one_server_can_be_read]
+  simp only [prop_Execute_names_only_missing_blobs, one_server.provides.execution_server.Execute, one_server_Execute,
+    one_server_can_be_read]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | true => simp [hm]
   | false =>
@@ -85,7 +85,7 @@ local macro "by_case " rule:ident : tactic => `(tactic| (
     repeat' split
     all_goals simp [hr, hc, hs]
   clear e
-  simp only [prop_Execute_gives_no_result_with_a_refusal, one_server_Execute]
+  simp only [prop_Execute_gives_no_result_with_a_refusal, one_server.provides.execution_server.Execute, one_server_Execute]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | true => simp
   | false =>
@@ -96,7 +96,7 @@ local macro "by_case " rule:ident : tactic => `(tactic| (
 
 #property prop_Execute_returns_the_outcome of one_server by
   intro s q o
-  simp only [prop_Execute_returns_the_outcome, one_server_Execute]
+  simp only [prop_Execute_returns_the_outcome, one_server.provides.execution_server.Execute, one_server_Execute]
   cases hs : (Execution.start s.ac s.cas q false).2 <;> simp [same_result_self]
 
 /-- `Execution.succeeded`, without what a C function needs. -/
@@ -109,7 +109,7 @@ theorem succeeded_iff (s : one_server) (q : ExecuteRequest) (o : execution_outco
 
 #property prop_Execute_caches_what_succeeded of one_server by
   intro s q o S _ later n
-  simp only [prop_Execute_caches_what_succeeded, one_server_Execute]
+  simp only [prop_Execute_caches_what_succeeded, one_server.provides.execution_server.Execute, one_server_Execute]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | false =>
     have h : Execution.succeeded s q o false = false :=
@@ -125,7 +125,7 @@ theorem succeeded_iff (s : one_server) (q : ExecuteRequest) (o : execution_outco
 
 #property prop_Execute_changes_no_other_result of one_server by
   intro s q o S _ later n d
-  simp only [prop_Execute_changes_no_other_result, one_server_Execute]
+  simp only [prop_Execute_changes_no_other_result, one_server.provides.execution_server.Execute, one_server_Execute]
   cases hs : (Execution.start s.ac s.cas q false).2 with
   | false => simp [same_result_self]
   | true =>
@@ -143,11 +143,11 @@ theorem succeeded_iff (s : one_server) (q : ExecuteRequest) (o : execution_outco
 
 #property prop_Execute_keeps_blobs of one_server by
   intro s q o d
-  simp only [prop_Execute_keeps_blobs, one_server_Execute]
+  simp only [prop_Execute_keeps_blobs, one_server.provides.execution_server.Execute, one_server_Execute]
   by_cases h : (Cas.read_whole s.cas d default).1 = RPC_OK <;>
     cases hs : (Execution.start s.ac s.cas q false).2 <;> simp [h, is_same_blob_self]
 
 #property prop_the_longest_timeout_is_an_hour of one_server by
   intro s
-  simp only [prop_the_longest_timeout_is_an_hour, one_server_max_timeout_seconds]
+  simp only [prop_the_longest_timeout_is_an_hour, one_server.provides.execution_server.max_timeout_seconds, one_server_max_timeout_seconds]
   decide

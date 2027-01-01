@@ -74,14 +74,12 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-variable {Server : Type} [execution_server Server]
-
 -- An action may run for an hour.
 --
 -- Why: a test may take `ETERNAL`, 3600 seconds (packages/TestTimeout.java). Bazel sends a test's timeout with its action, and a server that
 -- allows less refuses the test.
-bool prop_bazel_may_run_eternal_tests(Server server) {
-  return execution_server.max_timeout_seconds<&server>() >= 3600;
+bool prop_bazel_may_run_eternal_tests(execution_server server) {
+  return max_timeout_seconds(&server) >= 3600;
 }
 
 -- Whether Bazel asks again after a call, or an operation, that ended with this code. It does so as often as `--remote_retries` says, 5

@@ -3,16 +3,12 @@ load("@rules_lean//lean:defs.bzl", "lean_module")
 lean_module(
     name = "ActionCache",
     src = "ActionCache.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.requirements.ActionCache",
     public_deps = [
         "//spec/requirements:ActionCache",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
         "//spec/model/service/ActionCache:Server",
     ],
     visibility = ["//:__subpackages__"],
@@ -22,16 +18,12 @@ lean_module(
 lean_module(
     name = "Capabilities",
     src = "Capabilities.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.requirements.Capabilities",
     public_deps = [
         "//spec/requirements:Capabilities",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -39,16 +31,12 @@ lean_module(
 lean_module(
     name = "Cas",
     src = "Cas.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.requirements.Cas",
     public_deps = [
         "//spec/requirements:Cas",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
     ],
     visibility = ["//:__subpackages__"],
     deps = ["//impl/proofs/spec/model/service:Cas"],
@@ -72,16 +60,12 @@ lean_module(
 lean_module(
     name = "Execution",
     src = "Execution.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.requirements.Execution",
     public_deps = [
         "//spec/requirements:Execution",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
         "//spec/model/service/Execution:Server",
     ],
     visibility = ["//:__subpackages__"],
@@ -124,13 +108,9 @@ lean_module(
 lean_module(
     name = "Encoding",
     src = "Encoding.lean",
-    meta_deps = [
-        "//impl/proofs:Rules",
-        "@rules_lean//lean/stdlib:Init",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.requirements.Encoding",
     public_deps = [
-        "//impl/proofs:Rules",
         "//spec/model/wire/Protobuf:Coder",
         "//spec/requirements:Encoding",
         "@cstyle_lean//:CStyle",

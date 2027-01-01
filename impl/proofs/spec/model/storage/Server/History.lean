@@ -309,16 +309,16 @@ theorem server_put_spec {limit k ix} (h : Tidy limit k ix) (key : index_key) (si
 
 theorem server_FindMissingBlobs_eq (ix : storage_index) (cas : blob_map) (q : FindMissingBlobsRequest) :
     server_FindMissingBlobs ix cas q =
-      (FindMissingBlobs cas q, (Server.use_blobs ix q.blob_digests q.n_blob_digests).2) := rfl
+      (Cas.FindMissingBlobs cas q, (Server.use_blobs ix q.blob_digests q.n_blob_digests).2) := rfl
 
 theorem server_Read_eq (ix : storage_index) (cas : blob_map) (q : ReadRequest) (x : ReadResponse) :
-    server_Read ix cas q x = ((Read cas q x).1, (index_use ix (Server.blob_key q.resource)).2, (Read cas q x).2) := rfl
+    server_Read ix cas q x = ((Cas.Read cas q x).1, (index_use ix (Server.blob_key q.resource)).2, (Cas.Read cas q x).2) := rfl
 
 theorem server_Write_eq {S : Type} [CArray S WriteRequest] (ix : storage_index) (cas : blob_map) (ac : action_map)
     (rs : S) (n : uint32_t) (x : WriteResponse) :
     server_Write ix cas ac rs n x =
       let d := (CArray.get rs 0).resource
-      let w := Write cas rs n default
+      let w := Cas.Write cas rs n default
       if w.1 ≠ RPC_OK then (w.1, ix, cas, ac, x)
       else if Cas.has cas d then (RPC_OK, (index_use ix (Server.blob_key d)).2, cas, ac, w.2.2)
       else
@@ -327,14 +327,14 @@ theorem server_Write_eq {S : Type} [CArray S WriteRequest] (ix : storage_index) 
         else (RPC_RESOURCE_EXHAUSTED, p.2, cas, ac, x) := by
   by_cases h : Upload.names_blob rs n = true
   · simp only [server_Write, h]
-    generalize Write cas rs n default = w
+    generalize Cas.Write cas rs n default = w
     by_cases h1 : w.1 = RPC_OK
     · by_cases h2 : Cas.has cas (CArray.get rs 0).resource = true
       · simp [h1, h2]
       · cases h3 : (Server.put ix (Server.blob_key (CArray.get rs 0).resource) (CArray.get rs 0).resource.size_bytes.toUInt64).1 <;>
           simp [h1, h2, h3, CStyle.CCast.cast]
     · simp [h1]
-  · have h1 : (Write cas rs n default).1 = RPC_INVALID_ARGUMENT := by simp [Write_eq, h]
+  · have h1 : (Cas.Write cas rs n default).1 = RPC_INVALID_ARGUMENT := by simp [Write_eq, h]
     have h2 : RPC_INVALID_ARGUMENT ≠ RPC_OK := by decide
     simp [server_Write, h, h1, h2]
 
@@ -351,15 +351,16 @@ theorem Touch.nodup {p ix ix'} (h : Touch p ix ix') (hd : (ix.ents.map (·.key))
 
 theorem server_GetActionResult_eq {ix : storage_index} (hw : ix.Wf) (hd : (ix.ents.map (·.key)).Nodup)
     (cas : blob_map) (ac : action_map) (q : GetActionResultRequest) (x : ActionResult) :
-    let g := GetActionResult ac cas q x
+    let g := ActionCache.GetActionResult ac cas q x
     ∃ ix', server_GetActionResult ix cas ac q x = (g.1, ix', g.2) ∧
       Touch (fun key => decide (g.1 = RPC_OK) && needs cas q.action_digest g.2 key) ix ix' := by
   have h2 : RPC_NOT_FOUND ≠ RPC_OK := by decide
-  have refused : GetActionResult ac cas q x = (RPC_NOT_FOUND, x) → (GetActionResult ac cas q default).1 = RPC_NOT_FOUND →
+  have refused : ActionCache.GetActionResult ac cas q x = (RPC_NOT_FOUND, x) →
+      (ActionCache.GetActionResult ac cas q default).1 = RPC_NOT_FOUND →
       ∃ ix', server_GetActionResult ix cas ac q x = (RPC_NOT_FOUND, ix', x) ∧ Touch (fun _ => false) ix ix' := by
     intro _ h
     exact ⟨ix, by simp [server_GetActionResult, h, h2], Touch.none hw⟩
-  have found : ∀ r, GetActionResult ac cas q default = (RPC_OK, r) →
+  have found : ∀ r, ActionCache.GetActionResult ac cas q default = (RPC_OK, r) →
       ∃ ix', server_GetActionResult ix cas ac q x = (RPC_OK, ix', r) ∧ Touch (needs cas q.action_digest r) ix ix' := by
     intro r h
     have t1 := index_use_touch hw hd (Server.result_key q.action_digest)

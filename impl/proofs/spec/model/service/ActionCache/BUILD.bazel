@@ -3,13 +3,9 @@ load("@rules_lean//lean:defs.bzl", "lean_module")
 lean_module(
     name = "Cas",
     src = "Cas.lean",
-    meta_deps = [
-        "//impl/proofs:Rules",
-        "@rules_lean//lean/stdlib:Init",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.model.service.ActionCache.Cas",
     public_deps = [
-        "//impl/proofs:Rules",
         "//spec/external/reapi:Cas",
         "//spec/model/service/ActionCache:Server",
         "//spec/requirements:Cas",

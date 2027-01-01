@@ -70,7 +70,7 @@ theorem FirstFrom.finished {S : Type} [CArray S worker_attempt] {a : S} {k : Nat
 
 /-- `ran` is only written. -/
 theorem Execute_ran (ac : action_map) (cas : blob_map) (q : ExecuteRequest) (o : execution_outcome) (r : Bool) :
-    Execute ac cas q o r = Execute ac cas q o false := by simp only [Execute_eq]
+    Execution.Execute ac cas q o r = Execution.Execute ac cas q o false := by simp only [Execute_eq]
 
 theorem before_last {k : UInt32} (h : 0 < k.toNat) : (k - 1).toNat = k.toNat - 1 :=
   UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr h)

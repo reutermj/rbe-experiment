@@ -2,8 +2,6 @@ module
 
 public import CStyle
 public import spec.requirements.Cas
-public import impl.proofs.Rules
-public meta import impl.proofs.Rules
 import impl.proofs.spec.model.service.Cas
 
 /-! Proves the properties of `spec.requirements.Cas`. The build checks these proofs: review the properties. -/
@@ -16,7 +14,7 @@ attribute [local simp] names_present_blob_eq can_be_read_eq is_missing_eq Cas.st
 
 /-- The limit that `GetCapabilities` gives. -/
 theorem limit_eq (e : Bool) :
-    (GetCapabilities e).cache_capabilities.max_cas_blob_size_bytes = MAX_CAS_BLOB_SIZE_BYTES := by
+    (Capabilities.GetCapabilities e).cache_capabilities.max_cas_blob_size_bytes = MAX_CAS_BLOB_SIZE_BYTES := by
   cases e <;> rfl
 
 theorem limit_ne : ¬ MAX_CAS_BLOB_SIZE_BYTES = ⟨0⟩ := by decide
@@ -35,7 +33,7 @@ theorem is_good_upload_eq {S : Type} [CArray S WriteRequest] (e : Bool) (rs : S)
 
 #property prop_a_good_upload_succeeds of blob_map by
   intro e cas S _ requests n
-  simp only [prop_a_good_upload_succeeds, is_good_upload_eq, Cas.status_of_Write, cas_server_Write, Write_eq]
+  simp only [prop_a_good_upload_succeeds, is_good_upload_eq, Cas.status_of_Write, blob_map.provides.cas_server.Write, Write_eq]
   by_cases hw : Upload.is_whole requests n = true
   · have hn := (is_whole_upload_ok requests n hw).1
     by_cases hd : (CArray.get requests 0).resource = Digest.of (Upload.data requests n) <;>
@@ -47,7 +45,7 @@ theorem is_good_upload_eq {S : Type} [CArray S WriteRequest] (e : Bool) (rs : S)
 #property prop_an_upload_that_is_not_good_is_refused of blob_map by
   intro e cas S _ requests n
   simp only [prop_an_upload_that_is_not_good_is_refused, is_good_upload_eq,
-    names_present_blob_eq, Cas.status_of_Write, cas_server_Write, Write_eq]
+    names_present_blob_eq, Cas.status_of_Write, blob_map.provides.cas_server.Write, Write_eq]
   by_cases hn : Upload.names_blob requests n = true <;>
     by_cases hw : Upload.is_whole requests n = true <;>
     by_cases hd : (CArray.get requests 0).resource = Digest.of (Upload.data requests n) <;>
@@ -57,7 +55,7 @@ theorem is_good_upload_eq {S : Type} [CArray S WriteRequest] (e : Bool) (rs : S)
 
 #property prop_Write_can_be_read of blob_map by
   intro cas S _ requests n
-  simp only [prop_Write_can_be_read, cas_server_Write, Write_eq, can_be_read_eq]
+  simp only [prop_Write_can_be_read, blob_map.provides.cas_server.Write, Write_eq, can_be_read_eq]
   by_cases hn : Upload.names_blob requests n = true
   · cases hs : stored cas (CArray.get requests 0).resource with
     | some b => simp [hn, hs]
@@ -77,7 +75,7 @@ set_option maxRecDepth 100000 in
 
 #property prop_failed_Write_changes_nothing of blob_map by
   intro cas S _ requests n x
-  simp only [prop_failed_Write_changes_nothing, cas_server_Write, Write_eq]
+  simp only [prop_failed_Write_changes_nothing, blob_map.provides.cas_server.Write, Write_eq]
   repeat' split
   all_goals first
     | (simp [is_same_blob_self]; done)
@@ -127,6 +125,6 @@ set_option maxRecDepth 100000 in
 
 #property prop_failed_Read_returns_nothing of blob_map by
   intro cas request response i
-  simp only [prop_failed_Read_returns_nothing, cas_server_Read, Read_eq]
+  simp only [prop_failed_Read_returns_nothing, blob_map.provides.cas_server.Read, Read_eq]
   by_cases hl : request.read_limit = 0 <;> cases hs : stored cas request.resource <;>
     simp [hl]; split <;> simp

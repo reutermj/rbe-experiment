@@ -21,6 +21,8 @@ bool Blob.can_start_at(Blob b, int64_t offset) {
   return offset >= 0 && (uint64_t)offset <= b.size;
 }
 
+namespace Cas
+
 -- Returns a blob from an offset on, up to its end. It checks, in this order:
 -- 1. There is no limit, which we do not support.
 -- 2. The blob is there.
@@ -36,7 +38,11 @@ export rpc_code Read<const blob_map *cas>(ReadRequest request, ReadResponse *res
   return RPC_OK;
 }
 
+end Cas
+
 /-! ## Write -/
+
+namespace Cas
 
 -- Stores the blob of an upload, which the client sent as `n` pieces. `spec.requirements.Upload` says what a good upload is.
 --
@@ -58,3 +64,5 @@ export rpc_code Write<blob_map *cas>(const WriteRequest requests[], uint32_t n,
   response->committed_size = d.size_bytes;
   return RPC_OK;
 }
+
+end Cas

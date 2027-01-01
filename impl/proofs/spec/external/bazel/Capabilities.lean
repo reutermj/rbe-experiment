@@ -3,8 +3,6 @@ module
 public import CStyle
 public import spec.external.bazel.Capabilities
 public import spec.model.service.Capabilities
-public import impl.proofs.Rules
-public meta import impl.proofs.Rules
 
 /-! Proves the properties of `spec.external.bazel.Capabilities`. The build checks these proofs: review the properties. -/
 
@@ -23,18 +21,16 @@ theorem for_bazel {p : uint32_t → Bool} (h : ∀ major, Bazel.is_supported maj
   · rcases (bazel_supported_iff major).mp hs with rfl | rfl <;> assumption
   · exact h major (by simpa using hs)
 
-#property prop_bazel_shares_a_version of GetCapabilities by
-  intro e
-  cases e <;> exact for_bazel (fun m h => by simp [prop_bazel_shares_a_version, h]) (by decide) (by decide)
+#property prop_bazel_shares_a_version of server_options by
+  rintro ⟨_ | _⟩ <;> exact for_bazel (fun m h => by simp [prop_bazel_shares_a_version, h]) (by decide) (by decide)
 
-#property prop_bazel_uses_output_paths of GetCapabilities by
-  intro e
-  cases e <;> exact for_bazel (fun m h => by simp [prop_bazel_uses_output_paths, h]) (by decide) (by decide)
+#property prop_bazel_uses_output_paths of server_options by
+  rintro ⟨_ | _⟩ <;> exact for_bazel (fun m h => by simp [prop_bazel_uses_output_paths, h]) (by decide) (by decide)
 
-#property prop_bazel_finds_its_digest_function of GetCapabilities by intro e; cases e <;> c_eval
-#property prop_bazel_may_upload_results of GetCapabilities by intro e; cases e <;> decide
-#property prop_bazel_may_execute of GetCapabilities by intro e; cases e <;> c_eval
-#property prop_bazel_may_upload_absolute_symlinks of GetCapabilities by intro e; cases e <;> decide
+#property prop_bazel_finds_its_digest_function of server_options by rintro ⟨_ | _⟩ <;> c_eval
+#property prop_bazel_may_upload_results of server_options by rintro ⟨_ | _⟩ <;> decide
+#property prop_bazel_may_execute of server_options by rintro ⟨_ | _⟩ <;> c_eval
+#property prop_bazel_may_upload_absolute_symlinks of server_options by rintro ⟨_ | _⟩ <;> decide
 
 /-- `SemVer.is_at_least`, in whole numbers. -/
 theorem semver_iff (a b : SemVer) : SemVer.is_at_least a b = true ↔

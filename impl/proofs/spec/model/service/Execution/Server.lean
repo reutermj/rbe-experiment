@@ -16,7 +16,7 @@ set_option linter.deprecated.syntax false
 
 @[expose] public section
 
-@[simp] theorem one_server_max_timeout_seconds (s : one_server) : execution_server.max_timeout_seconds s = MAX_TIMEOUT_SECONDS := rfl
+@[simp] theorem one_server_max_timeout_seconds (s : one_server) : one_server.max_timeout_seconds s = MAX_TIMEOUT_SECONDS := rfl
 
 /-- The results after a run. -/
 def resultsAfter (s : one_server) (q : ExecuteRequest) (o : execution_outcome) : action_map :=
@@ -25,11 +25,12 @@ def resultsAfter (s : one_server) (q : ExecuteRequest) (o : execution_outcome) :
 
 /-- What `Execute` answers, whether the action ran, and what is stored then. -/
 theorem one_server_Execute (s : one_server) (q : ExecuteRequest) (o : execution_outcome) (r : Bool) :
-    execution_server.Execute s q o r =
+    one_server.Execute s q o r =
       if (Execution.start s.ac s.cas q false).2 = true then
         ({ (default : ExecuteResponse) with status := o.status, result := o.result }, { s with ac := resultsAfter s q o }, true)
       else ((Execution.start s.ac s.cas q false).1, s, false) := by
-  show ((Execute s.ac s.cas q o r).1, { s with ac := (Execute s.ac s.cas q o r).2.1 }, (Execute s.ac s.cas q o r).2.2) = _
+  show ((Execution.Execute s.ac s.cas q o r).1, { s with ac := (Execution.Execute s.ac s.cas q o r).2.1 },
+      (Execution.Execute s.ac s.cas q o r).2.2) = _
   simp only [Execute_eq, finish_eq, resultsAfter]
   split <;> rfl
 
@@ -53,7 +54,8 @@ theorem one_server_requested_command (s : one_server) (q : ExecuteRequest) :
 theorem one_server_allowed (s : one_server) (a : action_message) : Execution.has_allowed_timeout s a = decide (Timely a) := by
   have hz : (⟨0⟩ : Int64) = 0 := rfl
   rw [Bool.eq_iff_iff, decide_eq_true_iff]
-  simp only [Execution.has_allowed_timeout, one_server_max_timeout_seconds, Timely]
+  simp only [Execution.has_allowed_timeout, one_server.provides.execution_server.max_timeout_seconds, one_server_max_timeout_seconds,
+    Timely]
   cases a.has_timeout <;> by_cases h : 0 ≤ a.timeout_seconds <;> simp [hz, h]
 
 theorem one_server_can_be_read (s : one_server) (d : Digest) : Cas.can_be_read s d = Cas.has s.cas d := by

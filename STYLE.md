@@ -29,12 +29,8 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
 
 - A word is defined where its owner's rules are: a `Digest` is REAPI's, so it is in `spec/external/reapi/Digest.lean`. A good upload is a
   word of ours, so it is in `spec/requirements/Upload.lean`, with the same namespace.
-- Rules about what `GetCapabilities` answers take the answer, `response`, as that is all there is to it. `#property … of GetCapabilities`
-  proves that what our server answers follows them.
-- Rules about what other calls answer are about any server, as in `spec/external/reapi/Cas.lean`: `server` is one, and
-  `spec/external/reapi/Cas/Server.lean` says what that is. One with an action cache, too, is in `ActionCache/Server.lean` there, and one
-  that runs actions in `Execution/Server.lean`. So they can be read before our model, and do not use it. Our model is one such server, and
-  so are the shards of a cluster, for the CAS. `#check_rules` in `tests/checks/Checks.lean` names the servers that follow them.
+- Rules about what calls answer are about any server, or any coder for the wire format. They take one, as
+  `bool prop_x(cas_server server, ...)`, and what it is, is a [header](#headers). So they can be read before our model, and do not use it.
 - Nothing in `spec/external/` imports a model. So its rules can be used for another server, too.
 - An idea that takes more than one condition to say has a definition: a C function with a name, such as `Upload.is_good`. Properties
   call it, and their comments use the same words.
@@ -42,11 +38,31 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
   value is a noun, as in `Digest.of` and `Blob.empty`. Neither has "a" or "the". Properties are sentences, and may.
 - Definitions and helpers are in a namespace with the name of their file: `Upload` for `spec/external/reapi/Upload.lean`, and `Cas` also for
   the files in `Cas/`. The name is singular, and that of the type if they are about one: `Digest.is_same` compares two `Digest`s. So two
-  files may use the same word, and a reader sees where to look. These have no namespace: types, the calls of the API under its own names,
-  such as `Write`, properties, and constants in capitals. A file opens its own namespace, and writes the words of other files with theirs.
+  files may use the same word, and a reader sees where to look. These have no namespace: types, the calls of a header, such as `Write`,
+  properties, and constants in capitals. A file opens its own namespace, and writes the words of other files with theirs.
 - Definitions are in files by topic, such as `Upload.lean`. Each says where it is from, or that it is our choice.
 - Where it can be done, say both halves: what happens if the definition holds, and what happens if it does not. Then a definition that
   is too narrow or too wide makes one of them false.
+
+### Headers
+
+What any server is, is a C header, `#header`, in a file of its own, such as `Server.lean`: an incomplete struct and the prototypes of its
+calls. `spec/external/reapi/Cas/Server.lean` is an example, and the first to read.
+
+- Between the braces are prototypes, each with a comment that says what the call does, who calls it, and what of a server it leaves as it
+  was. What it has to answer is in the rules.
+- Calls have the names and the messages of the API. The struct is the first parameter, `const` if a client cannot see that the call
+  changes anything.
+- What a rule needs and the API does not have is a call, too, if the server alone can do it, such as `evict_blob`. It comes after the
+  API's calls, and its comment says that it is none of them, and what it stands for. Everything else that a rule needs is a C function
+  above the rules, such as `Cas.read_whole`, which takes a `const cas_server *server` and uses the calls.
+- A server that has more calls builds on the header of one that has fewer: `typedef cas_server action_cache_server;`. So a rule for the CAS
+  is one for a server with an action cache.
+- Our model's functions of the same names are in namespaces, `Cas.Write` and `Cluster.Write`, so that `Write` alone is always that of any
+  server. `#provide cas_server with blob_map { ... }` says which functions are the calls of a type, in the model's `Server.lean`.
+- Rules are about every value of the type. Where some cannot occur and a rule is false of them, `#provide` says which can, with `where`.
+  Ours do not need it. It is not for making a proof easier.
+- `#property p of T` proves a rule of one type, and `#check_api ... of T` in `tests/checks/Checks.lean` fails unless all rules are.
 
 ## Comments in the spec
 

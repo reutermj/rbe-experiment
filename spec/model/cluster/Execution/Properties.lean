@@ -40,7 +40,7 @@ bool prop_cluster_Execute_is_that_of_the_first_to_finish(action_map ac, blob_map
 
   action_map ac_one = ac;
   bool ran_one = false;
-  ExecuteResponse one = Execute<&ac_one, &cas>(request, first, &ran_one);
+  ExecuteResponse one = Execution.Execute<&ac_one, &cas>(request, first, &ran_one);
   bool ran = !ran_one;
   ExecuteResponse response = cluster_Execute<&ac, &cas>(request, attempts, &ran);
   if (ran != ran_one || response.status != one.status) return false;
@@ -50,8 +50,8 @@ bool prop_cluster_Execute_is_that_of_the_first_to_finish(action_map ac, blob_map
   if (!ActionResult.is_same(response.result, one.result)) return false;
 
   ActionResult result = {};
-  rpc_code status = GetActionResult<&ac, &later>(any, &result);
+  rpc_code status = ActionCache.GetActionResult<&ac, &later>(any, &result);
   ActionResult result_one = {};
-  return GetActionResult<&ac_one, &later>(any, &result_one) == status
+  return ActionCache.GetActionResult<&ac_one, &later>(any, &result_one) == status
       && ActionResult.is_same(result, result_one);
 }

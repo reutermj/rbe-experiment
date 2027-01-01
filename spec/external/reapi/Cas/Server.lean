@@ -5,42 +5,40 @@ public import spec.external.reapi.Cas.Messages
 
 /-! # What a CAS server is
 
-REAPI's rules hold for every correct server, so they are about any server and not about ours. The rules are in `spec.external.reapi.Cas`. -/
+REAPI's rules hold for every correct server, so they are about any server and not about ours. The rules are in `spec.external.reapi.Cas`.
+
+Below is a C header. A CAS server is anything that has these calls. Unlike in C, a rule may hold a server by value, though nobody knows
+what is in the struct: it compares a server before and after a call.
+
+To check a server of your own, write a model of it. `#provide` says which of its functions these are, `#property p of T` proves the rule
+`p` of it, and `#check_api M of T` fails unless all rules of the module `M` are proved. `spec.model.service.Cas.Server` is ours. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-- A CAS server is anything that has these five. `Server` is all that it knows at one moment, such as which blobs it has. What that is made
-of is up to the server.
+#header cas_server {
+  -- All that a server knows at one moment, such as which blobs it has. What that is made of is up to the server.
+  --
+  -- Rules are about every value of a server's type. If some of those cannot occur, such as one with a blob that no upload could have
+  -- stored, the server's `#provide` says so with `where`.
+  typedef struct cas_server cas_server;
 
-A rule about `server` is about every value of `Server`, so the type has to leave out states that cannot occur: one in which a blob is stored
-that no upload could have stored, say, breaks a rule that no client would see broken. Rules about `new` and what happened since have no
-such need.
+  -- Sends a blob, or the rest of one, to a client. It changes nothing that a client can see: a blob that goes meanwhile went before the
+  -- call.
+  rpc_code Read(const cas_server *server, ReadRequest request, ReadResponse *response);
 
-- `new` is a server that was just started, with nothing in it.
-- `evict` is not a call. A server may drop any blob at any time, and this is how it is after that.
-- The others are the calls that clients make.
+  -- Takes a blob from a client, in `n` pieces.
+  rpc_code Write(cas_server *server, const WriteRequest requests[], uint32_t n, WriteResponse *response);
 
-It is Lean because C has no word for "any type". Each line says what goes in, one thing after another, and behind the last `→` what comes
-out. Where a `Server` comes out, it is the server after the call. `Read` and `FindMissingBlobs` have none, as they change nothing that a
-client can see: a blob that goes meanwhile went before the call. A response goes in as well, because C has the caller make room for it. `S`
-is how the pieces of an upload are stored. -/
-class cas_server (Server : Type) where
-  new : Server
-  evict : Server → Digest → void × Server
-  Read : Server → ReadRequest → ReadResponse → rpc_code × ReadResponse
-  Write : Server → {S : Type} → [CArray S WriteRequest] → S → uint32_t → WriteResponse → rpc_code × Server × WriteResponse
-  FindMissingBlobs : Server → FindMissingBlobsRequest → FindMissingBlobsResponse
+  -- Says which of some blobs the server does not have. It changes nothing that a client can see, as for `Read`.
+  FindMissingBlobsResponse FindMissingBlobs(const cas_server *server, FindMissingBlobsRequest request);
 
-/-! So that C can call them: the number of arguments in `<>`, and which arguments are pointers that the call writes through, counted from 0.
-For example, `Write<&server>(requests, n, &response)` writes the server, 0, and the response, 3. With a wrong number, nothing that calls it
-compiles. -/
+  -- The rest are not calls of REAPI, and no client can make them. Rules about what happens over time need them.
 
-@[expose] def cas_server.evict.cModelParams := "1"
-@[expose] def cas_server.evict.cRefs := "0"
-@[expose] def cas_server.Read.cModelParams := "1"
-@[expose] def cas_server.Read.cRefs := "2"
-@[expose] def cas_server.Write.cModelParams := "1"
-@[expose] def cas_server.Write.cRefs := "0,3"
-@[expose] def cas_server.FindMissingBlobs.cModelParams := "1"
+  -- A server that was just started, with nothing in it. Histories begin with it.
+  cas_server new_server(void);
+
+  -- How the server is after it dropped a blob. A server may do so to any blob at any time, also between two calls.
+  void evict_blob(cas_server *server, Digest d);
+}

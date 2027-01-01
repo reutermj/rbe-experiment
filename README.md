@@ -38,22 +38,24 @@ What people review is in `spec/`. What is in `impl/` is checked by Lean against 
 ## Reading it
 
 Start with [spec/external/reapi/Blob.lean](spec/external/reapi/Blob.lean), [spec/external/reapi/Digest.lean](spec/external/reapi/Digest.lean),
-[spec/external/reapi/Upload.lean](spec/external/reapi/Upload.lean),
+[spec/external/reapi/Upload.lean](spec/external/reapi/Upload.lean) and
 [spec/external/reapi/Cas/Messages.lean](spec/external/reapi/Cas/Messages.lean),
-[spec/external/reapi/Cas/Server.lean](spec/external/reapi/Cas/Server.lean) and
-[spec/external/reapi/Cas/History.lean](spec/external/reapi/Cas/History.lean), which are REAPI's words, and then its rules for any server in
-[spec/external/reapi/Cas.lean](spec/external/reapi/Cas.lean). Our server is in
+which are REAPI's words. Then [spec/external/reapi/Cas/Server.lean](spec/external/reapi/Cas/Server.lean) is a C header with the calls that
+any server has, [spec/external/reapi/Cas/History.lean](spec/external/reapi/Cas/History.lean) is what may happen to one, and
+[spec/external/reapi/Cas.lean](spec/external/reapi/Cas.lean) has REAPI's rules for all of them. Our server is in
 [spec/model/service/Cas.lean](spec/model/service/Cas.lean) and
 [spec/model/service/ByteStream.lean](spec/model/service/ByteStream.lean), and that over several hosts in
 [spec/model/cluster/Cas.lean](spec/model/cluster/Cas.lean) and
 [spec/model/cluster/Cas/Properties.lean](spec/model/cluster/Cas/Properties.lean). The action cache goes the same way:
 [spec/external/reapi/ActionResult.lean](spec/external/reapi/ActionResult.lean) has its words,
+[spec/external/reapi/ActionCache/Server.lean](spec/external/reapi/ActionCache/Server.lean) the calls that it adds,
 [spec/external/reapi/ActionCache.lean](spec/external/reapi/ActionCache.lean) the rules for any server, and
 [spec/model/service/ActionCache.lean](spec/model/service/ActionCache.lean) is ours. What every correct server does is in
 `spec/external/reapi/`, and what only ours promises in `spec/requirements/`:
 [spec/requirements/Cas.lean](spec/requirements/Cas.lean), [spec/requirements/ActionCache.lean](spec/requirements/ActionCache.lean),
 [spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) and [spec/requirements/Uses.lean](spec/requirements/Uses.lean).
 For execution, [spec/external/reapi/Action.lean](spec/external/reapi/Action.lean) has the words,
+[spec/external/reapi/Execution/Server.lean](spec/external/reapi/Execution/Server.lean) the call,
 [spec/external/reapi/Execution.lean](spec/external/reapi/Execution.lean) the rules for any server,
 [spec/model/service/Execution.lean](spec/model/service/Execution.lean) ours, and
 [spec/requirements/Inputs.lean](spec/requirements/Inputs.lean) and

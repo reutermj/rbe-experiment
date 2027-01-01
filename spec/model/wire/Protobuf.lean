@@ -15,6 +15,14 @@ public section
 -- The most bytes a varint has: 64 bits, 7 to a byte.
 const uint32_t VARINT_MAX_SIZE = 10;
 
+-- The largest field number, 2^29 - 1.
+const uint64_t FIELD_NUMBER_MAX = 536870911;
+
+-- The longest payload a length may announce, 2^31 - 1.
+const uint64_t FIELD_SIZE_MAX = 2147483647;
+
+namespace Protobuf
+
 -- Reads a varint. It is not valid if it ends with the data, has more bytes than it may, or says more than 64 bits.
 bool varint_decode(const uint8_t data[], uint64_t n, uint64_t *pos, uint64_t *value) {
   uint64_t p = *pos;
@@ -55,12 +63,6 @@ void varint_encode(uint8_t out[], uint64_t *pos, uint64_t value) {
   *pos += 1;
 }
 
--- The largest field number, 2^29 - 1.
-const uint64_t FIELD_NUMBER_MAX = 536870911;
-
--- The longest payload a length may announce, 2^31 - 1.
-const uint64_t FIELD_SIZE_MAX = 2147483647;
-
 -- Reads the next field, whether or not the message knows it. Groups, which are deprecated and which no message here has, are refused.
 bool field_decode(const uint8_t data[], uint64_t n, uint64_t *pos, pb_field *field) {
   uint64_t p = *pos;
@@ -87,3 +89,5 @@ bool field_decode(const uint8_t data[], uint64_t n, uint64_t *pos, pb_field *fie
   *field = f;
   return true;
 }
+
+end Protobuf

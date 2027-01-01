@@ -137,7 +137,7 @@ theorem emptyDigest_eq : emptyDigest = Digest.of Blob.empty := by
 /-- `readFrom` is the model's `Read`, given the blob. -/
 theorem readFrom_eq (cas : blob_map) (q : ReadRequest) (out : ReadResponse) (b : Option ByteArray)
     (hb : stored cas q.resource = b.map toBlob) (hsize : ∀ data, b = some data → data.size < 2 ^ 63) :
-    Read cas q out = ((readFrom b q).1,
+    Cas.Read cas q out = ((readFrom b q).1,
       if (readFrom b q).1 = RPC_OK then { data := toBlob (readFrom b q).2 } else out) := by
   rw [Read_eq, hb]
   simp only [readFrom]
@@ -203,7 +203,7 @@ theorem missing_succ (p : Digest → Bool) (ds : Array Digest) (k : Nat) (hk : k
 theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : ∀ d, has d = Cas.has cas d)
     (ds : Array Digest) (hn : ds.size < 2 ^ 32) :
     Lists ds.size
-      (FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
+      (Cas.FindMissingBlobs cas { blob_digests := ds, n_blob_digests := ds.size.toUInt32 })
       (ds.filter (!has ·)).toList := by
   have hds : ds.size.toUInt32.toNat = ds.size := by simp; omega
   -- What the loop has listed after `k` digests.
@@ -214,7 +214,7 @@ theorem FindMissingBlobs_lists (cas : blob_map) (has : Digest → Bool) (hhas : 
     simp only [missing, Array.toList_filter]
     rw [List.take_of_length_le (by simp)]
   rw [hall]
-  generalize h : FindMissingBlobs cas _ = r
+  generalize h : Cas.FindMissingBlobs cas _ = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -579,7 +579,7 @@ theorem verdict_eq (cas : blob_map) (rs : Array WriteRequest) (out : WriteRespon
     (hn : rs.size < 2 ^ 32) (hs : (bytesAfter rs rs.size).size < 2 ^ 63) :
     let u := (rs.foldl PartialUpload.addRequest {}).done
     let r := verdict (Cas.has cas u.resource) u
-    Write cas rs rs.size.toUInt32 out =
+    Cas.Write cas rs rs.size.toUInt32 out =
       (r.1, match r.2 with
         | none => cas
         | some data => blob_map_put cas u.resource (toBlob data),

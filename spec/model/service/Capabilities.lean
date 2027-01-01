@@ -1,10 +1,12 @@
 module
 
 public import CStyle
-public import spec.external.reapi.Capabilities.Messages
+public import spec.external.reapi.Capabilities.Server
 
 /-! What our server says it supports: REAPI's `GetCapabilities`. Its messages are in `spec.external.reapi.Capabilities.Messages`. Fields
-left out there are not set. -/
+left out there are not set.
+
+It follows every rule for `GetCapabilities` in `spec/external/` and `spec/requirements/`: see `#check_api` in `tests/checks/Checks.lean`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -12,6 +14,8 @@ public section
 
 -- The server holds an upload in memory until it is complete, so there has to be a limit.
 const int64_t MAX_CAS_BLOB_SIZE_BYTES = 1073741824;
+
+namespace Capabilities
 
 -- `execution` is whether the server was started to run actions, too, and not as a cache alone.
 export ServerCapabilities GetCapabilities(bool execution) {
@@ -35,3 +39,16 @@ export ServerCapabilities GetCapabilities(bool execution) {
   response.high_api_version.minor = 1;
   return response;
 }
+
+end Capabilities
+
+-- All that our server's answer depends on: how it was started.
+typedef lean struct {
+  bool execution;
+} server_options;
+
+ServerCapabilities server_options.GetCapabilities(const server_options *options) {
+  return Capabilities.GetCapabilities(options->execution);
+}
+
+#provide capabilities_server with server_options

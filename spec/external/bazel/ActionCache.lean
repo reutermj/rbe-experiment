@@ -19,16 +19,12 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-open cas_server action_cache_server
-
-variable {Server : Type} [action_cache_server Server]
-
 -- Looking up a result answers `OK` or `NOT_FOUND`, and nothing else.
 --
 -- Why: any other error is a failure of the cache, which Bazel warns of. remote/GrpcCacheClient.java, `handleStatus`: on `NOT_FOUND`,
 -- "Return null to indicate that it was a cache miss."
-bool prop_bazel_gets_only_OK_or_NOT_FOUND(Server server, GetActionResultRequest request) {
+bool prop_bazel_gets_only_OK_or_NOT_FOUND(action_cache_server server, GetActionResultRequest request) {
   ActionResult result = {};
-  rpc_code status = GetActionResult<&server>(request, &result);
+  rpc_code status = GetActionResult(&server, request, &result);
   return status == RPC_OK || status == RPC_NOT_FOUND;
 }

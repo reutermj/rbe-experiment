@@ -24,13 +24,11 @@ export void evict<action_map *ac>(Digest action_digest) {
   *ac = action_map_remove(*ac, action_digest);
 }
 
-end ActionCache
-
 export rpc_code GetActionResult<const action_map *ac,
     const blob_map *cas>(GetActionResultRequest request, ActionResult *result) {
   if (!action_map_has(*ac, request.action_digest)) return RPC_NOT_FOUND;
   ActionResult found = action_map_get(*ac, request.action_digest);
-  if (!ActionResult.is_complete<cas>(found)) return RPC_NOT_FOUND;
+  if (!ActionResult.is_complete(cas, found)) return RPC_NOT_FOUND;
   *result = found;
   return RPC_OK;
 }
@@ -42,3 +40,5 @@ export rpc_code UpdateActionResult<action_map *ac>(UpdateActionResultRequest req
   *result = action_map_get(*ac, request.action_digest);
   return RPC_OK;
 }
+
+end ActionCache

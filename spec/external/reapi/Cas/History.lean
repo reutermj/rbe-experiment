@@ -24,18 +24,14 @@ typedef lean struct {
 
 namespace Cas
 
-open cas_server
-
-variable {Server : Type} [cas_server Server]
-
 -- Lets `n` events happen to a server, in order.
-void run<Server *server>(const cas_event events[], uint32_t n) {
+void run(cas_server *server, const cas_event events[], uint32_t n) {
   for (uint32_t i = 0; i < n; i += 1) {
     if (events[i].kind == CAS_WRITE) {
       WriteResponse response = {};
-      Write<server>(events[i].requests, events[i].n_requests, &response);
+      Write(server, events[i].requests, events[i].n_requests, &response);
     } else if (events[i].kind == CAS_EVICT) {
-      evict<server>(events[i].evicted);
+      evict_blob(server, events[i].evicted);
     }
   }
 }

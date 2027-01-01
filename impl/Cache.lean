@@ -269,7 +269,7 @@ private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer 
 /-- The calls of the cache. `execution` is whether there are more, for `GetCapabilities` to say. -/
 def Cache.service (c : Cache) (execution : Bool := false) : Service
   | "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities" =>
-    some (unary fun _ => return .now (.one (Messages.encodeCapabilities (GetCapabilities execution))))
+    some (unary fun _ => return .now (.one (Messages.encodeCapabilities (Capabilities.GetCapabilities execution))))
   | "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs" =>
     some (unary c.findMissingBlobs)
   | "/build.bazel.remote.execution.v2.ActionCache/GetActionResult" => some (unary c.getActionResult)

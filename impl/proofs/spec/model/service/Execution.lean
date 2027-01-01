@@ -24,17 +24,17 @@ def commanded (cas : blob_map) (q : ExecuteRequest) : command_message :=
 
 theorem GetActionResult_other (ac : action_map) (cas : blob_map) (d : Digest) (r : ActionResult)
     (q : GetActionResultRequest) (x : ActionResult) (h : ¬d = q.action_digest) :
-    GetActionResult (action_map_put ac d r) cas q x = GetActionResult ac cas q x := by
+    ActionCache.GetActionResult (action_map_put ac d r) cas q x = ActionCache.GetActionResult ac cas q x := by
   simp [GetActionResult_eq, action_map_put, Ne.symm h]
 
 theorem Execute_eq (ac : action_map) (cas : blob_map) (q : ExecuteRequest) (o : execution_outcome) (r : Bool) :
-    Execute ac cas q o r =
+    Execution.Execute ac cas q o r =
       let s := Execution.start ac cas q false
       if s.2 = true then
         let f := Execution.finish ac q (requested cas q).do_not_cache o
         (f.1, f.2, true)
       else (s.1, ac, false) := by
-  simp only [Execute, requested]
+  simp only [Execution.Execute, requested]
   cases h : (Execution.start ac cas q false).2 <;> simp
 
 theorem finish_eq (ac : action_map) (q : ExecuteRequest) (no : Bool) (o : execution_outcome) :
@@ -59,7 +59,7 @@ structure Started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) (s : E
   cached : s.1.cached_result = true →
     s.2 = false ∧ q.skip_cache_lookup = false ∧ (requested cas q).do_not_cache = false
   result : s.1.cached_result = true →
-    GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest) default
+    ActionCache.GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest) default
       = (RPC_OK, s.1.result)
   ok : s.2 = false → s.1.status = RPC_OK → s.1.cached_result = true
   missing : s.2 = false → s.1.has_missing = (s.1.status == RPC_FAILED_PRECONDITION)
@@ -69,7 +69,7 @@ structure Started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) (s : E
     Cas.has cas (requested cas q).command_digest = true → (commanded cas q).valid = true →
     (Inputs.check cas (requested cas q).input_root_digest default 0).1 = INPUTS_COMPLETE →
     s.2 = true ∨ (q.skip_cache_lookup = false ∧ (requested cas q).do_not_cache = false ∧
-      ∃ x, (GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest) x).1
+      ∃ x, (ActionCache.GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest) x).1
         = RPC_OK)
   named : s.1.has_missing = true → Cas.has cas s.1.missing = false
 
@@ -473,7 +473,7 @@ theorem untimely_iff (a : action_message) :
 
 /-- What is cached for the action of a request. -/
 def cachedFor (ac : action_map) (cas : blob_map) (q : ExecuteRequest) : rpc_code × ActionResult :=
-  GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest) default
+  ActionCache.GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest) default
 
 /-- `Execution.start`, without what a C function needs. -/
 theorem execute_start_eq (ac : action_map) (cas : blob_map) (q : ExecuteRequest) :
@@ -513,7 +513,7 @@ theorem execute_started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) 
   have n2 : RPC_INVALID_ARGUMENT ≠ RPC_FAILED_PRECONDITION := by decide
   have n3 : RPC_INVALID_ARGUMENT ≠ RPC_OK := by decide
   have n4 : INPUTS_COMPLETE ≠ INPUTS_MISSING := by decide
-  have hc : GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest)
+  have hc : ActionCache.GetActionResult ac cas ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest)
     default = cachedFor ac cas q := rfl
   have ht : ((requested cas q).has_timeout = true → 0 ≤ (requested cas q).timeout_seconds ∧
     (requested cas q).timeout_seconds ≤ MAX_TIMEOUT_SECONDS) ↔ Timely (requested cas q) := Iff.rfl
@@ -526,7 +526,7 @@ theorem execute_started (ac : action_map) (cas : blob_map) (q : ExecuteRequest) 
   obtain ⟨x, hx⟩ : ∃ x, cachedFor ac cas q = x := ⟨_, rfl⟩
   obtain ⟨inputs, hi⟩ : ∃ i, Inputs.check cas a.input_root_digest default 0 = i := ⟨_, rfl⟩
   simp only [ha, hd, hx, hi] at hm hc ht hl ⊢
-  have he : x.1 = RPC_OK → ∃ y, (GetActionResult ac cas
+  have he : x.1 = RPC_OK → ∃ y, (ActionCache.GetActionResult ac cas
       ((default : GetActionResultRequest).modify_action_digest fun _ => q.action_digest) y).1 = RPC_OK :=
     fun h => ⟨default, hc ▸ h⟩
   repeat' split

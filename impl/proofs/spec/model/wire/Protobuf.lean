@@ -101,9 +101,9 @@ theorem value_step (v : UInt64) (b : UInt8) (i : UInt32) (hi : i.toNat < 10)
 end
 
 theorem varint_decode_eq {S : Type} [CArray S UInt8] (data : S) (n pos value : UInt64) :
-    varint_decode data n pos value =
+    Protobuf.varint_decode data n pos value =
       varint_result (varint_at (CArray.get data) n.toNat 10 pos.toNat) pos value := by
-  generalize h : varint_decode data n pos value = r
+  generalize h : Protobuf.varint_decode data n pos value = r
   generalize ht : varint_at (CArray.get data) n.toNat 10 pos.toNat = t
   apply Id.of_wp_run_eq h
   mvcgen
@@ -283,9 +283,9 @@ theorem varint_bytes_more {v : UInt64} (h : 128 ≤ v.toNat) :
   rw [varint_bytes, ite_eq_right (by omega), shift_7]
 
 theorem varint_size_eq (value : UInt64) :
-    (varint_size value).toNat = (varint_bytes value.toNat).length := by
+    (Protobuf.varint_size value).toNat = (varint_bytes value.toNat).length := by
   have hlen := varint_bytes_length_u64 value
-  generalize h : varint_size value = r
+  generalize h : Protobuf.varint_size value = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -354,9 +354,9 @@ theorem varint_byte (v : UInt64) : ∃ x : Fin 128, x.val = v.toNat % 128 ∧
 
 theorem varint_encode_spec (out : ByteArray) (pos value : UInt64)
     (hfit : pos.toNat + (varint_bytes value.toNat).length ≤ out.size) (hsize : out.size < 2 ^ 64) :
-    (varint_encode out pos value).2.2.toNat = pos.toNat + (varint_bytes value.toNat).length ∧
-    written out pos.toNat (varint_bytes value.toNat) (varint_encode out pos value).2.1 := by
-  generalize h : varint_encode out pos value = r
+    (Protobuf.varint_encode out pos value).2.2.toNat = pos.toNat + (varint_bytes value.toNat).length ∧
+    written out pos.toNat (varint_bytes value.toNat) (Protobuf.varint_encode out pos value).2.1 := by
+  generalize h : Protobuf.varint_encode out pos value = r
   apply Id.of_wp_run_eq h
   mvcgen
   invariants
@@ -449,7 +449,7 @@ theorem varint_bytes_enough (v : Nat) : v < 128 ^ (varint_bytes v).length := by
 theorem varint_decode_written {out out' : ByteArray} {pos value n : UInt64} (v0 : UInt64)
     (hw : written out pos.toNat (varint_bytes value.toNat) out')
     (hn : pos.toNat + (varint_bytes value.toNat).length ≤ n.toNat) :
-    varint_decode out' n pos v0 =
+    Protobuf.varint_decode out' n pos v0 =
       (true, .ofNat (pos.toNat + (varint_bytes value.toNat).length), value) := by
   have hv : value.toNat < 2 * 128 ^ 9 := by have := UInt64.toNat_lt value; omega
   rw [varint_decode_eq, varint_at_bytes 9 _ _ hv hw.2.1 hn]
@@ -542,8 +542,8 @@ theorem varint_at_accepts {byte : Nat → UInt8} {n : Nat} : ∀ k p i, i < k �
 
 /-- What a successful decoding tells: where the varint ends, and what its value is made of. -/
 theorem varint_decode_ok {S : Type} [CArray S UInt8] (data : S) (n start v0 : UInt64) :
-    varint_decode data n start v0 = (false, start, v0) ∨
-    ∃ e v : UInt64, varint_decode data n start v0 = (true, e, v) ∧
+    Protobuf.varint_decode data n start v0 = (false, start, v0) ∨
+    ∃ e v : UInt64, Protobuf.varint_decode data n start v0 = (true, e, v) ∧
       varint_at (CArray.get data) n.toNat 10 start.toNat = some (v.toNat, e.toNat) := by
   rw [varint_decode_eq]
   cases h : varint_at (CArray.get data) n.toNat 10 start.toNat with

@@ -64,14 +64,14 @@ void Server.use_blobs<storage_index *ix>(const Digest digests[], uint32_t n) {
 export FindMissingBlobsResponse server_FindMissingBlobs<storage_index *ix, const blob_map *cas>(
     FindMissingBlobsRequest request) {
   Server.use_blobs<ix>(request.blob_digests, request.n_blob_digests);
-  return FindMissingBlobs<cas>(request);
+  return Cas.FindMissingBlobs<cas>(request);
 }
 
 -- A read uses the blob.
 export rpc_code server_Read<storage_index *ix, const blob_map *cas>(ReadRequest request,
     ReadResponse *response) {
   index_use<ix>(Server.blob_key(request.resource));
-  return Read<cas>(request, response);
+  return Cas.Read<cas>(request, response);
 }
 
 -- A good upload uses the blob that it names, whether that was there or not. If it was not, others may be evicted for it.
@@ -82,7 +82,7 @@ export rpc_code server_Write<storage_index *ix, blob_map *cas, action_map *ac>(
   bool there = Cas.has<cas>(d);
   blob_map blobs = *cas;
   WriteResponse written = {};
-  rpc_code status = Write<&blobs>(requests, n, &written);
+  rpc_code status = Cas.Write<&blobs>(requests, n, &written);
   if (status != RPC_OK) return status;
   if (there) {
     index_use<ix>(Server.blob_key(d));
@@ -100,7 +100,7 @@ void Server.use_trees<storage_index *ix, const blob_map *cas>(const Digest diges
   Server.use_blobs<ix>(digests, n);
   for (uint32_t i = 0; i < n; i += 1) {
     Blob b = {};
-    Cas.read_whole<cas>(digests[i], &b);
+    Cas.read_whole(cas, digests[i], &b);
     tree_files tree = tree_of(b);
     Server.use_blobs<ix>(tree.files, tree.n_files);
   }
@@ -110,7 +110,7 @@ void Server.use_trees<storage_index *ix, const blob_map *cas>(const Digest diges
 export rpc_code server_GetActionResult<storage_index *ix, const blob_map *cas,
     const action_map *ac>(GetActionResultRequest request, ActionResult *result) {
   ActionResult found = {};
-  rpc_code status = GetActionResult<ac, cas>(request, &found);
+  rpc_code status = ActionCache.GetActionResult<ac, cas>(request, &found);
   if (status != RPC_OK) return status;
   index_use<ix>(Server.result_key(request.action_digest));
   if (found.has_stdout_digest) index_use<ix>(Server.blob_key(found.stdout_digest));
@@ -126,7 +126,7 @@ export rpc_code server_GetActionResult<storage_index *ix, const blob_map *cas,
 export rpc_code server_UpdateActionResult<storage_index *ix, blob_map *cas, action_map *ac>(
     UpdateActionResultRequest request, uint64_t size, ActionResult *result) {
   if (!Server.put<ix>(Server.result_key(request.action_digest), size)) return RPC_RESOURCE_EXHAUSTED;
-  rpc_code status = UpdateActionResult<ac>(request, result);
+  rpc_code status = ActionCache.UpdateActionResult<ac>(request, result);
   Server.drop_evicted<ix, cas, ac>();
   return status;
 }

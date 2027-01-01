@@ -1,7 +1,6 @@
 module
 
 import CStyle
-meta import impl.proofs.Rules
 import all impl.proofs.spec.Shared
 import all spec.external.protobuf.Field
 import all spec.external.protobuf.Coder
@@ -72,6 +71,7 @@ import all spec.model.cluster.Execution.Properties
 import all impl.proofs.spec.model.cluster.Execution
 import all spec.external.reapi.SemVer
 import all spec.external.reapi.Capabilities.Messages
+import all spec.external.reapi.Capabilities.Server
 import all spec.external.reapi.Capabilities
 import all spec.model.service.Capabilities
 import all impl.proofs.spec.external.reapi.Capabilities
@@ -223,8 +223,6 @@ open CStyle.Ext.Api
 #check_api impl.proofs.spec.Shared, spec.external.protobuf.Field, spec.external.protobuf.Coder,
   spec.model.wire.Protobuf, spec.model.wire.Protobuf.Coder,
   impl.proofs.spec.model.wire.Protobuf, impl.proofs.spec.model.wire.Protobuf.Coder,
-  spec.external.protobuf.Encoding, impl.proofs.spec.external.protobuf.Encoding,
-  spec.requirements.Encoding, impl.proofs.spec.requirements.Encoding,
   spec.external.fips.Sha256, spec.external.fips.Sha256.Spec, spec.external.fips.Sha256.Standard,
   spec.external.reapi.Blob, spec.external.reapi.Digest, spec.external.reapi.Upload, spec.requirements.Upload,
   impl.proofs.spec.external.reapi.Upload, spec.external.reapi.Cas.Messages, spec.external.reapi.Cas.Server,
@@ -232,30 +230,23 @@ open CStyle.Ext.Api
   spec.model.service.BlobMap,
   spec.external.grpc.Status, spec.model.service.Cas,
   spec.model.service.ByteStream, spec.model.service.Cas.Server, impl.proofs.spec.model.service.Cas,
-  spec.model.cluster.Cas, impl.proofs.spec.model.cluster.Cas, impl.proofs.spec.model.cluster.Cas.Rules, spec.model.cluster.Cas.Properties,
-  spec.external.reapi.Cas, impl.proofs.spec.external.reapi.Cas,
+  spec.model.cluster.Cas, impl.proofs.spec.model.cluster.Cas, spec.model.cluster.Cas.Properties,
   spec.model.service.Capabilities,
   spec.external.reapi.Tree, spec.external.reapi.ActionResult, spec.external.reapi.ActionCache.Messages,
   spec.external.reapi.ActionCache.Server, spec.external.reapi.ActionCache.History,
   spec.model.service.ActionMap, spec.model.service.ActionCache,
   spec.model.service.ActionCache.Server,
-  impl.proofs.spec.model.service.ActionCache.Server, impl.proofs.spec.model.service.ActionCache.Cas,
+  impl.proofs.spec.model.service.ActionCache.Server,
   impl.proofs.spec.model.service.ActionCache, spec.model.service.Execution,
   impl.proofs.spec.model.service.Execution, spec.external.reapi.Action, spec.external.reapi.Execution.Messages,
   spec.external.reapi.Execution.Server, spec.external.reapi.Execution.History, spec.model.service.Execution.Server,
-  impl.proofs.spec.model.service.Execution.Server, spec.external.reapi.Execution,
-  impl.proofs.spec.external.reapi.Execution,
-  spec.requirements.Execution,
-  impl.proofs.spec.requirements.Execution, spec.requirements.Inputs, impl.proofs.spec.requirements.Inputs,
+  impl.proofs.spec.model.service.Execution.Server,
+  spec.requirements.Inputs, impl.proofs.spec.requirements.Inputs,
   spec.requirements.Workers, impl.proofs.spec.requirements.Workers, spec.requirements.Operations,
-  impl.proofs.spec.requirements.Operations, spec.external.bazel.Execution,
-  impl.proofs.spec.external.bazel.Execution, spec.model.cluster.Execution,
+  impl.proofs.spec.requirements.Operations,
+  spec.model.cluster.Execution,
   spec.model.cluster.Execution.Properties, impl.proofs.spec.model.cluster.Execution,
-  spec.external.reapi.SemVer, spec.external.reapi.Capabilities.Messages, spec.external.reapi.Capabilities,
-  impl.proofs.spec.external.reapi.Capabilities,
-  spec.external.reapi.ActionCache, impl.proofs.spec.external.reapi.ActionCache,
-  spec.external.bazel.Capabilities, impl.proofs.spec.external.bazel.Capabilities,
-  spec.external.bazel.ActionCache, impl.proofs.spec.external.bazel.ActionCache,
+  spec.external.reapi.SemVer, spec.external.reapi.Capabilities.Messages, spec.external.reapi.Capabilities.Server,
   spec.model.storage.Index, impl.proofs.spec.model.storage.Index, spec.model.storage.History,
   impl.proofs.spec.model.storage.History, spec.model.storage.Server,
   impl.proofs.spec.model.storage.Server, spec.model.storage.Server.History,
@@ -263,10 +254,7 @@ open CStyle.Ext.Api
   impl.proofs.spec.requirements.Eviction, impl.proofs.spec.requirements.Eviction.Witnesses,
   spec.requirements.Uses, impl.proofs.spec.requirements.Uses,
   impl.proofs.spec.requirements.Uses.Witnesses,
-  spec.requirements.Capabilities,
-  impl.proofs.spec.requirements.Capabilities, spec.requirements.Cas,
-  impl.proofs.spec.requirements.Cas, spec.requirements.ActionCache,
-  impl.proofs.spec.requirements.ActionCache, spec.assumptions.LeanObject, impl.asm.Sha256,
+  spec.assumptions.LeanObject, impl.asm.Sha256,
   impl.asm.Sha256.Plain, impl.asm.Sha256.Call, spec.claims.Assembly.Steps, impl.proofs.asm.Words,
   impl.proofs.asm.Machine, impl.proofs.asm.Sha256, impl.Bytes, impl.proofs.Bytes, impl.Sha256.Blocks,
   impl.Sha256, impl.proofs.Sha256, impl.Hex, impl.proofs.Hex, impl.Messages, impl.proofs.Messages,
@@ -301,16 +289,27 @@ open CStyle.Ext.Api
 
 -- Our model of one store, that of the shards of a cluster, and that of one server with an action cache follow REAPI's rules for the CAS,
 -- and ours: each property about any server, in these files, is proved of each.
-#check_rules spec.external.reapi.Cas, spec.requirements.Cas of blob_map, cluster_store, one_server
+#check_api spec.external.reapi.Cas, spec.requirements.Cas, impl.proofs.spec.external.reapi.Cas,
+  impl.proofs.spec.requirements.Cas, impl.proofs.spec.model.cluster.Cas.Rules,
+  impl.proofs.spec.model.service.ActionCache.Cas
+  of blob_map, cluster_store, one_server
 
 -- Our model of one server follows the rules for the action cache.
-#check_rules spec.external.reapi.ActionCache, spec.external.bazel.ActionCache, spec.requirements.ActionCache of one_server
+#check_api spec.external.reapi.ActionCache, spec.external.bazel.ActionCache, spec.requirements.ActionCache,
+  impl.proofs.spec.external.reapi.ActionCache, impl.proofs.spec.external.bazel.ActionCache, impl.proofs.spec.requirements.ActionCache
+  of one_server
 
 -- And those for running actions.
-#check_rules spec.external.reapi.Execution, spec.external.bazel.Execution, spec.requirements.Execution of one_server
+#check_api spec.external.reapi.Execution, spec.external.bazel.Execution, spec.requirements.Execution,
+  impl.proofs.spec.external.reapi.Execution, impl.proofs.spec.external.bazel.Execution, impl.proofs.spec.requirements.Execution
+  of one_server
 
 -- What our server answers to `GetCapabilities` follows REAPI's rules, Bazel's and ours.
-#check_rules spec.external.reapi.Capabilities, spec.external.bazel.Capabilities, spec.requirements.Capabilities of GetCapabilities
+#check_api spec.external.reapi.Capabilities, spec.external.bazel.Capabilities, spec.requirements.Capabilities,
+  impl.proofs.spec.external.reapi.Capabilities, impl.proofs.spec.external.bazel.Capabilities, impl.proofs.spec.requirements.Capabilities
+  of server_options
 
 -- Our functions for the wire format follow protobuf's rules, and ours.
-#check_rules spec.external.protobuf.Encoding, spec.requirements.Encoding of our_coder
+#check_api spec.external.protobuf.Encoding, spec.requirements.Encoding, impl.proofs.spec.external.protobuf.Encoding,
+  impl.proofs.spec.requirements.Encoding
+  of our_coder

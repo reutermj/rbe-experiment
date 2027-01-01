@@ -12,20 +12,16 @@ open CStyle.Ext.Api CStyle.Ext.Lean
 
 public section
 
-/-- A server with a CAS and an action cache is anything that has the five of `cas_server` and these three. They are written as there.
+#header action_cache_server {
+  -- It is a CAS server with more calls: `server` is one struct, and the calls of `cas_server` work on it, too.
+  typedef cas_server action_cache_server;
 
-- `evict_result` is not a call. A server may drop any result at any time, and this is how it is after that.
-- The others are the calls that clients make. `GetActionResult` changes nothing that a client can see. -/
-class action_cache_server (Server : Type) extends cas_server Server where
-  evict_result : Server → Digest → void × Server
-  GetActionResult : Server → GetActionResultRequest → ActionResult → rpc_code × ActionResult
-  UpdateActionResult : Server → UpdateActionResultRequest → ActionResult → rpc_code × Server × ActionResult
+  -- Gives a client the result of an action, if the server has one. It changes nothing that a client can see.
+  rpc_code GetActionResult(const action_cache_server *server, GetActionResultRequest request, ActionResult *result);
 
-/-! So that C can call them, as in `spec.external.reapi.Cas.Server`. -/
+  -- Takes the result of an action from a client, and answers with the result that it took.
+  rpc_code UpdateActionResult(action_cache_server *server, UpdateActionResultRequest request, ActionResult *result);
 
-@[expose] def action_cache_server.evict_result.cModelParams := "1"
-@[expose] def action_cache_server.evict_result.cRefs := "0"
-@[expose] def action_cache_server.GetActionResult.cModelParams := "1"
-@[expose] def action_cache_server.GetActionResult.cRefs := "2"
-@[expose] def action_cache_server.UpdateActionResult.cModelParams := "1"
-@[expose] def action_cache_server.UpdateActionResult.cRefs := "0,2"
+  -- This is not a call of REAPI: how the server is after it dropped the result of an action. A server may do so to any result at any time.
+  void evict_result(action_cache_server *server, Digest action_digest);
+}

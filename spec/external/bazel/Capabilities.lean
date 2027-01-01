@@ -5,7 +5,7 @@ public import spec.external.reapi.Capabilities
 
 /-! # Bazel's rules for GetCapabilities
 
-What Bazel needs a server to say of itself, beyond what REAPI requires. `response` is what any server answers to `GetCapabilities`.
+What Bazel needs a server to say of itself, beyond what REAPI requires. `server` is any server.
 
 Bazel's source decides, below `src/main/java/com/google/devtools/build/lib/remote/`, for each version that we support:
 
@@ -128,7 +128,8 @@ bool witness_bazel_agrees_on_a_version_or_not(void) {
 --
 -- Why: without one, Bazel does not use the server at all. ClientApiVersion.java, `checkServerSupportedVersions`: "The client supported API
 -- versions, %s to %s, is not supported by the server, %s to %s."
-bool prop_bazel_shares_a_version(ServerCapabilities response, uint32_t major) {
+bool prop_bazel_shares_a_version(capabilities_server server, uint32_t major) {
+  ServerCapabilities response = GetCapabilities(&server);
   if (!Bazel.is_supported(major)) return true;
   SemVer version = {};
   return Bazel.common_version(Bazel.client_of(major), response, &version);
@@ -139,7 +140,8 @@ bool prop_bazel_shares_a_version(ServerCapabilities response, uint32_t major) {
 -- Why: with an older one, Bazel uses fields that REAPI has deprecated. The action then has another digest, so that nothing cached under the
 -- usual one is found. ApiVersion.java, `twoPointOne`: "The version of the Remote Execution API that starts supporting the
 -- Command.output_paths and ActionResult.output_symlinks fields."
-bool prop_bazel_uses_output_paths(ServerCapabilities response, uint32_t major) {
+bool prop_bazel_uses_output_paths(capabilities_server server, uint32_t major) {
+  ServerCapabilities response = GetCapabilities(&server);
   if (!Bazel.is_supported(major)) return true;
   bazel_client client = Bazel.client_of(major);
   SemVer version = {};
@@ -153,7 +155,8 @@ bool prop_bazel_uses_output_paths(ServerCapabilities response, uint32_t major) {
 --
 -- Why: that is Bazel's hash function unless `--digest_function` says otherwise. RemoteServerCapabilities.java,
 -- `checkClientServerCompatibility`: "Cannot use hash function %s with remote cache."
-bool prop_bazel_finds_its_digest_function(ServerCapabilities response) {
+bool prop_bazel_finds_its_digest_function(capabilities_server server) {
+  ServerCapabilities response = GetCapabilities(&server);
   CacheCapabilities cache = response.cache_capabilities;
   return Capabilities.lists_function(cache.digest_functions, cache.n_digest_functions, DIGEST_FUNCTION_SHA256);
 }
@@ -163,7 +166,8 @@ bool prop_bazel_finds_its_digest_function(ServerCapabilities response) {
 -- Why: `--remote_upload_local_results` is set unless the user turns it off, so every build would warn, and leave the cache empty.
 -- RemoteServerCapabilities.java, `checkClientServerCompatibility`: "--remote_upload_local_results is set, but the remote cache does not
 -- support uploading action results"
-bool prop_bazel_may_upload_results(ServerCapabilities response) {
+bool prop_bazel_may_upload_results(capabilities_server server) {
+  ServerCapabilities response = GetCapabilities(&server);
   return response.cache_capabilities.update_enabled;
 }
 
@@ -172,7 +176,8 @@ bool prop_bazel_may_upload_results(ServerCapabilities response) {
 -- Why: otherwise Bazel fails to upload a result that has such a link which leads nowhere. Bazel uploads what the others lead to in their
 -- place. UploadManifest.java, `checkAbsoluteSymlinkAllowed`: "Spawn output %s is an absolute symbolic link to %s, which is not allowed by
 -- the remote cache"
-bool prop_bazel_may_upload_absolute_symlinks(ServerCapabilities response) {
+bool prop_bazel_may_upload_absolute_symlinks(capabilities_server server) {
+  ServerCapabilities response = GetCapabilities(&server);
   return response.cache_capabilities.symlink_absolute_path_strategy == SYMLINK_ABSOLUTE_PATH_ALLOWED;
 }
 
@@ -196,7 +201,8 @@ end Bazel
 -- If a server says that it runs actions, then Bazel can use it for that.
 --
 -- Not covered: whether it says so. Ours does if it was started to run actions: see `prop_GetCapabilities_says_if_it_runs_actions`.
-bool prop_bazel_may_execute(ServerCapabilities response) {
+bool prop_bazel_may_execute(capabilities_server server) {
+  ServerCapabilities response = GetCapabilities(&server);
   if (!response.has_execution_capabilities || !response.execution_capabilities.exec_enabled) return true;
   return Bazel.may_execute(response);
 }

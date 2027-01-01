@@ -270,20 +270,3 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
-
-lean_module(
-    name = "Rules",
-    src = "Rules.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Lean.Elab.Command",
-        "@cstyle_lean//:CStyle",
-    ],
-    module = "impl.proofs.Rules",
-    public_deps = [
-        "@cstyle_lean//:CStyle",
-        "@rules_lean//lean/stdlib:Init",
-        "@rules_lean//lean/stdlib:Lean.Elab.Command",
-    ],
-    visibility = ["//:__subpackages__"],
-)

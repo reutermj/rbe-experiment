@@ -3,9 +3,7 @@ module
 public import CStyle
 public import spec.external.reapi.ActionCache
 public import spec.model.service.ActionCache.Server
-public import impl.proofs.Rules
-public meta import impl.proofs.Rules
-import impl.proofs.spec.model.service.ActionCache.Server
+public import impl.proofs.spec.model.service.ActionCache.Server
 import Std.Tactic.Do
 
 /-! Proves that our model of one server follows `spec.external.reapi.ActionCache`. The build checks these proofs: review the rules. -/
@@ -30,8 +28,10 @@ public section
   intro s update S _ later n other
   by_cases h : update.action_digest = other
   · simp [prop_UpdateActionResult_leaves_other_actions, is_same_digest_eq, h]
-  · simp only [prop_UpdateActionResult_leaves_other_actions, is_same_digest_eq, one_server_look_up, one_server_run,
-      one_server_UpdateActionResult, action_map_put, Ne.symm h]
+  · simp only [prop_UpdateActionResult_leaves_other_actions, is_same_digest_eq, one_server_look_up, one_server_run]
+    have h' : (action_map_put s.ac update.action_digest update.action_result).find other = s.ac.find other := by
+      simp [action_map_put, Ne.symm h]
+    simp only [one_server.provides.action_cache_server.UpdateActionResult, one_server_UpdateActionResult, h']
     cases s.ac.find other with
     | none => simp [h, RPC_OK, RPC_NOT_FOUND]
     | some r =>
@@ -134,13 +134,16 @@ theorem action_cache_induct {S : Type} [CArray S action_cache_event] (P : uint32
 /-- A result that is there after an event was there before, or the event uploaded it. -/
 theorem uploaded_results (s : one_server) (e : action_cache_event) (d : Digest) (r : ActionResult)
     (h : (ActionCache.happen s e).2.ac.find d = some r) : s.ac.find d = some r ∨ ActionCache.uploads s e d r = true := by
-  simp only [ActionCache.happen, one_server_Write, one_server_evict, one_server_UpdateActionResult, one_server_evict_result] at h
+  simp only [ActionCache.happen, one_server.provides.cas_server.Write, one_server.provides.cas_server.evict_blob,
+    one_server.provides.action_cache_server.UpdateActionResult, one_server.provides.action_cache_server.evict_result, one_server_Write,
+    one_server_evict_blob, one_server_UpdateActionResult, one_server_evict_result] at h
   by_cases h1 : e.kind = ACTION_CACHE_WRITE
   · exact .inl (by simpa [h1] using h)
   by_cases h2 : e.kind = ACTION_CACHE_EVICT_BLOB
   · exact .inl (by simpa [h1, h2] using h)
   by_cases h3 : e.kind = ACTION_CACHE_UPDATE_RESULT
-  · simp only [ActionCache.uploads, h3, one_server_UpdateActionResult, is_same_digest_eq]
+  · simp only [ActionCache.uploads, h3, one_server.provides.action_cache_server.UpdateActionResult, one_server_UpdateActionResult,
+        is_same_digest_eq]
     by_cases hd : e.update.action_digest = d
     · simp [h1, h2, h3, action_map_put, hd] at h
       exact .inr (by simp [hd, h, same_result_self])
@@ -151,19 +154,33 @@ theorem uploaded_results (s : one_server) (e : action_cache_event) (d : Digest) 
     exact .inl h.2
   · exact .inl (by simpa [h1, h2, h3, h4] using h)
 
+/-- An event leaves only blobs that match their digests. -/
+theorem uploaded_matches (s : one_server) (e : action_cache_event) (h : cas_matches s.cas) :
+    cas_matches (ActionCache.happen s e).2.cas := by
+  simp only [ActionCache.happen, one_server.provides.cas_server.Write, one_server.provides.cas_server.evict_blob,
+    one_server.provides.action_cache_server.UpdateActionResult, one_server.provides.action_cache_server.evict_result, one_server_Write,
+    one_server_evict_blob, one_server_UpdateActionResult, one_server_evict_result]
+  by_cases h1 : e.kind = ACTION_CACHE_WRITE
+  · simpa [h1, cas_step] using
+      cas_step_matches s.cas { (default : cas_event) with kind := CAS_WRITE, requests := e.writes, n_requests := e.n_writes } h
+  by_cases h2 : e.kind = ACTION_CACHE_EVICT_BLOB
+  · simpa [h1, h2, cas_step] using cas_step_matches s.cas { (default : cas_event) with kind := CAS_EVICT, evicted := e.evicted } h
+  repeat' split
+  all_goals simp_all
+
 #property prop_results_are_what_was_uploaded of one_server by
   intro S _ events n d
   simp only [prop_results_are_what_was_uploaded, one_server_look_up]
   have h := action_cache_induct (P := fun k s => ∀ r, s.ac.find d = some r → ∃ j : uint32_t, j < k ∧
-      ActionCache.uploads (action_cache_after cas_server.new events j.toNat) (CArray.getU events (UInt32.toUSize j)) d r = true)
-    cas_server.new events n (fun r h => by simp [ActionCache.new, action_map_empty, default] at h) fun i hi ih r h => by
+      ActionCache.uploads (action_cache_after new_server events j.toNat) (CArray.getU events (UInt32.toUSize j)) d r = true)
+    new_server events n (fun r h => by simp [ActionCache.new, action_map_empty, default] at h) fun i hi ih r h => by
       have hlt : i < i + 1 := UInt32.lt_iff_toNat_lt.mpr (by rw [(succ_u32 hi).1]; omega)
       rcases uploaded_results _ _ d r h with h | h
       · obtain ⟨j, hj, hc⟩ := ih r h
         exact ⟨j, UInt32.lt_trans hj hlt, hc⟩
       · exact ⟨i, hlt, h⟩
-  cases hf : (ActionCache.run (cas_server.new : one_server) events n).2.ac.find d with
-  | none => simp [-one_server_new, hf, RPC_OK, RPC_NOT_FOUND]
+  cases hf : (ActionCache.run (new_server : one_server) events n).2.ac.find d with
+  | none => simp [-one_server.provides.cas_server.new_server, hf, RPC_OK, RPC_NOT_FOUND]
   | some r =>
-    by_cases hc : ActionResult.is_complete (ActionCache.run (cas_server.new : one_server) events n).2.cas r = true <;>
-      simp [-one_server_new, RPC_OK, RPC_NOT_FOUND, hf, hc, one_uploads_of _ events n d r (h r hf)]
+    by_cases hc : ActionResult.is_complete (ActionCache.run (new_server : one_server) events n).2.cas r = true <;>
+      simp [-one_server.provides.cas_server.new_server, RPC_OK, RPC_NOT_FOUND, hf, hc, one_uploads_of _ events n d r (h r hf)]

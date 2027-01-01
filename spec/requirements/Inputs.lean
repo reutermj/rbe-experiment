@@ -34,10 +34,6 @@ enum inputs_status {
 
 namespace Inputs
 
-open cas_server
-
-variable {Server : Type} [cas_server Server]
-
 -- Looks at all that is below a directory, `root`. The first thing that is wrong settles the answer:
 --
 -- 1. It reads a directory. If that cannot be read, it is `missing`.
@@ -45,7 +41,7 @@ variable {Server : Type} [cas_server Server]
 -- 3. It goes on with the directories in it, and then with what is left.
 --
 -- `count` is how many directories were found by then, read or not, and one more than allowed if they are too many.
-enum inputs_status check<const Server *server>(Digest root, Digest *missing, uint32_t *count) {
+enum inputs_status check(const cas_server *server, Digest root, Digest *missing, uint32_t *count) {
   -- The directories to read, the next one last.
   Digest stack[] = malloc(sizeof(Digest) * MAX_INPUT_DIRECTORIES);
   stack[0] = root;
@@ -54,14 +50,14 @@ enum inputs_status check<const Server *server>(Digest root, Digest *missing, uin
     uint32_t left = *count - i - 1;
     Digest at = stack[left];
     Blob b = {};
-    if (Cas.read_whole<server>(at, &b) != RPC_OK) {
+    if (Cas.read_whole(server, at, &b) != RPC_OK) {
       *missing = at;
       return INPUTS_MISSING;
     }
     directory_message directory = directory_of(b);
     if (!directory.valid) return INPUTS_INVALID;
     for (uint32_t j = 0; j < directory.n_files; j += 1) {
-      if (!Cas.can_be_read<server>(directory.files[j])) {
+      if (!Cas.can_be_read(server, directory.files[j])) {
         *missing = directory.files[j];
         return INPUTS_MISSING;
       }
@@ -79,10 +75,10 @@ enum inputs_status check<const Server *server>(Digest root, Digest *missing, uin
 }
 
 -- What the answer is, without which blob is missing and how many directories there are.
-enum inputs_status status<const Server *server>(Digest root) {
+enum inputs_status status(const cas_server *server, Digest root) {
   Digest missing = {};
   uint32_t count = 0;
-  return check<server>(root, &missing, &count);
+  return check(server, root, &missing, &count);
 }
 
 end Inputs

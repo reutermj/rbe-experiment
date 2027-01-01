@@ -3,16 +3,12 @@ load("@rules_lean//lean:defs.bzl", "lean_module")
 lean_module(
     name = "ActionCache",
     src = "ActionCache.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.external.bazel.ActionCache",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/bazel:ActionCache",
-        "//impl/proofs:Rules",
         "//spec/model/service/ActionCache:Server",
     ],
     visibility = ["//:__subpackages__"],
@@ -22,16 +18,12 @@ lean_module(
 lean_module(
     name = "Capabilities",
     src = "Capabilities.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.external.bazel.Capabilities",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/bazel:Capabilities",
-        "//impl/proofs:Rules",
         "//spec/model/service:Capabilities",
     ],
     visibility = ["//:__subpackages__"],
@@ -40,16 +32,12 @@ lean_module(
 lean_module(
     name = "Execution",
     src = "Execution.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.external.bazel.Execution",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/bazel:Execution",
-        "//impl/proofs:Rules",
         "//spec/model/service/Execution:Server",
     ],
     visibility = ["//:__subpackages__"],

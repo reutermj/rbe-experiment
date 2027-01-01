@@ -41,17 +41,15 @@ bool is_same(ActionResult a, ActionResult b) {
       && Blob.is_same(a.rest, b.rest);
 }
 
-variable {Server : Type} [cas_server Server]
-
 -- A result is complete on a server if every blob that it refers to can be read: stdout, stderr, the output files, and the output
 -- directories with the files in them.
 --
 -- Example: after one of the output files was evicted, a result is not complete any more. It is again when somebody uploads that file.
-bool is_complete<const Server *server>(ActionResult result) {
-  if (result.has_stdout_digest && !Cas.can_be_read<server>(result.stdout_digest)) return false;
-  if (result.has_stderr_digest && !Cas.can_be_read<server>(result.stderr_digest)) return false;
-  return Cas.can_all_be_read<server>(result.output_files, result.n_output_files)
-      && Tree.are_complete<server>(result.output_directories, result.n_output_directories);
+bool is_complete(const cas_server *server, ActionResult result) {
+  if (result.has_stdout_digest && !Cas.can_be_read(server, result.stdout_digest)) return false;
+  if (result.has_stderr_digest && !Cas.can_be_read(server, result.stderr_digest)) return false;
+  return Cas.can_all_be_read(server, result.output_files, result.n_output_files)
+      && Tree.are_complete(server, result.output_directories, result.n_output_directories);
 }
 
 end ActionResult

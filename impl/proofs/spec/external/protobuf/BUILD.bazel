@@ -3,16 +3,12 @@ load("@rules_lean//lean:defs.bzl", "lean_module")
 lean_module(
     name = "Encoding",
     src = "Encoding.lean",
-    meta_deps = [
-        "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Rules",
-    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.external.protobuf.Encoding",
     public_deps = [
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/protobuf:Encoding",
-        "//impl/proofs:Rules",
         "//spec/model/wire/Protobuf:Coder",
     ],
     visibility = ["//:__subpackages__"],

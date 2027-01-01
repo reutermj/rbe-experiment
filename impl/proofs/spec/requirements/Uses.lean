@@ -85,7 +85,7 @@ theorem can_fit_iff (limit size : UInt64) : Server.can_fit limit size = true ↔
 
 /-- A `Write` that fails changes nothing. -/
 theorem Write_refused {T : Type} [CArray T WriteRequest] (cas : blob_map) (rs : T) (n : uint32_t) (x : WriteResponse)
-    (h : (Write cas rs n x).1 ≠ RPC_OK) : (Write cas rs n x).2 = (cas, x) := by
+    (h : (Cas.Write cas rs n x).1 ≠ RPC_OK) : (Cas.Write cas rs n x).2 = (cas, x) := by
   rw [Write_eq] at h ⊢
   revert h
   repeat' split
@@ -102,7 +102,7 @@ theorem has_named (s : server_state) (d : Digest) : Server.has s.2.1 s.2.2 (Serv
   rw [server_Write_eq, has_named]
   have hf := can_fit_iff limit (CArray.get requests 0).resource.size_bytes.toUInt64
   have hr := Write_refused s.2.1 requests m default
-  generalize Write s.2.1 requests m default = w at hr
+  generalize Cas.Write s.2.1 requests m default = w at hr
   by_cases h1 : w.1 = RPC_OK
   · by_cases h2 : Cas.has s.2.1 (CArray.get requests 0).resource = true
     · simp [h1, h2]
@@ -201,9 +201,9 @@ theorem stored_after_put {limit k key size r g} {s : server_state} (h : Good lim
 
 /-- `Write` removes nothing, and has the blob if it succeeds. -/
 theorem Write_has {T : Type} [CArray T WriteRequest] (cas : blob_map) (rs : T) (n : uint32_t) (x : WriteResponse) :
-    (∀ d, blob_map_has cas d = true → blob_map_has (Write cas rs n x).2.1 d = true) ∧
-      ((Write cas rs n x).1 = RPC_OK → Cas.has cas (CArray.get rs 0).resource = false →
-        blob_map_has (Write cas rs n x).2.1 (CArray.get rs 0).resource = true) := by
+    (∀ d, blob_map_has cas d = true → blob_map_has (Cas.Write cas rs n x).2.1 d = true) ∧
+      ((Cas.Write cas rs n x).1 = RPC_OK → Cas.has cas (CArray.get rs 0).resource = false →
+        blob_map_has (Cas.Write cas rs n x).2.1 (CArray.get rs 0).resource = true) := by
   constructor
   · intro d hd
     rcases Write_store cas rs n x with h | ⟨b, -, h⟩ <;> rw [h]
@@ -226,7 +226,7 @@ theorem Write_has {T : Type} [CArray T WriteRequest] (cas : blob_map) (rs : T) (
   rw [server_Write_eq, has_named]
   have h0 : RPC_RESOURCE_EXHAUSTED ≠ RPC_OK := by decide
   obtain ⟨w1, w2⟩ := Write_has s.2.1 requests m default
-  generalize Write s.2.1 requests m default = w at w1 w2 ⊢
+  generalize Cas.Write s.2.1 requests m default = w at w1 w2 ⊢
   by_cases h1 : w.1 = RPC_OK
   · by_cases h2 : Cas.has s.2.1 (CArray.get requests 0).resource = true
     · simp [h1, h2, same_stored_self]
@@ -391,7 +391,7 @@ theorem event_uses_eq (s : server_state) (e : server_event) (key : index_key) : 
     if e.kind = SERVER_FIND_MISSING then (!key.is_result && Server.has s.2.1 s.2.2 key) &&
       Digest.is_among e.find_missing.blob_digests e.find_missing.n_blob_digests key.digest
     else if e.kind = SERVER_READ then
-      decide ((Read s.2.1 e.read default).1 = RPC_OK) && decide (key = Server.blob_key e.read.resource) &&
+      decide ((Cas.Read s.2.1 e.read default).1 = RPC_OK) && decide (key = Server.blob_key e.read.resource) &&
         Server.has s.2.1 s.2.2 key
     else if e.kind = SERVER_WRITE then
       decide ((server_Write s.1 s.2.1 s.2.2 e.writes e.n_writes default).1 = RPC_OK) &&
@@ -488,8 +488,8 @@ theorem server_has_index {limit k} {s : server_state} (h : Good limit k s) {key 
 
 /-- What a result needs is there, if a client gets it. -/
 theorem needed_there (cas : blob_map) (ac : action_map) (q : GetActionResultRequest) {key : index_key}
-    (h : (GetActionResult ac cas q default).1 = RPC_OK)
-    (hk : ActionResult.needs cas q.action_digest (GetActionResult ac cas q default).2 key = true) :
+    (h : (ActionCache.GetActionResult ac cas q default).1 = RPC_OK)
+    (hk : ActionResult.needs cas q.action_digest (ActionCache.GetActionResult ac cas q default).2 key = true) :
     Server.has cas ac key = true := by
   have h0 : RPC_NOT_FOUND ≠ RPC_OK := by decide
   rw [GetActionResult_eq] at h hk
@@ -546,7 +546,7 @@ theorem server_step {limit k} {s : server_state} (h : Good limit k s) (e : serve
     have hr : e.kind = SERVER_UPDATE_RESULT → ¬ fits e.result_size limit := fun h => absurd (c3.symm.trans h) k1
     simp only [c3, ite_true] at hu ⊢
     rw [server_Write_eq] at hu ⊢
-    generalize Write s.2.1 e.writes e.n_writes default = w at hu ⊢
+    generalize Cas.Write s.2.1 e.writes e.n_writes default = w at hu ⊢
     by_cases h1 : w.1 = RPC_OK
     · by_cases h2 : Cas.has s.2.1 (CArray.get e.writes 0).resource = true
       · simp only [h1, h2, ne_eq, not_true_eq_false, ite_true, ite_false, decide_true, Bool.true_and] at hu ⊢
@@ -581,8 +581,8 @@ theorem server_step {limit k} {s : server_state} (h : Good limit k s) (e : serve
     rw [h1] at hu ⊢
     refine .touch _ hg t (fun key hk => ?_) hr
     rw [hu, needs_eq]
-    by_cases h2 : (GetActionResult s.2.2 s.2.1 e.get_result default).1 = RPC_OK
-    · cases h3 : ActionResult.needs s.2.1 e.get_result.action_digest (GetActionResult s.2.2 s.2.1 e.get_result default).2 key
+    by_cases h2 : (ActionCache.GetActionResult s.2.2 s.2.1 e.get_result default).1 = RPC_OK
+    · cases h3 : ActionResult.needs s.2.1 e.get_result.action_digest (ActionCache.GetActionResult s.2.2 s.2.1 e.get_result default).2 key
       · simp
       · rw [← server_has_index h hk, needed_there s.2.1 s.2.2 e.get_result h2 h3]
         simp

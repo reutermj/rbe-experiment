@@ -123,17 +123,17 @@ theorem same_result_self (r : ActionResult) : ActionResult.is_same r r = true :=
     simp [ActionResult.is_same, is_same_digest_eq, is_same_blob_self, same_digests_self, h1, h2]
 
 theorem GetActionResult_eq (ac : action_map) (cas : blob_map) (q : GetActionResultRequest)
-    (x : ActionResult) : GetActionResult ac cas q x =
+    (x : ActionResult) : ActionCache.GetActionResult ac cas q x =
       match ac.find q.action_digest with
       | none => (RPC_NOT_FOUND, x)
       | some r => if ActionResult.is_complete cas r then (RPC_OK, r) else (RPC_NOT_FOUND, x) := by
   cases h : ac.find q.action_digest with
-  | none => simp [GetActionResult, action_map_has, h]
+  | none => simp [ActionCache.GetActionResult, action_map_has, h]
   | some r =>
     by_cases h2 : ActionResult.is_complete cas r = true <;>
-      simp [GetActionResult, action_map_has, action_map_get, h, h2]
+      simp [ActionCache.GetActionResult, action_map_has, action_map_get, h, h2]
 
 theorem UpdateActionResult_eq (ac : action_map) (q : UpdateActionResultRequest) (x : ActionResult) :
-    UpdateActionResult ac q x =
+    ActionCache.UpdateActionResult ac q x =
       (RPC_OK, action_map_put ac q.action_digest q.action_result, q.action_result) := by
-  simp [UpdateActionResult, action_map_get, action_map_put]
+  simp [ActionCache.UpdateActionResult, action_map_get, action_map_put]
