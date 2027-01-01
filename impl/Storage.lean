@@ -35,8 +35,8 @@ class Steps (m : Type → Type u) where
 
 namespace Storage
 
-/-- What an entry takes besides its data: the key, the objects and the table's slots. `//impl:overhead_test` measures it, for some
-hundred thousand entries of 100 bytes, and fails if it is more than half as much again as this. -/
+/-- What an entry takes besides its data: the key, the objects and the table's slots. `//impl:overhead_test` measures it, for several
+sizes of data: small entries take somewhat less than this, and larger ones more, by what the allocator rounds their data up to. -/
 def overhead : Nat := 256
 
 def memoryOf (data : ByteArray) : Nat := data.size + overhead

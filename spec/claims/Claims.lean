@@ -28,8 +28,11 @@ What is not proved:
   overlap there may be none: `FindMissingBlobs` looks digests up one by one while others store and evict.
 - Anything about calls that overlap but the limit on memory: which entries go, whether storing succeeds, and what lookups give.
 - Memory for anything but what is stored: uploads in progress take up to the size of a blob each, and replies take some. And that an entry
-  takes about `Storage.overhead` bytes beside its data: `//impl:overhead_test` measures up to 288 for entries of 100 bytes, where
-  the server counts 256, and fails above 384. So the server may have somewhat more memory than its limit says.
+  takes about `Storage.overhead` bytes beside its data: `//impl:overhead_test` measures 228 to 243 for entries of 100 bytes, with pages of
+  4096 bytes, where the server counts 256, and fails at 16 more. Larger entries take more than is counted, as the allocator has blocks
+  of some sizes only: 705 to 746 for 2100 bytes, 780 to 821 for 2025, which is just above the size of a block, and 2.8 KB for
+  100,000. Where the system gives large pages, all of a large block counts: 17 KB for 100,000, on a quiet machine. So the server may
+  have more memory than its limit says, by up to about a quarter, just above a block size.
 - That `impl/asm/sha256.c` does what `impl.asm.Sha256.Call` says.
 - That what `spec.requirements.Uses` says holds of the calls here. They do not use quite what those of `spec.model.storage.Server` do:
   - A group may start in the middle of a call here, as `FindMissingBlobs` and `GetActionResult` look up one blob after another, and then

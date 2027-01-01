@@ -145,8 +145,13 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - Trusted: `files.c`, which does what the comments in `Files.lean` say.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as
-    `Storage.lean` says. Keep it to that. And what an entry takes besides its data (`overhead`), which
-    `//impl:overhead_test` measures: up to 288 bytes for entries of 100, where the server counts 256, and the test fails above 384.
+    `Storage.lean` says. Keep it to that. And what an entry takes besides its data (`overhead`), for which the server counts 256 bytes
+    whatever its size. `//impl:overhead_test` measures it, with pages of 4096 bytes, and `bazel run -c opt //impl:overhead_test` prints
+    it: 228 to 243 bytes for entries of 100 bytes, 242 to 262 for 1000, and more than is counted for larger ones, as the allocator
+    has blocks of some sizes only: 705 to 746 for 2100, 780 to 821 for 2025, which is just above a block, and 2.8 KB for 100,000.
+    Where the system gives large pages, all of a large block counts: 17 KB for 100,000, measured on a quiet machine, and not by the
+    test. The test fails if an entry of 100 bytes takes 16 more, or less, and if what it says of the 256 is no longer so. `pages.c`,
+    which only this test links, asks the system for small pages.
   - Trusted: `socket.c`, which does what the comments in `Socket.lean` say. Each connection has a
     thread, which waits in its calls: Lean's own sockets pass every byte through one thread for all.
   - A connection's thread moves bytes. Work of more than about 10 µs goes to other threads, with

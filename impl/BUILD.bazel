@@ -56,6 +56,12 @@ cc_library(
 )
 
 cc_library(
+    name = "pages_c",
+    srcs = ["pages.c"],
+    deps = ["@rules_lean//lean:lean_h"],
+)
+
+cc_library(
     name = "socket_c",
     srcs = ["socket.c"],
     deps = ["@rules_lean//lean:lean_h"],
@@ -768,6 +774,7 @@ lean_module(
 lean_module(
     name = "OverheadTest",
     src = "OverheadTest.lean",
+    cc_deps = [":pages_c"],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.OverheadTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],

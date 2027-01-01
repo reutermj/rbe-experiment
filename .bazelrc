@@ -13,6 +13,8 @@ build --per_file_copt=external/mimalloc[^/]*/.*@-O2,-DNDEBUG
 # `bazel test --config=checks` runs the tests with the allocator's basic checks: they cost about half a second in the tests that
 # compute most, and every program is linked again for them. They are not for a server that is used: each object gets larger.
 test:checks '--per_file_copt=external/mimalloc[^/]*/.*@-DMI_DEBUG=1,-Wno-#warnings'
+# `//impl:overhead_test` measures objects, and is told that they are larger: it prints what it measures then, and checks no bounds.
+test:checks --test_env=ALLOCATOR_CHECKS=1
 
 # Machine-local settings, e.g. `build --disk_cache=~/.cache/bazel-disk-cache`.
 try-import %workspace%/user.bazelrc
