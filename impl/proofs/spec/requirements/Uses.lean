@@ -871,12 +871,21 @@ end
   have h := good_run limit events n
   have held := run_held limit events n
   simp only [prop_the_latest_used_stay_if_they_fit]
-  by_cases hs1 : start > n
-  · simp [hs1]
-  by_cases hs2 : start > 0 ∧ (CArray.get events (start - 1).toNat).kind ≠ SERVER_START_GROUP
-  · simp [hs2]
-  have hs : group_started events n.toNat start.toNat :=
-    started_of hs1 fun h0 => Classical.not_not.mp fun hk => hs2 ⟨h0, hk⟩
+  by_cases hg : start = 0 ∨ (start ≤ n ∧ (CArray.get events (start - 1).toNat).kind = SERVER_START_GROUP)
+  case neg =>
+    have h0 : start ≠ 0 := fun h => hg (.inl h)
+    by_cases hle : start ≤ n
+    · have hk : (CArray.get events (start - 1).toNat).kind ≠ SERVER_START_GROUP := fun h => hg (.inr ⟨hle, h⟩)
+      simp [CStyle.CCond.isTrue, CStyle.CIndex.toNat, h0, hle, hk]
+    · simp [CStyle.CCond.isTrue, h0, hle]
+  have hs1 : ¬start > n := by
+    rcases hg with rfl | ⟨h, -⟩
+    · simp
+    · simpa using h
+  have hs : group_started events n.toNat start.toNat := started_of hs1 fun h0 => by
+    rcases hg with rfl | ⟨-, h⟩
+    · exact absurd h0 (by simp)
+    · exact h
   generalize (server_run (index_new limit) cas_new ac_new events n).2 = s at h held ⊢
   have hb := bytes_used_since_eq limit events n start s.1 h.tidy.wf (stored_key event)
   have e := (server_apply_effect h event).same h other

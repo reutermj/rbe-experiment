@@ -86,12 +86,11 @@ bool witness_the_least_recently_used_is_evicted(void) {
 
 -- What was used last is not evicted, and no more groups go than have to. `start` is any event that started a group, counted from 1, or 0
 -- for the first group. As long as everything used after it, such as `other`, fits together with something new, that evicts none of it. What
--- the new one replaces does not count.
+-- the new one replaces does not count. So the property is about one case, which the three lines before the `if` name: a group started at
+-- `start`, `other` is there and was used after that, and all that was used after that fits together with the new entry. `bytes` is the
+-- size of all that was used after that.
 bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint64_t n,
     uint64_t start, index_key key, uint64_t size, index_key other) {
-  if (n == 0xffffffffffffffff) return true; -- no room for one more
-  if (start > n) return true;
-  if (start > 0 && events[start - 1].kind != INDEX_START_GROUP) return true;
   storage_index ix = index_new(limit);
   index_run<&ix>(events, n);
   uint64_t bytes = 0;
@@ -101,15 +100,18 @@ bool prop_the_latest_used_stay(uint64_t limit, const index_event events[], uint6
       bytes += ix.entries[i].size;
     }
   }
-  if (size > limit || bytes > limit - size) return true;
-  if (!index_has(ix, other) || index_last_use(limit, events, n, other) <= start) return true;
-
+  bool group_started = start == 0 || (start <= n && events[start - 1].kind == INDEX_START_GROUP);
+  bool used_since = index_has(ix, other) && index_last_use(limit, events, n, other) > start;
+  bool all_fits = size <= limit && bytes <= limit - size;
+  if (n == 0xffffffffffffffff) return true; -- no room for one more
+  if (!group_started || !used_since || !all_fits) return true;
   index_put<&ix>(key, size);
   return index_has(ix, other);
 }
 
--- What was used since the last group started stays, though the group before it goes: 1 is used, and 3 stored. The entry evicted is larger
--- than needed.
+-- The case of the property is there. 1 and 2 are stored, a group starts with event 3, and 1 is used. So a group started at 3, 1 is there
+-- and was used after that, and all that was used after that, the 40 of 1, fits together with the 20 of 3. Storing 3 leaves 1 then, though
+-- the group before goes, with 2. The entry evicted is larger than needed.
 bool witness_the_latest_used_stay(void) {
   index_event events[4] = {};
   events[0].kind = INDEX_PUT;
@@ -121,13 +123,17 @@ bool witness_the_latest_used_stay(void) {
   events[2].kind = INDEX_START_GROUP;
   events[3].kind = INDEX_USE;
   events[3].key.digest.size_bytes = 1;
-  index_key other = events[1].key;
+  index_key used = events[0].key;
+  index_key old = events[1].key;
   index_key key = {};
   key.digest.size_bytes = 3;
   storage_index ix = index_new(100);
   index_run<&ix>(events, 4);
+  bool group_started = events[2].kind == INDEX_START_GROUP;
+  bool used_since = index_has(ix, used) && index_last_use(100, events, 4, used) > 3 && index_last_use(100, events, 4, old) <= 3;
+  bool all_fits = index_size(ix, used) == 40 && 40 <= 100 - 20;
   index_put<&ix>(key, 20);
-  return index_has(ix, events[0].key) && !index_has(ix, other) && index_bytes(ix) == 60;
+  return group_started && used_since && all_fits && index_has(ix, used) && !index_has(ix, old) && index_bytes(ix) == 60;
 }
 
 -- What is replaced does not count: 1 takes 3 and is replaced by one that takes 5, and 2 takes 4.

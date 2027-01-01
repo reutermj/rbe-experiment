@@ -417,21 +417,45 @@ uint64_t bytes_used_since(uint64_t limit, const server_event events[], uint64_t 
 
 -- What was used last is not evicted, and no more groups go than have to. `start` is any event that started a group, counted from 1, or 0
 -- for the first group. As long as everything used after it, such as `other`, fits next to an upload, that evicts none of it. What a result
--- replaces does not count.
+-- replaces does not count. So the property is about one case, which the three lines before the `if` name: a group started at `start`,
+-- `other` is there and was used after that, and all that was used after that fits next to what `event` stores.
 bool prop_the_latest_used_stay_if_they_fit(uint64_t limit, const server_event events[], uint64_t n,
     uint64_t start, server_event event, index_key other) {
-  if (start > n) return true;
-  if (start > 0 && events[start - 1].kind != SERVER_START_GROUP) return true;
   storage_index ix = index_new(limit);
   blob_map cas = cas_new();
   action_map ac = ac_new();
   server_run<&ix, &cas, &ac>(events, n);
-  uint64_t bytes = bytes_used_since(limit, events, n, start, ix, stored_key(event));
-  if (!can_fit(limit - bytes, stored_size(event))) return true;
-  if (!server_has<&cas, &ac>(other)) return true;
-  if (server_last_use(limit, events, n, other, false) <= start) return true;
+  bool group_started = start == 0 || (start <= n && events[start - 1].kind == SERVER_START_GROUP);
+  bool used_since = server_has<&cas, &ac>(other) && server_last_use(limit, events, n, other, false) > start;
+  bool all_fits = can_fit(limit - bytes_used_since(limit, events, n, start, ix, stored_key(event)), stored_size(event));
+  if (!group_started || !used_since || !all_fits) return true;
   server_apply<&ix, &cas, &ac>(event);
   return server_has<&cas, &ac>(other);
+}
+
+-- The case of the property is there. Result 2 is uploaded, a group starts with event 2, and the result is looked up. So a group started
+-- at 2, the result is there and was used after that, and all that was used after that fits next to result 4. Uploading that leaves it.
+bool witness_the_latest_used_stay_if_they_fit(void) {
+  server_event events[3] = {};
+  events[0].kind = SERVER_UPDATE_RESULT;
+  events[0].result_size = 44;
+  events[0].update_result.action_digest.size_bytes = 2;
+  events[1].kind = SERVER_START_GROUP;
+  events[2].kind = SERVER_GET_RESULT;
+  events[2].get_result.action_digest.size_bytes = 2;
+  server_event event = { .kind = SERVER_UPDATE_RESULT, .result_size = 44 };
+  event.update_result.action_digest.size_bytes = 4;
+  Digest action = { .size_bytes = 2 };
+  index_key other = result_key(action);
+  storage_index ix = index_new(900);
+  blob_map cas = cas_new();
+  action_map ac = ac_new();
+  server_run<&ix, &cas, &ac>(events, 3);
+  bool group_started = events[1].kind == SERVER_START_GROUP;
+  bool used_since = server_has<&cas, &ac>(other) && server_last_use(900, events, 3, other, false) > 2;
+  bool all_fits = can_fit(900 - bytes_used_since(900, events, 3, 2, ix, stored_key(event)), stored_size(event));
+  server_apply<&ix, &cas, &ac>(event);
+  return group_started && used_since && all_fits && server_has<&cas, &ac>(other);
 }
 
 /-! ## Something is evicted -/

@@ -216,23 +216,37 @@ theorem has_congr {ix ix' : storage_index} (hw : ix.Wf) (hw' : ix'.Wf) (key : in
     have hi' : s.2.1.n ≤ s.2.2.2 := by simpa +zetaDelta using hi
     rw [UInt64.le_antisymm h2 hi'] at h3
     exact ⟨h0, h1, h3⟩
-  case vc8 => exact ⟨trivial, trivial, by simp [UInt64.le_iff_toNat_le], by simp [sizes]⟩
+  case vc8 => exact ⟨trivial, rfl, by simp [UInt64.le_iff_toNat_le], by simp [sizes]⟩
   case vc9 =>
-    rename_i hn hgt hst s _ _ _ _ _ hfit _ _ hhas _ _ hlate hinv
+    rename_i rr _ _ _ _ _ _ _ _ hhas _ _ _ hn hc hinv
     obtain ⟨h0, h1, h2⟩ := hinv
-    simp +zetaDelta only [h0, h1, h2, decide_eq_true_eq,
-      Bool.or_eq_true, not_or, gt_iff_lt, UInt64.not_lt, Bool.not_not] at hfit hhas hlate ⊢
-    have hs := held.limit ▸ hfit.1
-    obtain ⟨g, p⟩ := held.put_spec (room (by simpa using hn)) key size hs
-    have hs := started_of (p := fun i => (event_at events i).kind = INDEX_START_GROUP) (n := n) (s := start)
-      (by simpa using hgt) fun h0 => by simpa [event_at, h0] using hst
-    refine held.latest_stays p hs hfit.2 (by simpa using hhas) ?_
-    have hlate : ¬ index_last_use limit events n other ≤ start := by simpa using hlate
-    have hlate := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp hlate)
+    have hc' : (¬start = 0 → (start ≤ n ∧ (CArray.get events (start - 1).toNat).kind = INDEX_START_GROUP)) ∧
+        start < index_last_use limit events n other ∧ size ≤ limit ∧ rr.2.2.1 ≤ limit - size := by
+      simpa +zetaDelta [CStyle.CCond.isTrue, CStyle.CIndex.toNat, h0, and_assoc] using hc
+    obtain ⟨hg, hlate, hsz, hfit⟩ := hc'
+    have hg : start = 0 ∨ (start ≤ n ∧ (CArray.get events (start - 1).toNat).kind = INDEX_START_GROUP) := by
+      by_cases h : start = 0
+      · exact .inl h
+      · exact .inr (hg h)
+    have hsz : size ≤ (index_run (index_new limit) events n).2.limit := by rw [held.limit]; exact hsz
+    have hhas' : index_has (index_run (index_new limit) events n).2 other = true := by
+      simpa +zetaDelta [CStyle.CCond.isTrue, h1] using hhas
+    rw [h2, h1] at hfit
+    show index_has (index_put rr.2.1 key size).2 other = true
+    rw [h1]
+    obtain ⟨g, p⟩ := held.put_spec (room (by simpa using hn)) key size hsz
+    have hst := started_of (p := fun i => (event_at events i).kind = INDEX_START_GROUP) (n := n) (s := start)
+      (by rcases hg with rfl | ⟨h, -⟩ <;> simp [*]) fun h0' => by
+        rcases hg with rfl | ⟨-, h⟩
+        · exact absurd h0' (by simp)
+        · simpa [event_at] using h
+    refine held.latest_stays p hst hfit hhas' ?_
+    have hlate := UInt64.lt_iff_toNat_lt.mp hlate
     rwa [index_last_use_eq] at hlate
   case vc10 =>
-    rename_i h1 h2 _
-    exact absurd h2 (by simpa using h1)
+    rename_i hhas _ hn hc hinv
+    simp +zetaDelta [CStyle.CCond.isTrue] at hhas hc
+    simp [hhas] at hc
 
 #property prop_only_storing_evicts by
   intro limit S _ events n event other

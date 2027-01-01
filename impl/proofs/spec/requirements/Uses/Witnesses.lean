@@ -12,6 +12,7 @@ public section
 -- Comparing 32 bytes, one after another, goes deeper than Lean allows by itself.
 set_option maxRecDepth 100000
 
+#witness witness_the_latest_used_stay_if_they_fit
 #witness witness_FindMissingBlobs_keeps_the_blob
 #witness witness_Read_keeps_the_blob
 #witness witness_Write_keeps_the_blob
