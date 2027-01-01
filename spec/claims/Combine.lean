@@ -57,8 +57,9 @@ def broke (e : ended_on) : Bool := (ofC e).broke
 def first_machine (m : machines) (which : Ended → Bool) : UInt32 :=
   (((rules m).findIdx? which).getD m.n.toNat).toUInt32
 
-def first_that_did_not_succeed (m : machines) : UInt32 := first_machine m (!·.succeeded)
+def first_that_broke (m : machines) : UInt32 := first_machine m (·.broke)
 def first_that_failed (m : machines) : UInt32 := first_machine m (·.failed)
+def first_that_was_stopped (m : machines) : UInt32 := first_machine m (·.stopped)
 
 /-- The machine whose status it ended with, or `n` if it ended with an exit code, and that exit code, or 0. -/
 def machine_whose_status_it_has (m : machines) : UInt32 := match verdict (rules m) with
@@ -100,61 +101,25 @@ bool prop_a_machine_ended_in_one_way(ended_on e) {
 /-! ## How the action ended -/
 
 -- It ends with the status of one of its machines, or with an exit code: there is nothing else.
-bool prop_it_ends_in_one_way(machines m) {
+bool prop_an_action_ends_with_the_status_of_a_machine_or_an_exit_code(machines m) {
   if (!machines_valid(m)) return true;
   uint32_t machine = machine_whose_status_it_has(m);
   if (machine < m.n) return ended_with_status_of(m, machine);
   return ended_with_exit(m, exit_code_it_has(m));
 }
 
--- If it succeeded, it did on every machine. So nothing else is cached.
-bool prop_succeeds_only_on_all_machines(machines m, uint32_t machine) {
-  if (!machines_valid(m) || machine >= m.n) return true;
-  if (!ended_with_exit(m, 0)) return true;
-  return succeeded(m.ended[machine]);
-}
-
--- If it did not succeed, there is a machine on which it did not. `first_that_did_not_succeed` is how "there is a machine" is
--- written: the property says that it is one.
-bool prop_succeeds_if_it_did_on_all_machines(machines m) {
-  if (!machines_valid(m) || ended_with_exit(m, 0)) return true;
-  uint32_t machine = first_that_did_not_succeed(m);
-  return machine < m.n && !succeeded(m.ended[machine]);
-}
-
--- If it ends with the status of a machine, that is no success.
-bool prop_a_status_is_no_success(machines m, uint32_t machine) {
-  if (!machines_valid(m) || !ended_with_status_of(m, machine)) return true;
-  return machine < m.n && m.ended[machine].status != RPC_OK;
-}
-
--- That it was stopped is what it ends with only if on all others it succeeded or was stopped too: what a machine failed
--- with by itself is not hidden by another that was stopped for it.
-bool prop_stopped_only_if_nothing_else(machines m, uint32_t machine, uint32_t other) {
-  if (!machines_valid(m) || machine >= m.n || other >= m.n) return true;
-  if (!ended_with_status_of(m, machine) || !stopped(m.ended[machine])) return true;
-  return succeeded(m.ended[other]) || stopped(m.ended[other]);
-}
-
--- Any other status is that of the first machine that has one.
-bool prop_an_error_is_the_first(machines m, uint32_t machine, uint32_t earlier) {
-  if (!machines_valid(m) || machine >= m.n || earlier >= machine) return true;
-  if (!ended_with_status_of(m, machine) || stopped(m.ended[machine])) return true;
-  return !broke(m.ended[earlier]);
-}
-
--- If it ends with an exit code, nothing kept it from one on any machine.
-bool prop_an_exit_code_means_no_error(machines m, uint32_t code, uint32_t machine) {
-  if (!machines_valid(m) || machine >= m.n || !ended_with_exit(m, code)) return true;
-  return !broke(m.ended[machine]);
-}
-
--- An exit code that is not 0 is that of the first machine on which it failed.
-bool prop_an_exit_code_is_the_first_failure(machines m, uint32_t code, uint32_t earlier) {
-  if (!machines_valid(m) || code == 0 || !ended_with_exit(m, code)) return true;
-  uint32_t machine = first_that_failed(m);
-  if (machine >= m.n || !failed(m.ended[machine]) || m.ended[machine].exit != code) return false;
-  return earlier >= machine || !failed(m.ended[earlier]);
+-- The first machine on which it broke decides, with its status: a timeout, or an error. If it broke on none, the first on which
+-- it failed does, with its exit code. If it failed on none either, but was stopped on some, it ends with the status of a
+-- machine on which it was stopped: which of them is left open. Else it succeeded on all, and ends with exit code 0. So it
+-- succeeds just if it did on every machine, and nothing else is cached; and what a machine failed with by itself is not hidden
+-- by another that was stopped for it.
+bool prop_an_action_ends_as_the_first_machine_that_broke_or_failed_or_as_one_that_was_stopped(machines m) {
+  if (!machines_valid(m)) return true;
+  if (first_that_broke(m) < m.n) return ended_with_status_of(m, first_that_broke(m));
+  if (first_that_failed(m) < m.n) return ended_with_exit(m, m.ended[first_that_failed(m)].exit);
+  uint32_t machine = machine_whose_status_it_has(m);
+  if (first_that_was_stopped(m) < m.n) return machine < m.n && ended_with_status_of(m, machine) && stopped(m.ended[machine]);
+  return ended_with_exit(m, 0);
 }
 
 /-! ## Whose worker and times the result has -/
