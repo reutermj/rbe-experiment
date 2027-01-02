@@ -17,11 +17,16 @@ kept from holding devices by what others wait for elsewhere.
 
 An action may have a key, which it shares with those that use the same setup on a machine. For each key it is remembered where an action
 of it last started, its home, for `maxHomes` keys and for as long as that worker is there. An action goes to the home of its key if it can
-start there now, and else where it would go without a key: so a key never keeps the action itself from starting, and may make others wait
-that need what it takes.
+start there now, and else where it would go without a key: so a key that is `preferred` never keeps the action itself from starting, and
+may make others wait that need what it takes.
 
-Actions that ask for the same are in one line: if the first one does not fit, then none of them does. So a queue of thousands takes as long
-to look through as it has different requests. -/
+An action that says `exclusive` with its key has a claim. A worker runs actions with a claim of one key at a time, beside any number
+without a claim. So such an action may wait: it starts on no worker where one with a claim of another key runs, and on none that
+could run an older action that waits with a claim of another key. The second keeps one key from having a worker for ever while its
+actions keep coming: between keys the oldest goes first. An action without a claim waits for none of this.
+
+Actions that ask for the same, with the same claim or without one, are in one line: if the first one does not fit, then none of them does.
+So a queue of thousands takes as long to look through as it has different requests and claims. -/
 
 public section
 
@@ -42,6 +47,8 @@ structure Worker where
   shape : worker_shape
   /-- For each device, the action that has it, if any. -/
   holders : Array (Option Nat)
+  /-- The actions with a claim that run here, each with the key of it: no more than run here, and all with one key. -/
+  tenants : List (Nat × Affinity.Key) := []
 
 def Worker.new (id : Nat) (shape : worker_shape) : Worker :=
   { id, shape, holders := Array.replicate shape.n_devices.toNat none }
@@ -72,21 +79,29 @@ def Hold.busy (h : Hold) (workers : List Worker) : Nat :=
   | some w => w.busy h.gets
   | none => 0
 
-/-- Gives an action the devices that `gets` has for it: `given` in `spec.requirements.Placement`. -/
-def Worker.take (w : Worker) (action : Nat) (gets : Array UInt32) : Worker :=
-  { w with holders := w.holders.mapIdx fun d h => if gets[d]! != 0 then some action else h }
+/-- Gives an action the devices that `gets` has for it: `given` in `spec.requirements.Placement`. If it has a claim, it is a tenant. -/
+def Worker.take (w : Worker) (action : Nat) (gets : Array UInt32) (claim : Option Affinity.Key) : Worker :=
+  { w with
+    holders := w.holders.mapIdx fun d h => if gets[d]! != 0 then some action else h
+    tenants := match claim with
+      | some key => (action, key) :: w.tenants
+      | none => w.tenants }
 
 /-- Takes back what an action has. -/
 def Worker.release (w : Worker) (action : Nat) : Worker :=
-  { w with holders := w.holders.map fun h => if h == some action then none else h }
+  { w with
+    holders := w.holders.map fun h => if h == some action then none else h
+    tenants := w.tenants.filter (·.1 != action) }
 
 /-- Whether a worker of a shape could run something, if it had nothing else to do. -/
 def couldRun (shape : worker_shape) (request : device_request) : Bool :=
   (place shape (Array.replicate shape.n_devices.toNat true) request).isSome
 
-/-- Actions that wait and ask for the same. There is always one. -/
+/-- Actions that wait and ask for the same, with the same claim or without one. There is always one. -/
 structure Line where
   request : device_request
+  /-- The key that each of them has a worker for among keys, if they say `exclusive`. -/
+  claim : Option Affinity.Key := none
   /-- The oldest. -/
   first : Nat
   /-- Those after it, and then those in `back`, the youngest first. -/
@@ -182,22 +197,40 @@ def Line.targets (l : Line) (holds : List Hold) (workers : List Worker) : List W
 /-- Those of some holds that are on workers which could run what the line asks for. -/
 def Line.rivals (l : Line) (holds : List Hold) : List Hold := holds.filter fun h => l.able.contains h.worker
 
+/-- Whether a worker takes no action with that claim now, for an action of that number: one with a claim of another key runs there, or
+an older one with a claim of another key waits that this worker is able to run. It is closed to no action without a claim. -/
+def Worker.closed (w : Worker) (lines : List Line) (action : Nat) (claim : Option Affinity.Key) : Bool :=
+  match claim with
+  | none => false
+  | some key =>
+    w.tenants.any (·.2 != key) || lines.any fun l => l.first < action && l.claim.any (· != key) && l.able.contains w.id
+
+/-- The workers that take the first of a line now: all, if it has no claim. `stuck` are the lines that wait. -/
+def Line.takers (l : Line) (stuck : List Line) (workers : List Worker) : List Worker :=
+  match l.claim with
+  | none => workers
+  | some key =>
+    let others := stuck.filter fun m => m.first < l.first && m.claim.any (· != key)
+    workers.filter fun w => !(w.tenants.any (·.2 != key) || others.any (·.able.contains w.id))
+
 /-- It holds devices if it was overtaken too often and does not yet: if we find some, others than those in `holds`, which are those of older
-ones. It does not if `MAX_HOLDS` of these are on workers that could run it. -/
-def Line.aimed (l : Line) (holds : List Hold) (workers : List Worker) : Line :=
+ones. It does not if `MAX_HOLDS` of these are on workers that could run it. `takers` are the workers that take it now: it begins to hold
+devices on one of these only, and so on none that is closed to it, where they would have nothing to do for long. -/
+def Line.aimed (l : Line) (holds : List Hold) (takers : List Worker) : Line :=
   if !l.keeps || l.hold.isSome || (l.rivals holds).length ≥ MAX_HOLDS then l else
-  let targets := l.targets holds workers
+  let targets := l.targets holds takers
   { l with hold := aim l.request holds targets <|> aim l.request [] targets }
 
-/-- The same, or holds others if fewer of them are busy. We look only at workers where some were `freed`. What an older one no longer holds
-is thus found once something else leaves there. -/
-def Line.settled (l : Line) (holds : List Hold) (freed : List Nat) (workers : List Worker) : Line :=
+/-- The same, or holds others if fewer of them are busy. We look only at workers where some were `freed`, and that take it now. What an
+older one no longer holds is thus found once something else leaves there. What it holds already is on a worker that takes it still:
+`spec.claims.Schedule` says that none closes to an action that holds devices there. -/
+def Line.settled (l : Line) (holds : List Hold) (freed : List Nat) (workers takers : List Worker) : Line :=
   match l.hold with
-  | none => l.aimed holds workers
+  | none => l.aimed holds takers
   | some h =>
     let now := h.busy workers
     if now ≤ 1 then l else
-    match aim l.request holds ((l.workers workers).filter fun w => freed.contains w.id) with
+    match aim l.request holds ((l.workers takers).filter fun w => freed.contains w.id) with
     | some better => if better.busy workers < now then { l with hold := some better } else l
     | none => l
 
@@ -205,6 +238,8 @@ def Line.settled (l : Line) (holds : List Hold) (freed : List Nat) (workers : Li
 structure Start where
   action : Nat
   request : device_request
+  /-- The key that it has its worker for among keys, if it says `exclusive`. -/
+  claim : Option Affinity.Key
   /-- As it was before. -/
   worker : Worker
   /-- Its devices: `given` in `spec.requirements.Placement`. -/
@@ -252,11 +287,11 @@ def holdsOf (lines : List Line) (action : Nat) : List Hold :=
 
 /-- The workers once one of them has the action. -/
 def started (workers : List Worker) (s : Start) : List Worker :=
-  workers.map fun w => if w.id == s.worker.id then w.take s.action s.gets else w
+  workers.map fun w => if w.id == s.worker.id then w.take s.action s.gets s.claim else w
 
 /-- A line once a younger action started. `workers` and all that are `older` are as they are then. -/
 def Line.passed (older : List Line) (workers : List Worker) (s : Start) (l : Line) : Line :=
-  (l.overtaken s.action s.worker.id).aimed (holdsOf older l.first) workers
+  (l.overtaken s.action s.worker.id).aimed (holdsOf older l.first) (l.takers older workers)
 
 /-- Lines once a younger action overtook them. The youngest is first. -/
 def overtake (lines : List Line) (workers : List Worker) (s : Start) : List Line :=
@@ -288,6 +323,10 @@ theorem insert_length (l : Line) (lines : List Line) :
   | nil => simp [insert]
   | cons m lines ih => simp only [insert]; split <;> simp_all; omega
 
+/-- Where the first of a line starts: where `choose` says, of the workers that take it now. -/
+def Line.place (l : Line) (home : Nat → Option Nat) (stuck : List Line) (workers : List Worker) : Option (Worker × Array UInt32) :=
+  choose l.request l.able (holdsOf stuck l.first) (home l.first) (l.takers stuck workers)
+
 /-- Starts what can start. `todo` are the lines to go through, sorted by who is first, and `stuck` those whose first fits nowhere, the
 youngest first. All of these are older. `freed` are the workers that have had something freed since the last round, or came since, and
 `home` says for an action where one of its key last started, as it was before the round. -/
@@ -297,10 +336,10 @@ def round (freed : List Nat) (home : Nat → Option Nat) (stuck : List Line) (wo
   | [] => { lines := stuck, workers, starts }
   | l :: todo =>
     let holds := holdsOf stuck l.first
-    match choose l.request l.able holds (home l.first) workers with
-    | none => round freed home (l.settled holds freed workers :: stuck) workers starts todo
+    match l.place home stuck workers with
+    | none => round freed home (l.settled holds freed workers (l.takers stuck workers) :: stuck) workers starts todo
     | some (w, gets) =>
-      let s := { action := l.first, request := l.request, worker := w, gets }
+      let s := { action := l.first, request := l.request, claim := l.claim, worker := w, gets }
       match h : l.next with
       | none => round freed home (overtake stuck (started workers s) s) (started workers s) (s :: starts) todo
       | some l => round freed home (overtake stuck (started workers s) s) (started workers s) (s :: starts) (insert l todo)
@@ -346,15 +385,18 @@ def Queue.start (q : Queue) : Queue × List Start :=
 def Queue.accepts (q : Queue) (request : device_request) : Bool :=
   request_valid request && q.workers.any fun w => couldRun w.shape request
 
-/-- Has an action wait, with the number `nextAction`, and with its key if it has one. -/
-def Queue.arrive (q : Queue) (request : device_request) (key : Option Affinity.Key) : Queue :=
+/-- Has an action wait, with the number `nextAction`, and with its key if it said one: in the line of those that ask for the same with
+its claim, or without one. -/
+def Queue.arrive (q : Queue) (request : device_request) (said : Option Affinity.Said) : Queue :=
   let action := q.nextAction
-  let q := { q with nextAction := action + 1, keys := match key with | some key => q.keys.insert action key | none => q.keys }
-  if q.lines.any (·.request == request) then
-    { q with lines := q.lines.map fun l => if l.request == request then { l with back := action :: l.back } else l }
+  let claim := Affinity.claimOf said
+  let q := { q with nextAction := action + 1, keys := match said with | some said => q.keys.insert action said.key | none => q.keys }
+  if q.lines.any (fun l => l.request == request && l.claim == claim) then
+    { q with lines := q.lines.map fun l =>
+        if l.request == request && l.claim == claim then { l with back := action :: l.back } else l }
   else
     let able := (q.workers.filter fun w => couldRun w.shape request).map (·.id)
-    { q with lines := q.lines ++ [{ request, first := action, able }] }
+    { q with lines := q.lines ++ [{ request, claim, first := action, able }] }
 
 /-- An action no longer waits, nor runs. -/
 def Queue.leave (q : Queue) (action : Nat) : Queue :=
@@ -373,7 +415,7 @@ def Queue.join (q : Queue) (shape : worker_shape) : Queue :=
     freed := id :: q.freed
     lines := q.lines.map fun l => if couldRun shape l.request then { l with able := id :: l.able } else l }
 
-/-- A worker goes. What it ran is no longer known here, and has to `arrive` again. It is nobody's home any more. -/
+/-- A worker goes, with its tenants. What it ran is no longer known here, and has to `arrive` again. It is nobody's home any more. -/
 def Queue.lose (q : Queue) (worker : Nat) : Queue :=
   { q with
     workers := q.workers.filter (·.id != worker)

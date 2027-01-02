@@ -936,6 +936,15 @@ theorem the_queue_has_the_key_that_is_wanted (steps : List (Step J W)) :
       s.queue.keys[number]? = keyOf job.wanted :=
   keys_mean steps
 
+/-- The queue has each action that waits in a line with the claim that is wanted of it: its key if it says `exclusive`, and none if
+it says `preferred` or has no key. So what `spec.claims.Schedule` says of an action that says `exclusive` is said of those that
+do, and of no others. -/
+theorem the_queue_has_the_claim_that_is_wanted (steps : List (Step J W)) :
+    let s := (Pool.Steps.after steps).state
+    ∀ (id : Nat) (job : Job J), s.jobs[id]? = some job → ∀ number, job.number = some number →
+      ∃ l ∈ s.queue.lines, number ∈ l.waiting ∧ l.claim = Affinity.claimOf job.wanted.said :=
+  claims_mean steps
+
 /-- What the queue has of actions and workers is what they said. An action's request is what it asked for, and so is the one that it started
 with, and a worker's shape is what it joined with, also that of a worker that went and is remembered. All have the same numbers for the
 same names, now, however many came and went: no two names share one, and none has that of a whole worker. -/
@@ -1212,7 +1221,7 @@ theorem could_run_says_if_a_worker_could (s : Pool.Steps.State J W) (request : d
   could_iff s request
 
 /-- An action that comes is let in to wait if a worker could run it that went of late and is remembered, as it may be back, unless
-`maxDifferent` different requests wait already, or its names are too many. -/
+`maxDifferent` lines wait already, each for another request or with another claim, or its names are too many. -/
 theorem let_in_for_a_worker_that_went (s : Pool.Steps.State J W) (wanted : Platform.Wanted) (request : device_request)
     (names : Platform.Names) (named : s.named wanted.asked.request maxAskedNames = .ok (request, names))
     (valid : request_valid request = true) (g : worker_shape × Nat) (remembered : g ∈ s.went)
@@ -1333,12 +1342,27 @@ theorem forgetting_workers_changes_nothing_else (steps : List (Step J W)) (now g
       · cases h
       · cases h
 
+/-- An action that comes while as many lines wait as may is let in all the same if a line waits for what it asks, and it has no
+claim, or the line has its claim: the key that it says `exclusive` with. So at that limit one that says `preferred`, or has no
+key, is let in whenever some action waits for the same, whatever that one says of a key, as it was before there were keys, and
+keeps its key. One that says `exclusive` with a key of which none waits for the same is told that too many different ones wait.
+An action without a claim may so be the first of a line though `maxDifferent` wait: so at most twice as many lines are let in, and
+actions whose worker went wait again beside these. -/
+theorem let_in_to_its_line (s : Pool.Steps.State J W) (wanted : Platform.Wanted) (request : device_request)
+    (names : Platform.Names) (named : s.named wanted.asked.request maxAskedNames = .ok (request, names))
+    (could : s.couldRun request = true)
+    (line : ∃ l ∈ s.queue.lines, l.request = request ∧
+      (Affinity.claimOf wanted.said = none ∨ l.claim = Affinity.claimOf wanted.said)) :
+    s.admit wanted = .ok (request, names) :=
+  admit_to_line named could line
+
 /-- Each answer that a step gives has a reason:
 - whoever asked had left, or
 - `MAX_LOST_WORKERS` workers went away while they ran the action, or
 - a line that had it said what came of it, and that is the answer, or
 - it had just arrived, and was refused: its names were too many, no worker is there at all nor is one remembered that went of late, it
-  makes no sense or none of these workers could ever run it, or too many different requests wait already, or
+  makes no sense or none of these workers could ever run it, or too many lines wait already, each for another request or with
+  another claim, or
 - no worker could run it after that step, of those that are there and those that are remembered: and either it waited, and the
   step looked whether the time is over for workers that went, or a worker went in that step. -/
 theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :

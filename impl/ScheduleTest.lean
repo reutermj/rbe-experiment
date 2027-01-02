@@ -38,11 +38,15 @@ def start : Story (List Nat) := modifyGet fun s =>
   let (queue, starts) := s.queue.start
   (starts.reverse.map (·.action), { s with queue })
 
-/-- An action comes, with a key if it has one. Gives its number, and which ones start then. -/
-def arrive (devices : String) (within : String := "") (key : Option String := none) : Story (Nat × List Nat) := do
+/-- What an action says that has a key: that it is `preferred`, or `exclusive`. -/
+def said (exclusive : Bool) (key : Affinity.Key) : Affinity.Said := { key, mode := if exclusive then .exclusive else .preferred }
+
+/-- An action comes, with a key if it has one, which it may say is `exclusive`. Gives its number, and which ones start then. -/
+def arrive (devices : String) (within : String := "") (key : Option String := none) (exclusive : Bool := false) :
+    Story (Nat × List Nat) := do
   let r ← request devices within
   let number := (← get).queue.nextAction
-  modify fun s => { s with queue := s.queue.arrive r (key.map sent) }
+  modify fun s => { s with queue := s.queue.arrive r (key.map fun k => said exclusive (sent k)) }
   return (number, ← start)
 
 def leave (action : Nat) : Story (List Nat) := do
@@ -237,6 +241,67 @@ def home : Story Unit := do
   discard <| leave last
   check ((← get).queue.keys.isEmpty) "a key is kept of an action that does not wait"
 
+/-- Actions that say `exclusive`: a worker runs those of one key at a time, beside any that do not say it. One of another key goes
+to another worker, or waits for those of the first key to be done, and no younger one of the first key starts there meanwhile. -/
+def exclusive : Story Unit := do
+  join "4 cpu"
+  join "4 cpu"
+  let on (action : Nat) : Story (Option Nat) :=
+    return ((← get).queue.workers.find? (·.holders.contains (some action))).map (·.id)
+  let (a1, now) ← arrive "1 cpu" (key := some "a") (exclusive := true)
+  check (now == [a1] && (← on a1) == some 0) "the first of a key did not start on the first worker"
+  -- One of another key goes to the second worker, though the first has room and comes first.
+  let (b1, now) ← arrive "1 cpu" (key := some "b") (exclusive := true)
+  check (now == [b1] && (← on b1) == some 1) "one of another key did not go to the worker without a key"
+  -- One of the same key, one without a key and one that only prefers the other key run beside them.
+  let (a2, now) ← arrive "1 cpu" (key := some "a") (exclusive := true)
+  check (now == [a2] && (← on a2) == some 0) "one of the same key did not start beside the first"
+  let (plain, now) ← arrive "1 cpu"
+  check (now == [plain] && (← on plain) == some 0) "one without a key did not start where it would without any keys"
+  let (prefers, now) ← arrive "1 cpu" (key := some "b")
+  check (now == [prefers] && (← on prefers) == some 1) "one that prefers a key did not start at its home"
+  -- A third key waits, though both workers have room: each runs another key.
+  let (c1, now) ← arrive "1 cpu" (key := some "c") (exclusive := true)
+  check now.isEmpty "one of a third key started beside another key"
+  -- A younger one of the first key does not start on its worker any more: the one of the third key is older, and could run there.
+  let (a3, now) ← arrive "1 cpu" (key := some "a") (exclusive := true)
+  check now.isEmpty "a younger one of a key started where an older one of another key waits"
+  check ((← get).queue.lines.length == 2) "those of two keys wait in one line, or not each key in one"
+  -- What does not say `exclusive` waits for none of this, and is in a line of its own.
+  let (other, now) ← arrive "1 cpu"
+  check (now == [other]) "one without a key waited for a key"
+  -- The first worker is the third key's once those of the first key are done there, and not before.
+  check (← leave a1).isEmpty "one of a third key started while one of the first key ran"
+  check ((← leave a2) == [c1] && (← on c1) == some 0) "the third key did not get the worker that the first key left"
+  -- The younger one of the first key goes where the second key was, as its home runs the third key now.
+  check ((← leave b1) == [a3] && (← on a3) == some 1) "the first key did not get the worker that the second key left"
+  for action in [plain, prefers, other, c1, a3] do discard <| leave action
+  check ((← get).queue.workers.all (·.tenants.isEmpty)) "a worker still has a key when nothing runs"
+
+/-- An action that says `exclusive` does not begin to hold devices on a worker that is closed to it, however often it is overtaken:
+they would have nothing to do until the other key is done there, and others would wait for them. -/
+def closedHolds : Story Unit := do
+  join "8 cpu"
+  let (tenant, _) ← arrive "1 cpu" (key := some "a") (exclusive := true)
+  -- Nine keys wait for the worker that the first key has.
+  let mut keys := []
+  for i in [0:9] do
+    let (next, now) ← arrive "1 cpu" (key := some s!"k{i}") (exclusive := true)
+    check now.isEmpty "one of another key started beside the first"
+    keys := keys ++ [next]
+  -- Short ones without a key come and go, more often than an action is overtaken before it holds devices.
+  for i in [0:MAX_OVERTAKEN + 4] do
+    let (small, now) ← arrive "1 cpu"
+    check (now == [small]) s!"the {i}th small one waits"
+    check (← leave small).isEmpty "something else started"
+  check ((← get).queue.lines.all (·.hold.isNone)) "an action holds devices on a worker that is closed to it"
+  -- So one without a key that wants all that is free starts at once.
+  let (large, now) ← arrive "7 cpu"
+  check (now == [large]) "one without a key waited for devices that were held for a worker which is closed"
+  discard <| leave large
+  -- Once the first key is done there, the oldest of the others has the worker.
+  check ((← leave tenant) == keys.take 1) "the oldest of the other keys did not start when the worker opened"
+
 /-- Two large ones that are overtaken at the same time hold different devices, if there are enough. -/
 def apart : Story Unit := do
   join "quad(4 gpu)"
@@ -287,7 +352,7 @@ def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → St
   for _ in [0:workers] do join has
   for i in [0:waiting] do
     let r ← request (asks (i % kinds))
-    modify fun s => { s with queue := s.queue.arrive r ((key i).map sent) }
+    modify fun s => { s with queue := s.queue.arrive r ((key i).map fun k => said false (sent k)) }
   let mut running ← start
   let begin ← IO.monoNanosNow
   let rounds := 200
@@ -304,28 +369,31 @@ def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → St
   IO.println s!"{workers} x {has}, {waiting} waiting, {kinds} kinds of them{if homes == 0 then "" else s!", {homes} homes"}: \
     {each} us for one to leave and one to come, at most {longest / 1000}"
 
-/-- Time for a round in which nothing starts: `waiting` different requests wait for a worker that is busy, each with a key of its
-own that has no home, if `key` gives one, and a home is remembered for as many other keys as may be. -/
-def stuck (waiting : Nat) (what : String) (key : Nat → Option Affinity.Key) : Story Unit := do
-  join "64 cpu"
+/-- Time for a round in which nothing starts: `waiting` different requests wait for workers that are busy, each with a key of its
+own that has no home, if `key` gives one, and a home is remembered for as many other keys as may be. Those that wait may say
+`exclusive`, each with its key. -/
+def stuck (waiting : Nat) (what : String) (key : Nat → Option Affinity.Key) (workers : Nat := 1) (exclusive : Bool := false) :
+    Story Unit := do
+  for _ in [0:workers] do join "64 cpu"
   for i in [0:maxHomes] do
     let r ← request "1 cpu"
     let number := (← get).queue.nextAction
-    modify fun s => { s with queue := s.queue.arrive r (key i) }
+    modify fun s => { s with queue := s.queue.arrive r ((key i).map (said false)) }
     check ((← start) == [number]) "one that makes a home did not start"
     discard <| leave number
   let r ← request "64 cpu"
-  modify fun s => { s with queue := s.queue.arrive r none }
-  check ((← start).length == 1) "the worker was not taken"
+  for _ in [0:workers] do modify fun s => { s with queue := s.queue.arrive r none }
+  check ((← start).length == workers) "the workers were not taken"
   for i in [0:waiting] do
     let r ← request s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu"
-    modify fun s => { s with queue := s.queue.arrive r (key (maxHomes + i)) }
+    modify fun s => { s with queue := s.queue.arrive r ((key (maxHomes + i)).map (said exclusive)) }
   let rounds := 1000
   let begin ← IO.monoNanosNow
   for _ in [0:rounds] do check (← start).isEmpty "something started"
   let each := ((← IO.monoNanosNow) - begin) / 1000 / rounds
   let q := (← get).queue
-  IO.println s!"{q.lines.length} requests wait and nothing starts, {q.homes.length} homes, {what}: {each} us for a round"
+  IO.println s!"{q.lines.length} lines wait for {workers} workers and nothing starts, {q.homes.length} homes, {what}: \
+    {each} us for a round"
 
 /-- To measure how long it takes with many workers, build with `-c opt` and give their number: `--test_arg=100`. -/
 public def main (args : List String) : IO UInt32 := do
@@ -337,6 +405,8 @@ public def main (args : List String) : IO UInt32 := do
   changing.run' {}
   lastMachine.run' {}
   home.run' {}
+  exclusive.run' {}
+  closedHolds.run' {}
   manyKeys.run' {}
   apart.run' {}
   choosing.run' {}
@@ -357,4 +427,10 @@ public def main (args : List String) : IO UInt32 := do
   for waiting in [1, 10, 600] do
     (stuck waiting "no keys" fun _ => none).run' {}
     (stuck waiting "each action with a key" fun i => some (sent (toString i))).run' {}
+    (stuck waiting "each action exclusive with a key" (fun i => some (sent (toString i))) (exclusive := true)).run' {}
+  for workers in [10, 100] do
+    (stuck 600 "each action with a key" (fun i => some (sent (toString i))) workers).run' {}
+    (stuck 600 "each action exclusive with a key" (fun i => some (sent (toString i))) workers (exclusive := true)).run' {}
+    (stuck 600 "no keys" (fun _ => none) workers).run' {}
+    (stuck 600 "each action exclusive with one key" (fun _ => some (sent "one")) workers (exclusive := true)).run' {}
   return 0

@@ -117,7 +117,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     hands what it says to the line that takes the action, and with `Platform.Wanted` to the queue. `Affinity/Key.lean` has the key
     and the two ways to use it, apart, so that `Schedule.lean` knows a key without knowing how one is read. The queue sends an
     action to where one of its key last started, if it can start there (`Schedule.choose`): `spec/claims/Schedule.lean` says what
-    is proved of that, and `impl/proofs/Schedule/Keys.lean` proves it. `exclusive` is placed like `preferred` so far.
+    is proved of that, and `impl/proofs/Schedule/Keys.lean` proves it. A worker runs actions that say `exclusive` with one key at a
+    time (`Worker.closed`, `Line.takers`), and between keys the oldest goes first: the section "Actions that say `exclusive`" there.
   - `Inputs.lean`, which inputs an action has: the answer is the model's, all of them are found, each after
     the directory that it is in, and they are within limits (`Inputs.lean`), if a `Directory` refers
     to what we decode, which the model leaves open.

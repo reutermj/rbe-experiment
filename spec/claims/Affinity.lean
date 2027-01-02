@@ -19,9 +19,9 @@ Not proved:
   action the pool does not run then: it reads from memory or from shards, and answers a caller. `impl.ExecutionTest` has these.
 - That a directory has as many bytes as its digest says, by which the bytes that are read have a limit here: the storage sees to
   that when a blob comes.
-- That `impl.Pool` hands what an action says to the line that takes it: threads pass it on. What the queue then does with
-  the key is in `spec.claims.Schedule`.
-  `shared-setups` in `spec/tested/Pool.md` is about that.
+- That `impl.Pool` hands what an action says to the line that takes it, and to the queue with what is wanted of the action:
+  threads pass it on. `shared-setups` in `spec/tested/Pool.md` is about that. What the queue then does with it is in
+  `spec.claims.Schedule`.
 - That the paths which `rules/affinity.bzl` writes are where Bazel puts a test's files among its inputs: that is Bazel's to say.
   The tests with Bazel have each test look for its tools there, and read in the server's log that it found them. They have no
   tool from another repository: the path of such a one was only seen to be right with Bazel 9.3.3 and 10.0.0rc5 by hand.
@@ -38,7 +38,7 @@ Left unproved though it could be proved, for less work and not because it has to
 - What is said to a caller who has left: nothing is read or looked up for one from the path at which it is seen, and what is
   left counts as not there. The properties are about a caller who stays. `impl.ExecutionTest` has one who left.
 
-For when actions are placed by their keys: the server reads the command itself, from the storage. A command that only a worker
+Actions are placed by their keys, and the server reads the command itself, from the storage. A command that only a worker
 holds, and the storage lost, gives no key of tools, and nobody is told.
 
 The witnesses name no tools: the build cannot run one that does, as neither splitting a text at its `:` nor decoding a `Directory`

@@ -317,7 +317,8 @@ this machine alone, for workers too, and refuses any other address.
 
 [spec/requirements/Execution.lean](spec/requirements/Execution.lean) has these choices. `./bazel test //tests/e2e:all` has Bazel 9
 and 10 run a workspace on it, too: by itself, with three workers, one of which is killed, with three more that are killed while they
-run one action, with actions that are refused for good, on several machines, with shards, and with tests that share a setup.
+run one action, with actions that are refused for good, on several machines, with shards, with tests that share a setup, and
+with tests that keep those of another key off their worker.
 
 ### Actions that share a setup
 
@@ -335,12 +336,43 @@ board, a pair or a worker that would have stayed whole, or take the only worker 
 longer. The server remembers this for 1000 keys of a platform, and forgets some when there are more. A worker that goes is
 forgotten with it, and one that comes back is a new worker. A setup that is left on a machine is not the server's to clean
 up: it tells nobody when a key is forgotten. Actions of one key that start at the very same moment, as when a worker comes,
-do not know of each other: each goes where the key last started before, or where it would without a key. Actions that ask
-for the same `devices` still wait in one line, whatever their keys. [spec/claims/Schedule.lean](spec/claims/Schedule.lean)
-has what is proved of this, in the section "Where an action with a key goes".
+do not know of each other: each goes where the key last started before, or where it would without a key.
+[spec/claims/Schedule.lean](spec/claims/Schedule.lean) has what is proved of this, in the section "Where an action with a key
+goes".
 
-**`exclusive` is not there yet**: an action that says it is placed like one that says `preferred`, so actions of several keys
-may run on one worker at once. Nor does an action that runs on several machines go by its key.
+That is what `preferred` means, and what a key means of which nothing more is said. **An action that says `exclusive` with its
+key also keeps the actions that say `exclusive` with another key off its worker while it runs**, so that actions of two keys do
+not run on one worker at once. What the first key set up is still there until your script removes it. A worker is the program
+that was started with `rbe worker`: two of them on one machine are two workers. Actions that say `preferred`, or have no key,
+run beside it as ever, and so do those that say `exclusive` with the same key, on that worker and on others: one key may have
+several workers at a time, and its actions still go to where it last started if they can.
+
+So an action that says `exclusive` may wait though there is room for it, and for two things only:
+
+- On a worker where an action runs that says `exclusive` with another key, it waits for those to be done.
+- On a worker that could run an older action which waits and says `exclusive` with another key, it waits for that one to start,
+  there or elsewhere. Between keys the oldest goes first: otherwise the actions of one key could keep a worker for ever while they
+  keep coming. So while such an action waits, every worker that could run it takes no younger action that says `exclusive` with
+  another key, and those workers have less to do for that time.
+
+It starts at its home if it can, and else where an action without a key would, of the workers where neither is so. If its home
+is closed to it, it starts elsewhere and that is its home then. An action that does not say `exclusive` never waits for a key,
+its own or another. An action that waits long begins to hold devices (see [Remote execution](#remote-execution)) only on a
+worker that is not closed to it, so that nothing is kept from others for a worker that it cannot have yet.
+
+For a database per machine: say `exclusive`, run one worker on each machine, and have the setup script take a lock, stop a
+database of another key if one runs, and start its own if it does not. Not guaranteed: that a key has one machine only, so two
+machines may each have a database of it; that anything is stopped when the last test ends; and that nothing of another key runs
+after a worker was lost and came back: it is a new worker then, and may get another key while a program of the old one still
+runs on that machine.
+
+Actions that ask for the same `devices` wait in one line, and those that say `exclusive` in a line for each key. While 600 lines
+wait on a platform, an action that would make one more is `RESOURCE_EXHAUSTED`, after which Bazel asks again. But one that says
+`preferred`, or has no key, is still let in whenever some action waits for the same `devices`, whatever that one says of a
+key: so 1200 lines at most are let in, and actions whose worker went wait again beside these. So 600 different `exclusive` keys
+may wait at a time, fewer if other actions wait for other devices. An action that runs on several machines does not go by its
+key: it has each of its machines to itself in any case.
+[spec/claims/Schedule.lean](spec/claims/Schedule.lean) has what is proved of this, in the section "Actions that say `exclusive`".
 
 A key comes in one of two ways:
 
@@ -382,7 +414,7 @@ counts as one path with all that is in it, or an archive. The variable is read o
 with a larger one runs, and has no key of its tools.
 
 `affinity` in `exec_properties` says how a key is to be used: `preferred`, which is also what a key without it means, or
-`exclusive`. Without a key it means nothing, and is allowed. Any other value, either property twice, or a variable that names too
+`exclusive`, as above. Without a key it means nothing, and is allowed. Any other value, either property twice, or a variable that names too
 much is refused with `INVALID_ARGUMENT`. Both properties count among the 100 properties, of 10,000 bytes, that an action may have.
 A worker cannot have either in its `--platform`. [spec/claims/Affinity.lean](spec/claims/Affinity.lean) has what is proved of
 this.

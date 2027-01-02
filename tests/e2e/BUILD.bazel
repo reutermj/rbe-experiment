@@ -348,6 +348,48 @@ lean_test(
 )
 
 lean_test(
+    name = "bazel_9_exclusive_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_9_linux_x86_64//file)",
+        "$(rootpath //rules:affinity.bzl)",
+    ],
+    data = [
+        "//impl:rbe",
+        "//rules:affinity.bzl",
+        "@bazel_9_linux_x86_64//file",
+    ],
+    main = ":ExclusiveTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
+    name = "bazel_10_exclusive_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_10_linux_x86_64//file)",
+        "$(rootpath //rules:affinity.bzl)",
+    ],
+    data = [
+        "//impl:rbe",
+        "//rules:affinity.bzl",
+        "@bazel_10_linux_x86_64//file",
+    ],
+    main = ":ExclusiveTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
     name = "bazel_9_home_test",
     size = "medium",
     args = [
@@ -526,6 +568,16 @@ lean_module(
     src = "HomeTest.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.e2e.HomeTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Bazel"],
+)
+
+lean_module(
+    name = "ExclusiveTest",
+    src = "ExclusiveTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "tests.e2e.ExclusiveTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Bazel"],

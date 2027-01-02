@@ -19,8 +19,8 @@ A key comes in one of two ways:
   If one of them is not there, the variable says nothing: Bazel gives it to a second action of each test that has none of the files.
   If both ways give a key, it is this one, which says more exactly what the action needs.
 
-The platform property `affinity` says how the key is to be used: `preferred`, which is also so without it, or `exclusive`. Without a
-key it says nothing.
+The platform property `affinity` says how the key is to be used: `preferred`, which is also so without it, or `exclusive`, with
+which a worker runs actions of one such key at a time. Without a key it says nothing.
 
 `m` is what reading a blob takes, `IO` in the server. `spec.claims.Affinity` says what is proved of this. -/
 

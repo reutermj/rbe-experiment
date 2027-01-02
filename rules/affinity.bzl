@@ -2,7 +2,12 @@
 
 A test names its tools, and the server gives tests with the same tools the same key. A script of the user's makes the setup for a
 key on a machine, and does its own locking and cleaning up: the server reads the key, and sends a test to the worker where one
-of its key last started, if it can start there.
+of its key last started, if it can start there. That alone never makes the test wait.
+
+With `exec_properties = {"affinity": "exclusive"}` the test also has its worker to itself among keys: no test that says
+`exclusive` with other tools runs on that worker while it runs. Tests that do not say `exclusive` run beside it, and so do those
+that say it with the same tools. Such a test may wait, though there is room: for the tests of another exclusive key on a worker
+to be done, and for an older test of another exclusive key that waits for a worker which could run both.
 
 The tools are named in the variable RBE_AFFINITY of the test's action: the paths at which they are in the action's input root,
 sorted, with ':' between them. The server looks up what is at each path, and the key is the hash of those digests alone, whatever

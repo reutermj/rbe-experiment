@@ -152,6 +152,16 @@ theorem next_request (h : l.next = some m) : m.request = l.request := by
   rw [next_of h] at hw
   exact hw.2.1
 
+theorem next_claim (h : l.next = some m) : m.claim = l.claim := by
+  simp only [Line.next, Line.of] at h
+  repeat' first | (obtain rfl := Option.some.inj h; rfl) | split at h | cases h
+
+theorem without_claim {action : Nat} (h : l.without action = some m) : m.claim = l.claim := by
+  simp only [Line.without] at h
+  split at h
+  · exact next_claim h
+  · obtain rfl := Option.some.inj h; rfl
+
 theorem without_waiting (action : Nat) (hs : l.waiting.Pairwise (· < ·)) :
     match l.without action with
     | none => l.waiting = [action]
@@ -199,13 +209,25 @@ structure WorkersOk (workers : List Worker) (running : List Start) : Prop where
     ∀ d < w.shape.n_devices.toNat, r.gets[d]! ≠ 0 → w.holders[d]! = some r.action
   held : ∀ w ∈ workers, ∀ d < w.shape.n_devices.toNat, ∀ a, w.holders[d]! = some a →
     ∃ r ∈ running, r.action = a ∧ r.worker.id = w.id ∧ r.gets[d]! ≠ 0
+  /-- The tenants of a worker are the actions with a claim that run there. -/
+  tenants : ∀ w ∈ workers, ∀ t, t ∈ w.tenants ↔ ∃ r ∈ running, r.worker.id = w.id ∧ r.action = t.1 ∧ r.claim = some t.2
+  /-- And all of them have one key. -/
+  one : ∀ w ∈ workers, ∀ t ∈ w.tenants, ∀ u ∈ w.tenants, t.2 = u.2
 
 theorem free_iff (w : Worker) {d : Nat} (hd : d < w.holders.size) : w.free[d]! = true ↔ w.holders[d]! = none := by
   simp [Worker.free, hd]
 
-theorem take_holders (w : Worker) (a : Nat) (gets : Array UInt32) {d : Nat} (hd : d < w.holders.size) :
-    (w.take a gets).holders[d]! = if gets[d]! ≠ 0 then some a else w.holders[d]! := by
+theorem take_holders (w : Worker) (a : Nat) (gets : Array UInt32) (claim : Option Affinity.Key) {d : Nat} (hd : d < w.holders.size) :
+    (w.take a gets claim).holders[d]! = if gets[d]! ≠ 0 then some a else w.holders[d]! := by
   simp [Worker.take, hd]
+
+theorem take_tenants (w : Worker) (a : Nat) (gets : Array UInt32) (claim : Option Affinity.Key) (t : Nat × Affinity.Key) :
+    t ∈ (w.take a gets claim).tenants ↔ claim = some t.2 ∧ t.1 = a ∨ t ∈ w.tenants := by
+  cases claim with
+  | none => simp [Worker.take]
+  | some key =>
+    simp only [Worker.take, List.mem_cons, Option.some.injEq]
+    exact or_congr_left ⟨fun h => by simp [h], fun h => Prod.ext h.2 h.1.symm⟩
 
 theorem release_holders (w : Worker) (a : Nat) {d : Nat} (hd : d < w.holders.size) :
     (w.release a).holders[d]! = if w.holders[d]! = some a then none else w.holders[d]! := by
@@ -223,21 +245,54 @@ theorem unique_id {workers : List Worker} (h : workers.Pairwise (·.id ≠ ·.id
     · exact ih h2 h3
 
 theorem mem_started {s : Start} {v : Worker} : v ∈ started workers s ↔
-    ∃ w ∈ workers, v = if w.id = s.worker.id then w.take s.action s.gets else w := by
+    ∃ w ∈ workers, v = if w.id = s.worker.id then w.take s.action s.gets s.claim else w := by
   simp only [started, List.mem_map, beq_iff_eq]
   exact exists_congr fun w => and_congr_right fun _ => eq_comm
 
 theorem started_same (w : Worker) (s : Start) :
-    let v := if w.id = s.worker.id then w.take s.action s.gets else w
+    let v := if w.id = s.worker.id then w.take s.action s.gets s.claim else w
     v.id = w.id ∧ v.shape = w.shape ∧ v.holders.size = w.holders.size := by
   by_cases h : w.id = s.worker.id <;> simp [h, Worker.take]
 
+/-- Who is a tenant stays one when something starts. -/
+theorem started_tenants (w : Worker) (s : Start) {t : Nat × Affinity.Key} (ht : t ∈ w.tenants) :
+    t ∈ (if w.id = s.worker.id then w.take s.action s.gets s.claim else w).tenants := by
+  by_cases h : w.id = s.worker.id
+  · rw [if_pos h, take_tenants]; exact .inr ht
+  · rw [if_neg h]; exact ht
+
 theorem WorkersOk.start {running : List Start} (h : WorkersOk workers running) {s : Start} (hw : s.worker ∈ workers)
-    (ok : Placement.is_good s.worker.shape s.worker.free s.request s.gets = true) :
+    (ok : Placement.is_good s.worker.shape s.worker.free s.request s.gets = true)
+    (hc : ∀ key, s.claim = some key → ∀ t ∈ s.worker.tenants, t.2 = key) :
     WorkersOk (started workers s) (s :: running) := by
   have free {d : Nat} (hd : d < s.worker.shape.n_devices.toNat) (h0 : s.gets[d]! ≠ 0) : s.worker.holders[d]! = none :=
     (free_iff _ (by rw [h.size _ hw]; exact hd)).mp (ok_free ok hd h0)
-  refine ⟨?_, ?_, ?_, ?_⟩
+  have tenants {w : Worker} (hv : w ∈ workers) (t : Nat × Affinity.Key) :
+      t ∈ (if w.id = s.worker.id then w.take s.action s.gets s.claim else w).tenants ↔
+        ∃ r ∈ s :: running, r.worker.id = w.id ∧ r.action = t.1 ∧ r.claim = some t.2 := by
+    simp only [List.mem_cons, exists_eq_or_imp]
+    by_cases e : w.id = s.worker.id
+    · rw [if_pos e, take_tenants, h.tenants w hv t]
+      exact or_congr_left ⟨fun ⟨h1, h2⟩ => ⟨e.symm, h2.symm, h1⟩, fun ⟨_, h2, h1⟩ => ⟨h1, h2.symm⟩⟩
+    · rw [if_neg e, h.tenants w hv t]
+      exact ⟨.inr, fun h => h.resolve_left fun h => e h.1.symm⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  rotate_left 4
+  · intro v hv' t
+    obtain ⟨w, hv, rfl⟩ := mem_started.mp hv'
+    rw [(started_same w s).1]
+    exact tenants hv t
+  · intro v hv' t ht u hu
+    obtain ⟨w, hv, rfl⟩ := mem_started.mp hv'
+    by_cases e : w.id = s.worker.id
+    · obtain rfl := unique_id h.ids hv hw e
+      rw [if_pos rfl, take_tenants] at ht hu
+      rcases ht with ⟨h1, -⟩ | ht <;> rcases hu with ⟨h2, -⟩ | hu
+      · exact Option.some.inj (h1.symm.trans h2)
+      · exact (hc _ h1 u hu).symm
+      · exact hc _ h2 t ht
+      · exact h.one _ hv t ht u hu
+    · rw [if_neg e] at ht hu; exact h.one w hv t ht u hu
   · refine List.pairwise_map.mpr (h.ids.imp fun {v w} hvw => ?_)
     have h1 := (started_same v s).1
     have h2 := (started_same w s).1
@@ -249,8 +304,8 @@ theorem WorkersOk.start {running : List Start} (h : WorkersOk workers running) {
     rw [h2, h3]; exact h.size w hw
   · intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
-    · refine ⟨r.worker.take r.action r.gets, mem_started.mpr ⟨_, hw, by simp⟩, rfl, rfl, fun d hd h0 => ?_⟩
-      rw [take_holders _ _ _ (by rw [h.size _ hw]; exact hd), if_pos h0]
+    · refine ⟨r.worker.take r.action r.gets r.claim, mem_started.mpr ⟨_, hw, by simp⟩, rfl, rfl, fun d hd h0 => ?_⟩
+      rw [take_holders _ _ _ _ (by rw [h.size _ hw]; exact hd), if_pos h0]
     · obtain ⟨w, hv, h1, h2, h3⟩ := h.holds r hr
       obtain ⟨e1, e2, -⟩ := started_same w s
       refine ⟨_, mem_started.mpr ⟨w, hv, rfl⟩, e1.trans h1, e2.trans h2, fun d hd h0 => ?_⟩
@@ -258,7 +313,7 @@ theorem WorkersOk.start {running : List Start} (h : WorkersOk workers running) {
       have h4 := h3 d hd h0
       by_cases e : w.id = s.worker.id
       · obtain rfl := unique_id h.ids hv hw e
-        rw [if_pos rfl, take_holders _ _ _ (by rw [h.size _ hw]; exact hd)]
+        rw [if_pos rfl, take_holders _ _ _ _ (by rw [h.size _ hw]; exact hd)]
         by_cases h5 : s.gets[d]! = 0
         · simp [h5, h4]
         · rw [free hd h5] at h4; cases h4
@@ -272,7 +327,7 @@ theorem WorkersOk.start {running : List Start} (h : WorkersOk workers running) {
       obtain ⟨r, hr, h1⟩ := h.held w hv d hd a ha
       exact ⟨r, .tail _ hr, h1⟩
     by_cases e : w.id = s.worker.id
-    · rw [if_pos e, take_holders _ _ _ (by rw [h.size _ hv]; exact hd)] at ha
+    · rw [if_pos e, take_holders _ _ _ _ (by rw [h.size _ hv]; exact hd)] at ha
       by_cases h5 : s.gets[d]! = 0
       · exact old (by simpa [h5] using ha)
       · rw [if_pos h5] at ha
@@ -281,7 +336,19 @@ theorem WorkersOk.start {running : List Start} (h : WorkersOk workers running) {
 
 theorem WorkersOk.leave {running : List Start} (h : WorkersOk workers running) (a : Nat) :
     WorkersOk (workers.map (·.release a)) (running.filter (·.action != a)) := by
-  refine ⟨List.pairwise_map.mpr h.ids, ?_, ?_, ?_⟩
+  refine ⟨List.pairwise_map.mpr h.ids, ?_, ?_, ?_, ?_, ?_⟩
+  rotate_left 3
+  · intro v hv t
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hv
+    simp only [Worker.release, List.mem_filter, h.tenants w hw t, bne_iff_ne, ne_eq, decide_eq_true_eq]
+    constructor
+    · rintro ⟨⟨r, hr, h1, h2, h3⟩, hne⟩
+      exact ⟨r, ⟨hr, by rw [h2]; exact hne⟩, h1, h2, h3⟩
+    · rintro ⟨r, ⟨hr, hne⟩, h1, h2, h3⟩
+      exact ⟨⟨r, hr, h1, h2, h3⟩, by rw [← h2]; exact hne⟩
+  · intro v hv t ht u hu
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hv
+    exact h.one w hw t (List.mem_filter.mp ht).1 u (List.mem_filter.mp hu).1
   · intro v hv
     obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hv
     simpa [Worker.release] using h.size w hw
@@ -302,7 +369,21 @@ theorem WorkersOk.leave {running : List Start} (h : WorkersOk workers running) (
 
 theorem WorkersOk.join {running : List Start} (h : WorkersOk workers running) {id : Nat} (hid : ∀ w ∈ workers, w.id < id)
     (shape : worker_shape) : WorkersOk (workers ++ [.new id shape]) running := by
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  rotate_left 4
+  · intro w hw t
+    rcases List.mem_append.mp hw with hw | hw
+    · exact h.tenants w hw t
+    · obtain rfl := List.mem_singleton.mp hw
+      simp only [Worker.new, List.not_mem_nil, false_iff]
+      rintro ⟨r, hr, e, -⟩
+      obtain ⟨v, hv, h1, -⟩ := h.holds r hr
+      exact Nat.lt_irrefl _ (show id < id from (h1.trans e) ▸ hid v hv)
+  · intro w hw t ht u hu
+    rcases List.mem_append.mp hw with hw | hw
+    · exact h.one w hw t ht u hu
+    · obtain rfl := List.mem_singleton.mp hw
+      cases ht
   · refine List.pairwise_append.mpr ⟨h.ids, List.pairwise_singleton .., fun v hv w hw => ?_⟩
     obtain rfl := List.mem_singleton.mp hw
     exact Nat.ne_of_lt (hid v hv)
@@ -323,7 +404,17 @@ theorem WorkersOk.join {running : List Start} (h : WorkersOk workers running) {i
 
 theorem WorkersOk.lose {running : List Start} (h : WorkersOk workers running) (id : Nat) :
     WorkersOk (workers.filter (·.id != id)) (running.filter (·.worker.id != id)) := by
-  refine ⟨h.ids.filter _, fun w hw => h.size w (List.mem_filter.mp hw).1, ?_, ?_⟩
+  refine ⟨h.ids.filter _, fun w hw => h.size w (List.mem_filter.mp hw).1, ?_, ?_, ?_,
+    fun w hw => h.one w (List.mem_filter.mp hw).1⟩
+  rotate_left 2
+  · intro w hw t
+    obtain ⟨hw, hne⟩ := List.mem_filter.mp hw
+    rw [h.tenants w hw t]
+    constructor
+    · rintro ⟨r, hr, h1, h2⟩
+      exact ⟨r, List.mem_filter.mpr ⟨hr, by rw [h1]; exact hne⟩, h1, h2⟩
+    · rintro ⟨r, hr, h1⟩
+      exact ⟨r, (List.mem_filter.mp hr).1, h1⟩
   · intro r hr
     obtain ⟨hr, hne⟩ := List.mem_filter.mp hr
     obtain ⟨w, hw, h1, h2⟩ := h.holds r hr
@@ -489,21 +580,22 @@ theorem targets_some {holds : List Hold} {w : Worker} (hw : w ∈ workers) (ha :
     · exact List.filter_eq_nil_iff.mp h1 w hm (by simpa using hc)
 
 /-- What changes once a line may hold something: that alone. -/
-structure Aimed (holds : List Hold) (workers : List Worker) (l m : Line) : Prop where
+structure Aimed (holds : List Hold) (workers takers : List Worker) (l m : Line) : Prop where
   same : ∃ hold, m = { l with hold }
   fits : (∀ h, l.hold = some h → Fits workers l.request h) → ∀ h, m.hold = some h → Fits workers l.request h
-  sure : l.keeps = true → m.hold = none → (∀ w ∈ workers, w.id ∉ l.able) ∨ MAX_HOLDS ≤ (l.rivals holds).length
+  sure : l.keeps = true → m.hold = none → (∀ w ∈ takers, w.id ∉ l.able) ∨ MAX_HOLDS ≤ (l.rivals holds).length
   able : ∀ h, m.hold = some h →
-    l.hold ≠ none ∨ l.keeps = true ∧ (∃ w ∈ workers, w.id ∈ l.able) ∧ (l.rivals holds).length < MAX_HOLDS
+    l.hold ≠ none ∨ l.keeps = true ∧ (∃ w ∈ takers, w.id ∈ l.able) ∧ (l.rivals holds).length < MAX_HOLDS
 
 /-- What is so of the sizes and numbers of workers. -/
 structure Sized (workers : List Worker) : Prop where
   ids : workers.Pairwise (·.id ≠ ·.id)
   size : ∀ w ∈ workers, w.holders.size = w.shape.n_devices.toNat
 
-theorem aimed_right (hz : ∀ w ∈ workers, w.holders.size = w.shape.n_devices.toNat)
+theorem aimed_right {takers : List Worker} (hsub : ∀ w ∈ takers, w ∈ workers)
+    (hz : ∀ w ∈ workers, w.holders.size = w.shape.n_devices.toNat)
     (ha : ∀ w ∈ workers, w.id ∈ l.able → couldRun w.shape l.request = true) (holds : List Hold) :
-    Aimed holds workers l (l.aimed holds workers) ∧ ∀ h, l.hold = some h → (l.aimed holds workers).hold = some h := by
+    Aimed holds workers takers l (l.aimed holds takers) ∧ ∀ h, l.hold = some h → (l.aimed holds takers).hold = some h := by
   unfold Line.aimed
   split
   · next hc =>
@@ -515,34 +607,35 @@ theorem aimed_right (hz : ∀ w ∈ workers, w.holders.size = w.shape.n_devices.
       cases h : l.hold <;> simp [h] at hc ⊢
     simp [hn] at hc
     simp only
-    have fits : ∀ h, (aim l.request holds (l.targets holds workers) <|> aim l.request [] (l.targets holds workers)) = some h →
-        Fits (l.targets holds workers) l.request h := by
+    have fits : ∀ h, (aim l.request holds (l.targets holds takers) <|> aim l.request [] (l.targets holds takers)) = some h →
+        Fits (l.targets holds takers) l.request h := by
       intro h hh
-      cases h1 : aim l.request holds (l.targets holds workers) with
+      cases h1 : aim l.request holds (l.targets holds takers) with
       | none => simp only [h1] at hh; exact (aim_right ..).1 h hh
       | some k => simp only [h1] at hh; exact (aim_right ..).1 h (h1.trans hh)
     refine ⟨⟨⟨_, rfl⟩, fun _ h hh => ?_, fun _ hh => .inl fun w hw hb => ?_, fun h hh => ?_⟩, fun h hh => by rw [hn] at hh; cases hh⟩
-    · exact (fits h hh).mono fun w hw _ => ⟨w, (mem_targets hw).1, rfl, rfl⟩
+    · exact (fits h hh).mono fun w hw _ => ⟨w, hsub w (mem_targets hw).1, rfl, rfl⟩
     · obtain ⟨v, hv⟩ := targets_some (holds := holds) hw hb
       obtain ⟨h1, h2⟩ := mem_targets hv
-      have := (aim_right l.request [] (l.targets holds workers)).2 ⟨v, hv, soon_some (hz v h1) (ha v h1 h2)⟩
-      cases h3 : aim l.request holds (l.targets holds workers) with
+      have := (aim_right l.request [] (l.targets holds takers)).2 ⟨v, hv, soon_some (hz v (hsub v h1)) (ha v (hsub v h1) h2)⟩
+      cases h3 : aim l.request holds (l.targets holds takers) with
       | none =>
-        have hh : aim l.request [] (l.targets holds workers) = none := by simp only [h3] at hh; exact hh
+        have hh : aim l.request [] (l.targets holds takers) = none := by simp only [h3] at hh; exact hh
         rw [hh] at this; cases this
       | some k => simp only [h3] at hh; cases hh
     · obtain ⟨w, hw, -⟩ := fits h hh
       exact .inr ⟨hc.1, ⟨w, mem_targets hw⟩, hc.2⟩
 
-theorem settled_right (hz : ∀ w ∈ workers, w.holders.size = w.shape.n_devices.toNat)
+theorem settled_right {takers : List Worker} (hsub : ∀ w ∈ takers, w ∈ workers)
+    (hz : ∀ w ∈ workers, w.holders.size = w.shape.n_devices.toNat)
     (ha : ∀ w ∈ workers, w.id ∈ l.able → couldRun w.shape l.request = true) (holds : List Hold) (freed : List Nat) :
-    Aimed holds workers l (l.settled holds freed workers) ∧ ∀ h, l.hold = some h →
-      ∃ h', (l.settled holds freed workers).hold = some h' ∧ (h' = h ∨ h'.busy workers < h.busy workers) := by
+    Aimed holds workers takers l (l.settled holds freed workers takers) ∧ ∀ h, l.hold = some h →
+      ∃ h', (l.settled holds freed workers takers).hold = some h' ∧ (h' = h ∨ h'.busy workers < h.busy workers) := by
   unfold Line.settled
   split
-  · next hn => exact ⟨(aimed_right hz ha holds).1, fun h hh => by rw [hn] at hh; cases hh⟩
+  · next hn => exact ⟨(aimed_right hsub hz ha holds).1, fun h hh => by rw [hn] at hh; cases hh⟩
   · next h hh =>
-    have stay : Aimed holds workers l l ∧ ∀ h, l.hold = some h →
+    have stay : Aimed holds workers takers l l ∧ ∀ h, l.hold = some h →
         ∃ h', l.hold = some h' ∧ (h' = h ∨ h'.busy workers < h.busy workers) :=
       ⟨⟨⟨l.hold, rfl⟩, id, fun _ hn => (by rw [hh] at hn; cases hn), fun _ h => .inl (by simp [h])⟩,
         fun h hh => ⟨h, hh, .inl rfl⟩⟩
@@ -557,14 +650,47 @@ theorem settled_right (hz : ∀ w ∈ workers, w.holders.size = w.shape.n_device
             fun h1 h2 => ⟨better, rfl, ?_⟩⟩
           · obtain rfl := Option.some.inj h2
             exact ((aim_right ..).1 _ hb).mono fun w hw _ =>
-              ⟨w, (List.mem_filter.mp (List.mem_filter.mp hw).1).1, rfl, rfl⟩
+              ⟨w, hsub w (List.mem_filter.mp (List.mem_filter.mp hw).1).1, rfl, rfl⟩
           · rw [hh] at h2; obtain rfl := Option.some.inj h2; exact .inr hlt
         · exact stay
       · exact stay
 
+/-- What a line comes to hold is what it held, or devices of a worker that takes it. -/
+theorem aimed_where (l : Line) (holds : List Hold) (takers : List Worker) {k : Hold} (h : (l.aimed holds takers).hold = some k) :
+    l.hold = some k ∨ ∃ w ∈ takers, w.id = k.worker := by
+  unfold Line.aimed at h
+  split at h
+  · exact .inl h
+  · right
+    have fits : Fits (l.targets holds takers) l.request k := by
+      cases h1 : aim l.request holds (l.targets holds takers) with
+      | none => simp only [h1] at h; exact (aim_right ..).1 k h
+      | some k' => simp only [h1] at h; exact (aim_right ..).1 k (h1.trans h)
+    obtain ⟨w, hw, e, -⟩ := fits
+    exact ⟨w, (mem_targets hw).1, e⟩
+
+theorem settled_where (l : Line) (holds : List Hold) (freed : List Nat) (workers takers : List Worker) {k : Hold}
+    (h : (l.settled holds freed workers takers).hold = some k) : l.hold = some k ∨ ∃ w ∈ takers, w.id = k.worker := by
+  unfold Line.settled at h
+  split at h
+  · exact aimed_where l holds takers h
+  · next h0 hh =>
+    simp only at h
+    split at h
+    · exact .inl h
+    · split at h
+      · next better hb =>
+        split at h
+        · obtain rfl := Option.some.inj h
+          obtain ⟨w, hw, e, -⟩ := (aim_right ..).1 _ hb
+          exact .inr ⟨w, (List.mem_filter.mp (List.mem_filter.mp hw).1).1, e⟩
+        · exact .inl h
+      · exact .inl h
+
 variable {holds : List Hold}
 
-theorem LineOk.aimed (h : LineOk workers arrived starts l) (ha : Aimed holds workers l m) : LineOk workers arrived starts m := by
+theorem LineOk.aimed {takers : List Worker} (h : LineOk workers arrived starts l) (ha : Aimed holds workers takers l m) :
+    LineOk workers arrived starts m := by
   obtain ⟨⟨hold, rfl⟩, h1, -, h2⟩ := ha
   refine { h with fits := h1 h.fits, often := fun k hk => ?_ }
   rcases h2 k hk with h3 | h3
@@ -572,7 +698,8 @@ theorem LineOk.aimed (h : LineOk workers arrived starts l) (ha : Aimed holds wor
     exact h.often k' hk'
   · exact h3.1
 
-theorem Aimed.eq (ha : Aimed holds workers l m) : m.waiting = l.waiting ∧ m.first = l.first ∧ m.request = l.request ∧
+theorem Aimed.eq {takers : List Worker} (ha : Aimed holds workers takers l m) :
+    m.waiting = l.waiting ∧ m.first = l.first ∧ m.request = l.request ∧
     m.able = l.able ∧ m.keeps = l.keeps := by
   obtain ⟨⟨hold, rfl⟩, -, -, -⟩ := ha
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -582,6 +709,90 @@ theorem LineOk.could (h : LineOk workers arrived starts l) (hi : workers.Pairwis
   obtain ⟨v, hv, e, h1⟩ := (h.able _).mp ha
   rwa [unique_id hi hv hw e] at h1
 
+/-! ## Workers that are closed -/
+
+theorem closed_iff (w : Worker) (lines : List Line) (a : Nat) (key : Affinity.Key) : w.closed lines a (some key) = true ↔
+    (∃ t ∈ w.tenants, t.2 ≠ key) ∨ ∃ b ∈ lines, b.first < a ∧ w.id ∈ b.able ∧ ∃ k, b.claim = some k ∧ k ≠ key := by
+  simp only [Worker.closed, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq,
+    List.contains_iff_mem, Option.any_eq_true, and_assoc]
+  refine or_congr_right (exists_congr fun b => and_congr_right fun _ => and_congr_right fun _ => ?_)
+  exact ⟨fun ⟨⟨k, h1, h2⟩, h3⟩ => ⟨h3, k, h1, h2⟩, fun ⟨h3, k, h1, h2⟩ => ⟨⟨k, h1, h2⟩, h3⟩⟩
+
+/-- Each line of `less` is among `more`, with its first, its claim and the workers that are able. -/
+def Among (less more : List Line) : Prop := ∀ b ∈ less, ∃ b' ∈ more, b'.first = b.first ∧ b'.claim = b.claim ∧ b'.able = b.able
+
+theorem Among.cons (stuck : List Line) (l : Line) : Among stuck (l :: stuck) := fun b hb => ⟨b, .tail _ hb, rfl, rfl, rfl⟩
+
+/-- A worker stays closed with more tenants, more lines, and for a younger action. -/
+theorem closed_mono {v w : Worker} {less more : List Line} (ht : ∀ t ∈ w.tenants, t ∈ v.tenants) (hi : v.id = w.id)
+    (hm : Among less more) {a b : Nat} (hab : a ≤ b) {claim : Option Affinity.Key} (h : w.closed less a claim = true) :
+    v.closed more b claim = true := by
+  cases claim with
+  | none => cases h
+  | some key =>
+    rw [closed_iff] at h ⊢
+    rcases h with ⟨t, h1, h2⟩ | ⟨c, h1, h2, h3, h4⟩
+    · exact .inl ⟨t, ht t h1, h2⟩
+    · obtain ⟨c', g1, g2, g3, g4⟩ := hm c h1
+      exact .inr ⟨c', g1, by omega, by rw [g4, hi]; exact h3, by rw [g3]; exact h4⟩
+
+theorem open_mono {v w : Worker} {less more : List Line} (ht : ∀ t ∈ w.tenants, t ∈ v.tenants) (hi : v.id = w.id)
+    (hm : Among less more) {a b : Nat} (hab : a ≤ b) {claim : Option Affinity.Key} (h : v.closed more b claim = false) :
+    w.closed less a claim = false :=
+  Bool.eq_false_iff.mpr fun hc => Bool.eq_false_iff.mp h (closed_mono ht hi hm hab hc)
+
+theorem mem_takers {stuck : List Line} {w : Worker} :
+    w ∈ l.takers stuck workers ↔ w ∈ workers ∧ w.closed stuck l.first l.claim = false := by
+  unfold Line.takers
+  cases h : l.claim with
+  | none => simp [Worker.closed]
+  | some key =>
+    simp only [List.mem_filter, Bool.not_eq_true']
+    refine and_congr_right fun _ => ?_
+    rw [Bool.eq_false_iff, Bool.eq_false_iff, Ne, Ne, closed_iff]
+    simp only [Bool.or_eq_true, List.any_eq_true, bne_iff_ne, ne_eq, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq,
+      Option.any_eq_true, List.contains_iff_mem]
+    refine not_congr (or_congr_right ?_)
+    exact ⟨fun ⟨b, ⟨h1, h2, h3⟩, h4⟩ => ⟨b, h1, h2, h4, h3⟩, fun ⟨b, h1, h2, h4, h3⟩ => ⟨b, ⟨h1, h2, h3⟩, h4⟩⟩
+
+/-- A worker that is not closed to a claim has tenants of that key alone. -/
+theorem open_tenants {w : Worker} {lines : List Line} {a : Nat} {claim : Option Affinity.Key} (h : w.closed lines a claim = false) :
+    ∀ key, claim = some key → ∀ t ∈ w.tenants, t.2 = key := by
+  rintro key rfl t ht
+  refine Decidable.byContradiction fun hne => ?_
+  rw [(closed_iff w lines a key).mpr (.inl ⟨t, ht, hne⟩)] at h
+  cases h
+
+/-- No line holds devices of a worker that is closed to it. -/
+def Unshut (lines : List Line) (workers : List Worker) : Prop :=
+  ∀ b ∈ lines, ∀ k, b.hold = some k → ∀ w ∈ workers, w.id = k.worker → w.closed lines b.first b.claim = false
+
+/-- That stays so with other lines and workers, if what is held was held before, by a line with that first and claim, on a worker
+with no fewer tenants, and each line that is older than one which holds devices was there before, no younger, with that claim and
+for no fewer of those workers. -/
+theorem Unshut.of {lines lines' : List Line} {workers workers' : List Worker} (h : Unshut lines workers)
+    (hl : ∀ b' ∈ lines', ∀ k, b'.hold = some k → ∃ b ∈ lines, b.hold = some k ∧ b.first = b'.first ∧ b.claim = b'.claim)
+    (hw : ∀ w' ∈ workers', ∀ b' ∈ lines', ∀ k, b'.hold = some k → w'.id = k.worker →
+      ∃ w ∈ workers, w.id = w'.id ∧ ∀ t ∈ w'.tenants, t ∈ w.tenants)
+    (hc : ∀ c' ∈ lines', ∀ b' ∈ lines', c'.first < b'.first → b'.hold.isSome = true →
+      ∃ c ∈ lines, c.first ≤ c'.first ∧ c.claim = c'.claim ∧ ∀ w ∈ workers, w.id ∈ c'.able → w.id ∈ c.able) :
+    Unshut lines' workers' := by
+  intro b' hb' k hk w' hw' e
+  obtain ⟨b, hb, h1, h2, h3⟩ := hl b' hb' k hk
+  obtain ⟨w, hw0, h4, h5⟩ := hw w' hw' b' hb' k hk e
+  have hopen := h b hb k h1 w hw0 (h4.trans e)
+  cases hkey : b'.claim with
+  | none => rfl
+  | some key =>
+    rw [h3, hkey] at hopen
+    refine Bool.eq_false_iff.mpr fun hx => ?_
+    rw [(closed_iff ..).mpr] at hopen
+    · cases hopen
+    · rcases (closed_iff ..).mp hx with ⟨t, g1, g2⟩ | ⟨c', g1, g2, g3, g4⟩
+      · exact .inl ⟨t, h5 t g1, g2⟩
+      · obtain ⟨c, f1, f2, f3, f4⟩ := hc c' g1 b' hb' g2 (by rw [hk]; rfl)
+        exact .inr ⟨c, f1, by omega, f4 w hw0 (h4 ▸ g3), by rw [f3]; exact g4⟩
+
 /-! ## The queue -/
 
 /-- What is so of a queue at all times. -/
@@ -590,7 +801,7 @@ structure Good (q : Queue) (arrived : List (Nat × device_request)) (starts runn
   workers : WorkersOk q.workers running
   lines : ∀ l ∈ q.lines, LineOk q.workers arrived starts l
   apart : q.lines.Pairwise fun l m => ∀ a ∈ l.waiting, a ∉ m.waiting
-  asks : q.lines.Pairwise (·.request ≠ ·.request)
+  asks : q.lines.Pairwise fun l m => l.request ≠ m.request ∨ l.claim ≠ m.claim
   fresh : ∀ l ∈ q.lines, ∀ a ∈ l.waiting, ∀ s ∈ starts, s.action ≠ a
   once : starts.Pairwise (·.action ≠ ·.action)
   does : ∀ s ∈ starts, (s.action, s.request) ∈ arrived ∧
@@ -600,15 +811,19 @@ structure Good (q : Queue) (arrived : List (Nat × device_request)) (starts runn
   actions : ∀ p ∈ arrived, p.1 < q.nextAction
   ids : ∀ w ∈ q.workers, w.id < q.nextWorker
   kept : ∀ p ∈ arrived, (∃ l ∈ q.lines, p.1 ∈ l.waiting ∧ l.request = p.2) ∨ (∃ s ∈ starts, s.action = p.1) ∨ p.1 ∈ left
+  unshut : Unshut q.lines q.workers
 
 variable {q : Queue} {running : List Start} {left : List Nat}
 
 theorem Good.perm (h : Good q arrived starts running left) {lines : List Line} (hp : q.lines.Perm lines) :
     Good { q with lines } arrived starts running left := by
-  refine { h with lines := ?_, apart := ?_, asks := ?_, fresh := ?_, kept := ?_ }
+  refine { h with lines := ?_, apart := ?_, asks := ?_, fresh := ?_, kept := ?_, unshut := ?_ }
+  rotate_right
+  · exact h.unshut.of (fun b hb k hk => ⟨b, hp.mem_iff.mpr hb, hk, rfl, rfl⟩) (fun w hw _ _ _ _ _ => ⟨w, hw, rfl, fun _ h => h⟩)
+      fun c hc _ _ _ _ => ⟨c, hp.mem_iff.mpr hc, Nat.le_refl _, rfl, fun _ _ h => h⟩
   · exact fun l hl => h.lines l (hp.mem_iff.mpr hl)
   · exact hp.pairwise h.apart fun h a h1 h2 => h a h2 h1
-  · exact hp.pairwise h.asks Ne.symm
+  · exact hp.pairwise h.asks fun h => h.imp Ne.symm Ne.symm
   · exact fun l hl => h.fresh l (hp.mem_iff.mpr hl)
   · intro p hm
     rcases h.kept p hm with ⟨l, hl, h1⟩ | h1
@@ -773,6 +988,47 @@ theorem passed_same (stuck : List Line) (l : Line) (workers : List Worker) (s : 
     refine ⟨h1, h2, h3, h4, h5, fun h hh => ?_⟩
     rw [h6, hh] at hc; simp at hc
 
+/-- The workers that take a line are some of the workers. -/
+theorem takers_sub (l : Line) (stuck : List Line) (workers : List Worker) : ∀ w ∈ l.takers stuck workers, w ∈ workers := by
+  unfold Line.takers
+  split
+  · exact fun _ h => h
+  · exact fun _ h => (List.mem_filter.mp h).1
+
+theorem aimed_claim (l : Line) (holds : List Hold) (workers : List Worker) : (l.aimed holds workers).claim = l.claim := by
+  unfold Line.aimed; split <;> rfl
+
+theorem passed_claim (stuck : List Line) (l : Line) (workers : List Worker) (s : Start) :
+    (l.passed stuck workers s).claim = l.claim := by
+  rw [Line.passed, aimed_claim]; unfold Line.overtaken; split <;> rfl
+
+theorem settled_claim (l : Line) (holds : List Hold) (freed : List Nat) (workers takers : List Worker) :
+    (l.settled holds freed workers takers).claim = l.claim := by
+  unfold Line.settled
+  repeat' first | rfl | exact aimed_claim .. | split | (dsimp only; split)
+
+theorem passed_where (older : List Line) (l : Line) (workers : List Worker) (s : Start) {k : Hold}
+    (h : (l.passed older workers s).hold = some k) : l.hold = some k ∨ ∃ w ∈ l.takers older workers, w.id = k.worker := by
+  rw [Line.passed] at h
+  exact (aimed_where _ _ _ h).imp_left fun h => (overtaken_same l s.action s.worker.id).2.2.2.2.2 ▸ h
+
+theorem without_hold {action : Nat} (h : l.without action = some m) {k : Hold} (hk : m.hold = some k) :
+    l.hold = some k ∧ m.first = l.first := by
+  simp only [Line.without] at h
+  split at h
+  · have := of_waiting l l.rest l.back
+    rw [show l.of l.rest l.back = some m from h] at this
+    rw [this.2.2.2.2] at hk; cases hk
+  · obtain rfl := Option.some.inj h; exact ⟨hk, rfl⟩
+
+theorem without_able {action : Nat} (h : l.without action = some m) : m.able = l.able := by
+  simp only [Line.without] at h
+  split at h
+  · have := of_waiting l l.rest l.back
+    rw [show l.of l.rest l.back = some m from h] at this
+    exact this.2.2.1
+  · obtain rfl := Option.some.inj h; rfl
+
 /-- How many of the devices that are held for older ones are on workers that `p` takes. -/
 def rivalsOf (p : Hold → Bool) (lines : List Line) (a : Nat) : Nat := ((holdsOf lines a).filter p).length
 
@@ -797,11 +1053,24 @@ theorem rivals_length (l : Line) (lines : List Line) (a : Nat) :
 theorem rivals_able {l m : Line} (e : m.able = l.able) (holds : List Hold) : m.rivals holds = l.rivals holds := by
   simp only [Line.rivals, e]
 
-/-- Where a line that was overtaken comes from. No fewer devices are held for older ones. -/
+theorem overtake_of {lines : List Line} (workers : List Worker) (s : Start) (hl : l ∈ lines) :
+    ∃ older, l.passed older workers s ∈ overtake lines workers s := by
+  induction lines with
+  | nil => cases hl
+  | cons n older ih =>
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact ⟨_, .head _⟩
+    · obtain ⟨o, h⟩ := ih hl; exact ⟨o, .tail _ h⟩
+
+/-- Where a line that was overtaken comes from. No fewer devices are held for older ones. The lines that it is aimed with are among
+those after it, and have each that is older than it. -/
 theorem overtake_from {lines : List Line} {workers : List Worker} {s : Start} (hm : m ∈ overtake lines workers s) :
     ∃ l ∈ lines, ∃ older, m = l.passed older workers s ∧
       (∀ p, rivalsOf p older l.first ≤ rivalsOf p (overtake lines workers s) l.first) ∧
-      (lines.Pairwise (·.first > ·.first) → ∀ p, rivalsOf p lines l.first ≤ rivalsOf p older l.first) := by
+      (lines.Pairwise (·.first > ·.first) → ∀ p, rivalsOf p lines l.first ≤ rivalsOf p older l.first) ∧
+      (∀ c ∈ older, c ∈ overtake lines workers s) ∧
+      (lines.Pairwise (·.first > ·.first) → ∀ c ∈ lines, c.first < l.first →
+        ∃ c' ∈ older, c'.first = c.first ∧ c'.claim = c.claim ∧ c'.able = c.able) := by
   induction lines with
   | nil => cases hm
   | cons n older ih =>
@@ -820,25 +1089,26 @@ theorem overtake_from {lines : List Line} {workers : List Worker} {s : Start} (h
         split <;> split <;> first | omega | (exfalso; exact ‹¬_› (this ‹_›))
     simp only [overtake] at hm ⊢
     rcases List.mem_cons.mp hm with rfl | hm
-    · refine ⟨n, .head _, _, rfl, fun p => holdsOf_cons .., fun _ p => ?_⟩
-      have : rivalsOf p (n :: older) n.first = rivalsOf p older n.first := by simp [rivalsOf_cons]
-      rw [this]; exact more p _
-    · obtain ⟨l, hl, o, h1, h2, h3⟩ := ih hm
-      refine ⟨l, .tail _ hl, o, h1, fun p => Nat.le_trans (h2 p) (holdsOf_cons ..), fun hs p => ?_⟩
-      obtain ⟨h4, h5⟩ := List.pairwise_cons.mp hs
-      have : rivalsOf p (n :: older) l.first = rivalsOf p older l.first := by
-        have := h4 l hl
-        simp [rivalsOf_cons, Nat.not_lt.mpr (Nat.le_of_lt this)]
-      rw [this]; exact h3 h5 p
-
-theorem overtake_of {lines : List Line} (workers : List Worker) (s : Start) (hl : l ∈ lines) :
-    ∃ older, l.passed older workers s ∈ overtake lines workers s := by
-  induction lines with
-  | nil => cases hl
-  | cons n older ih =>
-    rcases List.mem_cons.mp hl with rfl | hl
-    · exact ⟨_, .head _⟩
-    · obtain ⟨o, h⟩ := ih hl; exact ⟨o, .tail _ h⟩
+    · refine ⟨n, .head _, _, rfl, fun p => holdsOf_cons .., fun _ p => ?_, fun c hc => .tail _ hc, fun _ c hc hlt => ?_⟩
+      · have : rivalsOf p (n :: older) n.first = rivalsOf p older n.first := by simp [rivalsOf_cons]
+        rw [this]; exact more p _
+      · rcases List.mem_cons.mp hc with rfl | hc
+        · exact absurd hlt (Nat.lt_irrefl _)
+        · obtain ⟨o, ho⟩ := overtake_of workers s hc
+          obtain ⟨-, h1, -, h2, -⟩ := passed_same o c workers s
+          exact ⟨_, ho, h1, passed_claim .., h2⟩
+    · obtain ⟨l, hl, o, h1, h2, h3, h6, h7⟩ := ih hm
+      refine ⟨l, .tail _ hl, o, h1, fun p => Nat.le_trans (h2 p) (holdsOf_cons ..), fun hs p => ?_,
+        fun c hc => .tail _ (h6 c hc), fun hs c hc hlt => ?_⟩
+      · obtain ⟨h4, h5⟩ := List.pairwise_cons.mp hs
+        have : rivalsOf p (n :: older) l.first = rivalsOf p older l.first := by
+          have := h4 l hl
+          simp [rivalsOf_cons, Nat.not_lt.mpr (Nat.le_of_lt this)]
+        rw [this]; exact h3 h5 p
+      · obtain ⟨h4, h5⟩ := List.pairwise_cons.mp hs
+        rcases List.mem_cons.mp hc with rfl | hc
+        · have := h4 l hl; omega
+        · exact h7 h5 c hc hlt
 
 theorem overtake_pairwise {R : Line → Line → Prop} {workers : List Worker} {s : Start}
     (hR : ∀ l m o o', R l m → R (l.passed o workers s) (m.passed o' workers s)) {lines : List Line} (h : lines.Pairwise R) :
@@ -853,10 +1123,10 @@ theorem overtake_pairwise {R : Line → Line → Prop} {workers : List Worker} {
 theorem LineOk.passed (h : LineOk workers arrived starts l) (hi : Sized workers) {s : Start} (hw : s.worker ∈ workers)
     (hf : l.first < s.action) (stuck : List Line) :
     LineOk (started workers s) arrived (s :: starts) (l.passed stuck (started workers s) s) ∧
-      Aimed (holdsOf stuck l.first) (started workers s) (l.overtaken s.action s.worker.id)
-        (l.passed stuck (started workers s) s) := by
+      Aimed (holdsOf stuck l.first) (started workers s) (l.takers stuck (started workers s))
+        (l.overtaken s.action s.worker.id) (l.passed stuck (started workers s) s) := by
   have h1 := h.overtaken hi.ids hw hf
-  have h2 := (aimed_right (hi.started s).size (h1.could (hi.started s).ids) (holdsOf stuck l.first)).1
+  have h2 := (aimed_right (takers_sub l stuck _) (hi.started s).size (h1.could (hi.started s).ids) (holdsOf stuck l.first)).1
   exact ⟨h1.aimed h2, h2⟩
 
 theorem first_mem (l : Line) : l.first ∈ l.waiting := .head _
@@ -870,8 +1140,9 @@ theorem first_le (h : LineOk workers arrived starts l) {a : Nat} (ha : a ∈ l.w
 theorem Good.started {stuck todo : List Line} (hq : q.lines = stuck ++ l :: todo)
     (h : Good q arrived starts running left) {w : Worker} {gets : Array UInt32} (hw : w ∈ q.workers)
     {holds : List Hold} (hp : place w.shape (w.open holds) l.request = some gets)
+    (ha : w.id ∈ l.able) (hcl : w.closed stuck l.first l.claim = false) (hd : stuck.Pairwise (·.first > ·.first))
     (ho : ∀ m ∈ stuck, m.first < l.first) (ht : ∀ m ∈ todo, l.first < m.first) :
-    let s : Start := { action := l.first, request := l.request, worker := w, gets }
+    let s : Start := { action := l.first, request := l.request, claim := l.claim, worker := w, gets }
     Good { q with
         lines := overtake stuck (Schedule.started q.workers s) s ++ (l.next.toList ++ todo)
         workers := Schedule.started q.workers s }
@@ -906,7 +1177,89 @@ theorem Good.started {stuck todo : List Line} (hq : q.lines = stuck ++ l :: todo
       rw [h1] at h2
       exact List.rel_of_pairwise_cons h2 ha
     · exact ⟨⟨m, htodo hm, ha⟩, fun e => a4 m hm _ (first_mem l) (e ▸ ha)⟩
-  refine ⟨h.workers.start hw ok, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h.numbers, h.actions, ?_, ?_⟩
+  refine ⟨h.workers.start hw ok (open_tenants hcl), ?_, ?_, ?_, ?_, ?_, ?_, ?_, h.numbers, h.actions, ?_, ?_, ?_⟩
+  rotate_right
+  · -- Nothing is held on a worker that is closed: what closes a worker after the start closed it before, or is what starts.
+    intro b hb k hk v hv e
+    obtain ⟨w1, hw1, rfl⟩ := mem_started.mp hv
+    have e1 := (started_same w1 s).1
+    rw [e1] at e
+    cases hkey : b.claim with
+    | none => rfl
+    | some key =>
+    refine Bool.eq_false_iff.mpr fun hx => ?_
+    have back : ∀ c ∈ overtake stuck (Schedule.started q.workers s) s ++ (l.next.toList ++ todo),
+        ∃ c0 ∈ q.lines, c0.first ≤ c.first ∧ c0.claim = c.claim ∧ c0.able = c.able := by
+      intro c hc
+      rcases List.mem_append.mp hc with hc | hc
+      · obtain ⟨c0, hc0, older, rfl, -⟩ := overtake_from hc
+        obtain ⟨-, g1, -, g2, -⟩ := passed_same older c0 (Schedule.started q.workers s) s
+        exact ⟨c0, hstuck hc0, Nat.le_of_eq g1.symm, (passed_claim ..).symm, g2.symm⟩
+      rcases List.mem_append.mp hc with hc | hc
+      · have h2 := (h.lines l hl).sorted
+        rw [next_waiting (hn hc)] at h2
+        have hw := of_waiting l l.rest l.back
+        rw [next_of (hn hc)] at hw
+        exact ⟨l, hl, Nat.le_of_lt (List.rel_of_pairwise_cons h2 (first_mem c)), (next_claim (hn hc)).symm, hw.2.2.1.symm⟩
+      · exact ⟨c, htodo hc, Nat.le_refl _, rfl, rfl⟩
+    -- With a hold that was there, on a worker that was not closed then.
+    have was {b0 : Line} (hb0 : b0 ∈ q.lines) (hk0 : b0.hold = some k) (hf : b0.first = b.first) (hcl0 : b0.claim = some key)
+        (hnew : w1 = w → ∀ key', l.claim = some key' → key' ≠ key → False) : False := by
+      have hopen := h.unshut b0 hb0 k hk0 w1 hw1 e
+      rw [hcl0, (closed_iff ..).mpr] at hopen
+      · cases hopen
+      · rcases (closed_iff ..).mp hx with ⟨t, g1, g2⟩ | ⟨c, g1, g2, g3, g4⟩
+        · by_cases ew : w1.id = s.worker.id
+          · rw [if_pos ew, take_tenants] at g1
+            rcases g1 with ⟨g3, -⟩ | g1
+            · exact (hnew (unique_id h.workers.ids hw1 hw ew) t.2 g3 g2).elim
+            · exact .inl ⟨t, g1, g2⟩
+          · rw [if_neg ew] at g1; exact .inl ⟨t, g1, g2⟩
+        · obtain ⟨c0, f1, f2, f3, f4⟩ := back c g1
+          rw [e1] at g3
+          exact .inr ⟨c0, f1, by omega, by rw [f4]; exact g3, by rw [f3]; exact g4⟩
+    rcases List.mem_append.mp hb with hb1 | hb1
+    · obtain ⟨b0, hb0, older, rfl, -, -, -, hold⟩ := overtake_from hb1
+      replace hold := hold hd
+      obtain ⟨-, f1, -, f2, -⟩ := passed_same older b0 (Schedule.started q.workers s) s
+      rw [passed_claim] at hkey
+      rcases passed_where older b0 _ s hk with hk0 | ⟨v', hv', ev⟩
+      · refine was (hstuck hb0) hk0 f1.symm hkey fun ew key' hl' hne => ?_
+        subst ew
+        obtain ⟨w', hw', e', hcr, -⟩ := (h.lines b0 (hstuck hb0)).fits k hk0
+        obtain rfl := unique_id h.workers.ids hw' hw1 (e'.trans e.symm)
+        rw [hl', (closed_iff ..).mpr (.inr ⟨b0, hb0, ho b0 hb0,
+          ((h.lines b0 (hstuck hb0)).able _).mpr ⟨w', hw1, rfl, hcr⟩, key, hkey, fun e => hne e.symm⟩)] at hcl
+        cases hcl
+      · -- A hold that is new is on a worker that takes the line, with the older lines as they are now.
+        obtain ⟨hv'', hopen⟩ := mem_takers.mp hv'
+        obtain rfl := unique_id (h.workers.sized.started s).ids hv'' hv (ev.trans (e.symm.trans e1.symm))
+        rw [hkey, (closed_iff ..).mpr] at hopen
+        · cases hopen
+        · rw [f1] at hx
+          rcases (closed_iff ..).mp hx with hx | ⟨c, g1, g2, g3, g4⟩
+          · exact .inl hx
+          · rcases List.mem_append.mp g1 with g1 | g1
+            · obtain ⟨c0, hc0, older', rfl, -⟩ := overtake_from g1
+              obtain ⟨-, j1, -, j2, -⟩ := passed_same older' c0 (Schedule.started q.workers s) s
+              obtain ⟨c', i1, i2, i3, i4⟩ := hold c0 hc0 (j1 ▸ g2)
+              exact .inr ⟨c', i1, by omega, by rw [i4, ← j2]; exact g3, by rw [i3, ← passed_claim older' c0 _ s]; exact g4⟩
+            · have hlt := ho b0 hb0
+              rcases List.mem_append.mp g1 with g1 | g1
+              · have h2 := (h.lines l hl).sorted
+                rw [next_waiting (hn g1)] at h2
+                have := List.rel_of_pairwise_cons h2 (first_mem c)
+                omega
+              · have := ht c g1; omega
+    rcases List.mem_append.mp hb1 with hb2 | hb2
+    · have hw := of_waiting l l.rest l.back
+      rw [next_of (hn hb2)] at hw
+      rw [hw.2.2.2.2] at hk; cases hk
+    · refine was (htodo hb2) hk rfl hkey fun ew key' hl' hne => ?_
+      subst ew
+      have hopen := h.unshut b (htodo hb2) k hk w1 hw1 e
+      rw [hkey, (closed_iff ..).mpr (.inr ⟨l, hl, ht b hb2, ha, key', hl', hne⟩)] at hopen
+      cases hopen
   · intro m hm
     rcases List.mem_append.mp hm with hm | hm
     · obtain ⟨m, hm', older, rfl, -⟩ := overtake_from hm
@@ -934,14 +1287,15 @@ theorem Good.started {stuck todo : List Line} (hq : q.lines = stuck ++ l :: todo
     obtain ⟨b4, b5⟩ := List.pairwise_cons.mp b2
     refine List.pairwise_append.mpr ⟨?_, List.pairwise_append.mpr ⟨?_, b5, ?_⟩, ?_⟩
     · refine overtake_pairwise (fun m n o o' hmn => ?_) b1
-      simpa only [(passed_same ..).2.2.1] using hmn
+      simpa only [(passed_same ..).2.2.1, passed_claim] using hmn
     · cases l.next <;> simp
-    · intro m hm n hm2; rw [next_request (hn hm)]; exact b4 n hm2
+    · intro m hm n hm2; rw [next_request (hn hm), next_claim (hn hm)]; exact b4 n hm2
     · intro m hm n hn
       obtain ⟨m, hm', older, rfl, -⟩ := overtake_from hm
-      rw [(passed_same ..).2.2.1]
+      rw [(passed_same ..).2.2.1, passed_claim]
       rcases List.mem_append.mp hn with hn | hn
-      · rw [next_request (m := n) (l := l) (by simpa using hn)]; exact b3 m hm' l (.head _)
+      · rw [next_request (m := n) (l := l) (by simpa using hn), next_claim (m := n) (l := l) (by simpa using hn)]
+        exact b3 m hm' l (.head _)
       · exact b3 m hm' n (.tail _ hn)
   · intro m hm a ha t ht'
     obtain ⟨⟨m', hm', ha'⟩, hne⟩ := old m hm a ha
@@ -1067,6 +1421,20 @@ theorem choose_none {request : device_request} {able : List Nat} {holds : List H
     · exact (find_none h).2
     · cases h
 
+/-- Where the first of a line starts is a worker that is able and not closed to it, with devices that are open there. -/
+theorem placed_some {home : Nat → Option Nat} {stuck : List Line} {w : Worker} {gets : Array UInt32}
+    (h : l.place home stuck workers = some (w, gets)) :
+    w ∈ workers ∧ w.id ∈ l.able ∧ place w.shape (w.open (holdsOf stuck l.first)) l.request = some gets ∧
+      w.closed stuck l.first l.claim = false := by
+  obtain ⟨h1, h2, h3⟩ := choose_some h
+  exact ⟨(mem_takers.mp h1).1, h2, h3, (mem_takers.mp h1).2⟩
+
+/-- It starts nowhere only if no worker that is able and not closed to it has room. -/
+theorem placed_none {home : Nat → Option Nat} {stuck : List Line} (h : l.place home stuck workers = none) :
+    ∀ w ∈ workers, w.id ∈ l.able → w.closed stuck l.first l.claim = false →
+      place w.shape (w.open (holdsOf stuck l.first)) l.request = none :=
+  fun w hw ha hc => choose_none h w (mem_takers.mpr ⟨hw, hc⟩) ha
+
 /-- If one of the workers can do without breaking a whole group, then that is what is found. -/
 theorem find_whole {request : device_request} {able : List Nat} {holds : List Hold} {best : Option (Worker × Array UInt32)}
     {w v : Worker} {gets new : Array UInt32} (h : find request able holds best workers = some (w, gets)) (hv : v ∈ workers)
@@ -1122,13 +1490,13 @@ theorem More.cons (stuck : List Line) (l : Line) : More stuck (l :: stuck) := fu
 /-- Less is open on a worker once something started there. -/
 theorem open_started (hz : Sized workers) {w : Worker} (hw : w ∈ workers) (s : Start) {less more : List Hold}
     (hh : ∀ h ∈ less, h ∈ more) {request : device_request} (h : place w.shape (w.open less) request = none) :
-    let v := if w.id = s.worker.id then w.take s.action s.gets else w
+    let v := if w.id = s.worker.id then w.take s.action s.gets s.claim else w
     place v.shape (v.open more) request = none := by
   intro v
   obtain ⟨e1, e2, e3⟩ := started_same w s
   refine place_open_mono e1 e2 (hz.size w hw) (by rw [e3, e2]; exact hz.size w hw) (fun d hd hn => ?_) hh h
   by_cases e : w.id = s.worker.id
-  · simp only [v, if_pos e, take_holders _ _ _ hd] at hn
+  · simp only [v, if_pos e, take_holders _ _ _ _ hd] at hn
     by_cases h5 : s.gets[d]! = 0
     · simpa [h5] using hn
     · rw [if_pos h5] at hn; cases hn
@@ -1136,29 +1504,41 @@ theorem open_started (hz : Sized workers) {w : Worker} (hw : w ∈ workers) (s :
 
 /-- Why the first of each line waits: it fits nowhere, without what older ones hold. -/
 def Stuck (lines : List Line) (workers : List Worker) : Prop :=
-  ∀ s ∈ lines, ∀ w ∈ workers, w.id ∈ s.able → place w.shape (w.open (holdsOf lines s.first)) s.request = none
+  ∀ s ∈ lines, ∀ w ∈ workers, w.id ∈ s.able → w.closed lines s.first s.claim = false →
+    place w.shape (w.open (holdsOf lines s.first)) s.request = none
 
-theorem Stuck.cons {stuck : List Line} (h : Stuck stuck workers) (hz : Sized workers) (ha : Aimed holds workers l m)
-    {home : Option Nat} (hf : choose l.request l.able (holdsOf stuck l.first) home workers = none) : Stuck (m :: stuck) workers := by
+theorem Among.passed (stuck : List Line) (workers : List Worker) (s : Start) : Among stuck (overtake stuck workers s) :=
+  fun b hb => by
+    obtain ⟨older, hm⟩ := overtake_of workers s hb
+    obtain ⟨-, h1, -, h2, -⟩ := passed_same older b workers s
+    exact ⟨_, hm, h1, passed_claim .., h2⟩
+
+theorem Stuck.cons {stuck : List Line} {takers : List Worker} (h : Stuck stuck workers) (hz : Sized workers)
+    (ha : Aimed holds workers takers l m)
+    (ec : m.claim = l.claim) {home : Nat → Option Nat} (hf : l.place home stuck workers = none) : Stuck (m :: stuck) workers := by
   obtain ⟨-, e1, e2, e3, -⟩ := ha.eq
-  intro s hs w hw hsa
+  intro s hs w hw hsa hc
   have more {b : Line} (h : place w.shape (w.open (holdsOf stuck b.first)) b.request = none) :
       place w.shape (w.open (holdsOf (m :: stuck) b.first)) b.request = none :=
     place_open_mono rfl rfl (hz.size w hw) (hz.size w hw) (fun _ _ h => h) ((More.cons stuck m).holdsOf (Nat.le_refl _)) h
+  have hc' := open_mono (fun _ h => h) rfl (Among.cons stuck m) (Nat.le_refl _) hc
   rcases List.mem_cons.mp hs with rfl | hs
-  · have := more (choose_none hf w hw (e3 ▸ hsa))
+  · have := more (placed_none hf w hw (e3 ▸ hsa) (by rw [← e1, ← ec]; exact hc'))
     rwa [← e1, ← e2] at this
-  · exact more (h s hs w hw hsa)
+  · exact more (h s hs w hw hsa hc')
 
 theorem Stuck.start {stuck : List Line} (h : Stuck stuck workers) (hz : Sized workers) (s : Start) :
     Stuck (overtake stuck (started workers s) s) (started workers s) := by
-  intro m hm v hv ha
+  intro m hm v hv ha hc
   obtain ⟨m, hm', older, rfl, -⟩ := overtake_from hm
   obtain ⟨w, hw, rfl⟩ := mem_started.mp hv
   obtain ⟨-, f1, f2, f3, -⟩ := passed_same older m (started workers s) s
   rw [f3, (started_same w s).1] at ha
+  rw [f1, passed_claim] at hc
   rw [f2, f1]
-  exact open_started hz hw s (More.holdsOf (More.passed stuck (started workers s) s) (Nat.le_refl _)) (h m hm' w hw ha)
+  exact open_started hz hw s (More.holdsOf (More.passed stuck (started workers s) s) (Nat.le_refl _))
+    (h m hm' w hw ha (open_mono (fun _ => started_tenants w s) (started_same w s).1 (Among.passed stuck (started workers s) s)
+      (Nat.le_refl _) hc))
 
 theorem insert_perm (l : Line) (lines : List Line) : (insert l lines).Perm (l :: lines) := by
   induction lines with
@@ -1202,16 +1582,17 @@ theorem sort_sorted {lines : List Line} (h : lines.Pairwise fun l m => ∀ a ∈
 
 /-- What has started in a round went before nothing older that fitted there without what is held for lines that are older still. -/
 def Order (now : List Start) (stuck lines : List Line) : Prop :=
-  ∀ s ∈ now, ∀ m ∈ lines, ∀ a ∈ m.waiting, a < s.action →
+  ∀ s ∈ now, ∀ m ∈ lines, ∀ a ∈ m.waiting, a < s.action → s.worker.closed stuck a m.claim = false →
     place s.worker.shape (s.worker.open (holdsOf stuck a)) m.request = none
 
 theorem Order.mono {now : List Start} {stuck stuck' lines lines' : List Line} (h : Order now stuck lines)
     (hz : ∀ s ∈ now, s.worker.holders.size = s.worker.shape.n_devices.toNat)
-    (hl : ∀ m ∈ lines', ∀ a ∈ m.waiting, ∃ m' ∈ lines, a ∈ m'.waiting ∧ m'.request = m.request)
-    (hs : More stuck stuck') : Order now stuck' lines' := by
-  intro s h1 m hm a ha hlt
-  obtain ⟨m', hm', ha', e⟩ := hl m hm a ha
-  exact place_open_mono rfl rfl (hz s h1) (hz s h1) (fun _ _ h => h) (hs.holdsOf (Nat.le_refl _)) (e ▸ h s h1 m' hm' a ha' hlt)
+    (hl : ∀ m ∈ lines', ∀ a ∈ m.waiting, ∃ m' ∈ lines, a ∈ m'.waiting ∧ m'.request = m.request ∧ m'.claim = m.claim)
+    (hs : More stuck stuck') (hk : Among stuck stuck') : Order now stuck' lines' := by
+  intro s h1 m hm a ha hlt hc
+  obtain ⟨m', hm', ha', e, ec⟩ := hl m hm a ha
+  exact place_open_mono rfl rfl (hz s h1) (hz s h1) (fun _ _ h => h) (hs.holdsOf (Nat.le_refl _))
+    (e ▸ h s h1 m' hm' a ha' hlt (open_mono (fun _ h => h) rfl hk (Nat.le_refl _) (ec ▸ hc)))
 
 /-- The same once the first of a line starts. -/
 theorem Order.start {now : List Start} {stuck todo lines : List Line} (h : Order now stuck (stuck ++ l :: todo))
@@ -1220,37 +1601,43 @@ theorem Order.start {now : List Start} {stuck todo lines : List Line} (h : Order
     (hok : ∀ m ∈ stuck ++ l :: todo, LineOk workers arrived starts m) (ht : ∀ m ∈ todo, l.first < m.first)
     (hl : lines.Perm (overtake stuck (started workers s) s ++ (l.next.toList ++ todo))) :
     Order (s :: now) (overtake stuck (started workers s) s) lines := by
-  have same : ∀ m ∈ lines, ∀ a ∈ m.waiting, ∃ m' ∈ stuck ++ l :: todo, a ∈ m'.waiting ∧ m'.request = m.request := by
+  have same : ∀ m ∈ lines, ∀ a ∈ m.waiting,
+      ∃ m' ∈ stuck ++ l :: todo, a ∈ m'.waiting ∧ m'.request = m.request ∧ m'.claim = m.claim := by
     intro m hm a ha
     rcases List.mem_append.mp (hl.mem_iff.mp hm) with hm | hm
     · obtain ⟨n, hn, older, rfl, -⟩ := overtake_from hm
       obtain ⟨e1, -, e2, -⟩ := passed_same older n (started workers s) s
-      exact ⟨n, by simp [hn], e1 ▸ ha, e2.symm⟩
+      exact ⟨n, by simp [hn], e1 ▸ ha, e2.symm, (passed_claim ..).symm⟩
     rcases List.mem_append.mp hm with hm | hm
     · have hn : l.next = some m := by simpa using hm
-      exact ⟨l, by simp, by rw [next_waiting hn]; exact .tail _ ha, (next_request hn).symm⟩
-    · exact ⟨m, by simp [hm], ha, rfl⟩
+      exact ⟨l, by simp, by rw [next_waiting hn]; exact .tail _ ha, (next_request hn).symm, (next_claim hn).symm⟩
+    · exact ⟨m, by simp [hm], ha, rfl, rfl⟩
   have keep := More.passed stuck (started workers s) s
-  refine List.forall_mem_cons.mpr ⟨fun m hm a ha hlt => ?_, h.mono hnow same keep⟩
-  obtain ⟨m', hm', ha', e2⟩ := same m hm a ha
+  have among := Among.passed stuck (started workers s) s
+  refine List.forall_mem_cons.mpr ⟨fun m hm a ha hlt hc => ?_, h.mono hnow same keep among⟩
+  obtain ⟨m', hm', ha', e2, ec⟩ := same m hm a ha
   have hle := first_le (hok m' hm') ha'
   rw [← e2]
+  rw [← ec] at hc
   rcases List.mem_append.mp hm' with hm1 | hm1
   · have hs := hz.size _ hw
     cases hp : place s.worker.shape (s.worker.open (holdsOf (overtake stuck (started workers s) s) a)) m'.request with
     | none => rfl
     | some gets =>
       have h1 := hk m' hm1 s.worker hw (((hok m' hm').able _).mpr ⟨_, hw, rfl, couldRun_of_place hp⟩)
+        (open_mono (fun _ h => h) rfl among hle hc)
       rw [place_open_mono rfl rfl hs hs (fun _ _ h => h) (keep.holdsOf hle) h1] at hp
       cases hp
   · rcases List.mem_cons.mp hm1 with rfl | hm1
     · omega
     · have := ht m' hm1; omega
 
-/-- Who was overtaken too often holds something, if any worker could run it, or many older ones do on workers that could. -/
+/-- Who was overtaken too often holds something, if any worker could run it that is not closed to it, or many older ones do on workers
+that could. -/
 def Held (lines : List Line) (workers : List Worker) : Prop :=
   ∀ b ∈ lines, b.keeps = true → b.hold = none →
-    (∀ w ∈ workers, w.id ∉ b.able) ∨ MAX_HOLDS ≤ (b.rivals (holdsOf lines b.first)).length
+    (∀ w ∈ workers, w.id ∈ b.able → w.closed lines b.first b.claim = true) ∨
+      MAX_HOLDS ≤ (b.rivals (holdsOf lines b.first)).length
 
 /-- What started in a round got nothing that is held for an older one, if that was overtaken too often before: by what started before the
 round, which is `starts`, and `earlier` in it. -/
@@ -1278,15 +1665,19 @@ theorem Held.start {stuck : List Line} (hz : Sized workers) {s : Start} (hw : s.
     (hok : ∀ m ∈ stuck, LineOk workers arrived starts m) (hf : ∀ m ∈ stuck, m.first < s.action) :
     Held (overtake stuck (started workers s) s) (started workers s) := by
   intro b hb hk hn
-  obtain ⟨b, hb', older, rfl, hle, -⟩ := overtake_from hb
+  obtain ⟨b, hb', older, rfl, hle, -, hsub, -⟩ := overtake_from hb
   have h1 := ((hok b hb').passed hz hw (hf b hb') older).2
   obtain ⟨-, -, -, h2, h3⟩ := h1.eq
   obtain ⟨-, e1, -, e3, -⟩ := passed_same older b (started workers s) s
   obtain ⟨-, -, -, f3, -⟩ := overtaken_same b s.action s.worker.id
-  rw [e1, rivals_able e3, rivals_length]
-  refine (h1.sure (h3 ▸ hk) hn).imp (fun h w hw' ha => h w hw' (h2 ▸ ha)) fun h => Nat.le_trans ?_ (hle _)
-  rw [rivals_able f3, rivals_length] at h
-  exact h
+  rw [e1, rivals_able e3, rivals_length, passed_claim]
+  refine (h1.sure (h3 ▸ hk) hn).imp (fun h w hw' ha => ?_) fun h => Nat.le_trans ?_ (hle _)
+  · -- A worker that does not take it is closed to it, by lines that are there still.
+    refine Decidable.byContradiction fun hc => h w (mem_takers.mpr ⟨hw', ?_⟩) (by rw [f3, ← e3]; exact ha)
+    refine Bool.eq_false_iff.mpr fun hx => hc ?_
+    exact closed_mono (fun _ h => h) rfl (fun c hc => ⟨c, hsub c hc, rfl, rfl, rfl⟩) (Nat.le_refl _) hx
+  · rw [rivals_able f3, rivals_length] at h
+    exact h
 
 theorem Clear.start {now old : List Start} {stuck : List Line} (h : Clear now old stuck) (hh : Held stuck workers)
     (hz : Sized workers) {s : Start} (hw : s.worker ∈ workers)
@@ -1295,8 +1686,9 @@ theorem Clear.start {now old : List Start} {stuck : List Line} (h : Clear now ol
     (hd : stuck.Pairwise (·.first > ·.first)) :
     Clear (s :: now) old (overtake stuck (started workers s) s) := by
   intro b hb k hk later t earlier hsplit hc hlt e d hd' h0
-  obtain ⟨b, hb', older, rfl, -, hle⟩ := overtake_from hb
+  obtain ⟨b, hb', older, rfl, -, hle, -, hold⟩ := overtake_from hb
   replace hle := hle hd
+  replace hold := hold hd
   obtain ⟨-, e1, e2, e3, -, e5⟩ := passed_same older b (started workers s) s
   rw [e1, e2] at hc
   rw [e1] at hlt
@@ -1314,10 +1706,22 @@ theorem Clear.start {now old : List Start} {stuck : List Line} (h : Clear now ol
     obtain ⟨-, -, -, f3, -, f4⟩ := overtaken_same b s.action s.worker.id
     rcases h1.able k hk with h2 | ⟨-, ⟨v, hv, h2⟩, h3⟩
     · exact absurd (f4.trans hh0) h2
-    · obtain ⟨w, hw', rfl⟩ := mem_started.mp hv
+    · obtain ⟨hv, hopen⟩ := mem_takers.mp hv
+      obtain ⟨w, hw', rfl⟩ := mem_started.mp hv
       rw [f3, (started_same w s).1] at h2
       rcases hh b hb' hkeeps hh0 with h4 | h4
-      · exact absurd h2 (h4 w hw')
+      · -- It was closed to it before, by tenants and older lines that are there still.
+        have hx := h4 w hw' h2
+        cases hkey : b.claim with
+        | none => rw [hkey] at hx; cases hx
+        | some key =>
+          rw [hkey] at hx hopen
+          rw [(closed_iff ..).mpr] at hopen
+          · cases hopen
+          · rcases (closed_iff ..).mp hx with ⟨t, h5, h6⟩ | ⟨c, h5, h6, h7, h8⟩
+            · exact .inl ⟨t, started_tenants w s h5, h6⟩
+            · obtain ⟨c', g1, g2, g3, g4⟩ := hold c h5 h6
+              exact .inr ⟨c', g1, by omega, by rw [g4, (started_same w s).1]; exact h7, by rw [g3]; exact h8⟩
       · rw [rivals_able f3, rivals_length] at h3
         rw [rivals_length] at h4
         have := hle fun h => b.able.contains h.worker
@@ -1349,26 +1753,61 @@ theorem WorkersOk.free {workers : List Worker} {running : List Start} (h : Worke
 
 /-- The worker of each start, as it was then, is free but for what ran before the round and what started earlier in it. -/
 def Known (now running : List Start) : Prop :=
-  ∀ later s earlier, now = later ++ s :: earlier → ∀ d < s.worker.shape.n_devices.toNat,
-    (s.worker.free[d]! = true ↔ ¬∃ r ∈ earlier ++ running, r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0)
+  ∀ later s earlier, now = later ++ s :: earlier →
+    (∀ d < s.worker.shape.n_devices.toNat,
+      (s.worker.free[d]! = true ↔ ¬∃ r ∈ earlier ++ running, r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0)) ∧
+    ∀ t ∈ s.worker.tenants, ∃ r ∈ earlier ++ running, r.worker.id = s.worker.id ∧ r.action = t.1 ∧ r.claim = some t.2
 
 theorem Known.start {now running : List Start} (h : Known now running) {workers : List Worker}
     (hw : WorkersOk workers (now ++ running)) {s : Start} (hs : s.worker ∈ workers) : Known (s :: now) running := by
-  intro later t earlier e d hd
+  intro later t earlier e
   cases later with
-  | nil => obtain ⟨rfl, rfl⟩ := List.cons.inj e; exact hw.free hs hd
-  | cons _ later => exact h later t earlier (List.cons.inj e).2 d hd
+  | nil => obtain ⟨rfl, rfl⟩ := List.cons.inj e; exact ⟨fun d hd => hw.free hs hd, fun t ht => (hw.tenants _ hs t).mp ht⟩
+  | cons _ later => exact h later t earlier (List.cons.inj e).2
+
+/-- No start with a claim is on a worker that is able to run an older line which waits with a claim of another key. -/
+def Turns (now : List Start) (lines : List Line) : Prop :=
+  ∀ s ∈ now, ∀ key, s.claim = some key → ∀ b ∈ lines, b.first < s.action → ∀ k, b.claim = some k → k ≠ key →
+    s.worker.id ∉ b.able
+
+theorem Turns.start {now : List Start} {stuck : List Line} (h : Turns now stuck) {s : Start}
+    (hc : s.worker.closed stuck s.action s.claim = false) (workers : List Worker) :
+    Turns (s :: now) (overtake stuck workers s) := by
+  intro t ht key hk b hb hlt k hbk hne
+  obtain ⟨b, hb', older, rfl, -⟩ := overtake_from hb
+  obtain ⟨-, e1, -, e2, -⟩ := passed_same older b workers s
+  rw [e1] at hlt
+  rw [passed_claim] at hbk
+  rw [e2]
+  rcases List.mem_cons.mp ht with rfl | ht
+  · intro ha
+    rw [hk, (closed_iff ..).mpr (.inr ⟨b, hb', hlt, ha, k, hbk, hne⟩)] at hc
+    cases hc
+  · exact h t ht key hk b hb' hlt k hbk hne
 
 /-- Another line for one with the same actions. -/
 theorem Good.replace {lines : List Line} (h : Good { q with lines := l :: lines } arrived starts running left)
-    (hm : LineOk q.workers arrived starts m) (e1 : m.waiting = l.waiting) (e2 : m.request = l.request) :
+    (hm : LineOk q.workers arrived starts m) (e1 : m.waiting = l.waiting) (e2 : m.request = l.request) (e3 : m.claim = l.claim)
+    (e4 : m.first = l.first) (e5 : m.able = l.able)
+    (hh : ∀ k, m.hold = some k → ∀ w ∈ q.workers, w.id = k.worker → w.closed (l :: lines) l.first l.claim = false) :
     Good { q with lines := m :: lines } arrived starts running left := by
-  refine { h with lines := ?_, apart := ?_, asks := ?_, fresh := ?_, kept := ?_ }
+  have among : Among (m :: lines) (l :: lines) := fun c hc => by
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact ⟨l, .head _, e4.symm, e3.symm, e5.symm⟩
+    · exact ⟨c, .tail _ hc, rfl, rfl, rfl⟩
+  refine { h with lines := ?_, apart := ?_, asks := ?_, fresh := ?_, kept := ?_, unshut := ?_ }
+  rotate_right
+  · intro b hb k hk w hw e
+    refine Bool.eq_false_iff.mpr fun hx => ?_
+    have hx' := closed_mono (v := w) (fun _ h => h) rfl among (Nat.le_refl _) hx
+    rcases List.mem_cons.mp hb with rfl | hb
+    · rw [e4, e3, hh k hk w hw e] at hx'; cases hx'
+    · rw [h.unshut b (.tail _ hb) k hk w hw e] at hx'; cases hx'
   · exact List.forall_mem_cons.mpr ⟨hm, fun n hn => h.lines n (.tail _ hn)⟩
   · obtain ⟨h1, h2⟩ := List.pairwise_cons.mp h.apart
     exact .cons (fun n hn => by rw [e1]; exact h1 n hn) h2
   · obtain ⟨h1, h2⟩ := List.pairwise_cons.mp h.asks
-    exact .cons (fun n hn => by rw [e2]; exact h1 n hn) h2
+    exact .cons (fun n hn => by rw [e2, e3]; exact h1 n hn) h2
   · exact List.forall_mem_cons.mpr ⟨by rw [e1]; exact h.fresh l (.head _), fun n hn => h.fresh n (.tail _ hn)⟩
   · intro p hp
     refine (h.kept p hp).imp_left fun ⟨n, hn, h1, h2⟩ => ?_
@@ -1383,21 +1822,21 @@ theorem round_sizes (freed : List Nat) (home : Nat → Option Nat) (stuck : List
   induction stuck, workers, now, todo using round.induct (freed := freed) (home := home) with
   | case1 stuck workers now => rw [round]; exact hn
   | case2 stuck workers now l todo holds hf ih =>
-    rw [round]; simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = none from hf]; exact ih hz hn
-  | case3 stuck workers now l todo holds w gets hf s hn' ih =>
+    rw [round]; simp only [show l.place home stuck workers = none from hf]; exact ih hz hn
+  | case3 stuck workers now l todo w gets hf s hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_2 => simp_all
-    exact ih (hz.started _) (List.forall_mem_cons.mpr ⟨hz.size w (choose_some hf).1, hn⟩)
-  | case4 stuck workers now l todo holds w gets hf s m hn' ih =>
+    exact ih (hz.started _) (List.forall_mem_cons.mpr ⟨hz.size w (placed_some hf).1, hn⟩)
+  | case4 stuck workers now l todo w gets hf s m hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_1 => simp_all
     next m' hn2 =>
     obtain rfl : m = m' := Option.some.inj (hn'.symm.trans hn2)
-    exact ih (hz.started _) (List.forall_mem_cons.mpr ⟨hz.size w (choose_some hf).1, hn⟩)
+    exact ih (hz.started _) (List.forall_mem_cons.mpr ⟨hz.size w (placed_some hf).1, hn⟩)
 
 theorem round_good (freed : List Nat) (home : Nat → Option Nat) (stuck : List Line) (workers : List Worker)
     (now : List Start) (todo : List Line)
@@ -1405,80 +1844,114 @@ theorem round_good (freed : List Nat) (home : Nat → Option Nat) (stuck : List 
     (hs : todo.Pairwise (·.first < ·.first)) (ho : ∀ s ∈ stuck, ∀ t ∈ todo, s.first < t.first) (hk : Stuck stuck workers)
     (hz : Order now stuck (stuck ++ todo)) (hy : Known now running) (hh : Held stuck workers) (hc : Clear now starts stuck)
     (hd : stuck.Pairwise (·.first > ·.first)) (hb : ∀ s ∈ now, ∀ t ∈ todo, s.action < t.first)
-    (hn : ∀ s ∈ now, s.worker.holders.size = s.worker.shape.n_devices.toNat) :
+    (hn : ∀ s ∈ now, s.worker.holders.size = s.worker.shape.n_devices.toNat) (hu : Turns now stuck) :
     let r := round freed home stuck workers now todo
     Good { q with lines := r.lines, workers := r.workers } arrived (r.starts ++ starts) (r.starts ++ running) left ∧
       Stuck r.lines r.workers ∧ Order r.starts r.lines r.lines ∧ Known r.starts running ∧ Held r.lines r.workers ∧
-      Clear r.starts starts r.lines := by
+      Clear r.starts starts r.lines ∧ Turns r.starts r.lines := by
   -- One start: all but what is so of what is still to do.
   have step {stuck : List Line} {workers : List Worker} {now : List Start} {l : Line} {todo lines : List Line} {w : Worker}
       {gets : Array UInt32} (h : Good { q with lines := stuck ++ l :: todo, workers } arrived (now ++ starts) (now ++ running) left)
       (hs : (l :: todo).Pairwise (·.first < ·.first)) (ho : ∀ s ∈ stuck, ∀ t ∈ l :: todo, s.first < t.first)
       (hk : Stuck stuck workers) (hz : Order now stuck (stuck ++ l :: todo)) (hy : Known now running)
       (hh : Held stuck workers) (hc : Clear now starts stuck) (hd : stuck.Pairwise (·.first > ·.first))
-      (hn : ∀ s ∈ now, s.worker.holders.size = s.worker.shape.n_devices.toNat)
-      (hf : choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets))
+      (hn : ∀ s ∈ now, s.worker.holders.size = s.worker.shape.n_devices.toNat) (hu : Turns now stuck)
+      (hf : l.place home stuck workers = some (w, gets))
       (hl : lines.Perm (l.next.toList ++ todo)) :
-      let s : Start := { action := l.first, request := l.request, worker := w, gets }
+      let s : Start := { action := l.first, request := l.request, claim := l.claim, worker := w, gets }
       let stuck' := overtake stuck (started workers s) s
       Good { q with lines := stuck' ++ lines, workers := started workers s } arrived (s :: now ++ starts)
           (s :: now ++ running) left ∧
         Stuck stuck' (started workers s) ∧ Order (s :: now) stuck' (stuck' ++ lines) ∧ Known (s :: now) running ∧
         Held stuck' (started workers s) ∧ Clear (s :: now) starts stuck' ∧
-        stuck'.Pairwise (·.first > ·.first) ∧ w.holders.size = w.shape.n_devices.toNat := by
+        stuck'.Pairwise (·.first > ·.first) ∧ w.holders.size = w.shape.n_devices.toNat ∧ Turns (s :: now) stuck' := by
     intro s stuck'
-    obtain ⟨f1, -, f4⟩ := choose_some hf
+    obtain ⟨f1, -, f4, f5⟩ := placed_some hf
     have h1 := (List.pairwise_cons.mp hs).1
     have hsz := h.workers.sized
     have hok : ∀ m ∈ stuck, LineOk workers arrived (now ++ starts) m := fun m hm => h.lines m (by simp [hm])
     have hlt : ∀ m ∈ stuck, m.first < l.first := fun m hm => ho m hm l (.head _)
-    exact ⟨(h.started rfl f1 f4 hlt h1).perm (hl.symm.append_left _), hk.start hsz s,
+    obtain ⟨-, f2, -⟩ := placed_some hf
+    exact ⟨(h.started rfl f1 f4 f2 f5 hd hlt h1).perm (hl.symm.append_left _), hk.start hsz s,
       hz.start hn hk hsz f1 rfl h.lines h1 (hl.append_left _), hy.start h.workers f1,
       Held.start hsz f1 hok hlt, hc.start hh hsz f1 f4 hok hlt hd,
-      overtake_pairwise (fun m n o o' h => by simpa only [(passed_same ..).2.1] using h) hd, hsz.size w f1⟩
+      overtake_pairwise (fun m n o o' h => by simpa only [(passed_same ..).2.1] using h) hd, hsz.size w f1,
+      hu.start f5 _⟩
   induction stuck, workers, now, todo using round.induct (freed := freed) (home := home) with
   | case1 stuck workers now =>
-    rw [round]; exact ⟨by simpa using h, hk, by simpa using hz, hy, hh, hc⟩
+    rw [round]; exact ⟨by simpa using h, hk, by simpa using hz, hy, hh, hc, hu⟩
   | case2 stuck workers now l todo holds hf ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = none from hf]
+    simp only [show l.place home stuck workers = none from hf]
     obtain ⟨h1, h2⟩ := List.pairwise_cons.mp hs
     have hsz := h.workers.sized
     have hl := h.lines l (by simp)
-    have ha := (settled_right hsz.size (hl.could hsz.ids) (holdsOf stuck l.first) freed).1
+    have ha := (settled_right (takers_sub l stuck workers) hsz.size (hl.could hsz.ids) (holdsOf stuck l.first) freed).1
     obtain ⟨e0, e1, e2, e3, e4⟩ := ha.eq
     have hg := h.perm (List.perm_middle (a := l) (l₁ := stuck) (l₂ := todo))
     have hlt : ∀ s ∈ stuck, s.first < l.first := fun s hs => ho s hs l (.head _)
-    refine ih (hg.replace (hl.aimed ha) e0 e2) h2 ?_ (hk.cons hsz ha hf)
-      (hz.mono hn (fun m hm a ha' => ?_) (More.cons _ _)) hy ?_ ?_
-      (.cons (fun s hs => by rw [e1]; exact hlt s hs) hd) (fun s hs t ht => hb s hs t (.tail _ ht)) hn
+    have ec := settled_claim l (holdsOf stuck l.first) freed workers (l.takers stuck workers)
+    have hheld : ∀ k, (l.settled (holdsOf stuck l.first) freed workers (l.takers stuck workers)).hold = some k →
+        ∀ w ∈ workers, w.id = k.worker → w.closed (l :: (stuck ++ todo)) l.first l.claim = false := by
+      intro k hk' w hw e
+      rcases settled_where _ _ _ _ _ hk' with hk0 | ⟨v, hv, ev⟩
+      · exact hg.unshut l (.head _) k hk0 w hw e
+      · -- Those that are older than it are the ones that wait already.
+        obtain ⟨hv', hopen⟩ := mem_takers.mp hv
+        obtain rfl := unique_id hsz.ids hv' hw (ev.trans e.symm)
+        cases hkey : l.claim with
+        | none => rfl
+        | some key =>
+          rw [hkey] at hopen
+          refine Bool.eq_false_iff.mpr fun hx => ?_
+          rw [(closed_iff ..).mpr] at hopen
+          · cases hopen
+          · rcases (closed_iff ..).mp hx with hx | ⟨c, g1, g2, g3, g4⟩
+            · exact .inl hx
+            · rcases List.mem_cons.mp g1 with rfl | g1
+              · exact absurd g2 (Nat.lt_irrefl _)
+              · rcases List.mem_append.mp g1 with g1 | g1
+                · exact .inr ⟨c, g1, g2, g3, g4⟩
+                · have := h1 c g1; omega
+    refine ih (hg.replace (hl.aimed ha) e0 e2 ec e1 e3 hheld) h2 ?_ (hk.cons hsz ha ec hf)
+      (hz.mono hn (fun m hm a ha' => ?_) (More.cons _ _) (Among.cons _ _)) hy ?_ ?_
+      (.cons (fun s hs => by rw [e1]; exact hlt s hs) hd) (fun s hs t ht => hb s hs t (.tail _ ht)) hn ?_
+    rotate_right
+    · intro s hs key hk' b hb' hlt'
+      rcases List.mem_cons.mp hb' with rfl | hb'
+      · have := hb s hs l (.head _); rw [e1] at hlt'; omega
+      · exact hu s hs key hk' b hb' hlt'
     · intro s hs t ht
       rcases List.mem_cons.mp hs with rfl | hs
       · rw [e1]; exact h1 t ht
       · exact ho s hs t (.tail _ ht)
     · rcases List.mem_cons.mp hm with rfl | hm
-      · exact ⟨l, by simp, e0 ▸ ha', e2.symm⟩
-      · exact ⟨m, List.perm_middle.mem_iff.mpr (.tail _ hm), ha', rfl⟩
+      · exact ⟨l, by simp, e0 ▸ ha', e2.symm, ec.symm⟩
+      · exact ⟨m, List.perm_middle.mem_iff.mpr (.tail _ hm), ha', rfl, rfl⟩
     · intro b hb
       rcases List.mem_cons.mp hb with rfl | hb
       · intro hk hn
-        rw [e3, e1, rivals_able e3, rivals_length]
-        exact (ha.sure (e4 ▸ hk) hn).imp_right fun h => Nat.le_trans (by rw [rivals_length] at h; exact h) (holdsOf_cons ..)
-      · exact fun hk hn => (hh b hb hk hn).imp_right fun h => by
-          rw [rivals_length] at h ⊢; exact Nat.le_trans h (holdsOf_cons ..)
+        rw [e3, e1, rivals_able e3, rivals_length, ec]
+        refine (ha.sure (e4 ▸ hk) hn).imp (fun h w hw ha' => ?_)
+          fun h => Nat.le_trans (by rw [rivals_length] at h; exact h) (holdsOf_cons ..)
+        refine Decidable.byContradiction fun hc => h w (mem_takers.mpr ⟨hw, ?_⟩) ha'
+        exact Bool.eq_false_iff.mpr fun hx => hc (closed_mono (fun _ h => h) rfl (Among.cons stuck _) (Nat.le_refl _) hx)
+      · exact fun hk hn => (hh b hb hk hn).imp
+          (fun h w hw ha' => closed_mono (fun _ h => h) rfl (Among.cons stuck _) (Nat.le_refl _) (h w hw ha'))
+          fun h => by rw [rivals_length] at h ⊢; exact Nat.le_trans h (holdsOf_cons ..)
     · intro b hb' k hk later s earlier hsplit hc' hlt
       rcases List.mem_cons.mp hb' with rfl | hb'
       · have := hb s (hsplit ▸ List.mem_append_right _ (.head _)) l (.head _); rw [e1] at hlt; omega
       · exact hc b hb' k hk later s earlier hsplit hc' hlt
-  | case3 stuck workers now l todo holds w gets hf s hn' ih =>
+  | case3 stuck workers now l todo w gets hf s hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_2 => simp_all
     obtain ⟨h1, h2⟩ := List.pairwise_cons.mp hs
-    obtain ⟨g1, g2, g3, g4, g5, g6, g8, g7⟩ := step (lines := todo) h hs ho hk hz hy hh hc hd hn hf
+    obtain ⟨g1, g2, g3, g4, g5, g6, g8, g7, g9⟩ := step (lines := todo) h hs ho hk hz hy hh hc hd hn hu hf
       (by rw [hn']; exact .refl _)
-    refine ih g1 h2 ?_ g2 g3 g4 g5 g6 g8 ?_ ?_
+    refine ih g1 h2 ?_ g2 g3 g4 g5 g6 g8 ?_ ?_ g9
     · intro s hs t ht
       obtain ⟨s, hs', older, rfl, -⟩ := overtake_from hs
       rw [(passed_same ..).2.1]; exact ho s hs' t (.tail _ ht)
@@ -1487,16 +1960,16 @@ theorem round_good (freed : List Nat) (home : Nat → Option Nat) (stuck : List 
       · exact h1 t ht
       · exact hb s hs t (.tail _ ht)
     · exact List.forall_mem_cons.mpr ⟨g7, hn⟩
-  | case4 stuck workers now l todo holds w gets hf s m hn' ih =>
+  | case4 stuck workers now l todo w gets hf s m hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_1 => simp_all
     next m' hn2 =>
     obtain rfl : m = m' := Option.some.inj (hn'.symm.trans hn2)
     obtain ⟨h1, h2⟩ := List.pairwise_cons.mp hs
     have hp := insert_perm m todo
-    obtain ⟨g1, g2, g3, g4, g5, g6, g8, g7⟩ := step (lines := insert m todo) h hs ho hk hz hy hh hc hd hn hf
+    obtain ⟨g1, g2, g3, g4, g5, g6, g8, g7, g9⟩ := step (lines := insert m todo) h hs ho hk hz hy hh hc hd hn hu hf
       (by rw [hn']; exact hp)
     have hm : l.first < m.first := by
       have h3 := (h.lines l (by simp)).sorted
@@ -1505,7 +1978,7 @@ theorem round_good (freed : List Nat) (home : Nat → Option Nat) (stuck : List 
     have hne : ∀ t ∈ todo, t.first ≠ m.first := fun t ht e =>
       (List.pairwise_cons.mp ((g1.perm (hp.append_left _)).apart |> List.pairwise_append.mp).2.1).1 t ht m.first (first_mem m)
         (e ▸ first_mem t)
-    refine ih g1 (insert_sorted h2 hne) ?_ g2 g3 g4 g5 g6 g8 ?_ (List.forall_mem_cons.mpr ⟨g7, hn⟩)
+    refine ih g1 (insert_sorted h2 hne) ?_ g2 g3 g4 g5 g6 g8 ?_ (List.forall_mem_cons.mpr ⟨g7, hn⟩) g9
     · intro s hs t ht
       obtain ⟨s, hs', older, rfl, -⟩ := overtake_from hs
       rw [(passed_same ..).2.1]
@@ -1521,10 +1994,11 @@ theorem round_good (freed : List Nat) (home : Nat → Option Nat) (stuck : List 
       · exact hb s hs t (.tail _ ht)
 
 theorem Stuck.reverse {lines : List Line} (h : Stuck lines workers) (hz : Sized workers) : Stuck lines.reverse workers := by
-  intro s hs w hw ha
+  intro s hs w hw ha hc
   have hm : More lines lines.reverse := fun b hb h hh => ⟨b, List.mem_reverse.mpr hb, rfl, hh⟩
+  have hk : Among lines lines.reverse := fun b hb => ⟨b, List.mem_reverse.mpr hb, rfl, rfl, rfl⟩
   exact place_open_mono rfl rfl (hz.size w hw) (hz.size w hw) (fun _ _ h => h) (hm.holdsOf (Nat.le_refl _))
-    (h s (List.mem_reverse.mp hs) w hw ha)
+    (h s (List.mem_reverse.mp hs) w hw ha (open_mono (fun _ h => h) rfl hk (Nat.le_refl _) hc))
 
 /-- What is so after a round. -/
 structure Rounded (now starts running : List Start) (q : Queue) : Prop where
@@ -1533,24 +2007,28 @@ structure Rounded (now starts running : List Start) (q : Queue) : Prop where
   known : Known now running
   held : Held q.lines q.workers
   clear : Clear now starts q.lines
+  turns : Turns now q.lines
 
 theorem Good.round (h : Good q arrived starts running left) :
     Good q.start.1 arrived (q.start.2 ++ starts) (q.start.2 ++ running) left ∧
       Rounded q.start.2 starts running q.start.1 := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := round_good q.freed q.home [] q.workers [] _ (h.perm (sort_perm q.lines).symm)
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := round_good q.freed q.home [] q.workers [] _ (h.perm (sort_perm q.lines).symm)
     (sort_sorted h.apart) (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h)
     (fun later _ _ e => by cases later <;> cases e) (fun _ h => nomatch h) (fun _ h => nomatch h) .nil (fun _ h => nomatch h)
-    (fun _ h => nomatch h)
+    (fun _ h => nomatch h) (fun _ h => nomatch h)
   have hz : ∀ s ∈ q.start.2, s.worker.holders.size = s.worker.shape.n_devices.toNat :=
     round_sizes q.freed q.home [] q.workers [] _ h.workers.sized (fun _ h => nomatch h)
   refine ⟨{ h1.perm (List.reverse_perm _).symm with }, h2.reverse h1.workers.sized, ?_, h4,
-    fun b hb hk hn => (h5 b (List.mem_reverse.mp hb) hk hn).imp_right fun h => ?_, fun b hb => h6 b (List.mem_reverse.mp hb)⟩
-  · exact h3.mono hz (fun m hm a ha => ⟨m, List.mem_reverse.mp hm, ha, rfl⟩)
-      fun b hb h hh => ⟨b, List.mem_reverse.mpr hb, rfl, hh⟩
+    fun b hb hk hn => (h5 b (List.mem_reverse.mp hb) hk hn).imp (fun h w hw ha => closed_mono (fun _ h => h) rfl
+      (fun c hc => ⟨c, List.mem_reverse.mpr hc, rfl, rfl, rfl⟩) (Nat.le_refl _) (h w hw ha)) fun h => ?_,
+    fun b hb => h6 b (List.mem_reverse.mp hb),
+    fun s hs key hk b hb => h7 s hs key hk b (List.mem_reverse.mp hb)⟩
+  · exact h3.mono hz (fun m hm a ha => ⟨m, List.mem_reverse.mp hm, ha, rfl, rfl⟩)
+      (fun b hb h hh => ⟨b, List.mem_reverse.mpr hb, rfl, hh⟩) fun b hb => ⟨b, List.mem_reverse.mpr hb, rfl, rfl, rfl⟩
   · exact Nat.le_trans h (Nat.le_of_eq (by simp [holdsOf, Queue.start, List.filterMap_reverse, Line.rivals, List.filter_reverse]))
 
-theorem settled_waiting (l : Line) (holds : List Hold) (freed : List Nat) (workers : List Worker) :
-    (l.settled holds freed workers).waiting = l.waiting := by
+theorem settled_waiting (l : Line) (holds : List Hold) (freed : List Nat) (workers takers : List Worker) :
+    (l.settled holds freed workers takers).waiting = l.waiting := by
   unfold Line.settled Line.aimed
   repeat' first | rfl | split | (dsimp only; split)
 
@@ -1558,9 +2036,9 @@ theorem settled_waiting (l : Line) (holds : List Hold) (freed : List Nat) (worke
 theorem round_same (freed : List Nat) (home : Nat → Option Nat) (stuck : List Line) (workers : List Worker)
     (now : List Start) (todo : List Line) :
     let r := round freed home stuck workers now todo
-    (∀ m ∈ r.lines, ∀ a ∈ m.waiting, ∃ l ∈ stuck ++ todo, a ∈ l.waiting) ∧
+    (∀ m ∈ r.lines, ∀ a ∈ m.waiting, ∃ l ∈ stuck ++ todo, a ∈ l.waiting ∧ l.claim = m.claim) ∧
       r.workers.map (fun w => (w.id, w.shape)) = workers.map (fun w => (w.id, w.shape)) ∧
-      ∀ s ∈ r.starts, s ∈ now ∨ ((∃ l ∈ stuck ++ todo, s.action ∈ l.waiting) ∧
+      ∀ s ∈ r.starts, s ∈ now ∨ ((∃ l ∈ stuck ++ todo, s.action ∈ l.waiting ∧ l.claim = s.claim) ∧
         (s.worker.id, s.worker.shape) ∈ workers.map (fun w => (w.id, w.shape))) := by
   have shapes (workers : List Worker) (s : Start) :
       (started workers s).map (fun w => (w.id, w.shape)) = workers.map (fun w => (w.id, w.shape)) := by
@@ -1572,55 +2050,62 @@ theorem round_same (freed : List Nat) (home : Nat → Option Nat) (stuck : List 
   have step {stuck : List Line} {workers : List Worker} {now : List Start} {l : Line} {todo lines : List Line} {w : Worker}
       {s : Start} {r : Round} (hw : s.worker ∈ workers) (e : s.action = l.first)
       (hl : ∀ m ∈ lines, m ∈ l.next.toList ++ todo)
-      (h : (∀ m ∈ r.lines, ∀ a ∈ m.waiting, ∃ l ∈ overtake stuck (started workers s) s ++ lines, a ∈ l.waiting) ∧
+      (ec : s.claim = l.claim)
+      (h : (∀ m ∈ r.lines, ∀ a ∈ m.waiting,
+          ∃ l ∈ overtake stuck (started workers s) s ++ lines, a ∈ l.waiting ∧ l.claim = m.claim) ∧
         r.workers.map (fun w => (w.id, w.shape)) = (started workers s).map (fun w => (w.id, w.shape)) ∧
-        ∀ t ∈ r.starts, t ∈ s :: now ∨ ((∃ l ∈ overtake stuck (started workers s) s ++ lines, t.action ∈ l.waiting) ∧
+        ∀ t ∈ r.starts, t ∈ s :: now ∨
+          ((∃ l ∈ overtake stuck (started workers s) s ++ lines, t.action ∈ l.waiting ∧ l.claim = t.claim) ∧
           (t.worker.id, t.worker.shape) ∈ (started workers s).map (fun w => (w.id, w.shape)))) :
-      (∀ m ∈ r.lines, ∀ a ∈ m.waiting, ∃ n ∈ stuck ++ l :: todo, a ∈ n.waiting) ∧
+      (∀ m ∈ r.lines, ∀ a ∈ m.waiting, ∃ n ∈ stuck ++ l :: todo, a ∈ n.waiting ∧ n.claim = m.claim) ∧
         r.workers.map (fun w => (w.id, w.shape)) = workers.map (fun w => (w.id, w.shape)) ∧
-        ∀ t ∈ r.starts, t ∈ now ∨ ((∃ n ∈ stuck ++ l :: todo, t.action ∈ n.waiting) ∧
+        ∀ t ∈ r.starts, t ∈ now ∨ ((∃ n ∈ stuck ++ l :: todo, t.action ∈ n.waiting ∧ n.claim = t.claim) ∧
           (t.worker.id, t.worker.shape) ∈ workers.map (fun w => (w.id, w.shape))) := by
-    have back (a : Nat) : (∃ m ∈ overtake stuck (started workers s) s ++ lines, a ∈ m.waiting) →
-        ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting := by
-      rintro ⟨m, hm, ha⟩
+    have back (a : Nat) (c : Option Affinity.Key) :
+        (∃ m ∈ overtake stuck (started workers s) s ++ lines, a ∈ m.waiting ∧ m.claim = c) →
+        ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting ∧ m.claim = c := by
+      rintro ⟨m, hm, ha, hc⟩
       rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨n, hn, older, rfl, -⟩ := overtake_from hm
-        exact ⟨n, by simp [hn], (passed_same ..).1 ▸ ha⟩
+        exact ⟨n, by simp [hn], (passed_same ..).1 ▸ ha, (passed_claim ..).symm.trans hc⟩
       rcases List.mem_append.mp (hl m hm) with hm | hm
-      · exact ⟨l, by simp, by rw [next_waiting (by simpa using hm)]; exact .tail _ ha⟩
-      · exact ⟨m, by simp [hm], ha⟩
-    refine ⟨fun m hm a ha => back a (h.1 m hm a ha), h.2.1.trans (shapes ..), fun t ht => ?_⟩
+      · have hn : l.next = some m := by simpa using hm
+        exact ⟨l, by simp, by rw [next_waiting hn]; exact .tail _ ha, (next_claim hn).symm.trans hc⟩
+      · exact ⟨m, by simp [hm], ha, hc⟩
+    refine ⟨fun m hm a ha => back a _ (h.1 m hm a ha), h.2.1.trans (shapes ..), fun t ht => ?_⟩
     rcases h.2.2 t ht with h1 | ⟨h1, h2⟩
     · rcases List.mem_cons.mp h1 with rfl | h1
-      · exact .inr ⟨⟨l, by simp, e ▸ first_mem l⟩, List.mem_map_of_mem (f := fun w => (w.id, w.shape)) hw⟩
+      · exact .inr ⟨⟨l, by simp, e ▸ first_mem l, ec.symm⟩, List.mem_map_of_mem (f := fun w => (w.id, w.shape)) hw⟩
       · exact .inl h1
-    · exact .inr ⟨back _ h1, by rwa [shapes] at h2⟩
+    · exact .inr ⟨back _ _ h1, by rwa [shapes] at h2⟩
   induction stuck, workers, now, todo using round.induct (freed := freed) (home := home) with
-  | case1 stuck workers now => rw [round]; exact ⟨fun m hm a ha => ⟨m, by simpa using hm, ha⟩, rfl, fun s hs => .inl hs⟩
+  | case1 stuck workers now => rw [round]; exact ⟨fun m hm a ha => ⟨m, by simpa using hm, ha, rfl⟩, rfl, fun s hs => .inl hs⟩
   | case2 stuck workers now l todo holds hf ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = none from hf]
-    have back (a : Nat) : (∃ m ∈ l.settled (holdsOf stuck l.first) freed workers :: stuck ++ todo, a ∈ m.waiting) →
-        ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting :=
-      fun ⟨m, hm, ha⟩ => by
+    simp only [show l.place home stuck workers = none from hf]
+    have back (a : Nat) (c : Option Affinity.Key) :
+        (∃ m ∈ l.settled (holdsOf stuck l.first) freed workers (l.takers stuck workers) :: stuck ++ todo, a ∈ m.waiting ∧ m.claim = c) →
+        ∃ m ∈ stuck ++ l :: todo, a ∈ m.waiting ∧ m.claim = c :=
+      fun ⟨m, hm, ha, hc⟩ => by
         rcases List.mem_cons.mp hm with rfl | hm
-        · exact ⟨l, by simp, settled_waiting .. ▸ ha⟩
-        · exact ⟨m, List.perm_middle.mem_iff.mpr (.tail _ hm), ha⟩
-    exact ⟨fun m hm a ha => back a (ih.1 m hm a ha), ih.2.1, fun s hs => (ih.2.2 s hs).imp_right fun h => ⟨back _ h.1, h.2⟩⟩
-  | case3 stuck workers now l todo holds w gets hf s hn ih =>
+        · exact ⟨l, by simp, settled_waiting .. ▸ ha, (settled_claim ..).symm.trans hc⟩
+        · exact ⟨m, List.perm_middle.mem_iff.mpr (.tail _ hm), ha, hc⟩
+    exact ⟨fun m hm a ha => back a _ (ih.1 m hm a ha), ih.2.1,
+      fun s hs => (ih.2.2 s hs).imp_right fun h => ⟨back _ _ h.1, h.2⟩⟩
+  | case3 stuck workers now l todo w gets hf s hn ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_2 => simp_all
-    exact step (w := w) (choose_some hf).1 rfl (fun m hm => List.mem_append_right _ hm) ih
-  | case4 stuck workers now l todo holds w gets hf s m hn ih =>
+    exact step (w := w) (placed_some hf).1 rfl (fun m hm => List.mem_append_right _ hm) rfl ih
+  | case4 stuck workers now l todo w gets hf s m hn ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_1 => simp_all
     next m' hn' =>
     obtain rfl : m = m' := Option.some.inj (hn.symm.trans hn')
-    refine step (w := w) (choose_some hf).1 rfl (fun n hm => ?_) ih
+    refine step (w := w) (placed_some hf).1 rfl (fun n hm => ?_) rfl ih
     rw [hn]; exact (insert_perm m todo).mem_iff.mp hm
 
 /-! ## What happens to a queue -/
@@ -1667,8 +2152,8 @@ theorem LineOk.arrive (h : LineOk workers arrived starts l) {a : Nat} (hw : ∀ 
 theorem LineOk.more (h : LineOk workers arrived starts l) (p : Nat × device_request) :
     LineOk workers (p :: arrived) starts l := { h with asked := fun a ha => .tail _ (h.asked a ha) }
 
-theorem Good.arrive_none (h : Good q arrived starts running left) (request : device_request) :
-    Good (q.arrive request none) ((q.nextAction, request) :: arrived) starts running left := by
+theorem Good.arrive (h : Good q arrived starts running left) (request : device_request) (said : Option Affinity.Said) :
+    Good (q.arrive request said) ((q.nextAction, request) :: arrived) starts running left := by
   have old : ∀ l ∈ q.lines, ∀ b ∈ l.waiting, b < q.nextAction := fun l hl b hb => waiting_known h hl hb
   have hs : ∀ s ∈ starts, s.action < q.nextAction := fun s hs => starts_known h hs
   have hn : ((q.nextAction, request) :: arrived).Pairwise (·.1 ≠ ·.1) :=
@@ -1681,31 +2166,44 @@ theorem Good.arrive_none (h : Good q arrived starts running left) (request : dev
       Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
     fun s hs => ⟨.tail _ (h.does s hs).1, (h.does s hs).2⟩
   simp only [Queue.arrive]
+  generalize Affinity.claimOf said = claim
   split
   · next hc =>
     obtain ⟨m, hm, e⟩ := List.any_eq_true.mp hc
-    have e : m.request = request := by simpa using e
-    let add (l : Line) : Line := if l.request == request then { l with back := q.nextAction :: l.back } else l
-    have req (l : Line) : (add l).request = l.request := by simp only [add]; split <;> rfl
-    have wait (l : Line) (b : Nat) : b ∈ (add l).waiting ↔ b ∈ l.waiting ∨ (b = q.nextAction ∧ l.request = request) := by
-      by_cases h1 : l.request = request <;> simp [add, h1, Line.waiting, or_assoc, or_comm, or_left_comm]
-    refine ⟨h.workers, ?_, ?_, ?_, ?_, h.once, hd, h.ran, hn, ha, h.ids, ?_⟩
+    have e : m.request = request ∧ m.claim = claim := by simpa using e
+    let add (l : Line) : Line :=
+      if l.request == request && l.claim == claim then { l with back := q.nextAction :: l.back } else l
+    have req (l : Line) : (add l).request = l.request ∧ (add l).claim = l.claim := by simp only [add]; split <;> exact ⟨rfl, rfl⟩
+    have wait (l : Line) (b : Nat) :
+        b ∈ (add l).waiting ↔ b ∈ l.waiting ∨ (b = q.nextAction ∧ l.request = request ∧ l.claim = claim) := by
+      by_cases h1 : l.request = request <;> by_cases h2 : l.claim = claim <;>
+        simp [add, h1, h2, Line.waiting, or_assoc, or_comm, or_left_comm]
+    have rest (l : Line) : (add l).hold = l.hold ∧ (add l).first = l.first ∧ (add l).able = l.able := by
+      simp only [add]; split <;> exact ⟨rfl, rfl, rfl⟩
+    refine ⟨h.workers, ?_, ?_, ?_, ?_, h.once, hd, h.ran, hn, ha, h.ids, ?_, ?_⟩
+    rotate_right
+    · refine h.unshut.of (fun b hb k hk => ?_) (fun w hw _ _ _ _ _ => ⟨w, hw, rfl, fun _ h => h⟩) fun c hc _ _ _ _ => ?_
+      · obtain ⟨b, hb', rfl⟩ := List.mem_map.mp hb
+        exact ⟨b, hb', (rest b).1 ▸ hk, (rest b).2.1.symm, (req b).2.symm⟩
+      · obtain ⟨c, hc', rfl⟩ := List.mem_map.mp hc
+        exact ⟨c, hc', Nat.le_of_eq (rest c).2.1.symm, (req c).2.symm, fun _ _ h => (rest c).2.2 ▸ h⟩
     · intro l hl
       obtain ⟨l, hl', rfl⟩ := List.mem_map.mp hl
-      by_cases h1 : l.request = request
+      by_cases h1 : l.request = request ∧ l.claim = claim
       · have := (h.lines l hl').arrive (old l hl') hs
-        simpa [h1] using this
-      · simpa [h1] using (h.lines l hl').more _
+        simpa [h1.1, h1.2] using this
+      · have h2 : (l.request == request && l.claim == claim) = false := by simpa using h1
+        simpa [h2] using (h.lines l hl').more _
     · refine List.pairwise_map.mpr ((h.apart.and h.asks).imp_of_mem fun {l n} hl hn ⟨h1, h2⟩ b hb hb' => ?_)
       rcases (wait l b).mp hb with h3 | ⟨h3, h5⟩ <;> rcases (wait n b).mp hb' with h4 | ⟨h4, h6⟩
       · exact h1 b h3 h4
       · have := old l hl b h3; omega
       · have := old n hn b h4; omega
-      · exact h2 (h5.trans h6.symm)
+      · exact h2.elim (fun h => h (h5.1.trans h6.1.symm)) fun h => h (h5.2.trans h6.2.symm)
     · refine List.pairwise_map.mpr (h.asks.imp fun {l n} hln => ?_)
       have h1 := req l; have h2 := req n
       simp only [add] at h1 h2
-      rw [h1, h2]; exact hln
+      rw [h1.1, h2.1, h1.2, h2.2]; exact hln
     · intro l hl b hb s h1
       obtain ⟨l, hl', rfl⟩ := List.mem_map.mp hl
       rcases (wait l b).mp hb with h2 | ⟨h2, -⟩
@@ -1713,18 +2211,32 @@ theorem Good.arrive_none (h : Good q arrived starts running left) (request : dev
       · rw [h2]; exact Nat.ne_of_lt (hs s h1)
     · intro p hp
       rcases List.mem_cons.mp hp with rfl | hp
-      · exact .inl ⟨add m, List.mem_map_of_mem hm, (wait ..).mpr (.inr ⟨rfl, e⟩), (req m).trans e⟩
+      · exact .inl ⟨add m, List.mem_map_of_mem hm, (wait ..).mpr (.inr ⟨rfl, e⟩), (req m).1.trans e.1⟩
       · rcases h.kept p hp with ⟨l, hl, h1, h2⟩ | h1
-        · exact .inl ⟨add l, List.mem_map_of_mem hl, (wait ..).mpr (.inl h1), (req l).trans h2⟩
+        · exact .inl ⟨add l, List.mem_map_of_mem hl, (wait ..).mpr (.inl h1), (req l).1.trans h2⟩
         · exact .inr h1
   · next hc =>
-    have hc : ∀ l ∈ q.lines, l.request ≠ request := by simpa using hc
+    have hc : ∀ l ∈ q.lines, l.request = request → l.claim ≠ claim := by simpa using hc
     refine Good.perm (q := { q with
       nextAction := q.nextAction + 1
-      lines := { request, first := q.nextAction,
+      keys := match said with
+        | some said => q.keys.insert q.nextAction said.key
+        | none => q.keys
+      lines := { request, claim, first := q.nextAction,
                  able := (q.workers.filter fun w => couldRun w.shape request).map (·.id) } :: q.lines }) ?_
       (List.perm_append_singleton _ _).symm
-    refine ⟨h.workers, ?_, ?_, ?_, ?_, h.once, hd, h.ran, hn, ha, h.ids, ?_⟩
+    refine ⟨h.workers, ?_, ?_, ?_, ?_, h.once, hd, h.ran, hn, ha, h.ids, ?_, ?_⟩
+    rotate_right
+    · refine h.unshut.of (fun b hb k hk => ?_) (fun w hw _ _ _ _ _ => ⟨w, hw, rfl, fun _ h => h⟩) fun c hc b hb hlt hh => ?_
+      · rcases List.mem_cons.mp hb with rfl | hb
+        · cases hk
+        · exact ⟨b, hb, hk, rfl, rfl⟩
+      · rcases List.mem_cons.mp hc with rfl | hc
+        · rcases List.mem_cons.mp hb with rfl | hb
+          · cases hh
+          · have := old b hb _ (first_mem b)
+            simp only at hlt; omega
+        · exact ⟨c, hc, Nat.le_refl _, rfl, fun _ _ h => h⟩
     · intro l hl
       rcases List.mem_cons.mp hl with rfl | hl
       · refine ⟨List.pairwise_singleton .., ?_, ?_, Nat.zero_le _, .nil, (fun _ h => nomatch h), (fun _ h => nomatch h), ?_,
@@ -1736,7 +2248,10 @@ theorem Good.arrive_none (h : Good q arrived starts running left) (request : dev
     · refine .cons (fun l hl b hb hb' => ?_) h.apart
       rw [List.mem_singleton.mp hb] at hb'
       exact Nat.lt_irrefl _ (old l hl _ hb')
-    · exact .cons (fun l hl => (hc l hl).symm) h.asks
+    · refine .cons (fun l hl => ?_) h.asks
+      by_cases h1 : l.request = request
+      · exact .inr fun h2 => hc l hl h1 h2.symm
+      · exact .inl fun h2 => h1 h2.symm
     · intro l hl b hb s h1
       rcases List.mem_cons.mp hl with rfl | hl
       · rw [List.mem_singleton.mp hb]; exact Nat.ne_of_lt (hs s h1)
@@ -1745,11 +2260,6 @@ theorem Good.arrive_none (h : Good q arrived starts running left) (request : dev
       rcases List.mem_cons.mp hp with rfl | hp
       · exact .inl ⟨_, .head _, .head _, rfl⟩
       · exact (h.kept p hp).imp_left fun ⟨l, hl, h1⟩ => ⟨l, .tail _ hl, h1⟩
-
-theorem Good.arrive (h : Good q arrived starts running left) (request : device_request) (key : Option Affinity.Key) :
-    Good (q.arrive request key) ((q.nextAction, request) :: arrived) starts running left :=
-  (h.arrive_none request).of_same (by simp only [Queue.arrive]; split <;> rfl) (by simp only [Queue.arrive]; split <;> rfl)
-    (by simp only [Queue.arrive]; split <;> rfl) (by simp only [Queue.arrive]; split <;> rfl)
 
 theorem without_sub (h : LineOk workers arrived starts l) {a : Nat} (hm : l.without a = some m) :
     m.waiting = l.waiting.filter (· != a) ∧ m.request = l.request := by
@@ -1764,7 +2274,18 @@ theorem Good.leave (h : Good q arrived starts running left) (a : Nat) :
       able := fun id => (h.able id).trans (e fun i s => i = id ∧ couldRun s l.request = true).symm
       fits := fun k hk => (e fun i s => i = k.worker ∧ Suits s l.request k.gets).mpr (h.fits k hk) }
   refine ⟨h.workers.leave a, ?_, ?_, ?_, ?_, h.once, h.does, fun r hr => h.ran r (List.mem_filter.mp hr).1, h.numbers,
-    h.actions, ?_, ?_⟩
+    h.actions, ?_, ?_, ?_⟩
+  rotate_right
+  · refine h.unshut.of (fun b hb k hk => ?_) (fun w hw _ _ _ _ _ => ?_) fun c hc _ _ _ _ => ?_
+    · obtain ⟨b0, hb0, e⟩ := List.mem_filterMap.mp hb
+      exact ⟨b0, hb0, (without_hold e hk).1, (without_hold e hk).2.symm, (without_claim e).symm⟩
+    · obtain ⟨w0, hw0, rfl⟩ := List.mem_map.mp hw
+      exact ⟨w0, hw0, rfl, fun t ht => (List.mem_filter.mp ht).1⟩
+    · obtain ⟨c0, hc0, e⟩ := List.mem_filterMap.mp hc
+      refine ⟨c0, hc0, ?_, (without_claim e).symm, fun _ _ h => without_able e ▸ h⟩
+      have h1 := (without_waiting a (h.lines c0 hc0).sorted)
+      rw [e] at h1
+      exact first_le (h.lines c0 hc0) ((List.mem_filter.mp (h1.1 ▸ first_mem c)).1)
   · intro m hm
     obtain ⟨l, hl, e⟩ := List.mem_filterMap.mp hm
     refine able (fun p => ?_) ((h.lines l hl).without e)
@@ -1778,7 +2299,7 @@ theorem Good.leave (h : Good q arrived starts running left) (a : Nat) :
     rw [(without_sub (h.lines n hn) hk).1] at hb'
     exact h1 b (List.mem_filter.mp hb).1 (List.mem_filter.mp hb').1
   · refine List.pairwise_filterMap.mpr (h.asks.imp_of_mem fun {l n} hl hn h1 m hm k hk => ?_)
-    rw [(without_sub (h.lines l hl) hm).2, (without_sub (h.lines n hn) hk).2]; exact h1
+    rw [(without_sub (h.lines l hl) hm).2, (without_sub (h.lines n hn) hk).2, without_claim hm, without_claim hk]; exact h1
   · intro m hm b hb
     obtain ⟨l, hl, e⟩ := List.mem_filterMap.mp hm
     rw [(without_sub (h.lines l hl) e).1] at hb
@@ -1809,11 +2330,28 @@ theorem Good.others (h : Good q arrived starts running left) {ran : List Start} 
     {f : Line → Line} (hw : WorkersOk workers ran) (hr : ∀ r ∈ ran, r ∈ starts) (hi : ∀ w ∈ workers, w.id < next)
     (hf : ∀ l, ∃ able hold, f l = { l with able, hold })
     (ha : ∀ l ∈ q.lines, ∀ id, id ∈ (f l).able ↔ ∃ w ∈ workers, w.id = id ∧ couldRun w.shape l.request = true)
-    (hk : ∀ l ∈ q.lines, ∀ k, (f l).hold = some k → Fits workers l.request k ∧ l.hold ≠ none) (freed : List Nat) :
+    (hk : ∀ l ∈ q.lines, ∀ k, (f l).hold = some k → Fits workers l.request k ∧ l.hold ≠ none)
+    (hho : ∀ l ∈ q.lines, ∀ k, (f l).hold = some k → l.hold = some k)
+    (hten : ∀ w ∈ workers, ∀ w0 ∈ q.workers, w.id = w0.id → w = w0) (freed : List Nat) :
     Good { q with lines := q.lines.map f, workers, freed, nextWorker := next } arrived starts ran left := by
-  have same (l : Line) : (f l).waiting = l.waiting ∧ (f l).request = l.request := by
-    obtain ⟨able, hold, e⟩ := hf l; rw [e]; exact ⟨rfl, rfl⟩
-  refine ⟨hw, ?_, ?_, ?_, ?_, h.once, h.does, hr, h.numbers, h.actions, hi, ?_⟩
+  have first (l : Line) : (f l).first = l.first := by
+    obtain ⟨able, hold, e⟩ := hf l; rw [e]
+  have same (l : Line) : (f l).waiting = l.waiting ∧ (f l).request = l.request ∧ (f l).claim = l.claim := by
+    obtain ⟨able, hold, e⟩ := hf l; rw [e]; exact ⟨rfl, rfl, rfl⟩
+  refine ⟨hw, ?_, ?_, ?_, ?_, h.once, h.does, hr, h.numbers, h.actions, hi, ?_, ?_⟩
+  rotate_right
+  · refine h.unshut.of (fun b hb k hk' => ?_) (fun w hw' b hb k hk' e => ?_) fun c hc _ _ _ _ => ?_
+    · obtain ⟨b0, hb0, rfl⟩ := List.mem_map.mp hb
+      exact ⟨b0, hb0, hho b0 hb0 k hk', (first b0).symm, (same b0).2.2.symm⟩
+    · obtain ⟨b0, hb0, rfl⟩ := List.mem_map.mp hb
+      obtain ⟨w0, hw0, e0, -⟩ := (h.lines b0 hb0).fits k (hho b0 hb0 k hk')
+      obtain rfl := hten w hw' w0 hw0 (e.trans e0.symm)
+      exact ⟨w, hw0, rfl, fun _ h => h⟩
+    · obtain ⟨c0, hc0, rfl⟩ := List.mem_map.mp hc
+      refine ⟨c0, hc0, Nat.le_of_eq (first c0).symm, (same c0).2.2.symm, fun w hw0 hin => ?_⟩
+      obtain ⟨w2, hw2, e2, hcr⟩ := (ha c0 hc0 w.id).mp hin
+      obtain rfl := hten w2 hw2 w hw0 e2
+      exact ((h.lines c0 hc0).able _).mpr ⟨w2, hw0, rfl, hcr⟩
   · intro m hm
     obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hm
     have h1 := ha l hl
@@ -1827,18 +2365,25 @@ theorem Good.others (h : Good q arrived starts running left) {ran : List Start} 
         obtain ⟨k', hk'⟩ := Option.ne_none_iff_exists'.mp (h2 k hk).2
         exact (h.lines l hl).often k' hk' }
   · exact List.pairwise_map.mpr (h.apart.imp fun {l n} h1 => by rw [(same l).1, (same n).1]; exact h1)
-  · exact List.pairwise_map.mpr (h.asks.imp fun {l n} h1 => by rw [(same l).2, (same n).2]; exact h1)
+  · exact List.pairwise_map.mpr (h.asks.imp fun {l n} h1 => by
+      rw [(same l).2.1, (same n).2.1, (same l).2.2, (same n).2.2]; exact h1)
   · intro m hm
     obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hm
     rw [(same l).1]; exact h.fresh l hl
   · intro p hp
     refine (h.kept p hp).imp_left fun ⟨l, hl, h1, h2⟩ => ⟨f l, List.mem_map_of_mem hl, ?_, ?_⟩
     · rw [(same l).1]; exact h1
-    · rw [(same l).2]; exact h2
+    · rw [(same l).2.1]; exact h2
 
 theorem Good.join (h : Good q arrived starts running left) (shape : worker_shape) :
     Good (q.join shape) arrived starts running left := by
-  refine h.others (h.workers.join h.ids shape) h.ran ?_ (fun l => ?_) (fun l hl id => ?_) (fun l hl k hk => ?_) _
+  refine h.others (h.workers.join h.ids shape) h.ran ?_ (fun l => ?_) (fun l hl id => ?_) (fun l hl k hk => ?_)
+    (fun l hl k hk => by split at hk <;> exact hk) (fun w hw w0 hw0 e => ?_) _
+  rotate_right
+  · rcases List.mem_append.mp hw with hw | hw
+    · exact unique_id h.workers.ids hw hw0 e
+    · rw [List.mem_singleton.mp hw] at e
+      exact absurd e (Nat.ne_of_gt (h.ids w0 hw0))
   · intro w hw
     rcases List.mem_append.mp hw with hw | hw
     · exact Nat.lt_succ_of_lt (h.ids w hw)
@@ -1869,7 +2414,9 @@ theorem Good.lose (h : Good q arrived starts running left) (id : Nat) :
     Good (q.lose id) arrived starts (running.filter (·.worker.id != id)) left := by
   refine Good.of_same (q' := { q.lose id with homes := q.homes }) ?_ rfl rfl rfl rfl
   refine h.others (h.workers.lose id) (fun r hr => h.ran r (List.mem_filter.mp hr).1)
-    (fun w hw => h.ids w (List.mem_filter.mp hw).1) (fun l => ⟨_, _, rfl⟩) (fun l hl i => ?_) (fun l hl k hk => ?_) q.freed
+    (fun w hw => h.ids w (List.mem_filter.mp hw).1) (fun l => ⟨_, _, rfl⟩) (fun l hl i => ?_) (fun l hl k hk => ?_)
+    (fun l hl k hk => (Option.filter_eq_some_iff.mp hk).1)
+    (fun w hw w0 hw0 e => unique_id h.workers.ids (List.mem_filter.mp hw).1 hw0 e) q.freed
   · simp only [List.mem_filter, (h.lines l hl).able i, bne_iff_ne]
     constructor
     · rintro ⟨⟨w, hw, rfl, h2⟩, h3⟩; exact ⟨w, ⟨hw, h3⟩, rfl, h2⟩
@@ -1897,7 +2444,7 @@ theorem after_good (events : List Event) :
     induction events with
     | nil => exact fun h hg => hg
     | cons e events ih => exact fun h hg => ih _ (hg.next e)
-  refine go events {} ⟨⟨.nil, ?_, ?_, ?_⟩, ?_, .nil, .nil, ?_, .nil, ?_, ?_, .nil, ?_, ?_, ?_⟩ <;> intro _ h <;> cases h
+  refine go events {} ⟨⟨.nil, ?_, ?_, ?_, ?_, ?_⟩, ?_, .nil, .nil, ?_, .nil, ?_, ?_, .nil, ?_, ?_, ?_, ?_⟩ <;> intro _ h <;> cases h
 
 /-- What ties a queue to what came of the events: who left does not wait, and the workers are those that joined and were not lost. -/
 structure Tied (h : History) : Prop where
@@ -1907,15 +2454,24 @@ structure Tied (h : History) : Prop where
   joined : ∀ p ∈ h.joined, p.1 < h.queue.nextWorker
   lost : ∀ w ∈ h.lost, w < h.queue.nextWorker
 
+/-- What waits after a `start` waited before, with the same claim, and what starts waited with the claim that it starts with. -/
+theorem start_claims (q : Queue) : (∀ m ∈ q.start.1.lines, ∀ a ∈ m.waiting, ∃ l ∈ q.lines, a ∈ l.waiting ∧ l.claim = m.claim) ∧
+    ∀ s ∈ q.start.2, ∃ l ∈ q.lines, s.action ∈ l.waiting ∧ l.claim = s.claim := by
+  obtain ⟨h1, -, h3⟩ := round_same q.freed q.home [] q.workers [] (q.lines.foldr insert [])
+  have back (a : Nat) (c : Option Affinity.Key) :
+      (∃ l ∈ [] ++ q.lines.foldr insert [], a ∈ l.waiting ∧ l.claim = c) → ∃ l ∈ q.lines, a ∈ l.waiting ∧ l.claim = c :=
+    fun ⟨l, hl, ha⟩ => ⟨l, (sort_perm q.lines).mem_iff.mp hl, ha⟩
+  exact ⟨fun m hm a ha => back a _ (h1 m (List.mem_reverse.mp hm) a ha), fun s hs =>
+    (h3 s hs).elim (fun h => nomatch h) fun h => back _ _ h.1⟩
+
 theorem start_same (q : Queue) : (∀ m ∈ q.start.1.lines, ∀ a ∈ m.waiting, ∃ l ∈ q.lines, a ∈ l.waiting) ∧
     q.start.1.workers.map (fun w => (w.id, w.shape)) = q.workers.map (fun w => (w.id, w.shape)) ∧
     ∀ s ∈ q.start.2, (∃ l ∈ q.lines, s.action ∈ l.waiting) ∧
       (s.worker.id, s.worker.shape) ∈ q.workers.map (fun w => (w.id, w.shape)) := by
-  obtain ⟨h1, h2, h3⟩ := round_same q.freed q.home [] q.workers [] (q.lines.foldr insert [])
-  have back (a : Nat) : (∃ l ∈ [] ++ q.lines.foldr insert [], a ∈ l.waiting) → ∃ l ∈ q.lines, a ∈ l.waiting :=
-    fun ⟨l, hl, ha⟩ => ⟨l, (sort_perm q.lines).mem_iff.mp hl, ha⟩
-  exact ⟨fun m hm a ha => back a (h1 m (List.mem_reverse.mp hm) a ha), h2, fun s hs =>
-    (h3 s hs).elim (fun h => nomatch h) fun h => ⟨back _ h.1, h.2⟩⟩
+  obtain ⟨-, h2, h3⟩ := round_same q.freed q.home [] q.workers [] (q.lines.foldr insert [])
+  obtain ⟨g1, g2⟩ := start_claims q
+  exact ⟨fun m hm a ha => let ⟨l, hl, h, _⟩ := g1 m hm a ha; ⟨l, hl, h⟩, h2, fun s hs =>
+    ⟨let ⟨l, hl, h, _⟩ := g2 s hs; ⟨l, hl, h⟩, (h3 s hs).elim (fun h => nomatch h) fun h => h.2⟩⟩
 
 theorem Tied.next {h : History} (ht : Tied h) (hg : Good h.queue h.arrived h.starts h.running h.left) (e : Event) :
     Tied (h.next e) := by
@@ -2074,17 +2630,24 @@ theorem start_sized (events : List Event) : ∀ s ∈ (after events).queue.start
     s.worker.holders.size = s.worker.shape.n_devices.toNat :=
   round_sizes _ _ [] _ [] _ (after_good events).workers.sized (fun _ h => nomatch h)
 
+/-- Whether a worker is closed to an action that waits: to what it says of a key, with the lines that there are. -/
+def ClosedTo (h : History) (action : Nat) (w : Worker) : Prop :=
+  ∃ l ∈ h.queue.lines, action ∈ l.waiting ∧ w.closed h.queue.lines action l.claim = true
+
 theorem oldest_first (events : List Event) {s : Start} (hs : s ∈ (after events).queue.start.2) {action : Nat}
     {request : device_request} (hlt : action < s.action) (h : (after (events ++ [.start])).waits action request)
     (hr : request_valid request = true) (hw : shape_valid s.worker.shape = true) {gets : Array UInt32}
     (ok : Placement.is_good s.worker.shape s.worker.free request gets = true) :
-    ∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧ hold.worker = s.worker.id ∧
-      ∃ d < s.worker.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 := by
+    (∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧ hold.worker = s.worker.id ∧
+      ∃ d < s.worker.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0) ∨
+    ClosedTo (after (events ++ [.start])) action s.worker := by
   obtain ⟨l, hl, ha, rfl⟩ := h
-  have ho := (after_rounded events).order s hs l hl action ha hlt
+  by_cases hc : s.worker.closed (after (events ++ [.start])).queue.lines action l.claim = true
+  · exact .inr ⟨l, hl, ha, hc⟩
+  have ho := (after_rounded events).order s hs l hl action ha hlt (Bool.eq_false_iff.mpr hc)
   obtain ⟨k, hk, h1⟩ := takes_held (start_sized events s hs) hr hw ho ok
   obtain ⟨b, hb, h2, h3⟩ := mem_holdsOf.mp hk
-  exact ⟨b.first, k, h2, ⟨b, hb, rfl, h3⟩, h1⟩
+  exact .inl ⟨b.first, k, h2, ⟨b, hb, rfl, h3⟩, h1⟩
 
 theorem starts_do (events : List Event) : ∀ s ∈ (after events).starts, (s.action, s.request) ∈ (after events).arrived ∧
     Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true := (after_good events).does
@@ -2111,15 +2674,19 @@ theorem waits_for_a_reason (events : List Event) {action : Nat} {request : devic
     (h : (after (events ++ [.start])).waits action request) {w : Worker} (hw : w ∈ (after (events ++ [.start])).queue.workers)
     (hr : request_valid request = true) (hs : shape_valid w.shape = true) {gets : Array UInt32}
     (ok : Placement.is_good w.shape w.free request gets = true) :
-    ∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧ hold.worker = w.id ∧
-      ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 := by
+    (∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧ hold.worker = w.id ∧
+      ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0) ∨
+    ClosedTo (after (events ++ [.start])) action w := by
   have hg := after_good (events ++ [.start])
   obtain ⟨l, hl, ha, rfl⟩ := h
+  have hle := first_le (hg.lines l hl) ha
+  by_cases hx : w.closed (after (events ++ [.start])).queue.lines l.first l.claim = true
+  · exact .inr ⟨l, hl, ha, closed_mono (fun _ h => h) rfl (fun b hb => ⟨b, hb, rfl, rfl, rfl⟩) hle hx⟩
   have hc := (couldRun_iff hr hs).mpr ⟨gets, ok_mono (fun _ hd _ => allFree_free _ hd) ok⟩
-  have hn := (after_rounded events).stuck l hl w hw (((hg.lines l hl).able _).mpr ⟨w, hw, rfl, hc⟩)
+  have hn := (after_rounded events).stuck l hl w hw (((hg.lines l hl).able _).mpr ⟨w, hw, rfl, hc⟩) (Bool.eq_false_iff.mpr hx)
   obtain ⟨k, hk, h1⟩ := takes_held (hg.workers.size w hw) hr hs hn ok
   obtain ⟨b, hb, h2, h3⟩ := mem_holdsOf.mp hk
-  exact ⟨b.first, k, Nat.lt_of_lt_of_le h2 (first_le (hg.lines l hl) ha), ⟨b, hb, rfl, h3⟩, h1⟩
+  exact .inl ⟨b.first, k, Nat.lt_of_lt_of_le h2 hle, ⟨b, hb, rfl, h3⟩, h1⟩
 
 theorem apart_eq (h : Good q arrived starts running left) (hl : l ∈ q.lines) (hm : m ∈ q.lines) {a : Nat}
     (h1 : a ∈ l.waiting) (h2 : a ∈ m.waiting) : l = m := by
@@ -2143,7 +2710,8 @@ theorem overtaken_line (events : List Event) {action : Nat} {request : device_re
     {w : Worker} (hw : w ∈ (after (events ++ [.start])).queue.workers) (hc : couldRun w.shape request = true) :
     ∃ l ∈ (after (events ++ [.start])).queue.lines, action ∈ l.waiting ∧ l.request = request ∧ l.first ≤ action ∧
       (l.hold.isSome = true ∨
-        MAX_HOLDS ≤ rivalsOf (fun k => l.able.contains k.worker) (after (events ++ [.start])).queue.lines l.first) := by
+        MAX_HOLDS ≤ rivalsOf (fun k => l.able.contains k.worker) (after (events ++ [.start])).queue.lines l.first ∨
+        ClosedTo (after (events ++ [.start])) action w) := by
   have hg := after_good (events ++ [.start])
   obtain ⟨l, hl, ha, rfl⟩ := h
   have hle := first_le (hg.lines l hl) ha
@@ -2154,8 +2722,9 @@ theorem overtaken_line (events : List Event) {action : Nat} {request : device_re
   | some k => exact .inl rfl
   | none =>
     rcases (after_rounded events).held l hl hk hh with h1 | h1
-    · exact absurd (((hg.lines l hl).able _).mpr ⟨w, hw, rfl, hc⟩) (h1 w hw)
-    · rw [rivals_length] at h1; exact .inr h1
+    · exact .inr (.inr ⟨l, hl, ha, closed_mono (fun _ h => h) rfl (fun c hc => ⟨c, hc, rfl, rfl, rfl⟩) hle
+        (h1 w hw (((hg.lines l hl).able _).mpr ⟨w, hw, rfl, hc⟩))⟩)
+    · rw [rivals_length] at h1; exact .inr (.inl h1)
 
 theorem holds_often (events : List Event) {action : Nat} {request : device_request} {hold : Hold}
     (h : (after events).holds action hold) (hw : (after events).waits action request) :
@@ -2216,7 +2785,7 @@ theorem busy_started (hz : Sized workers) {s : Start} {h : Hold} (hh : ∃ w ∈
   · obtain rfl := unique_id hz.ids hw hs h1
     by_cases h0 : h.gets[d]! = 0
     · simp [h0]
-    · rw [if_pos rfl, take_holders _ _ _ (by rw [hz.size _ hw]; exact hd), hn e d hd h0]; simp
+    · rw [if_pos rfl, take_holders _ _ _ _ (by rw [hz.size _ hw]; exact hd), hn e d hd h0]; simp
   · rw [if_neg h1]
 
 theorem round_starts (freed : List Nat) (home : Nat → Option Nat) (stuck : List Line) (workers : List Worker)
@@ -2226,17 +2795,17 @@ theorem round_starts (freed : List Nat) (home : Nat → Option Nat) (stuck : Lis
   | case1 => rw [round]; exact fun _ h => h
   | case2 stuck workers now l todo holds hf ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = none from hf]
+    simp only [show l.place home stuck workers = none from hf]
     exact ih
-  | case3 stuck workers now l todo holds w gets hf s hn' ih =>
+  | case3 stuck workers now l todo w gets hf s hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_2 => simp_all
     exact fun t ht => ih t (.tail _ ht)
-  | case4 stuck workers now l todo holds w gets hf s m hn' ih =>
+  | case4 stuck workers now l todo w gets hf s m hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_1 => simp_all
     next m' hn2 =>
@@ -2256,20 +2825,20 @@ theorem round_keeps (freed : List Nat) (home : Nat → Option Nat) (stuck : List
     exact ⟨_, mem_started.mpr ⟨w, hw, rfl⟩, (started_same w s).1.trans e⟩
   have same {workers : List Worker} {stuck : List Line} {l : Line} {w : Worker} {gets : Array UInt32} (hz : Sized workers)
       {b : Line} (hb : b ∈ stuck) (hk : b.hold = some k) (hw : ∃ w ∈ workers, w.id = k.worker) (hlt : b.first < l.first)
-      (hf : choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets)) :
-      k.busy (started workers { action := l.first, request := l.request, worker := w, gets }) = k.busy workers := by
-    obtain ⟨f1, -, f2⟩ := choose_some hf
+      (hf : l.place home stuck workers = some (w, gets)) :
+      k.busy (started workers { action := l.first, request := l.request, claim := l.claim, worker := w, gets }) = k.busy workers := by
+    obtain ⟨f1, -, f2, -⟩ := placed_some hf
     exact busy_started hz hw f1 fun e d hd h0 =>
       not_held (hz.size w f1) f2 (mem_holdsOf.mpr ⟨b, hb, hlt, hk⟩) e hd h0
   induction stuck, workers, now, todo using round.induct (freed := freed) (home := home) generalizing b with
   | case1 => rw [round]; exact ⟨b, hb, rfl, hk, rfl⟩
   | case2 stuck workers now l todo holds hf ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = none from hf]
+    simp only [show l.place home stuck workers = none from hf]
     exact ih hz (.tail _ hb) hk hw fun t h => ht t (.tail _ h)
-  | case3 stuck workers now l todo holds w gets hf s hn' ih =>
+  | case3 stuck workers now l todo w gets hf s hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_2 => simp_all
     obtain ⟨older, hb'⟩ := overtake_of (started workers s) s hb
@@ -2277,9 +2846,9 @@ theorem round_keeps (freed : List Nat) (home : Nat → Option Nat) (stuck : List
     obtain ⟨b', h1, h2, h3, h4⟩ := ih (hz.started s) hb' (e2 k hk) (there hw s)
       fun t h => by rw [e1]; exact ht t (.tail _ h)
     exact ⟨b', h1, h2.trans e1, h3, h4.trans (same hz hb hk hw (ht l (.head _) _ (first_mem l)) hf)⟩
-  | case4 stuck workers now l todo holds w gets hf s m hn' ih =>
+  | case4 stuck workers now l todo w gets hf s m hn' ih =>
     rw [round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
+    simp only [show l.place home stuck workers = some (w, gets) from hf]
     split
     case h_1 => simp_all
     next m' hn2 =>
@@ -2303,20 +2872,21 @@ theorem round_skips (freed : List Nat) (home : Nat → Option Nat) {workers : Li
   | nil => exact ⟨stuck, hs, rfl⟩
   | cons l pre ih =>
     obtain ⟨⟨h1, h2⟩, h3⟩ := List.forall_mem_cons.mp hp
-    have hf : choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = none := by
-      cases hf : choose l.request l.able (holdsOf stuck l.first) (home l.first) workers with
+    have hf : l.place home stuck workers = none := by
+      cases hf : l.place home stuck workers with
       | none => rfl
       | some x =>
-        obtain ⟨hw, ha, -⟩ := choose_some (w := x.1) (gets := x.2) hf
+        obtain ⟨hw, ha, -⟩ := placed_some (w := x.1) (gets := x.2) hf
         exact absurd ha (h2 _ hw)
-    have ha := (settled_right hz.size (fun w hw h => absurd h (h2 w hw)) (holdsOf stuck l.first) freed).1
+    have ha := (settled_right (takers_sub l stuck workers) hz.size (fun w hw h => absurd h (h2 w hw))
+      (holdsOf stuck l.first) freed).1
     rw [List.cons_append, round]
-    simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = none from hf]
+    simp only [show l.place home stuck workers = none from hf]
     refine ih (List.forall_mem_cons.mpr ⟨?_, hs⟩) h3
     refine Option.eq_none_iff_forall_ne_some.mpr fun k hk => ?_
     rcases ha.able k hk with h | ⟨-, ⟨w, hw, h⟩, -⟩
     · exact h h1
-    · exact h2 w hw h
+    · exact h2 w (takers_sub l stuck workers w hw) h
 
 theorem one_request {arrived : List (Nat × device_request)} (h : arrived.Pairwise (·.1 ≠ ·.1)) {p r : Nat × device_request}
     (hp : p ∈ arrived) (hr : r ∈ arrived) (e : p.1 = r.1) : p = r := by
@@ -2374,24 +2944,25 @@ theorem oldest_waits_for_less (events : List Event) {action : Nat} {hold : Hold}
         · exact absurd ((hg.lines p hm').could hz.ids w hw ha) (by rw [h1 w hw]; exact Bool.false_ne_true)
     simp only [h1]
     rw [round]
-    cases hf : choose l.request l.able (holdsOf stuck l.first) ((after events).queue.home l.first) (after events).queue.workers with
+    cases hf : l.place (after events).queue.home stuck (after events).queue.workers with
     | some x =>
       obtain ⟨w, gets⟩ := x
       left
-      simp only [show choose l.request l.able (holdsOf stuck l.first) ((after events).queue.home l.first)
-        (after events).queue.workers = some (w, gets) from hf]
+      simp only [show l.place (after events).queue.home stuck (after events).queue.workers = some (w, gets) from hf]
       split <;>
-        exact ⟨{ action := l.first, request := l.request, worker := w, gets }, round_starts _ _ _ _ _ _ _ (.head _), rfl⟩
+        exact ⟨{ action := l.first, request := l.request, claim := l.claim, worker := w, gets },
+          round_starts _ _ _ _ _ _ _ (.head _), rfl⟩
     | none =>
       right
-      simp only [show choose l.request l.able (holdsOf stuck l.first) ((after events).queue.home l.first)
-        (after events).queue.workers = none from hf]
-      obtain ⟨ha, hm⟩ := settled_right hz.size (hok.could hz.ids) (holdsOf stuck l.first) (after events).queue.freed
+      simp only [show l.place (after events).queue.home stuck (after events).queue.workers = none from hf]
+      obtain ⟨ha, hm⟩ := settled_right (takers_sub l stuck _) hz.size (hok.could hz.ids) (holdsOf stuck l.first)
+        (after events).queue.freed
       obtain ⟨now, h1, h2⟩ := hm hold hk
       obtain ⟨-, e1, -⟩ := ha.eq
       obtain ⟨w, hw, h3, -⟩ := ha.fits hok.fits now h1
       obtain ⟨b, h4, h5, h6, h7⟩ := round_keeps (after events).queue.freed (after events).queue.home
-        (l.settled (holdsOf stuck l.first) (after events).queue.freed (after events).queue.workers :: stuck)
+        (l.settled (holdsOf stuck l.first) (after events).queue.freed (after events).queue.workers
+          (l.takers stuck (after events).queue.workers) :: stuck)
         (after events).queue.workers [] todo hz (.head _) h1 ⟨w, hw, h3⟩ fun t ht a ha => by
           rw [e1]
           have ht' := hp.mem_iff.mp (List.mem_append_right _ (.tail _ ht))
@@ -2403,11 +2974,11 @@ theorem oldest_waits_for_less (events : List Event) {action : Nat} {hold : Hold}
   · exact .inl h
   right
   rw [← hq] at hb h3
-  refine ⟨now, ⟨b, hb, h1, h2⟩, Nat.pos_of_ne_zero fun h0 => ?_, h3⟩
-  -- With none of it busy, it would have started.
   have hb' := hg'.lines b hb
   obtain ⟨w, hw, h4, h5, h6⟩ := hb'.fits now h2
-  have hn := hr.stuck b hb w hw ((hb'.able _).mpr ⟨w, hw, rfl, h5⟩)
+  refine ⟨now, ⟨b, hb, h1, h2⟩, Nat.pos_of_ne_zero fun h0 => ?_, h3⟩
+  -- With none of it busy, it would have started: its worker is not closed to it.
+  have hn := hr.stuck b hb w hw ((hb'.able _).mpr ⟨w, hw, rfl, h5⟩) (hg'.unshut b hb now h2 w hw h4)
   obtain ⟨gets, hgets⟩ := Option.isSome_iff_exists.mp h5
   obtain ⟨v1, v2⟩ := place_valid hgets
   have hsz := hg'.workers.size w hw
@@ -2521,7 +3092,46 @@ theorem starts_know_what_is_free (events : List Event) {s : Start} {later earlie
     (hs : (after events).queue.start.2 = later ++ s :: earlier) {d : Nat} (hd : d < s.worker.shape.n_devices.toNat) :
     s.worker.free[d]! = true ↔
       ¬∃ r ∈ earlier ++ (after events).running, r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0 :=
-  (after_good events).round.2.known later s earlier hs d hd
+  ((after_good events).round.2.known later s earlier hs).1 d hd
+
+/-- The tenants of the worker of a start, as it was then, run after the round, with a claim of their key. -/
+theorem start_tenants (events : List Event) {s : Start} (hs : s ∈ (after events).queue.start.2) :
+    ∀ t ∈ s.worker.tenants, ∃ r ∈ (after (events ++ [.start])).running,
+      r.worker.id = s.worker.id ∧ r.action = t.1 ∧ r.claim = some t.2 := by
+  intro t ht
+  obtain ⟨later, earlier, e⟩ := List.append_of_mem hs
+  obtain ⟨r, hr, h1⟩ := ((after_good events).round.2.known later s earlier e).2 t ht
+  refine ⟨r, ?_, h1⟩
+  rw [after_start]
+  show r ∈ (after events).queue.start.2 ++ (after events).running
+  rw [e]
+  rcases List.mem_append.mp hr with hr | hr
+  · exact List.mem_append_left _ (List.mem_append_right _ (.tail _ hr))
+  · exact List.mem_append_right _ hr
+
+/-- Two actions with a claim that run on one worker have a claim of one key. -/
+theorem one_key (events : List Event) {r s : Start} (hr : r ∈ (after events).running) (hs : s ∈ (after events).running)
+    (e : r.worker.id = s.worker.id) {k k' : Affinity.Key} (h1 : r.claim = some k) (h2 : s.claim = some k') : k = k' := by
+  have hg := (after_good events).workers
+  obtain ⟨w, hw, h3, -⟩ := hg.holds r hr
+  exact hg.one w hw (r.action, k) ((hg.tenants w hw _).mpr ⟨r, hr, h3.symm, rfl, h1⟩)
+    (s.action, k') ((hg.tenants w hw _).mpr ⟨s, hs, (h3.trans e).symm, rfl, h2⟩)
+
+/-- No action with a claim starts on a worker that could run an older one which waits with a claim of another key. -/
+theorem keys_take_turns (events : List Event) {s : Start} (hs : s ∈ (after events).queue.start.2) {key : Affinity.Key}
+    (hk : s.claim = some key) {l : Line} (hl : l ∈ (after (events ++ [.start])).queue.lines) {action : Nat}
+    (ha : action ∈ l.waiting) (hlt : action < s.action) {k : Affinity.Key} (hc : l.claim = some k) (hne : k ≠ key) :
+    couldRun s.worker.shape l.request = false := by
+  have hg := after_good (events ++ [.start])
+  have hle := first_le (hg.lines l hl) ha
+  have h1 := (after_rounded events).turns s hs key hk l hl (by omega) k hc hne
+  refine Bool.eq_false_iff.mpr fun h2 => h1 (((hg.lines l hl).able _).mpr ?_)
+  obtain ⟨-, hsame, -⟩ := start_same (after events).queue
+  obtain ⟨h3, h4⟩ := (start_same (after events).queue).2.2 s hs
+  have hq : (after (events ++ [.start])).queue = (after events).queue.start.1 := by rw [after_start]; rfl
+  rw [← hsame, ← hq] at h4
+  obtain ⟨w, hw, e⟩ := List.mem_map.mp h4
+  exact ⟨w, hw, (Prod.mk.inj e).1, by rw [(Prod.mk.inj e).2]; exact h2⟩
 
 theorem what_waits (events : List Event) {action : Nat} {request : device_request}
     (h : (after events).waits action request) : (action, request) ∈ (after events).arrived ∧
@@ -2543,5 +3153,14 @@ theorem find_breaks_none {request : device_request} {able : List Nat} {holds : L
   obtain ⟨new, hp⟩ := Option.isSome_iff_exists.mp ((place_spec hs hr).2 ⟨other, does⟩)
   exact (leavesWhole_iff hw gets).mp
     (find_whole h hv ha hp ((leavesWhole_iff hs new).mpr (place_breaks_none hs hr one hp does without)))
+
+/-- What an action holds is on no worker that is closed to it. -/
+theorem held_is_open (events : List Event) {action : Nat} {hold : Hold} (h : (after events).holds action hold) {w : Worker}
+    (hw : w ∈ (after events).queue.workers) (e : w.id = hold.worker) :
+    ∀ l ∈ (after events).queue.lines, action ∈ l.waiting → w.closed (after events).queue.lines action l.claim = false := by
+  obtain ⟨b, hb, rfl, hk⟩ := h
+  intro l hl ha
+  obtain rfl := apart_eq (after_good events) hl hb ha (first_mem b)
+  exact (after_good events).unshut l hl hold hk w hw e
 
 end Schedule

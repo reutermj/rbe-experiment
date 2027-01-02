@@ -28,4 +28,9 @@ structure Said where
   mode : Mode
 deriving DecidableEq
 
+/-- The key that an action has a worker for among keys: its own if it says `exclusive`, and none if it says `preferred` or has no key. -/
+def claimOf : Option Said → Option Key
+  | some { key, mode := .exclusive } => some key
+  | _ => none
+
 end Affinity

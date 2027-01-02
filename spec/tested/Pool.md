@@ -32,7 +32,7 @@ It checks, of whatever happens:
 | `workers-back` | When the last worker of a platform has gone, an action that it had, one that waited and one that comes after all wait for the next worker. If none comes in the time, a quarter of an hour unless the test says less, they are `UNAVAILABLE` then, and one that comes later is `FAILED_PRECONDITION` at once, in the same words, until a worker comes. It is the same when the only worker that could run them goes and a smaller one stays, which works on meanwhile: after the time, what comes for the large one is `INVALID_ARGUMENT` at once. If the large one is back in time, what waited for it runs. An action that a line of a worker still runs when that worker was lost and forgotten is `UNAVAILABLE` at once when the line fails. |
 | `lost-workers` | An action whose worker went away three times is `FAILED_PRECONDITION`. Nothing is remembered of it: when it is asked for once more, it runs. An action for several machines that loses one is `UNAVAILABLE`, four times over, and runs when it is asked for again and the machines stay. |
 | `answers-name-the-platform` | Whoever is told that no worker is there that could run their action, or that none has the devices for it, reads the platform properties of that action, each with its name and value in quotes, in the action's order, and no property that the server reads itself. Of long properties only a part is repeated, and neither of these answers has more than 500 characters or a second line. |
-| `shared-setups` | An action with `affinity` or `persistentWorkerKey` runs on a worker that has neither, and the line that takes it has what the action says of its key, also if it is for a machine of its own. Its other properties are still the worker's to have. |
+| `shared-setups` | An action with `affinity` or `persistentWorkerKey` runs on a worker that has neither, and the line that takes it has what the action says of its key, also if it is for a machine of its own. Its other properties are still the worker's to have. The queue has what it says as well: an action that says `exclusive` with another key than one that runs goes to another worker, though the first has room. |
 
 The pool stops an action that failed on one machine within a few milliseconds on the others. `group-stopped` says a second, as
 the threads of the test are late by more than that now and then, by 19 ms in a hundred runs on a machine with little else to do:
@@ -60,8 +60,8 @@ refused when it is asked for once more after that, and if an action for several 
 away under it. `workers-back` fails if an action that comes does not count the workers that went, if a worker that goes is not
 remembered, if nobody is told when the time is over, if the time is never over, if no thread looks whether it is, and if an
 action whose line fails waits again without asking whether a worker could run it. `shared-setups` fails if a worker has to
-have either property, and if what an action says is not handed on to the line. `answers-name-the-platform` fails if an answer is
-told as the steps gave it, without the properties.
+have either property, if what an action says is not handed on to the line, and if the queue is not told that a key is
+`exclusive`. `answers-name-the-platform` fails if an answer is told as the steps gave it, without the properties.
 
 `//tests/e2e:bazel_9_lost_workers_test`, and its like for Bazel 10
 ([tests/e2e/LostWorkersTest.lean](../../tests/e2e/LostWorkersTest.lean)), has what Bazel makes of `lost-workers`: three workers

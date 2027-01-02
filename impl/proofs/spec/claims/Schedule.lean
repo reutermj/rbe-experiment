@@ -183,6 +183,68 @@ theorem busy_of_eq (h : queue_history) (k : Hold) : busy_of h k = k.busy (after 
     simp only [held_and_not_free]
     exact (busy_says h hw e).symm
 
+/-- With which key an action that waits says `exclusive` is the claim of its line. -/
+theorem claim_of_line (h : queue_history) {l : Line} (hl : l ∈ (after h).queue.lines) {a : Nat} (ha : a ∈ l.waiting) :
+    (∀ k, waits_exclusive_with h a k = true ↔ l.claim = some k) ∧ (waits_exclusive h a = true ↔ l.claim.isSome = true) := by
+  have one {m : Line} (hm : m ∈ (after h).queue.lines) (hb : a ∈ m.waiting) : m = l := apart_eq (after_good h) hm hl hb ha
+  constructor
+  · intro k
+    simp only [waits_exclusive_with, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq]
+    exact ⟨fun ⟨m, hm, hb, hc⟩ => one hm hb ▸ hc, fun hc => ⟨l, hl, ha, hc⟩⟩
+  · simp only [waits_exclusive, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
+    exact ⟨fun ⟨m, hm, hb, hc⟩ => one hm hb ▸ hc, fun hc => ⟨l, hl, ha, hc⟩⟩
+
+/-- A worker that the queue has closed to a key is closed to it in the words of the properties: some action that came is before
+the action there. The worker may be one as it was before something started there. -/
+theorem closed_key_means (h : queue_history) {a : Nat} {key : Affinity.Key} {w : Worker}
+    (hv : ∃ v ∈ (after h).queue.workers, v.id = w.id ∧ v.shape = w.shape)
+    (ht : ∀ t ∈ w.tenants, ∃ r ∈ (after h).running, r.worker.id = w.id ∧ r.action = t.1 ∧ r.claim = some t.2)
+    (hc : w.closed (after h).queue.lines a (some key) = true) : is_closed_to_key h a key w = true := by
+  have hg := after_good h
+  simp only [is_closed_to_key, List.any_eq_true]
+  rcases (closed_iff ..).mp hc with ⟨t, h1, h2⟩ | ⟨b, h1, h2, h3, k, h4, h5⟩
+  · obtain ⟨r, hr, e1, e2, e3⟩ := ht t h1
+    refine ⟨_, (hg.does r (hg.ran r hr)).1, ?_⟩
+    simp only [is_before_on, runs_exclusive_with_another_key_on, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq,
+      Option.any_eq_true, bne_iff_ne, ne_eq]
+    exact .inl ⟨r, hr, ⟨rfl, e1⟩, t.2, e3, h2⟩
+  · refine ⟨_, (hg.lines b h1).asked _ (first_mem b), ?_⟩
+    obtain ⟨v, hv, e1, e2⟩ := hv
+    obtain ⟨u, hu, e3, h6⟩ := ((hg.lines b h1).able _).mp h3
+    obtain rfl := unique_id hg.workers.ids hu hv (e3.trans e1.symm)
+    simp only [is_before_on, waits_exclusive_with_another_key_for, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+      decide_eq_true_eq, List.contains_iff_mem, Option.any_eq_true, bne_iff_ne, ne_eq]
+    exact .inr ⟨h2, b, h1, ⟨first_mem b, k, h4, h5⟩, e2 ▸ h6⟩
+
+theorem closed_means (h : queue_history) {a : Nat} {w : Worker}
+    (hv : ∃ v ∈ (after h).queue.workers, v.id = w.id ∧ v.shape = w.shape)
+    (ht : ∀ t ∈ w.tenants, ∃ r ∈ (after h).running, r.worker.id = w.id ∧ r.action = t.1 ∧ r.claim = some t.2)
+    (hc : ClosedTo (after h) a w) : is_closed_to h a w = true := by
+  obtain ⟨l, hl, ha, hc⟩ := hc
+  simp only [is_closed_to, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, Option.any_eq_true]
+  cases hk : l.claim with
+  | none => rw [hk] at hc; cases hc
+  | some key => exact ⟨l, hl, ha, key, hk, closed_key_means h hv ht (hk ▸ hc)⟩
+
+/-- A worker that is there has as tenants what runs on it with a claim. -/
+theorem worker_known (h : queue_history) {w : Worker} (hw : w ∈ (after h).queue.workers) :
+    (∃ v ∈ (after h).queue.workers, v.id = w.id ∧ v.shape = w.shape) ∧
+      ∀ t ∈ w.tenants, ∃ r ∈ (after h).running, r.worker.id = w.id ∧ r.action = t.1 ∧ r.claim = some t.2 :=
+  ⟨⟨w, hw, rfl, rfl⟩, fun t ht => ((after_good h).workers.tenants w hw t).mp ht⟩
+
+/-- The worker of what starts next is there after that, with the shape it has, and its tenants run then. -/
+theorem start_known (h : queue_history) {s : Start} (hs : s ∈ (after h).queue.start.2) :
+    (∃ v ∈ (after (h ++ [.start])).queue.workers, v.id = s.worker.id ∧ v.shape = s.worker.shape) ∧
+      ∀ t ∈ s.worker.tenants, ∃ r ∈ (after (h ++ [.start])).running,
+        r.worker.id = s.worker.id ∧ r.action = t.1 ∧ r.claim = some t.2 := by
+  refine ⟨?_, start_tenants h hs⟩
+  obtain ⟨-, hsame, h3⟩ := start_same (after h).queue
+  have h4 := (h3 s hs).2
+  have hq : (after (h ++ [.start])).queue = (after h).queue.start.1 := by rw [after_start]; rfl
+  rw [← hsame, ← hq] at h4
+  obtain ⟨v, hv, e⟩ := List.mem_map.mp h4
+  exact ⟨v, hv, (Prod.mk.inj e).1, (Prod.mk.inj e).2⟩
+
 end Schedule.Means
 
 open Schedule.Means
@@ -360,9 +422,14 @@ open Schedule.Means
 #property prop_nothing_waits_without_a_reason by
   intro h a r w gets
   have key : waits_for (and_then h starting) a r = true → is_worker (and_then h starting) w = true → request_valid r = true →
-      shape_valid (shape_of w) = true → would_do_now w r gets = true → older_holds_one_of (and_then h starting) a w gets = true :=
-    fun hw hi hr hs hd => (older_holds_iff _ a w gets).mpr
-      (waits_for_a_reason h ((waits_for_iff _ a r).mp hw) ((is_worker_iff _ w).mp hi) hr hs hd)
+      shape_valid (shape_of w) = true → would_do_now w r gets = true →
+      (older_holds_one_of (and_then h starting) a w gets || is_closed_to (and_then h starting) a w) = true :=
+    fun hw hi hr hs hd => by
+      rw [Bool.or_eq_true]
+      have hm := (is_worker_iff _ w).mp hi
+      refine (waits_for_a_reason h ((waits_for_iff _ a r).mp hw) hm hr hs hd).imp (older_holds_iff _ a w gets).mpr fun hc => ?_
+      rw [and_then_start] at hm ⊢
+      exact closed_means _ (worker_known _ hm).1 (worker_known _ hm).2 hc
   simp only [prop_nothing_waits_without_a_reason]
   by_cases h1 : waits_for (and_then h starting) a r = true <;> by_cases h2 : is_worker (and_then h starting) w = true <;>
     by_cases h3 : request_valid r = true <;> by_cases h4 : shape_valid (shape_of w) = true <;>
@@ -372,9 +439,14 @@ open Schedule.Means
   intro h s a r gets
   have key : starts_next_as h s = true → is_older a (its_action s) = true → waits_for (and_then h starting) a r = true →
       request_valid r = true → shape_valid (shape_of (its_worker s)) = true → would_do_now (its_worker s) r gets = true →
-      older_holds_one_of (and_then h starting) a (its_worker s) gets = true :=
-    fun hs ho hw hr hv hd => (older_holds_iff _ a _ gets).mpr
-      (oldest_first h (by simpa [starts_next_as] using hs) (of_decide_eq_true ho : a < s.action) ((waits_for_iff _ a r).mp hw) hr hv hd)
+      (older_holds_one_of (and_then h starting) a (its_worker s) gets || is_closed_to (and_then h starting) a (its_worker s)) = true :=
+    fun hs ho hw hr hv hd => by
+      rw [Bool.or_eq_true]
+      have hm : s ∈ (after h).queue.start.2 := by simpa [starts_next_as] using hs
+      refine (oldest_first h hm (of_decide_eq_true ho : a < s.action) ((waits_for_iff _ a r).mp hw) hr hv hd).imp
+        (older_holds_iff _ a _ gets).mpr fun hc => ?_
+      rw [and_then_start]
+      exact closed_means _ (start_known h hm).1 (start_known h hm).2 hc
   simp only [prop_the_oldest_goes_first]
   by_cases h1 : starts_next_as h s = true <;> by_cases h2 : is_older a (its_action s) = true <;>
     by_cases h3 : waits_for (and_then h starting) a r = true <;> by_cases h4 : request_valid r = true <;>
@@ -387,17 +459,22 @@ open Schedule.Means
   intro h a r w
   have key : waits_for (and_then h starting) a r = true → was_overtaken_often (and_then h starting) a r = true →
       is_worker (and_then h starting) w = true → could_run (shape_of w) r = true →
-      (oldest_of_its_request_holds (and_then h starting) a r || many_older_hold_where_it_could_run (and_then h starting) a r) = true :=
+      (oldest_of_its_line_holds (and_then h starting) a || many_older_hold_where_it_could_run (and_then h starting) a r ||
+        is_closed_to (and_then h starting) a w) = true :=
     fun hw ho hi hc => by
       have hg := after_good (h ++ [.start])
+      have hm := (is_worker_iff _ w).mp hi
       obtain ⟨l, hl, ha, rfl, hle, hold⟩ := overtaken_line h ((waits_for_iff _ a _).mp hw)
-        (by simpa [was_overtaken_often, was_overtaken_often_with, and_then_start] using ho) ((is_worker_iff _ w).mp hi) hc
-      rw [Bool.or_eq_true]
-      rcases hold with hold | many
-      · refine .inl ?_
-        simp only [oldest_of_its_request_holds, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
-        exact ⟨l, hl, ⟨rfl, hle⟩, hold⟩
-      · refine .inr ?_
+        (by simpa [was_overtaken_often, was_overtaken_often_with, and_then_start] using ho) hm hc
+      rw [Bool.or_eq_true, Bool.or_eq_true]
+      rcases hold with hold | many | closed
+      · refine .inl (.inl ?_)
+        simp only [oldest_of_its_line_holds, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
+        exact ⟨l, hl, ha, hold⟩
+      rotate_left
+      · rw [and_then_start] at hm ⊢
+        exact .inr (closed_means _ (worker_known _ hm).1 (worker_known _ hm).2 closed)
+      · refine .inl (.inr ?_)
         simp only [many_older_hold_where_it_could_run, older_holders_where_it_could_run]
         refine decide_eq_true (Nat.le_trans many ?_)
         rw [rivalsOf_eq]
@@ -431,7 +508,8 @@ open Schedule.Means
   by_cases h1 : waits_for (and_then h starting) a r = true <;> by_cases h2 : was_overtaken_often (and_then h starting) a r = true <;>
     by_cases h3 : is_worker (and_then h starting) w = true <;> by_cases h4 : could_run (shape_of w) r = true <;>
     first
-    | (have := key h1 h2 h3 h4; rw [Bool.or_eq_true] at this; rcases this with k | k <;> simp [CStyle.CCond.isTrue, h1, h2, h3, h4, k])
+    | (have := key h1 h2 h3 h4; rw [Bool.or_eq_true, Bool.or_eq_true] at this
+       rcases this with (k | k) | k <;> simp [CStyle.CCond.isTrue, h1, h2, h3, h4, k])
     | simp [CStyle.CCond.isTrue, h1, h2, h3, h4]
 
 #property prop_only_what_is_overtaken_often_holds_devices by
@@ -449,13 +527,22 @@ open Schedule.Means
   decide
 
 #property prop_only_the_oldest_of_a_request_holds_devices by
-  intro h a b r
-  have key : holds_some h a = true → waits_for h a r = true → waits_for h b r = true → is_older b a = false := fun hh ha hb => by
+  intro h a b r k
+  have key : holds_some h a = true → waits_for h a r = true → waits_for h b r = true →
+      ((waits_exclusive_with h a k && waits_exclusive_with h b k) || (!waits_exclusive h a && !waits_exclusive h b)) = true →
+      is_older b a = false := fun hh ha hb hc => by
     have hg := after_good h
-    obtain ⟨k, l, hl, rfl, -⟩ := (holds_some_iff h _).mp hh
+    obtain ⟨_, l, hl, rfl, -⟩ := (holds_some_iff h _).mp hh
     obtain ⟨m, hm, h1, rfl⟩ := (waits_for_iff h _ r).mp ha
     obtain ⟨n, hn, h2, e⟩ := (waits_for_iff h b _).mp hb
     obtain rfl := apart_eq hg hl hm (first_mem l) h1
+    obtain ⟨c1, c2⟩ := claim_of_line h hl h1
+    obtain ⟨c3, c4⟩ := claim_of_line h hn h2
+    have ec : n.claim = l.claim := by
+      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Bool.eq_false_iff, c1, c2, c3, c4] at hc
+      rcases hc with ⟨h3, h4⟩ | ⟨h3, h4⟩
+      · rw [h3, h4]
+      · cases hx : l.claim <;> cases hy : n.claim <;> simp_all
     have : n = l := by
       have hp := hg.asks
       generalize (after h).queue.lines = lines at hp hl hn
@@ -464,14 +551,22 @@ open Schedule.Means
       | cons h3 _ ih =>
         rcases List.mem_cons.mp hl with rfl | hl' <;> rcases List.mem_cons.mp hn with rfl | hn'
         · rfl
-        · exact absurd e.symm (h3 n hn')
-        · exact absurd e (h3 l hl')
+        · exact absurd ec ((h3 n hn').resolve_left (fun h => h e.symm) |> Ne.symm)
+        · exact absurd ec ((h3 l hl').resolve_left (fun h => h e))
         · exact ih hl' hn'
     subst this
     simpa [is_older] using first_le (hg.lines n hn) h2
   simp only [prop_only_the_oldest_of_a_request_holds_devices]
   by_cases h1 : holds_some h a = true <;> by_cases h2 : waits_for h a r = true <;> by_cases h3 : waits_for h b r = true <;>
-    simp [CStyle.CCond.isTrue, h1, h2, h3, key]
+    try (simp [CStyle.CCond.isTrue, h1, h2, h3]; done)
+  by_cases h4 : ((waits_exclusive_with h a k && waits_exclusive_with h b k) || (!waits_exclusive h a && !waits_exclusive h b)) = true
+  · have := key h1 h2 h3 h4
+    simp [CStyle.CCond.isTrue, h1, h2, h3, this]
+  · have h5 : (waits_exclusive_with h a k && waits_exclusive_with h b k) = false := by
+      cases hx : (waits_exclusive_with h a k && waits_exclusive_with h b k) <;> simp_all
+    have h6 : (!waits_exclusive h a && !waits_exclusive h b) = false := by
+      cases hx : (!waits_exclusive h a && !waits_exclusive h b) <;> simp_all
+    simp [CStyle.CCond.isTrue, h1, h2, h3, h5, h6]
 
 #property prop_what_holds_devices_waits by
   intro h a
@@ -740,8 +835,9 @@ end Schedule.Means
   intro h s k w gets
   have key : starts_next_as h s = true → has_key h (its_action s) k = true → is_home_of h k (number_of w) = true →
       is_worker (and_then h starting) w = true → shape_valid (shape_of w) = true → request_valid (its_request s) = true →
-      would_do_but_for_older (and_then h starting) (its_action s) w (its_request s) gets = true → is_on_worker s w = true :=
-    fun hs hk hh hw hv hr ok => by
+      would_do_but_for_older (and_then h starting) (its_action s) w (its_request s) gets = true →
+      is_closed_to_start (and_then h starting) s w = false → is_on_worker s w = true :=
+    fun hs hk hh hw hv hr ok hopen => by
       replace ok : Placement.is_good w.shape (w.open (holdsOf (after (h ++ [.start])).queue.lines s.action)) s.request gets = true := by
         have e : held_for_older (h ++ [.start]) s.action = holdsOf (after (h ++ [.start])).queue.lines s.action := rfl
         simpa only [would_do_but_for_older, would_do_where_open, would_do_open, e, and_then_start, its_action, its_request] using ok
@@ -750,18 +846,26 @@ end Schedule.Means
       rcases starts_at_home h (by simpa [starts_next_as] using hs) ((is_worker_iff _ w).mp hw)
         (by have hk' : (after h).queue.keys[s.action]? = some k := (has_key_iff h _ k).mp hk
             rw [Queue.home, hk']
-            simpa [is_home_of, number_of] using hh) hc with e | none
+            simpa [is_home_of, number_of] using hh) hc with e | none | closed
       · simpa [is_on_worker] using e
       · have : (Placement.place w.shape (w.open (holdsOf (after (h ++ [.start])).queue.lines s.action)) s.request).isSome = true :=
           (Placement.place_spec hv hr).2 ⟨gets, ok⟩
         rw [none] at this; cases this
+      · have hm := (is_worker_iff _ w).mp hw
+        rw [and_then_start] at hm hopen
+        cases hk' : s.claim with
+        | none => rw [hk'] at closed; cases closed
+        | some key =>
+          have := closed_key_means _ (worker_known _ hm).1 (worker_known _ hm).2 (hk' ▸ closed)
+          simp [is_closed_to_start, hk', this] at hopen
   simp only [prop_an_action_starts_at_the_home_of_its_key_if_it_has_room_there]
   by_cases h1 : starts_next_as h s = true <;> by_cases h0 : has_key h (its_action s) k = true <;>
     by_cases h2 : is_home_of h k (number_of w) = true <;>
     by_cases h3 : is_worker (and_then h starting) w = true <;> by_cases h4 : shape_valid (shape_of w) = true <;>
     by_cases h5 : request_valid (its_request s) = true <;>
     by_cases h6 : would_do_but_for_older (and_then h starting) (its_action s) w (its_request s) gets = true <;>
-    simp [CStyle.CCond.isTrue, h1, h0, h2, h3, h4, h5, h6, key]
+    by_cases h7 : is_closed_to_start (and_then h starting) s w = true <;>
+    simp [CStyle.CCond.isTrue, h1, h0, h2, h3, h4, h5, h6, h7, key]
 
 #property prop_where_an_action_of_a_key_starts_is_its_home by
   intro h later s earlier k
@@ -830,3 +934,134 @@ end Schedule.Means
   by_cases h1 : has_room_at_home r able holds home workers = true
   · simp [CStyle.CCond.isTrue, h1]
   · simp [CStyle.CCond.isTrue, h1, is_chosen_with_home, is_chosen, key (by simpa using h1)]
+
+/-! ## Actions that say `exclusive` -/
+
+namespace Schedule.Means
+
+/-- What "before" means, in the words of `impl.proofs.Schedule`. -/
+theorem before_iff (h : queue_history) (b a : Nat) (k : Affinity.Key) (w : Worker) : is_before_on h b a k w = true ↔
+    (∃ s ∈ (after h).running, s.action = b ∧ s.worker.id = w.id ∧ ∃ k', s.claim = some k' ∧ k' ≠ k) ∨
+    (b < a ∧ ∃ l ∈ (after h).queue.lines, b ∈ l.waiting ∧ (∃ k', l.claim = some k' ∧ k' ≠ k) ∧
+      couldRun w.shape l.request = true) := by
+  simp only [is_before_on, runs_exclusive_with_another_key_on, waits_exclusive_with_another_key_for, Bool.or_eq_true,
+    List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.contains_iff_mem, Option.any_eq_true, bne_iff_ne,
+    ne_eq, and_assoc]
+
+end Schedule.Means
+
+#property prop_no_worker_is_closed_at_first by
+  intro a k w
+  simp [prop_no_worker_is_closed_at_first, is_closed_to_key, no_events, after, History.next]
+
+#property prop_an_action_waits_as_exclusive_if_it_came_so by
+  intro h a k
+  have key : waits h a = true → waits_exclusive_with h a k = came_exclusive_with h a k := fun hw => by
+    obtain ⟨r, l, hl, ha, -⟩ := (waits_iff h a).mp hw
+    rw [Bool.eq_iff_iff, (claim_of_line h hl ha).1 k, (after_claimed h).lines l hl a ha k]
+    simp [came_exclusive_with]
+  simp only [prop_an_action_waits_as_exclusive_if_it_came_so]
+  by_cases h1 : waits h a = true <;> simp [CStyle.CCond.isTrue, h1, key]
+
+#property prop_what_started_is_exclusive_if_it_came_so by
+  intro h s k
+  have key : has_started_as h s = true → starts_exclusive_with s k = came_exclusive_with h (its_action s) k := fun hs => by
+    rw [Bool.eq_iff_iff]
+    have := (after_claimed h).starts s (by simpa [has_started_as] using hs) k
+    simpa [starts_exclusive_with, came_exclusive_with, its_action] using this
+  simp only [prop_what_started_is_exclusive_if_it_came_so]
+  by_cases h1 : has_started_as h s = true <;> simp [CStyle.CCond.isTrue, h1, key]
+
+#property prop_a_worker_runs_exclusive_actions_of_one_key by
+  intro h r s k k2
+  have key : runs_as h r = true → runs_as h s = true → is_on_one_worker r s = true → starts_exclusive_with r k = true →
+      starts_exclusive_with s k2 = true → is_same_key k k2 = true := fun hr hs hw h1 h2 => by
+    simpa [is_same_key] using one_key h (by simpa [runs_as] using hr) (by simpa [runs_as] using hs)
+      (by simpa [is_on_one_worker] using hw) (by simpa [starts_exclusive_with] using h1) (by simpa [starts_exclusive_with] using h2)
+  simp only [prop_a_worker_runs_exclusive_actions_of_one_key]
+  by_cases h1 : runs_as h r = true <;> by_cases h2 : runs_as h s = true <;> by_cases h3 : is_on_one_worker r s = true <;>
+    by_cases h4 : starts_exclusive_with r k = true <;> by_cases h5 : starts_exclusive_with s k2 = true <;>
+    simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5, key]
+
+#property prop_no_exclusive_action_starts_before_an_older_one_of_another_key by
+  intro h s k a r k2
+  have key : starts_next_as h s = true → starts_exclusive_with s k = true → is_older a (its_action s) = true →
+      waits_for (and_then h starting) a r = true → waits_exclusive_with (and_then h starting) a k2 = true →
+      is_same_key k k2 = false → could_run (shape_of (its_worker s)) r = false := fun hs hk ho hw hx hne => by
+    obtain ⟨l, hl, ha, rfl⟩ := (waits_for_iff _ a r).mp hw
+    rw [and_then_start] at hl hx
+    exact keys_take_turns h (by simpa [starts_next_as] using hs) (by simpa [starts_exclusive_with] using hk) hl ha
+      (of_decide_eq_true ho : a < s.action) (((claim_of_line _ hl ha).1 k2).mp hx)
+      (fun e => by simp [is_same_key, e] at hne)
+  simp only [prop_no_exclusive_action_starts_before_an_older_one_of_another_key]
+  by_cases h1 : starts_next_as h s = true <;> by_cases h2 : starts_exclusive_with s k = true <;>
+    by_cases h3 : is_older a (its_action s) = true <;> by_cases h4 : waits_for (and_then h starting) a r = true <;>
+    by_cases h5 : waits_exclusive_with (and_then h starting) a k2 = true <;> by_cases h6 : is_same_key k k2 = true <;>
+    simp_all [CStyle.CCond.isTrue]
+
+#property prop_nobody_comes_before_an_exclusive_action_that_waits by
+  intro h e a r k w b
+  have key : waits_for h a r = true → waits_exclusive_with h a k = true → waits (and_then h e) a = true →
+      is_worker (and_then h e) w = true → could_run (shape_of w) r = true → is_before_on (and_then h e) b a k w = true →
+      is_before_on h b a k w = true := fun ha hk ha' hw hc hb => by
+    obtain ⟨l, hl, ha1, rfl⟩ := (waits_for_iff h a r).mp ha
+    have hak : (a, k) ∈ (after h).claimed := ((after_claimed h).lines l hl a ha1 k).mp (((claim_of_line h hl ha1).1 k).mp hk)
+    obtain ⟨r', hr'⟩ := (waits_iff _ a).mp ha'
+    have hm := (is_worker_iff _ w).mp hw
+    simp only [and_then] at hr' hm hb
+    rw [before_iff] at hb ⊢
+    rcases hb with ⟨s, hs, h1, h2, k', h3, h4⟩ | ⟨hlt, l', hl', h1, ⟨k', h3, h4⟩, h5⟩
+    · rcases (before_was_before h e ⟨l, hl, ha1, rfl⟩ hak hr' hm hc h4).1 s hs h1 h2 h3 with h6 | ⟨h6, m, hm', h7, h8, h9⟩
+      · exact .inl ⟨s, h6, h1, h2, k', h3, h4⟩
+      · exact .inr ⟨h6, m, hm', h7, ⟨k', h8, h4⟩, h9⟩
+    · obtain ⟨m, hm', h7, h8, h9⟩ := (before_was_before h e ⟨l, hl, ha1, rfl⟩ hak hr' hm hc h4).2 l' hl' h1 hlt h3 h5
+      exact .inr ⟨hlt, m, hm', h7, ⟨k', h8, h4⟩, h9⟩
+  simp only [prop_nobody_comes_before_an_exclusive_action_that_waits]
+  by_cases h1 : waits_for h a r = true <;> by_cases h2 : waits_exclusive_with h a k = true <;>
+    by_cases h3 : waits (and_then h e) a = true <;> by_cases h4 : is_worker (and_then h e) w = true <;>
+    by_cases h5 : could_run (shape_of w) r = true <;> by_cases h6 : is_before_on (and_then h e) b a k w = true <;>
+    simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5, h6, key]
+
+#property prop_what_is_done_is_before_nobody by
+  intro h b a k w
+  have key : is_before_on (and_then h (leaving b)) b a k w = false := by
+    rw [Bool.eq_false_iff, Ne, before_iff]
+    have hg := after_good h
+    simp only [and_then, leaving, after_and, History.next]
+    rintro (⟨s, hs, h1, -⟩ | ⟨-, l', hl', h1, -⟩)
+    · simp [h1] at hs
+    · obtain ⟨l, hl, e⟩ := List.mem_filterMap.mp hl'
+      rw [(without_sub (hg.lines l hl) e).1] at h1
+      simp at h1
+  simp [prop_what_is_done_is_before_nobody, key]
+
+namespace Schedule.Means
+
+/-- A worker that is closed to a key in the words of the properties is one that the queue has closed to it. -/
+theorem means_closed (h : queue_history) {a : Nat} {key : Affinity.Key} {w : Worker} (hw : w ∈ (after h).queue.workers)
+    (hc : is_closed_to_key h a key w = true) : w.closed (after h).queue.lines a (some key) = true := by
+  have hg := after_good h
+  simp only [is_closed_to_key, List.any_eq_true] at hc
+  obtain ⟨p, -, hp⟩ := hc
+  rw [closed_iff]
+  rcases (before_iff ..).mp hp with ⟨s, hs, h1, h2, k', h3, h4⟩ | ⟨hlt, l, hl, h1, ⟨k', h3, h4⟩, h5⟩
+  · exact .inl ⟨(s.action, k'), (hg.workers.tenants w hw _).mpr ⟨s, hs, h2, rfl, h3⟩, h4⟩
+  · exact .inr ⟨l, hl, Nat.lt_of_le_of_lt (first_le (hg.lines l hl) h1) hlt,
+      ((hg.lines l hl).able _).mpr ⟨w, hw, rfl, h5⟩, k', h3, h4⟩
+
+end Schedule.Means
+
+#property prop_nothing_is_held_on_a_worker_that_is_closed by
+  intro h a k w
+  have key : holds h a k = true → is_worker h w = true → number_of w = worker_held k → is_closed_to h a w = false :=
+    fun hh hw e => by
+      have hm := (is_worker_iff h w).mp hw
+      refine Bool.eq_false_iff.mpr fun hc => ?_
+      simp only [is_closed_to, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, Option.any_eq_true] at hc
+      obtain ⟨l, hl, ha, key', hk', hx⟩ := hc
+      have := held_is_open h ((holds_iff h a k).mp hh) hm e l hl ha
+      rw [hk', means_closed h hm hx] at this
+      cases this
+  simp only [prop_nothing_is_held_on_a_worker_that_is_closed]
+  by_cases h1 : holds h a k = true <;> by_cases h2 : is_worker h w = true <;> by_cases h3 : number_of w = worker_held k <;>
+    simp_all [CStyle.CCond.isTrue]

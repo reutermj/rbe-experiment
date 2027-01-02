@@ -561,7 +561,7 @@ def readme : IO Unit := do
   check ((← status "the example" t).1 == RPC_OK) "it failed"
 
 /-- An action that says which setup it shares is for the workers that have its other properties: none has to have `affinity` or
-`persistentWorkerKey`. The line that takes it has what it says. -/
+`persistentWorkerKey`. The line that takes it has what it says, and so has the queue. -/
 def sharedSetups : IO Unit := do
   let p ← Pool.new
   let plain ← join p "plain" "1 cpu"
@@ -589,6 +589,19 @@ def sharedSetups : IO Unit := do
   check (← begun "one for a machine" (← begins work)) "it was called off"
   n.finish done
   check ((← status "one for a machine" t).1 == RPC_OK) "it failed"
+  -- The queue has what an action says, too: one that says `exclusive` with another key goes to the second worker, though the first
+  -- comes first and has room. If it were put there, no line of the second worker would get it.
+  let p ← Pool.new
+  let one ← join p "one" "2 cpu"
+  let two ← join p "two" "2 cpu"
+  let other : Affinity.Said := { key := Affinity.sentKey "77", mode := .exclusive }
+  let first ← run p [("persistentWorkerKey", "5f1a"), ("affinity", "exclusive")] (affinity := some said)
+  check ((← take "one with a key" one).job.affinity == some said) "the first worker did not get the first action"
+  let second ← run p [("persistentWorkerKey", "77"), ("affinity", "exclusive")] (affinity := some other)
+  check ((← take "one with another key" two).job.affinity == some other) "the second worker got something else"
+  one.finish done
+  two.finish done
+  check ((← status "one with a key" first).1 == RPC_OK && (← status "one with another key" second).1 == RPC_OK) "one failed"
 
 /-- Whoever is told that no worker could run their action, or that none has the devices for it, reads which platform properties
 the action has, and what to do: only so much of them as an answer may repeat. -/

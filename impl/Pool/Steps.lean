@@ -85,8 +85,11 @@ structure State (J W : Type) where
   /-- What is to be done, the last first. -/
   out : List (Effect J W) := []
 
-/-- The most different requests that may wait on one platform: each takes time whenever something starts. An action for several machines is
-one for each machine that it waits for (`impl.Pool`), and there are up to `Nodes.maxNodes`. -/
+/-- The most lines that may wait on one platform before an action is refused that would make one more: each takes time whenever
+something starts. A line is of the actions that ask for the same, and that say `exclusive` with the same key or do not say it. An
+action that does not say `exclusive` is still let in where one waits for the same (`joins`), so twice as many lines are let in at
+most, and actions whose worker went wait again beside these (`reenter`). An action for several machines is one for each machine
+that it waits for (`impl.Pool`), and there are up to `Nodes.maxNodes`. -/
 def maxDifferent : Nat := 600
 
 /-- How many workers that were lost are remembered: by what they called themselves, and by what they had. -/
@@ -152,7 +155,7 @@ def fitsNowhere : Execution.Performed :=
   refused RPC_INVALID_ARGUMENT "no worker has the devices that this asks for, even with nothing else to do"
 
 def tooManyDifferent : Execution.Performed :=
-  refused RPC_RESOURCE_EXHAUSTED "too many different requests for devices wait for a worker"
+  refused RPC_RESOURCE_EXHAUSTED "too many different requests for devices, or exclusive keys with one request, wait for a worker"
 
 /-! ## What a client is told
 
@@ -249,8 +252,9 @@ def State.named (s : State J W) (act : StateT Platform.Names (Except String) α)
       s.jobs.toList.flatMap (Platform.numbersOfRequest ·.2.request) ++
       s.went.flatMap (Platform.numbersOfShape ·.1)
 
-/-- The key that the queue places an action by, if it has one: that of the actions that it shares a setup with, whichever way it wants
-that used. -/
+/-- The key of an action, if it has one: that of the actions that it shares a setup with, whichever way it wants that used. The
+queue gets all that the action said of it (`enter`): the key, by which an action goes to where one of its key last started, and
+whether it is `exclusive`. -/
 def keyOf (wanted : Platform.Wanted) : Option Affinity.Key := wanted.said.map (·.key)
 
 /-- Has a job wait that has no worker, or answers why it is not to. It is the youngest then, also if it had a worker already: it does not
@@ -262,7 +266,7 @@ def State.enter (s : State J W) (id : Nat) : State J W :=
     if job.unwanted then s.answer id abandoned
     else if job.lost ≥ MAX_LOST_WORKERS.toNat then s.answer id (tooManyLost job.lost)
     else { s with
-      queue := s.queue.arrive job.request (keyOf job.wanted)
+      queue := s.queue.arrive job.request job.wanted.said
       waiting := s.waiting.insert s.queue.nextAction id
       jobs := s.jobs.modify id ({ · with number := some s.queue.nextAction }) }
 
@@ -271,7 +275,15 @@ had nothing else to do. -/
 def State.couldRun (s : State J W) (request : device_request) : Bool :=
   s.queue.accepts request || request_valid request && s.went.any fun g => Schedule.couldRun g.1 request
 
-/-- What an action asks for, by numbers, with the names that it needs; or why it is not let in. -/
+/-- Whether an action with a request and a claim may come where as many lines wait as may, for a line that waits: the line is for the
+same request, and the action has no claim, or the line has its claim. So an action that does not say `exclusive` is let in
+whenever some action waits for the same, whatever that one says, and may then be the first of a line of its own: so at most twice
+`maxDifferent` lines are let in. Actions whose worker went wait again without asking here (`reenter`). -/
+def joins (request : device_request) (claim : Option Affinity.Key) (l : Schedule.Line) : Bool :=
+  l.request == request && (claim.isNone || l.claim == claim)
+
+/-- What an action asks for, by numbers, with the names that it needs; or why it is not let in. Where as many lines wait as may, it is
+let in only if `joins` says so of a line that is there. -/
 def State.admit (s : State J W) (wanted : Platform.Wanted) :
     Except Execution.Performed (device_request × Platform.Names) :=
   match s.named wanted.asked.request maxAskedNames with
@@ -279,7 +291,7 @@ def State.admit (s : State J W) (wanted : Platform.Wanted) :
   | .ok (request, names) =>
     if s.queue.workers.isEmpty && s.went.isEmpty then .error noWorkers
     else if !s.couldRun request then .error fitsNowhere
-    else if s.queue.lines.any (·.request == request) then .ok (request, names)
+    else if s.queue.lines.any (joins request (Affinity.claimOf wanted.said)) then .ok (request, names)
     else if s.queue.lines.length ≥ maxDifferent then .error tooManyDifferent
     else .ok (request, names)
 
@@ -437,7 +449,8 @@ def State.hopeless (s : State J W) (requests : List device_request) (good bad : 
     else s.hopeless rest good (r :: bad)
 
 /-- Each action that waits and that no worker could run, of those that are there and those that went of late, is told so and waits no
-more. The search is made once for each different request that waits, of which `admit` lets in `maxDifferent`, and not for each action.
+more. The search is made once for each different request that waits, of which `admit` lets in `maxDifferent` at most, and not for each
+action.
 The actions that wait are each looked at, and compared with those requests: nothing here limits how many wait. -/
 def State.giveUp (s : State J W) : State J W :=
   let waiting := s.jobs.toList.filter (·.2.number.isSome)

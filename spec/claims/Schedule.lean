@@ -30,8 +30,9 @@ No action that some worker could run waits for ever, if each that runs ends some
 not a property here, but follows from those of the sections "Devices that are held" and "What is held becomes free". Take the oldest
 action that some worker could run:
 
-- If it holds nothing, then it was overtaken fewer than 16 times. So it holds devices after some more, or no more start on workers
-  that could run it, and once one of these is empty, it has no reason to wait.
+- If it holds nothing, then it was overtaken fewer than 16 times, or it says `exclusive` and each worker that could run it is
+  closed to it, which ends (see that section). So it holds devices after some more, or no more start on workers that could run
+  it, and once one of these is empty, it has no reason to wait.
 - If it holds devices, then no step has more of them busy, and fewer are once an action that has some is done. It changes to others
   only if fewer of those are busy, so that it cannot go back and forth.
 - With none busy, it starts. Then another is the oldest.
@@ -44,18 +45,21 @@ could run, whatever they wait for and though it may want none of what they hold:
 waits for as long as they do. It does not wait for ever, as each of them is the oldest some time, if each that runs ends.
 
 Proved in `spec.claims.Claims`, and not here: that `impl.Pool.Steps` calls these functions as a history does
-(`pool_follows_the_queue`), and that an action waits with the key that is wanted of it (`the_queue_has_the_key_that_is_wanted`).
+(`pool_follows_the_queue`), that an action waits with the key that is wanted of it (`the_queue_has_the_key_that_is_wanted`), and
+in a line of those that say `exclusive` with that key just if that is wanted of it (`the_queue_has_the_claim_that_is_wanted`).
 
-Not proved: that `impl.Pool` hands on the key that was read of an action, which it does on threads. That what is held has the fewest busy
-devices that there could be, which it often has not, as we look at few workers: that has tests. Two actions may hold the same devices: if
-we find no others for the younger one, or if the older one comes to hold them later. Then the older one gets them first. Which whole
-groups an action takes devices from, but for what the property about a single part says, and that `round` has `find` choose among the
-devices that are open, for an action whose key has no home or no room there: that is there to read. And that an action on several machines
-begins in the end: its machines run nothing of it until each has it, so "each that runs ends" is not so of them.
+Not proved: that `impl.Pool` hands on what was read of an action's key, which it does on threads: `impl.PoolTest` has that. That what
+is held has the fewest busy devices that there could be, which it often has not, as we look at few workers: that has tests. Two
+actions may hold the same devices: if we find no others for the younger one, or if the older one comes to hold them later. Then the
+older one gets them first. Which whole groups an action takes devices from, but for what the property about a single part says, and
+that `round` has `find` choose among the devices that are open, for an action whose key has no home or no room there, and of the
+workers that are not closed to it if it says `exclusive`: that is there to read. And that an action on several machines begins in
+the end: its machines run nothing of it until each has it, so "each that runs ends" is not so of them.
 
 The one example is of a queue without workers: the build cannot run one in which an action starts, as a round of the queue does not
 evaluate in Lean's kernel. So the properties that say nothing of some arguments have no example here that gets past their first
-lines. `impl.ScheduleTest` has them as stories that run: actions that start, wait, are overtaken, hold devices and start then. -/
+lines. `impl.ScheduleTest` has them as stories that run: actions that start, wait, are overtaken, hold devices and start then, and
+those that say `exclusive` with three keys on two workers. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -90,6 +94,9 @@ abbrev worker_numbers := List Nat
 /-- The key of actions that share a setup, and the number of a worker, or none. -/
 abbrev shared_key := Affinity.Key
 abbrev key_or_none := Option Affinity.Key
+
+/-- What an action said of its key, if it has one: the key, and whether it is `preferred` or `exclusive`. -/
+abbrev said_or_none := Option Affinity.Said
 abbrev worker_or_none := Option Nat
 
 namespace Schedule
@@ -122,9 +129,9 @@ def waits (h : queue_history) (a : action_number) : Bool := (after h).queue.line
 def waits_for (h : queue_history) (a : action_number) (r : device_request) : Bool :=
   (after h).queue.lines.any fun l => l.waiting.contains a && l.request == r
 
-/-- The number that the next action gets, and the event of an action that comes, with a key or none. -/
+/-- The number that the next action gets, and the event of an action that comes, with what it said of a key or nothing. -/
 def next_number (h : queue_history) : action_number := (after h).queue.nextAction
-def arriving (r : device_request) (key : key_or_none) : queue_event := .arrive r key
+def arriving (r : device_request) (said : said_or_none) : queue_event := .arrive r said
 
 /-- Whether an action came with that request, and how many came with its number. Whether it was said to have left. -/
 def came_with (h : queue_history) (a : action_number) (r : device_request) : Bool := (after h).arrived.contains (a, r)
@@ -234,9 +241,10 @@ def was_overtaken_often_with (h : queue_history) (earlier : queue_starts) (a : a
   MAX_OVERTAKEN ≤ (earlier ++ (after h).starts).countP fun s => a < s.action && couldRun s.worker.shape r
 def was_overtaken_often (h : queue_history) (a : action_number) (r : device_request) : Bool := was_overtaken_often_with h [] a r
 
-/-- Whether an action that asks for the same and is not younger holds devices: the oldest of those, which goes first. -/
-def oldest_of_its_request_holds (h : queue_history) (a : action_number) (r : device_request) : Bool :=
-  (after h).queue.lines.any fun l => l.request == r && l.first ≤ a && l.hold.isSome
+/-- Whether the oldest of those that wait in one line with an action holds devices, which goes first. Those wait in one line that
+ask for the same, and say `exclusive` with the same key or do not say it. -/
+def oldest_of_its_line_holds (h : queue_history) (a : action_number) : Bool :=
+  (after h).queue.lines.any fun l => l.waiting.contains a && l.hold.isSome
 
 /-- Whether what is held is on a worker that is there and could run a request, and whether an action holds such devices. -/
 def is_held_where_could_run (h : queue_history) (k : devices_held) (r : device_request) : Bool :=
@@ -343,6 +351,40 @@ def has_room_at_home (r : device_request) (able : worker_numbers) (holds : all_h
   (home.bind fun id => workers.find? fun w => w.id == id && able.contains w.id).any fun w =>
     (Placement.place w.shape (what_is_open w holds) r).isSome
 
+/-- Whether an action waits and says `exclusive` with that key, whether it waits and says `exclusive` at all, and whether it came
+saying so with that key. -/
+def waits_exclusive_with (h : queue_history) (a : action_number) (k : shared_key) : Bool :=
+  (after h).queue.lines.any fun l => l.waiting.contains a && l.claim == some k
+def waits_exclusive (h : queue_history) (a : action_number) : Bool :=
+  (after h).queue.lines.any fun l => l.waiting.contains a && l.claim.isSome
+def came_exclusive_with (h : queue_history) (a : action_number) (k : shared_key) : Bool := (after h).claimed.contains (a, k)
+
+/-- Whether a start is of an action that says `exclusive` with that key, and whether two keys are one. -/
+def starts_exclusive_with (s : queue_start) (k : shared_key) : Bool := s.claim == some k
+def is_same_key (k k2 : shared_key) : Bool := k == k2
+
+/-- Whether an action runs on a worker and says `exclusive` with another key than `k`. Whether it waits for what that worker
+could run and says `exclusive` with another key than `k`. -/
+def runs_exclusive_with_another_key_on (h : queue_history) (b : action_number) (k : shared_key) (w : queue_worker) : Bool :=
+  (after h).running.any fun s => s.action == b && s.worker.id == w.id && s.claim.any (· != k)
+def waits_exclusive_with_another_key_for (h : queue_history) (b : action_number) (k : shared_key) (w : queue_worker) : Bool :=
+  (after h).queue.lines.any fun l => l.waiting.contains b && l.claim.any (· != k) && couldRun w.shape l.request
+
+/-- Whether an action `b` is before an action `a` that says `exclusive` with the key `k`, on a worker: `b` says `exclusive` with
+another key, and runs there, or is older than `a` and waits for what that worker could run. -/
+def is_before_on (h : queue_history) (b a : action_number) (k : shared_key) (w : queue_worker) : Bool :=
+  runs_exclusive_with_another_key_on h b k w || (b < a && waits_exclusive_with_another_key_for h b k w)
+
+/-- Whether a worker is closed to an action that says `exclusive` with a key: some action that came is before it there. Then
+whether it is closed to an action that waits, and to one that starts: these say `exclusive` with a key that it is closed to. So
+no worker is closed to an action that does not say `exclusive`. -/
+def is_closed_to_key (h : queue_history) (a : action_number) (k : shared_key) (w : queue_worker) : Bool :=
+  (after h).arrived.any fun p => is_before_on h p.1 a k w
+def is_closed_to (h : queue_history) (a : action_number) (w : queue_worker) : Bool :=
+  (after h).queue.lines.any fun l => l.waiting.contains a && l.claim.any fun k => is_closed_to_key h a k w
+def is_closed_to_start (h : queue_history) (s : queue_start) (w : queue_worker) : Bool :=
+  s.claim.any fun k => is_closed_to_key h s.action k w
+
 end Schedule
 
 open Schedule
@@ -376,8 +418,9 @@ bool prop_no_action_is_forgotten(queue_history h, action_number a, device_reques
 
 -- An action that comes has the next number, which is larger than that of each that came before: so of two actions, the one with the
 -- smaller number is the older, which is what "older" means here. `a` is any action that came before, and `r2` what it asked for.
-bool prop_what_comes_later_has_a_larger_number(queue_history h, device_request r, key_or_none key, action_number a, device_request r2) {
-  if (!came_with(and_then(h, arriving(r, key)), next_number(h), r)) return false;
+bool prop_what_comes_later_has_a_larger_number(
+    queue_history h, device_request r, said_or_none said, action_number a, device_request r2) {
+  if (!came_with(and_then(h, arriving(r, said)), next_number(h), r)) return false;
   return !came_with(h, a, r2) || is_older(a, next_number(h));
 }
 
@@ -476,38 +519,41 @@ bool prop_a_worker_with_devices_for_something_could_run_it(worker_shape shape, d
 
 /-! ## The oldest goes first -/
 
--- After a `start`, an action waits, though there are devices that do for it on a worker, only if some of these are held for an older one.
+-- After a `start`, an action waits, though there are devices that do for it on a worker, only if some of these are held for an older one,
+-- or the worker is closed to it, which it is only to an action that says `exclusive`: see "Actions that say `exclusive`" below.
 -- `gets` is any devices. It is about valid requests and shapes, as the server lets in and takes no others (`spec.claims.Platform`).
 bool prop_nothing_waits_without_a_reason(queue_history h, action_number a, device_request r, queue_worker w, devices_given gets) {
   queue_history now = and_then(h, starting);
   if (!waits_for(now, a, r) || !is_worker(now, w)) return true;
   if (!request_valid(r) || !shape_valid(shape_of(w)) || !would_do_now(w, r, gets)) return true;
-  return older_holds_one_of(now, a, w, gets);
+  return older_holds_one_of(now, a, w, gets) || is_closed_to(now, a, w);
 }
 
 -- The oldest goes first. If an action still waits once a younger one started, then what was free on that worker did not do for it, or only
--- with devices that are held for one that is older still. `gets` is any devices. It is about valid requests and shapes, as the server
--- lets in and takes no others.
+-- with devices that are held for one that is older still, or that worker was closed to it, which it is only to an action that says
+-- `exclusive`. `gets` is any devices. It is about valid requests and shapes, as the server lets in and takes no others.
 bool prop_the_oldest_goes_first(queue_history h, queue_start s, action_number a, device_request r, devices_given gets) {
   queue_history now = and_then(h, starting);
   if (!starts_next_as(h, s) || !is_older(a, its_action(s)) || !waits_for(now, a, r)) return true;
   if (!request_valid(r) || !shape_valid(shape_of(its_worker(s))) || !would_do_now(its_worker(s), r, gets)) return true;
-  return older_holds_one_of(now, a, its_worker(s), gets);
+  return older_holds_one_of(now, a, its_worker(s), gets) || is_closed_to(now, a, its_worker(s));
 }
 
 /-! ## Devices that are held -/
 
 -- An action that waits and was overtaken so often that it may hold devices does so after a `start`, if a worker is there that could run it.
--- Or the oldest of those that ask for the same does, which goes first. Or as many older ones do as keep it from that, each on a worker that
--- could run this one. So the oldest that some worker could run holds some itself, and so does one for which fewer older ones hold devices
--- where it could run, whatever is held elsewhere.
+-- Or the oldest of those that wait in one line with it does, which goes first. Or as many older ones do as keep it from that, each on a
+-- worker that could run this one. Or that worker is closed to it, which it is only to an action that says `exclusive`: it begins to hold
+-- devices on no worker that is closed to it, as they would have nothing to do until the worker opens. So the oldest that some worker
+-- could run and takes now holds some itself, and so does one for which fewer older ones hold devices where it could run, whatever is
+-- held elsewhere. `w` is any worker that could run it.
 --
 -- Why: our choice. Small actions would keep a large one waiting for ever otherwise.
 bool prop_what_is_overtaken_often_holds_devices(queue_history h, action_number a, device_request r, queue_worker w) {
   queue_history now = and_then(h, starting);
   if (!waits_for(now, a, r) || !was_overtaken_often(now, a, r)) return true;
   if (!is_worker(now, w) || !could_run(shape_of(w), r)) return true;
-  return oldest_of_its_request_holds(now, a, r) || many_older_hold_where_it_could_run(now, a, r);
+  return oldest_of_its_line_holds(now, a) || many_older_hold_where_it_could_run(now, a, r) || is_closed_to(now, a, w);
 }
 
 -- Only what was overtaken that often holds devices: so nothing is kept from younger ones before.
@@ -533,10 +579,15 @@ bool prop_one_older_action_that_holds_devices_keeps_none_from_it(void) {
   return Platform.is_less(1, most_older_holders);
 }
 
--- Only the oldest of those that ask for the same holds devices. So no more actions hold devices than different requests wait, of which
--- `impl.Pool.Steps` lets in 600 (`answers_have_a_reason` in `spec.claims.Claims`). `b` is any other action that waits for the same.
-bool prop_only_the_oldest_of_a_request_holds_devices(queue_history h, action_number a, action_number b, device_request r) {
+-- Only the oldest of those that wait in one line holds devices: of those that ask for the same, and say `exclusive` with the same key
+-- or do not say it. So no more actions hold devices than there are such lines: see `joins` in `impl.Pool.Steps` for how many are let
+-- in. `b` is any other action that waits for the same, and `k` any key.
+bool prop_only_the_oldest_of_a_request_holds_devices(
+    queue_history h, action_number a, action_number b, device_request r, shared_key k) {
   if (!holds_some(h, a) || !waits_for(h, a, r) || !waits_for(h, b, r)) return true;
+  bool both_with_k = waits_exclusive_with(h, a, k) && waits_exclusive_with(h, b, k);
+  bool neither = !waits_exclusive(h, a) && !waits_exclusive(h, b);
+  if (!both_with_k && !neither) return true;
   return !is_older(b, a);
 }
 
@@ -618,8 +669,8 @@ bool prop_less_of_what_is_held_is_busy_once_an_action_is_done(queue_history h, a
 -- and `gets`, of the workers that are `able` to run it. A device is open if it is free and not in `holds`, which are those of older
 -- actions, and a group is whole here if all of it is open. `v` is any worker, and `other` any devices.
 --
--- Not covered: that the server chooses with these, as the top of the file says. And an action whose key has a home with room, which
--- goes there though it may break up a group.
+-- Not covered: that the server chooses with these, as the top of the file says. For an action that says `exclusive`, `workers` are
+-- those not closed to it. And an action whose key has a home with room, which goes there though it may break up a group.
 bool prop_one_part_goes_where_groups_stay_whole(device_request r, worker_numbers able, all_held holds, queue_workers workers,
     queue_worker w, devices_given gets, queue_worker v, devices_given other) {
   if (!asks_for_one_part(r) || !is_chosen(r, able, holds, workers, w, gets)) return true;
@@ -632,16 +683,19 @@ bool prop_one_part_goes_where_groups_stay_whole(device_request r, worker_numbers
 
 An action may come with a key, which it shares with those that use the same setup on a machine. For each key the queue remembers
 where an action of it last started, its home, and an action goes there if it can start there now. If it cannot, it goes where it
-would go without a key. So a key never keeps the action itself from starting: the properties above about who waits, who starts
-and who goes first are about actions with keys as well, and none of them has a word about keys. It may make others wait that need
-what it takes: at its home it may break up a group that would have stayed whole, or take what a later action needs.
+would go without a key. So a key that is `preferred` never keeps the action itself from starting: the properties above about who
+waits, who starts and who goes first are about actions with keys as well, and for one that does not say `exclusive` they name no
+reason that has to do with a key. It may make others wait that need what it takes: at its home it may break up a group that would
+have stayed whole, or take what a later action needs.
 
 The home of a key is what it was before a round: two actions of a key that start in one round do not know of each other. So if the
 key had no home, or no room there, each of them goes where it would without a key, which need not be one worker.
 
-Not covered: that an action which says `exclusive` has a worker to itself among keys. Nothing is done about that yet: it is placed
-like one that says `preferred`. Which home is forgotten when there are more keys than are remembered. And that an action goes
-where one of its key started earlier in the same round: the homes are those from before the round. -/
+An action that says `exclusive` has a home like any with a key, and goes there if it can start there: the next section says when
+a worker is closed to it.
+
+Not covered: which home is forgotten when there are more keys than are remembered. And that an action goes where one of its key
+started earlier in the same round: the homes are those from before the round. -/
 
 -- At first no home is remembered. `k` is any key, and `w` any number of a worker.
 bool prop_no_home_is_remembered_at_first(shared_key k, worker_number w) {
@@ -691,8 +745,9 @@ bool prop_a_home_is_a_worker_that_is_there(queue_history h, shared_key k, worker
 }
 
 -- An action that starts does so at the home of its key, if that has room for it. If it starts elsewhere, then on its home what is free
--- after the round did not do for it, or only with devices that are held for an older one. `w` is the home as it is after the round, and
--- `gets` any devices. `k` is its key, and the home is that from before the round.
+-- after the round did not do for it, or only with devices that are held for an older one, or the home is closed to it, which it is only
+-- to an action that says `exclusive`. `w` is the home as it is after the round, and `gets` any devices. `k` is its key, and the home is
+-- that from before the round.
 --
 -- Why: our choice. The setup that actions of its key share is there.
 bool prop_an_action_starts_at_the_home_of_its_key_if_it_has_room_there(
@@ -700,7 +755,7 @@ bool prop_an_action_starts_at_the_home_of_its_key_if_it_has_room_there(
   queue_history now = and_then(h, starting);
   if (!starts_next_as(h, s) || !has_key(h, its_action(s), k) || !is_home_of(h, k, number_of(w)) || !is_worker(now, w)) return true;
   if (!shape_valid(shape_of(w)) || !request_valid(its_request(s))) return true;
-  if (!would_do_but_for_older(now, its_action(s), w, its_request(s), gets)) return true;
+  if (!would_do_but_for_older(now, its_action(s), w, its_request(s), gets) || is_closed_to_start(now, s, w)) return true;
   return is_on_worker(s, w);
 }
 
@@ -733,6 +788,96 @@ bool prop_an_action_without_room_at_home_goes_where_one_without_a_key_does(devic
     worker_or_none home, queue_workers workers, queue_worker w, devices_given gets) {
   if (has_room_at_home(r, able, holds, home, workers)) return true;
   return is_chosen_with_home(r, able, holds, home, workers, w, gets) == is_chosen(r, able, holds, workers, w, gets);
+}
+
+/-! ## Actions that say `exclusive`
+
+An action that says `exclusive` with its key wants no action that says so with another key on its worker while it runs, so that
+actions of two keys do not run on one worker at once. What the first key set up is still there until the user's script removes
+it. Actions that say `preferred`, or have no key, run beside it as ever, and so do those that say `exclusive` with the same key,
+on this worker and on others: one key may have several workers at a time.
+
+So such an action may wait, though there is room for it. A worker is closed to it for as long as some action is before it there:
+one that says `exclusive` with another key and runs there, or one that is older, says `exclusive` with another key, and waits for
+what that worker could run. The second is so that no key keeps a worker for ever while its actions keep coming: between keys,
+the oldest goes first. An action that does not say `exclusive` is before nobody, and no worker is closed to it.
+
+No action waits for ever for a key, if each that runs ends and workers are not lost all the time. That is not a property here,
+but follows from two that are. Take an action that says `exclusive` and waits, and a worker that could run it. An event puts
+nobody before it there who was not before it already: those before it are the ones that ran there when it came, and the ones
+that are older, and there are only so many. Each of them that runs there is done some time, and is before nobody then. Each that
+waits is older, so the same holds of it first: by the age of the action, each starts some time, here or elsewhere. Once nobody is
+before it on a worker, that worker is not closed to it, and it waits for devices alone, as an action without a key does: then
+the sections above say when it starts.
+
+An action that waits long enough holds devices, as any does, but it begins to hold them only on a worker that is not closed to
+it: on one that is, they would have nothing to do until the other key is done there, and others would wait for them. So while
+every worker that could run it is closed to it, it holds nothing, and once one opens, it holds devices there with the next
+`start`, if it was overtaken often enough. No worker closes to an action that holds devices there, as nobody new comes before
+it.
+
+Not covered: that an action which waits again, as its worker went, is the youngest then, also among keys. And actions on several
+machines, which have each of their machines to themselves in any case, and come without a key. -/
+
+-- At first no worker is closed to any action, whatever key it says. `a` is any action, `k` any key, and `w` any worker.
+bool prop_no_worker_is_closed_at_first(action_number a, shared_key k, queue_worker w) {
+  return !is_closed_to_key(no_events, a, k, w);
+}
+
+-- An action that waits says `exclusive` with a key if it came saying so with that key, and not otherwise. `k` is any key.
+bool prop_an_action_waits_as_exclusive_if_it_came_so(queue_history h, action_number a, shared_key k) {
+  if (!waits(h, a)) return true;
+  return waits_exclusive_with(h, a, k) == came_exclusive_with(h, a, k);
+}
+
+-- What started says `exclusive` with a key if its action came saying so with that key, and not otherwise. `k` is any key.
+bool prop_what_started_is_exclusive_if_it_came_so(queue_history h, queue_start s, shared_key k) {
+  if (!has_started_as(h, s)) return true;
+  return starts_exclusive_with(s, k) == came_exclusive_with(h, its_action(s), k);
+}
+
+-- A worker runs actions that say `exclusive` with one key only, whatever came before. `r` and `s` are two that run on one worker.
+--
+-- Why: our choice. So actions of two keys do not run on one worker at once. What the first key set up is still there until the user's
+-- script removes it.
+bool prop_a_worker_runs_exclusive_actions_of_one_key(queue_history h, queue_start r, queue_start s, shared_key k, shared_key k2) {
+  if (!runs_as(h, r) || !runs_as(h, s) || !is_on_one_worker(r, s)) return true;
+  if (!starts_exclusive_with(r, k) || !starts_exclusive_with(s, k2)) return true;
+  return is_same_key(k, k2);
+}
+
+-- No action that says `exclusive` starts on a worker that could run an older one which still waits and says `exclusive` with
+-- another key: between keys, the oldest goes first. `a` is the older one, `r` what it asks for, and `k2` its key.
+--
+-- Why: our choice. Otherwise the actions of one key could keep a worker for ever, while one of another key waits for it.
+bool prop_no_exclusive_action_starts_before_an_older_one_of_another_key(
+    queue_history h, queue_start s, shared_key k, action_number a, device_request r, shared_key k2) {
+  queue_history now = and_then(h, starting);
+  if (!starts_next_as(h, s) || !starts_exclusive_with(s, k) || !is_older(a, its_action(s))) return true;
+  if (!waits_for(now, a, r) || !waits_exclusive_with(now, a, k2) || is_same_key(k, k2)) return true;
+  return !could_run(shape_of(its_worker(s)), r);
+}
+
+-- No event puts an action before one that waits and says `exclusive`, on a worker that could run it: whoever is before it there
+-- after the event, was before it already. So those before it only become fewer. `b` is any action, and `e` any event.
+bool prop_nobody_comes_before_an_exclusive_action_that_waits(queue_history h, queue_event e, action_number a, device_request r,
+    shared_key k, queue_worker w, action_number b) {
+  queue_history now = and_then(h, e);
+  if (!waits_for(h, a, r) || !waits_exclusive_with(h, a, k) || !waits(now, a)) return true;
+  if (!is_worker(now, w) || !could_run(shape_of(w), r) || !is_before_on(now, b, a, k, w)) return true;
+  return is_before_on(h, b, a, k, w);
+}
+
+-- What an action holds is never on a worker that is closed to it, so it has no reason to wait but that some of it is busy. `w` is the
+-- worker of what it holds.
+bool prop_nothing_is_held_on_a_worker_that_is_closed(queue_history h, action_number a, devices_held k, queue_worker w) {
+  if (!holds(h, a, k) || !is_worker(h, w) || number_of(w) != worker_held(k)) return true;
+  return !is_closed_to(h, a, w);
+}
+
+-- An action that is done is before nobody, on any worker.
+bool prop_what_is_done_is_before_nobody(queue_history h, action_number b, action_number a, shared_key k, queue_worker w) {
+  return !is_before_on(and_then(h, leaving(b)), b, a, k, w);
 }
 
 /-! ## Examples -/
