@@ -245,10 +245,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
   let granted ← IO.Promise.new
   let arrived : Except Execution.Performed Nat ← s.gangs.atomically do
     let g ← get
-    -- If there are not the machines for it, nor were until of late, it is refused at once: `Nodes.State.arrive`.
-    let (some id, state) := g.state.arrive count wanted.nodesWithin | return .error (withoutMachines g.state)
-    if state.waiting.length > Nodes.maxWaiting then
-      return .error (refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines")
+    -- `Nodes.State.arrive` says whether it is let in, and `Pool.Steps.notLetIn` what it is told at once if it is not.
+    let (some id, state) := g.state.arrive count wanted.nodesWithin | return .error (notLetIn g.state count wanted.nodesWithin)
     set (← Gangs.grant { g with state, waiting := g.waiting.insert id granted })
     return .ok id
   -- If it was let in, it waits for its machines now, and whoever asked hears so: `Progress.onArrival`.
@@ -361,8 +359,8 @@ private def runFor (p : Pool) (caller : Execution.Caller) (action : ByteArray) (
 /-- Has a worker run an encoded action, and waits for that, for as long as workers that are there have other things to do, or one
 that went of late may be back. Refused are a platform with properties that no worker ever had, or that has no worker now nor had one
 of late (`Pool.Steps.admit`), both with `Pool.Steps.noWorkers`, or with what `Pool.Steps.atTime` makes of it while the server has
-not been up for as long as a worker that went is remembered, and an action for several machines that are not there
-(`Nodes.State.arrive`, with what `Pool.Steps.withoutMachines` says for the machines of the platform), or of which one went while it
+not been up for as long as a worker that went is remembered, and an action for several machines that are not there,
+or that comes when too many wait for machines (`Nodes.State.arrive`, with what `Pool.Steps.notLetIn` says), or of which one went while it
 waited and is not back in time (`Nodes.State.expire`), or is forgotten early as too many went since (`Nodes.State.leave`). One that
 waits is told that no worker is left, with `Pool.Steps.workersWent`, once none is left that could run it and those that went are
 forgotten, as their time is over (`Pool.Steps.State.expire`) or too many went since (`Pool.Steps.State.fail`), and so is one whose

@@ -5,14 +5,15 @@ public import spec.claims.Nodes.History
 public import impl.Pool.Steps
 public import spec.external.bazel.Execution
 
-/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not there.
-One for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no
-machine at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while, a
-quarter of an hour unless the server is told otherwise, as it may be back: meanwhile actions may wait for it, and after that those give up
-that cannot do without it. That is how Buildbarn treats a platform whose workers went. No more than 400 that went are remembered, which is
-our choice: when one more goes, one of those is forgotten early, and those give up at once that cannot do without it. `Nodes.State.join`,
-`arrive`, `lose`, `leave`, `remove`, `expire` and `quiet` in `impl.Nodes` decide it. Each property holds for every argument. In a history,
-a machine that goes without room to remember it is two events: that it goes, and a look at the time.
+/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not there. One
+for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no machine
+at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while, a quarter
+of an hour unless the server is told otherwise, as it may be back: meanwhile actions may wait for it, and after that those give up that
+cannot do without it. That is how Buildbarn treats a platform whose workers went. No more than 400 that went are remembered, which is our
+choice: when one more goes, one of those is forgotten early, and those give up at once that cannot do without it. No more than 1000 actions
+wait for machines, which is our choice too: one more is refused, with a status after which Bazel asks again. `Nodes.State.join`, `arrive`,
+`lose`, `leave`, `remove`, `expire` and `quiet` in `impl.Nodes` decide it. Each property holds for every argument. In a history, a machine
+that goes without room to remember it is two events: that it goes, and a look at the time.
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then while
 any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
@@ -30,8 +31,7 @@ are found. No property puts these together.
 The witness about an action has no machines: the build cannot run one with machines, as finding them does not evaluate in Lean's
 kernel. So the properties that are about actions for which there are the machines have no example that is run. `impl.NodesTest` has
 them: an action that waits for a machine that went, and gives up when the time is over, one that gives up as its machine is forgotten
-early, and actions that wait while others have
-their machines. -/
+early, as many actions that wait as may, and one more that is refused, and actions that wait while others have their machines. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -55,13 +55,14 @@ namespace Waiting
 
 /-! ## What the properties ask of the Lean code -/
 
-/-- With what status an action is told that there are not its machines, nor were of late, on a platform with these machines.
+/-- With what status an action for so many machines, in such a place, is told that it is not let in, on a platform with these machines.
 Whether the platform has a machine at all, there or remembered. Whether the action is answered as one that comes for a platform
 without workers is: with that status, in those words, with no result, no blob named and nothing to cache. -/
-def status_without_machines (s : Nodes.State) : rpc_code := (Pool.Steps.withoutMachines s).executed.status
+def status_of_refusal (s : Nodes.State) (count : UInt32) (within : Option String) : rpc_code :=
+  (Pool.Steps.notLetIn s count.toNat within).executed.status
 def has_or_remembers_machine (s : Nodes.State) : Bool := !s.nodes.isEmpty || !s.gone.isEmpty
-def is_refused_as_without_workers (s : Nodes.State) : Bool :=
-  let p := Pool.Steps.withoutMachines s
+def is_refused_as_without_workers (s : Nodes.State) (count : UInt32) (within : Option String) : Bool :=
+  let p := Pool.Steps.notLetIn s count.toNat within
   Pool.Steps.isRefusal Pool.Steps.noWorkers p && p.executed.result.isEmpty && !p.executed.cached && p.ran.isNone
     && p.executed.missing.isEmpty && !p.succeeded
 
@@ -82,6 +83,11 @@ def has_machines_left_for (s : machines_state) (now grace : UInt64) (id : UInt32
 `Nodes.find`. -/
 def has_machines_for (s : machines_state) (count : UInt32) (within : place_type) : Bool :=
   (Nodes.find (s.nodes.map fun n => { n with gang := none }) (·.gang.isNone) { id := 0, count := count.toNat, within }).isSome
+
+/-- Whether fewer actions wait than may, whether no more do, and whether so many may. -/
+def has_room_to_wait (s : machines_state) : Bool := s.waiting.length < Nodes.maxWaiting
+def has_few_waiting (s : machines_state) : Bool := s.waiting.length ≤ Nodes.maxWaiting
+def may_wait_at_most (n : UInt32) : Bool := Nodes.maxWaiting == n.toNat
 
 /-- Whether a machine is there, and whether it is remembered in `b` as gone at a time, from where it was in `a` and as
 nobody's. -/
@@ -282,12 +288,20 @@ bool prop_a_machine_that_is_not_taken_changes_nothing(
 
 /-! ## An action comes -/
 
--- If the machines that an action asks for are there, or were until of late, it is let in to wait, whoever has them now. If not, it is
--- refused.
+-- If the machines that an action asks for are there, or were until of late, it is let in to wait, whoever has them now, unless as many wait
+-- as may. If they are not and were not, it is refused.
 --
--- Why: our choice, and Buildbarn's. No worker that is known could ever run one that is refused.
-bool prop_an_action_is_let_in_if_its_machines_are_or_were_there(machines_state s, uint32_t count, place_type within) {
-  return is_let_in(s, count, within) == has_or_had_machines_for(s, count, within);
+-- Why: our choice, and Buildbarn's for the machines: no worker that is known could ever run one that is refused for want of them.
+bool prop_an_action_is_let_in_if_its_machines_are_or_were_there_and_there_is_room(
+    machines_state s, uint32_t count, place_type within) {
+  return is_let_in(s, count, within) == (has_or_had_machines_for(s, count, within) && has_room_to_wait(s));
+}
+
+-- 1000 actions may wait for machines.
+--
+-- Why: our choice. It is exact, as the README tells users.
+bool prop_1000_actions_may_wait_for_machines(void) {
+  return may_wait_at_most(1000);
 }
 
 -- One that is refused changes nothing: not the machines, nor who waits, nor the next number.
@@ -307,19 +321,30 @@ bool prop_an_action_that_is_let_in_waits(machines_state s, uint32_t count, place
   return waits(after, id) && asks_for(after, id, count, within);
 }
 
--- One that is refused while its platform has a machine, there or remembered, is told so with `UNAVAILABLE`, after which Bazel asks again.
+-- One that is refused as too many wait, and not for want of machines, is told so with `RESOURCE_EXHAUSTED`, after which Bazel asks again.
+--
+-- Why: our choice. Fewer may wait by then.
+bool prop_an_action_refused_as_too_many_wait_is_RESOURCE_EXHAUSTED(machines_state s, uint32_t count, place_type within) {
+  if (is_let_in(s, count, within) || !has_or_had_machines_for(s, count, within)) return true;
+  rpc_code status = status_of_refusal(s, count, within);
+  return status == RPC_RESOURCE_EXHAUSTED && bazel_asks_again_after(status);
+}
+
+-- One that is refused for want of machines while its platform has one, there or remembered, is told so with `UNAVAILABLE`, after which
+-- Bazel asks again.
 --
 -- Why: our choice. The machines that it asks for may be there by then.
-bool prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE(machines_state s) {
-  if (!has_or_remembers_machine(s)) return true;
-  return status_without_machines(s) == RPC_UNAVAILABLE && bazel_asks_again_after(status_without_machines(s));
+bool prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE(machines_state s, uint32_t count, place_type within) {
+  if (!has_or_remembers_machine(s) || has_or_had_machines_for(s, count, within)) return true;
+  rpc_code status = status_of_refusal(s, count, within);
+  return status == RPC_UNAVAILABLE && bazel_asks_again_after(status);
 }
 
 -- If its platform has no machine at all, it is answered as one that comes for a platform without workers: `spec.claims.Statuses` says with
 -- what, by how long the server has been up.
-bool prop_an_action_refused_by_a_platform_without_machines_has_no_workers(machines_state s) {
+bool prop_an_action_refused_by_a_platform_without_machines_has_no_workers(machines_state s, uint32_t count, place_type within) {
   if (has_or_remembers_machine(s)) return true;
-  return is_refused_as_without_workers(s);
+  return is_refused_as_without_workers(s, count, within);
 }
 
 /-! ## A machine goes -/
@@ -504,6 +529,11 @@ bool prop_numbers_are_of_one_action_after_any_history(machines_history h) {
   return has_each_number_once(after_history(h)) && has_only_old_numbers(after_history(h));
 }
 
+-- Whatever happened, no more actions wait for machines than may.
+bool prop_no_more_actions_wait_than_may_after_any_history(machines_history h) {
+  return has_few_waiting(after_history(h));
+}
+
 -- Whatever happened, no machine is remembered as gone twice, or while it is there. So none counts twice for whether an action may wait. And
 -- no more are remembered than a platform may have machines.
 bool prop_no_machine_counts_twice_after_any_history(machines_history h) {
@@ -517,11 +547,11 @@ bool prop_a_number_that_is_taken_is_of_no_action_that_waits_after_any_history(ma
   return !takes_number_that_waits(s) && goes_on_after_number_taken(s);
 }
 
--- Whatever happened, an action is let in if there would be machines for it, had no action any. So that some machines are remembered as gone
--- never makes the server refuse what it would let in without them.
+-- Whatever happened, an action is let in if there would be machines for it, had no action any, and there is room to wait. So that some
+-- machines are remembered as gone never makes the server refuse what it would let in without them.
 bool prop_an_action_that_could_have_machines_is_let_in_after_any_history(machines_history h, uint32_t count, place_type within) {
   machines_state s = after_history(h);
-  if (!has_machines_for(s, count, within)) return true;
+  if (!has_machines_for(s, count, within) || !has_room_to_wait(s)) return true;
   return is_let_in(s, count, within);
 }
 

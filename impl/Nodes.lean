@@ -208,11 +208,15 @@ def State.quiet (s : State) : Bool := s.gone.isEmpty
 /-- A number that no action has. -/
 def State.fresh (s : State) : Nat × State := (s.next, { s with next := s.next + 1 })
 
-/-- An action asks for machines. If there are those that it asks for, whoever has them now, it waits and has a number. If not, it is
-refused, and nothing changes: nothing tells machines that are yet to come from ones that never will. Machines that went of late
-count as there, as they may be back soon. -/
+/-- Whether an action that comes may wait: if there are the machines that it asks for, whoever has them now, and fewer than `maxWaiting`
+wait. Machines that went of late count as there, as they may be back soon. -/
+def State.mayWait (s : State) (count : Nat) (within : Option String) : Bool :=
+  s.couldSoon { id := s.next, count, within } && s.waiting.length < maxWaiting
+
+/-- An action asks for machines. If it may wait, it does, and has a number. If not, it is refused, and nothing changes: nothing tells
+machines that are yet to come from ones that never will. -/
 def State.arrive (s : State) (count : Nat) (within : Option String) : Option Nat × State :=
-  if s.couldSoon { id := s.next, count, within } then
+  if s.mayWait count within then
     (some s.next, { s with next := s.next + 1, waiting := s.waiting ++ [{ id := s.next, count, within }] })
   else (none, s)
 

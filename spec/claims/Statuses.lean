@@ -38,8 +38,9 @@ Not proved:
   `spec.claims.Claims`. `impl.Combine` asks `Statuses.notStored` whether what all machines wrote together is too large, and
   compares the size itself, as it has no claims yet (`spec/COVERAGE.md`).
 - That what `Pool.Steps.forPlatform` is asked with is what is known of the action's platform: `impl.Pool` has a table of the
-  platforms that ever had a worker, with a lock, and looks the action's up there. And that `Pool.Steps.withoutMachines` is
-  asked with the machines as they are when the action is refused, which are behind another lock. `impl.PoolTest` has both.
+  platforms that ever had a worker, with a lock, and looks the action's up there. And that `Pool.Steps.notLetIn` is
+  asked with the machines as they are when the action is refused, which are behind another lock. `impl.PoolTest` has both,
+  but for too many that wait, which `impl.NodesTest` has without the answer.
 
 No test has a command whose output never ends: the server waits a minute for the end. -/
 

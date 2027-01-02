@@ -132,6 +132,16 @@ def refused : IO Unit := do
   let s ← IO.ofExcept ((s.join "c" []).mapError IO.userError)
   check ((s.remove "c").2.gone.map (·.1.name) == ["b"]) "a machine that never had a worker is remembered"
 
+/-- As many actions wait as may, for a machine that another has. One more is refused, until one of them is done. -/
+def crowded : IO Unit := do
+  let mut s ← IO.ofExcept ((({} : State).join "a" []).mapError IO.userError)
+  let mut last := 0
+  for i in [0:maxWaiting] do
+    let (some id, next) := s.arrive 1 none | throw (.userError s!"the {i}th action was refused")
+    (s, last) := (next, id)
+  check (s.arrive 1 none).1.isNone "more wait than may"
+  check ((s.release last).arrive 1 none).1.isSome "one is refused though there is room again"
+
 /-- No more machines that went are remembered than a platform may have. When one more goes, the one that went first is forgotten, and
 an action that waited for it gives up in that step: here one for two machines of a rack, of which one went first. -/
 def forgottenEarly : IO Unit := do
@@ -159,5 +169,6 @@ public def main : IO UInt32 := do
   waiting
   elsewhere
   refused
+  crowded
   forgottenEarly
   return 0

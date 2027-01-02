@@ -1004,7 +1004,7 @@ theorem arrive_nodes (s : State) (count : Nat) (within : Option String) : (s.arr
 
 theorem arrive_last (s : State) (count : Nat) (within : Option String) (id : Nat) (h : (s.arrive count within).1 = some id) :
     (s.arrive count within).2.waiting = s.waiting ++ [({ id, count, within } : Gang)] := by
-  by_cases hc : s.couldSoon { id := s.next, count, within } = true
+  by_cases hc : s.mayWait count within = true
   · simp only [State.arrive, hc, if_true] at h ⊢
     obtain rfl := Option.some.inj h; rfl
   · simp [State.arrive, hc] at h

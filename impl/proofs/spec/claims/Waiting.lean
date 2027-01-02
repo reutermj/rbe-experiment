@@ -50,21 +50,27 @@ theorem join_same (s : machines_state) (name : String) (location : List String) 
 
 
 theorem let_in_iff (s : machines_state) (count : UInt32) (within : place_type) :
-    is_let_in s count within = s.couldSoon { id := s.next, count := count.toNat, within } := by
+    is_let_in s count within = s.mayWait count.toNat within := by
   simp only [is_let_in, State.arrive]
   split <;> simp_all
 
-#property prop_an_action_is_let_in_if_its_machines_are_or_were_there by
+theorem or_had_iff (s : machines_state) (count : UInt32) (within : place_type) :
+    has_or_had_machines_for s count within = s.couldSoon { id := s.next, count := count.toNat, within } := by
+  rw [State.couldSoon, find_cleared]
+  exact (congrArg Option.isSome (find_id _ _ { id := 0, count := count.toNat, within } s.next)).symm
+
+#property prop_an_action_is_let_in_if_its_machines_are_or_were_there_and_there_is_room by
   intro s count within
-  have h : is_let_in s count within = has_or_had_machines_for s count within := by
-    rw [let_in_iff, State.couldSoon, find_cleared]
-    exact congrArg Option.isSome (find_id _ _ { id := 0, count := count.toNat, within } s.next)
-  simp [prop_an_action_is_let_in_if_its_machines_are_or_were_there, CStyle.CCond.isTrue, h]
+  simp [prop_an_action_is_let_in_if_its_machines_are_or_were_there_and_there_is_room, CStyle.CCond.isTrue, let_in_iff, State.mayWait,
+    or_had_iff, has_room_to_wait]
+
+#property prop_1000_actions_may_wait_for_machines by
+  simp [prop_1000_actions_may_wait_for_machines, CStyle.CCond.isTrue, may_wait_at_most, maxWaiting]
 
 #property prop_an_action_that_is_refused_changes_nothing by
   intro s count within
   simp only [prop_an_action_that_is_refused_changes_nothing]
-  by_cases hc : s.couldSoon { id := s.next, count := count.toNat, within } = true
+  by_cases hc : s.mayWait count.toNat within = true
   · simp [CStyle.CCond.isTrue, let_in_iff, hc]
   · simp [CStyle.CCond.isTrue, let_in_iff, hc, after_arrival, State.arrive, has_same_machines, has_same_waiting, has_same_next_number]
 
@@ -76,7 +82,7 @@ theorem let_in_iff (s : machines_state) (count : UInt32) (within : place_type) :
   · next hv =>
     have hv : is_let_in s count within = true ∧ s.next < UInt32.size ∧ ∀ g ∈ s.waiting, g.id < s.next := by
       simpa [CStyle.CCond.isTrue, has_numbers_that_fit, has_only_old_numbers] using hv
-    have hc : s.couldSoon { id := s.next, count := count.toNat, within } = true := by rw [← let_in_iff]; exact hv.1
+    have hc : s.mayWait count.toNat within = true := by rw [← let_in_iff]; exact hv.1
     have e1 : (number_of_arrival s).toNat = s.next := by simp [number_of_arrival, Nat.toUInt32, Nat.mod_eq_of_lt hv.2.1]
     have hnone : s.waiting.find? (·.id == s.next) = none :=
       List.find?_eq_none.mpr fun g hg => by have := hv.2.2 g hg; simp; omega
@@ -101,19 +107,34 @@ theorem let_in_iff (s : machines_state) (count : UInt32) (within : place_type) :
       simp [has_same_waiting_but, hafter, e1, List.filter_append]
     simp [CStyle.CCond.isTrue, h1, h2, h4, h5, h6]
 
+#property prop_an_action_refused_as_too_many_wait_is_RESOURCE_EXHAUSTED by
+  intro s count within
+  simp only [prop_an_action_refused_as_too_many_wait_is_RESOURCE_EXHAUSTED, or_had_iff, status_of_refusal, Pool.Steps.notLetIn]
+  by_cases hi : is_let_in s count within = true <;> by_cases hc : s.couldSoon { id := s.next, count := count.toNat, within } = true <;>
+    simp [hi, hc, Pool.Steps.refused, bazel_asks_again_after, CStyle.CCond.isTrue] <;> first | decide | rfl
+
 #property prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE by
-  intro s
+  intro s count within
+  by_cases hc : s.couldSoon { id := s.next, count := count.toNat, within } = true
+  · simp [prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE, or_had_iff, hc, CStyle.CCond.isTrue]
   by_cases h : (s.nodes.isEmpty && s.gone.isEmpty) = true <;>
-    simp_all [prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE, has_or_remembers_machine,
-      is_refused_as_without_workers, status_without_machines, Pool.Steps.withoutMachines, Pool.Steps.isRefusal, Pool.Steps.noWorkers,
+    simp_all [prop_an_action_refused_by_a_platform_with_a_machine_is_UNAVAILABLE, has_or_remembers_machine, or_had_iff,
+      status_of_refusal, Pool.Steps.notLetIn, Pool.Steps.withoutMachines, Pool.Steps.isRefusal, Pool.Steps.noWorkers,
       Pool.Steps.noMachines, Pool.Steps.refused, bazel_asks_again_after, CStyle.CCond.isTrue] <;>
     first | decide | rfl | (split <;> rfl)
 
+/-- Nobody has machines where there are none. -/
+theorem find_nil (free : Node → Bool) (g : Gang) : find [] free g = none := by
+  simp only [find, List.length_nil]
+  rw [if_pos]
+  simp; omega
+
 #property prop_an_action_refused_by_a_platform_without_machines_has_no_workers by
-  intro s
+  intro s count within
   rcases hn : s.nodes with _ | _ <;> rcases hg : s.gone with _ | _ <;>
     simp [prop_an_action_refused_by_a_platform_without_machines_has_no_workers, has_or_remembers_machine, is_refused_as_without_workers,
-      Pool.Steps.withoutMachines, Pool.Steps.isRefusal, Pool.Steps.noWorkers, Pool.Steps.refused, CStyle.CCond.isTrue, hn, hg]
+      Pool.Steps.notLetIn, State.couldSoon, find_nil, Pool.Steps.withoutMachines, Pool.Steps.isRefusal,
+      Pool.Steps.noWorkers, Pool.Steps.refused, CStyle.CCond.isTrue, hn, hg]
   rfl
 
 /-! ## A machine goes -/
@@ -279,7 +300,7 @@ theorem lose_facts (s : machines_state) (name : machine_name) (now : UInt64) :
   | fresh => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.fresh, remembers_same]
   | remove name => simp [CStyle.CCond.isTrue, is_about_machines]
   | arrive count within =>
-    by_cases hc : s.couldSoon { id := s.next, count, within } = true <;>
+    by_cases hc : s.mayWait count within = true <;>
       simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.arrive, remembers_same, hc]
   | grant => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.grant, remembers_same]
   | release id => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.release, remembers_same]
@@ -565,7 +586,7 @@ theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll n
   | remove name =>
     simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, (remove_same s name).2.1]
   | arrive count within =>
-    by_cases hc : s.couldSoon { id := s.next, count, within } = true
+    by_cases hc : s.mayWait count within = true
     · simp [CStyle.CCond.isTrue, takes_number, after_event, has_later_next_number, State.then, State.arrive, hc]
     · simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, State.arrive, hc]
   | grant => simp [CStyle.CCond.isTrue, takes_number, after_event, has_same_next_number, State.then, State.grant]
@@ -575,10 +596,12 @@ theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll n
 structure Numbered (s : machines_state) : Prop where
   once : (s.waiting.map (·.id)).Nodup
   old : ∀ g ∈ s.waiting, g.id < s.next
+  few : s.waiting.length ≤ maxWaiting
 
 theorem Numbered.sub {s t : machines_state} (h : Numbered s) (hw : t.waiting.Sublist s.waiting) (hn : s.next ≤ t.next) :
     Numbered t :=
-  ⟨(hw.map _).nodup h.once, fun g hg => Nat.lt_of_lt_of_le (h.old g (hw.subset hg)) hn⟩
+  ⟨(hw.map _).nodup h.once, fun g hg => Nat.lt_of_lt_of_le (h.old g (hw.subset hg)) hn,
+    Nat.le_trans hw.length_le h.few⟩
 
 theorem Numbered.then {s : machines_state} (h : Numbered s) (e : machines_event) : Numbered (s.then e) := by
   cases e with
@@ -596,12 +619,13 @@ theorem Numbered.then {s : machines_state} (h : Numbered s) (e : machines_event)
     exact h.sub (by simp only [State.then]; rw [j.1]; exact List.Sublist.refl _)
       (by simp only [State.then]; rw [j.2.1]; exact Nat.le_refl _)
   | arrive count within =>
-    by_cases hc : s.couldSoon { id := s.next, count, within } = true
+    by_cases hc : s.mayWait count within = true
     · have he : s.then (.arrive count within) =
           { s with next := s.next + 1, waiting := s.waiting ++ [{ id := s.next, count, within }] } := by
         simp [State.then, State.arrive, hc]
       rw [he]
-      refine ⟨?_, ?_⟩
+      have room : s.waiting.length < maxWaiting := by simpa [State.mayWait] using (Bool.and_eq_true_iff.mp hc).2
+      refine ⟨?_, ?_, by simp; omega⟩
       · simp only [List.map_append, List.map_cons, List.map_nil]
         refine List.nodup_append.mpr ⟨h.once, by simp, ?_⟩
         intro a ha b hb
@@ -624,7 +648,11 @@ theorem after_numbered (events : machines_history) : Numbered (Nodes.after event
     induction events with
     | nil => exact fun _ h => h
     | cons e events ih => exact fun s h => ih _ (h.then e)
-  exact this {} ⟨.nil, fun _ h => nomatch h⟩
+  exact this {} ⟨.nil, (fun _ h => nomatch h), Nat.zero_le _⟩
+
+#property prop_no_more_actions_wait_than_may_after_any_history by
+  intro h
+  simp [prop_no_more_actions_wait_than_may_after_any_history, CStyle.CCond.isTrue, has_few_waiting, after_history, (after_numbered h).few]
 
 #property prop_numbers_are_of_one_action_after_any_history by
   intro h
@@ -911,14 +939,18 @@ theorem there_are_iff (s : machines_state) (count : UInt32) (within : place_type
 
 #property prop_an_action_that_could_have_machines_is_let_in_after_any_history by
   intro h count within
-  have key : has_machines_for (after_history h) count within = true → is_let_in (after_history h) count within = true := by
-    intro there
+  have key : has_machines_for (after_history h) count within = true → has_room_to_wait (after_history h) = true →
+      is_let_in (after_history h) count within = true := by
+    intro there room
     rw [there_are_iff _ _ _ (after_history h).next] at there
-    rw [let_in_iff, State.couldSoon]
-    exact found_with_gone h _ _ (List.Sublist.refl _) there
+    rw [let_in_iff, State.mayWait, State.couldSoon, Bool.and_eq_true]
+    exact ⟨found_with_gone h _ _ (List.Sublist.refl _) there, room⟩
   simp only [prop_an_action_that_could_have_machines_is_let_in_after_any_history]
-  by_cases there : has_machines_for (after_history h) count within = true
-  · simp [CStyle.CCond.isTrue, there, key there]
+  by_cases there : has_machines_for (after_history h) count within = true <;>
+    by_cases room : has_room_to_wait (after_history h) = true
+  · simp [CStyle.CCond.isTrue, there, room, key there room]
+  · simp [CStyle.CCond.isTrue, there, room]
+  · simp [CStyle.CCond.isTrue, there]
   · simp [CStyle.CCond.isTrue, there]
 
 #property prop_an_action_that_could_have_machines_does_not_give_up_after_any_history by

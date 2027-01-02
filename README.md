@@ -313,7 +313,8 @@ These are for a test, as above: without `test.`, what builds the test would have
   `UNAVAILABLE` that cannot do without it. `--grace` sets that time. That is how Buildbarn treats a platform whose workers
   went. The server remembers 400 such machines of a platform, which is our choice: when more go, one of them is
   waited for no longer, usually the one that went first, and what cannot do without it is `UNAVAILABLE` at once. An action that
-  waits so counts among the 1000 that may wait for machines on a platform.
+  waits so counts among the 1000 that may wait for machines on a platform. One that comes when as many wait is
+  `RESOURCE_EXHAUSTED`, after which Bazel asks again.
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
 

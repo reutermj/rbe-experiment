@@ -138,6 +138,12 @@ and it is answered like any that comes for a platform without workers. -/
 def withoutMachines (s : Nodes.State) : Execution.Performed :=
   if s.nodes.isEmpty && s.gone.isEmpty then noWorkers else noMachines
 
+/-- What an action for machines is told that is not let in (`Nodes.State.arrive`): that there are not its machines, or else, if there are,
+that too many wait already. -/
+def notLetIn (s : Nodes.State) (count : Nat) (within : Option String) : Execution.Performed :=
+  if s.couldSoon { id := s.next, count, within } then refused RPC_RESOURCE_EXHAUSTED "too many actions wait for machines"
+  else withoutMachines s
+
 /-- What becomes of an action by what was found for its platform: it goes on with that, and if nothing was found, so that nobody
 ever had such a platform, it is answered like any that comes for a platform without workers. -/
 def forPlatform {α : Type} (found : Option α) : Except Execution.Performed α :=
