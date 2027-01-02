@@ -252,6 +252,8 @@ lean_module(
         "//spec/claims:Shards",
         "//impl/proofs/spec/claims:Storage",
         "//spec/claims:Storage",
+        "//impl/proofs/spec/claims:WhyNoWorker",
+        "//spec/claims:WhyNoWorker",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

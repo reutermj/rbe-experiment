@@ -281,6 +281,10 @@ of which actions wait for machines, as properties in C. -/
 `spec.claims.Progress` has what is proved of what whoever asked for an action is told while it waits and runs, as properties in C.
 `who_arrives_hears_that_it_waits_unless_answered` below says when the queue is heard to say that an action waits. -/
 
+/-! ## What a client reads if no worker runs its action
+
+`spec.claims.WhyNoWorker` has what is proved of these words, as properties in C. -/
+
 /-! ## Actions and workers
 
 The actions and workers of one platform, as `impl.Pool` has them. `Pool.Steps.after steps` is what came of any steps, one after the other:
@@ -309,9 +313,6 @@ Not proved:
   promises and wakers do what Lean and `socket.c` say.
 - That a line that is woken looks again, that it says that it is done, and that a worker has as many lines as it can have actions. An inbox
   is for the next line that looks, and there has to be one.
-- That `impl.Pool` has each answer told with the properties of the action that it is for: `Pool.run` hands the answer to `worded`
-  with `Platform.linesOf` of the properties that a worker has to have, in one line without a choice, on the thread of the call.
-  `//impl:pool_test` has a platform without workers and a request that fits nowhere, and reads the words.
 
 `spec.claims.Platform` says what `Asked.request` and `Platform.shapeOf` make of what was asked for and of what a worker has, which are
 used here as they are, and that `Platform.deviceNames` has the names in the order of the devices of the shape. -/
@@ -839,83 +840,6 @@ a worker has it. -/
 theorem nothing_unwanted_waits (steps : List (Step J W)) : ∀ id ∈ (Pool.Steps.after steps).left,
     ∀ job : Job J, (Pool.Steps.after steps).state.jobs[id]? = some job → job.number = none :=
   fun _ hl _ hj => left_wait_not steps hl hj
-
-/-- What whoever asked is told of an answer (`worded`, with the platform properties of their action, each in a line) differs from
-the answer in its words alone: the status is the answer's, and so are the result, the blobs that are missing and whether it
-succeeded. So what is said above of the status of an answer is so of what a client gets. -/
-theorem a_client_is_told_the_answer_in_other_words (lines : List String) (answer : Execution.Performed) :
-    worded lines answer = { answer with executed := { answer.executed with message := (worded lines answer).executed.message } } :=
-  worded_words lines answer
-
-/-- The words differ for three answers alone: that no worker is there that could run the action, to one that comes and to one that
-waited, and that none has the devices for it. Every other answer is told as it is. An answer is one of the three if it has that
-status and those words. -/
-theorem other_answers_are_told_as_they_are (lines : List String) (answer : Execution.Performed)
-    (other : ¬(answer.executed.status = RPC_FAILED_PRECONDITION ∧ answer.executed.message = noWorkers.executed.message))
-    (waited : ¬(answer.executed.status = RPC_UNAVAILABLE ∧ answer.executed.message = workersWent.executed.message))
-    (another : ¬(answer.executed.status = RPC_INVALID_ARGUMENT ∧ answer.executed.message = fitsNowhere.executed.message)) :
-    worded lines answer = answer :=
-  worded_same lines answer (by simpa [isRefusal, noWorkers, refused] using other)
-    (by simpa [isRefusal, workersWent, refused] using waited) (by simpa [isRefusal, fitsNowhere, refused] using another)
-
-/-- These three are told with the words for the platform, under their own status: the two about a platform without workers have
-the same words, and each of the three has a status of its own. -/
-theorem answers_about_workers_have_the_words_for_the_platform (lines : List String) :
-    worded lines noWorkers = refused RPC_FAILED_PRECONDITION (noWorkersFor lines) ∧
-      worded lines workersWent = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
-      worded lines fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor lines) :=
-  worded_refusals lines
-
-/-- What `impl.Pool` makes of an answer of the steps, at the time `now`, if the server started at `started` and remembers a worker
-for `grace`: the refusal of an action that comes for a platform without workers is what `noWorkersAt` says for these times, of
-which `spec.claims.Statuses` has the status before and after. Every other answer is as it is. An answer is that refusal if it has
-its status and its words. -/
-theorem the_refusal_without_workers_is_given_by_the_time (now started grace : Nat) (answer : Execution.Performed) :
-    atTime now started grace noWorkers = noWorkersAt now started grace ∧
-      (¬(answer.executed.status = RPC_FAILED_PRECONDITION ∧ answer.executed.message = noWorkers.executed.message) →
-        atTime now started grace answer = answer) :=
-  ⟨atTime_refusal now started grace, fun other => atTime_same now started grace answer
-    (by simpa [isRefusal, noWorkers, refused] using other)⟩
-
-/-- `listed` is the lines as one: nothing for none, the line for one, and for more the first, a comma, a space and the rest. -/
-theorem listed_is_the_lines_with_commas (first second : String) (rest : List String) :
-    listed [] = "" ∧ listed [first] = first ∧ listed (first :: second :: rest) = first ++ ", " ++ listed (second :: rest) :=
-  ⟨rfl, rfl, rfl⟩
-
-/-- Both of these words name the platform: each property of the action is in them, as its line is, if the lines as one have at
-most `maxShown` characters. "Is in" is written out: something before it, the line, and something after it. -/
-theorem the_words_have_each_property (lines : List String) (fits : (listed lines).length ≤ maxShown)
-    (line : String) (one : line ∈ lines) :
-    (∃ before after, noWorkersFor lines = before ++ line ++ after) ∧
-      ∃ before after, fitsNowhereFor lines = before ++ line ++ after :=
-  words_have_lines lines fits line one
-
-/-- And if they have more, then their first `maxShown` characters are in both of the words. -/
-theorem the_words_have_the_start_of_long_properties (lines : List String) (long : maxShown < (listed lines).length) :
-    (∃ before after, noWorkersFor lines = before ++ String.ofList ((listed lines).toList.take maxShown) ++ after) ∧
-      ∃ before after, fitsNowhereFor lines = before ++ String.ofList ((listed lines).toList.take maxShown) ++ after :=
-  words_have_start lines long
-
-/-- So each property of an action is in both of the words, as its name, `=` and its value, both in quotes as `String.quote` has
-them, if the lines that `Platform.linesOf` makes of the properties fit. `properties` are those that `Pool.run` hands over. -/
-theorem the_words_have_each_property_of_the_action (properties : Array (String × String))
-    (fits : (listed (Platform.linesOf properties)).length ≤ maxShown) (p : String × String) (one : p ∈ properties) :
-    (∃ before after, noWorkersFor (Platform.linesOf properties) = before ++ (p.1.quote ++ "=" ++ p.2.quote) ++ after) ∧
-      ∃ before after, fitsNowhereFor (Platform.linesOf properties) = before ++ (p.1.quote ++ "=" ++ p.2.quote) ++ after :=
-  words_have_properties properties fits p one
-
-/-- For an action without such properties, both of the words say so. -/
-theorem the_words_say_if_there_are_no_properties :
-    (∃ before after, noWorkersFor [] = before ++ "without platform properties" ++ after) ∧
-      ∃ before after, fitsNowhereFor [] = before ++ "without platform properties" ++ after :=
-  words_without_properties
-
-/-- However long the platform properties of an action are, what is told of an answer has at most `maxWords` characters, or as many as
-the answer had: 500 and 200, by the first line. The properties are the client's, and are cut after `maxShown` characters. -/
-theorem what_a_client_is_told_is_short (lines : List String) (answer : Execution.Performed) :
-    maxWords = 500 ∧ maxShown = 200 ∧
-      (worded lines answer).executed.message.length ≤ max answer.executed.message.length maxWords :=
-  ⟨rfl, rfl, worded_short lines answer⟩
 
 end Pool
 

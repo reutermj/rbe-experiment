@@ -255,10 +255,12 @@ lean_module(
         "//spec/claims/Statuses:Rules",
         "//spec/claims:Lost",
         "//spec/claims:Statuses",
+        "//spec/claims:WhyNoWorker",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.claims.Statuses",
     public_deps = [
+        "//impl/proofs:Pool",
         "//spec/claims:Statuses",
         "@rules_lean//lean/stdlib:Init",
     ],
@@ -439,6 +441,23 @@ lean_module(
     public_deps = [
         "//impl/proofs/Storage:Groups",
         "//spec/claims:Storage",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "WhyNoWorker",
+    src = "WhyNoWorker.lean",
+    all_deps = [
+        "//impl/Pool:Steps",
+        "//spec/claims:WhyNoWorker",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.WhyNoWorker",
+    public_deps = [
+        "//impl/proofs:Pool",
+        "//spec/claims:WhyNoWorker",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],

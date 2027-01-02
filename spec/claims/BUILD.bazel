@@ -208,6 +208,7 @@ lean_module(
     module = "spec.claims.Statuses",
     public_deps = [
         ":Lost",
+        ":WhyNoWorker",
         "//impl/Pool:Steps",
         "//spec/claims/Metadata:Rules",
         "//spec/claims/Statuses:Rules",
@@ -369,6 +370,20 @@ lean_module(
     public_deps = [
         "//spec/claims/Storage:Threads",
         "//spec/model/storage:Server",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "WhyNoWorker",
+    src = "WhyNoWorker.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.WhyNoWorker",
+    public_deps = [
+        ":Lost",
+        "//impl/Pool:Steps",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

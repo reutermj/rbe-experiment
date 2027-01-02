@@ -5,20 +5,21 @@ public import impl.Pool.Steps
 public import spec.claims.Lost
 public import spec.claims.Metadata.Rules
 public import spec.claims.Statuses.Rules
+public import spec.claims.WhyNoWorker
 public import spec.external.bazel.Execution
 
 /-! What is proved of the status that an action ends with where REAPI names none: its platform has no worker, its worker could not
 make its inputs or start its program, or it left more than the server stores. The statuses are those that Buildbarn answers with,
 which `spec.requirements.Execution` has with where they were read. `spec.claims.Statuses.Rules` has the rules, and
 `Pool.Steps.noWorkers` and `Pool.Steps.workersWent` the two answers about a platform, of which `Pool.Steps.noWorkersAt` gives one
-to an action that comes, by how long the server has been up. Each property says the status, whether Bazel
-asks again after it, by `spec.external.bazel.Execution`, and that the answer is no result and nothing to cache.
+to an action that comes, by how long the server has been up. Each property about an answer's status says the status,
+whether Bazel asks again after it, by `spec.external.bazel.Execution`, and that the answer is no result and nothing to cache.
 
 When each answer is given is not said here. For the two about a platform it is in `spec.claims.Claims`: `refused_without_workers`,
-`who_waits_for_no_worker_gives_up` and `answers_have_a_reason`, which are about steps without a clock, and
-`the_refusal_without_workers_is_given_by_the_time`, which says what is made of their refusal when it is given. That an action which
-was stopped for its time is `DEADLINE_EXCEEDED`, and what the other ways to finish end with, is in `spec.claims.Metadata`, and what
-an action is told whose workers went away while they ran it in `spec.claims.Lost`.
+`who_waits_for_no_worker_gives_up` and `answers_have_a_reason`, which are about steps without a clock. In which words a client reads
+it is in `spec.claims.WhyNoWorker`. That an action which was stopped for its time is `DEADLINE_EXCEEDED`, and what the other ways to
+finish end with, is in `spec.claims.Metadata`, and what an action is told whose workers went away while they ran it in
+`spec.claims.Lost`.
 
 Not proved:
 
@@ -61,6 +62,10 @@ abbrev error_said := Option UInt32
 /-- The words of an answer that say why. -/
 abbrev words := String
 
+/-- What a clock says, and how long something takes, in milliseconds. -/
+abbrev clock_time := Nat
+abbrev milliseconds := Nat
+
 /-- What was found for the platform of an action, if anything: here, a number. -/
 abbrev platform_found := Option UInt32
 
@@ -102,12 +107,15 @@ def is_answered_as_without_workers (found : platform_found) : Bool :=
   | .error p => Pool.Steps.isRefusal Pool.Steps.noWorkers p && p.executed.result.isEmpty && !p.executed.cached && p.ran.isNone
       && p.executed.missing.isEmpty && !p.succeeded
 
-/-- What an action is told that comes for a platform without workers, when the clock says `now`, by a server that started at
-`started` and remembers a worker that went for `grace`, all in milliseconds. Whether the server started less than that time
-before. What an action is told that waited until no worker was left for it. -/
-def answer_without_workers (now started grace : UInt64) : action_answer :=
-  Pool.Steps.noWorkersAt now.toNat started.toNat grace.toNat
-def started_of_late (now started grace : UInt64) : Bool := now.toNat < started.toNat + grace.toNat
+/-- What is told of an answer when the clock says `now`, by a server that started at `started` and remembers a worker that went for
+`grace`. What an action is told so that comes for a platform without workers, and whether an answer is that refusal, by its status
+and its words. Whether the server started less than that time before. What an action is told that waited until no worker was left
+for it. -/
+def told_at (now started : Nat) (grace : Nat) (answer : action_answer) : action_answer := Pool.Steps.atTime now started grace answer
+def answer_without_workers (now started : Nat) (grace : Nat) : action_answer := told_at now started grace Pool.Steps.noWorkers
+def is_refused_without_workers (p : action_answer) : Bool :=
+  p.executed.status == Pool.Steps.noWorkers.executed.status && p.executed.message == Pool.Steps.noWorkers.executed.message
+def started_of_late (now started : Nat) (grace : Nat) : Bool := now < started + grace
 def answer_once_no_worker_is_left : action_answer := Pool.Steps.workersWent
 
 end Statuses
@@ -122,8 +130,8 @@ open Statuses
 --
 -- Why: our choice, and Buildbarn's. The workers may not have come yet. Buildbarn answers so for a platform that it has no queue for "if
 -- bq.now.Before(bq.platformQueueAbsenceHardFailureTime)", which is that time after it started.
-bool prop_an_action_for_a_platform_without_workers_may_ask_again_while_the_server_starts(uint64_t now, uint64_t started,
-    uint64_t grace) {
+bool prop_an_action_for_a_platform_without_workers_may_ask_again_while_the_server_starts(clock_time now, clock_time started,
+    milliseconds grace) {
   if (!started_of_late(now, started, grace)) return true;
   action_answer answer = answer_without_workers(now, started, grace);
   if (Lost.status_of(answer) != RPC_UNAVAILABLE || !bazel_asks_again_after(Lost.status_of(answer))) return false;
@@ -134,8 +142,8 @@ bool prop_an_action_for_a_platform_without_workers_may_ask_again_while_the_serve
 -- and the action fails alone: the others of a build with `--keep_going` go on. It is no result, and nothing to cache.
 --
 -- Why: our choice, and Buildbarn's.
-bool prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the_start(uint64_t now, uint64_t started,
-    uint64_t grace) {
+bool prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the_start(clock_time now, clock_time started,
+    milliseconds grace) {
   if (started_of_late(now, started, grace)) return true;
   action_answer answer = answer_without_workers(now, started, grace);
   if (Lost.status_of(answer) != RPC_FAILED_PRECONDITION || !Lost.names_no_missing_blob(answer)) return false;
@@ -143,8 +151,25 @@ bool prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the
   return !bazel_asks_again_after(Lost.status_of(answer)) && !bazel_ends_build_after(Lost.status_of(answer));
 }
 
--- An action for a platform that nobody ever had is answered as one that comes for a platform without workers. So the two properties above
--- say what it is told. One for a platform that is known goes on with what was found for it.
+-- Both times such an action is told that it is about workers, in words that `spec.claims.WhyNoWorker` knows. So the client reads for which
+-- platform one is missing.
+--
+-- Why: the status alone does not say what to do.
+bool prop_the_refusal_without_workers_is_about_workers_at_any_time(clock_time now, clock_time started, milliseconds grace) {
+  return WhyNoWorker.is_about_workers(answer_without_workers(now, started, grace));
+}
+
+-- Every other answer is told as it is, whenever the server started.
+--
+-- Why: our choice. The time after the start is for a platform without workers alone: also an action that asks for more devices than the
+-- workers there have is refused at once, though a larger worker may still come.
+bool prop_only_the_refusal_without_workers_depends_on_the_time(clock_time now, clock_time started, milliseconds grace,
+    action_answer answer) {
+  return is_refused_without_workers(answer) || WhyNoWorker.is_same_answer(told_at(now, started, grace, answer), answer);
+}
+
+-- An action for a platform that nobody ever had is answered as one that comes for a platform without workers. So the first three
+-- properties above say what it is told. One for a platform that is known goes on with what was found for it.
 bool prop_a_platform_that_nobody_ever_had_is_one_without_workers(platform_found found) {
   if (found_nothing(found)) return is_answered_as_without_workers(found);
   return is_same_platform(goes_on_with(found), found);

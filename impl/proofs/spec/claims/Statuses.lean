@@ -7,6 +7,8 @@ import all spec.claims.Metadata.Rules
 import all spec.claims.Lost
 import all impl.Pool.Steps
 import all impl.Execution
+public import impl.proofs.Pool
+import all spec.claims.WhyNoWorker
 
 /-! Proves the properties of `spec.claims.Statuses`. The build checks these proofs: review the properties. -/
 
@@ -14,20 +16,38 @@ open CStyle.Ext.Api Statuses
 
 public section
 
+theorem answer_at (now started grace : Nat) : answer_without_workers now started grace = Pool.Steps.noWorkersAt now started grace :=
+  Pool.Steps.atTime_refusal now started grace
+
 #property prop_an_action_for_a_platform_without_workers_may_ask_again_while_the_server_starts by
   intro now started grace
-  by_cases h : now.toNat < started.toNat + grace.toNat <;>
-    simp [prop_an_action_for_a_platform_without_workers_may_ask_again_while_the_server_starts, answer_without_workers,
+  by_cases h : now < started + grace <;>
+    simp [prop_an_action_for_a_platform_without_workers_may_ask_again_while_the_server_starts, answer_at,
       started_of_late, Lost.status_of, has_no_result, Lost.is_to_be_cached, Pool.Steps.noWorkersAt, Pool.Steps.workersWent,
       Pool.Steps.refused, bazel_asks_again_after, CStyle.CCond.isTrue, h] <;> decide
 
 #property prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the_start by
   intro now started grace
-  by_cases h : now.toNat < started.toNat + grace.toNat <;>
-    simp [prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the_start, answer_without_workers,
+  by_cases h : now < started + grace <;>
+    simp [prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the_start, answer_at,
       started_of_late, Lost.status_of, Lost.names_no_missing_blob, has_no_result, Lost.is_to_be_cached, Pool.Steps.noWorkersAt,
       Pool.Steps.noWorkers, Pool.Steps.refused, bazel_asks_again_after, bazel_ends_build_after, CStyle.CCond.isTrue, h] <;>
     decide
+
+#property prop_the_refusal_without_workers_is_about_workers_at_any_time by
+  intro now started grace
+  have : WhyNoWorker.is_about_workers (answer_without_workers now started grace) = true := by
+    simp only [answer_at, Pool.Steps.noWorkersAt]
+    split <;> decide
+  simp [prop_the_refusal_without_workers_is_about_workers_at_any_time, this]
+
+#property prop_only_the_refusal_without_workers_depends_on_the_time by
+  intro now started grace answer
+  cases h : is_refused_without_workers answer
+  · have h1 : Pool.Steps.isRefusal Pool.Steps.noWorkers answer = false := h
+    simp [prop_only_the_refusal_without_workers_depends_on_the_time, CStyle.CCond.isTrue, h, told_at, Pool.Steps.atTime_same _ _ _ _ h1,
+      WhyNoWorker.is_same_answer, WhyNoWorker.is_same_but_for_words]
+  · simp [prop_only_the_refusal_without_workers_depends_on_the_time, CStyle.CCond.isTrue, h]
 
 #property prop_a_platform_that_nobody_ever_had_is_one_without_workers by
   intro found

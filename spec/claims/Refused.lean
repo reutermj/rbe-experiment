@@ -9,9 +9,8 @@ has, and one that comes when too many different requests wait, or too many keys 
 no result. `spec.claims.Statuses` has the same for an action whose platform has no worker, `spec.claims.Waiting` for one whose
 machines are not there, and `spec.claims.Lost` for one whose workers went away.
 
-The words of the first name the platform properties of the action, which `impl.Pool` hands to `Pool.Steps.worded`:
-`answers_about_workers_have_the_words_for_the_platform` in `spec.claims.Claims` says that it has this status then, and is no
-result either.
+The client reads the first in other words, with the platform properties of its action, and with this status: `spec.claims.WhyNoWorker`
+says so.
 
 Not proved: what Bazel does after an answer, which is another program's doing. `spec.external.bazel.Execution` has it from
 Bazel's source. And that only an answer which is a result is stored: `impl.Execution` writes to the storage, and asks the answer

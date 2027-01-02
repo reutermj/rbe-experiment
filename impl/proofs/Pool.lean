@@ -5539,28 +5539,12 @@ theorem worded_same (lines : List String) (p : Execution.Performed) (h1 : isRefu
     (h2 : isRefusal workersWent p = false) (h3 : isRefusal fitsNowhere p = false) : worded lines p = p := by
   simp [worded, h1, h2, h3]
 
-theorem worded_refusals (lines : List String) :
-    worded lines noWorkers = refused RPC_FAILED_PRECONDITION (noWorkersFor lines) ∧
-      worded lines workersWent = refused RPC_UNAVAILABLE (noWorkersFor lines) ∧
-      worded lines fitsNowhere = refused RPC_INVALID_ARGUMENT (fitsNowhereFor lines) := by
-  refine ⟨?_, ?_, ?_⟩
-  · simp [worded, isRefusal, noWorkers, refused]
-  · simp [worded, isRefusal, workersWent, refused]
-  · simp [worded, isRefusal, noWorkers, workersWent, fitsNowhere, refused]
-
 theorem atTime_refusal (now started grace : Nat) : atTime now started grace noWorkers = noWorkersAt now started grace := by
   simp [atTime, isRefusal]
 
 theorem atTime_same (now started grace : Nat) (p : Execution.Performed) (h : isRefusal noWorkers p = false) :
     atTime now started grace p = p := by
   simp [atTime, h]
-
-theorem worded_short (lines : List String) (p : Execution.Performed) :
-    (worded lines p).executed.message.length ≤ max p.executed.message.length maxWords := by
-  have := noWorkersFor_short lines
-  have := fitsNowhereFor_short lines
-  unfold worded; repeat' split
-  all_goals first | omega | (simp only []; omega)
 
 /-- Each line is in the lines as one. -/
 theorem listed_has (lines : List String) : ∀ line ∈ lines, ∃ a b, listed lines = a ++ line ++ b := by

@@ -180,6 +180,8 @@ import all impl.proofs.spec.claims.Lost
 import all spec.claims.Refused
 import all impl.proofs.spec.claims.Refused
 import all spec.claims.Statuses.Rules
+import all spec.claims.WhyNoWorker
+import all impl.proofs.spec.claims.WhyNoWorker
 import all spec.claims.Statuses
 import all impl.proofs.spec.claims.Statuses
 import all impl.Affinity.Key
@@ -297,7 +299,8 @@ open CStyle.Ext.Api
   impl.proofs.spec.claims.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
   impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,
   spec.claims.Refused, impl.proofs.spec.claims.Refused,
-  spec.claims.Statuses.Rules, spec.claims.Statuses, impl.proofs.spec.claims.Statuses,
+  spec.claims.Statuses.Rules, spec.claims.WhyNoWorker, impl.proofs.spec.claims.WhyNoWorker,
+  spec.claims.Statuses, impl.proofs.spec.claims.Statuses,
   impl.Affinity.Key, impl.proofs.Schedule.Keys, impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
   spec.claims.Addresses, impl.proofs.spec.claims.Addresses,
   impl.Setup, spec.claims.Listening, impl.proofs.spec.claims.Listening,
