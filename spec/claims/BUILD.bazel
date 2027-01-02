@@ -226,3 +226,18 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Schedule",
+    src = "Schedule.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Schedule",
+    public_deps = [
+        ":Platform",
+        "//spec/claims/Schedule:History",
+        "//spec/requirements:Placement",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

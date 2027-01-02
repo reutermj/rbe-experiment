@@ -180,6 +180,8 @@ import all spec.claims.Waiting
 import all impl.proofs.spec.claims.Waiting
 import all spec.claims.Machines
 import all impl.proofs.spec.claims.Machines
+import all spec.claims.Schedule
+import all impl.proofs.spec.claims.Schedule
 import all spec.claims.Combine
 import all impl.proofs.spec.claims.Combine
 import all spec.claims.Group
@@ -273,6 +275,7 @@ open CStyle.Ext.Api
   spec.claims.Addresses, impl.proofs.spec.claims.Addresses,
   impl.Setup, spec.claims.Listening, impl.proofs.spec.claims.Listening,
   spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Machines, impl.proofs.spec.claims.Machines,
+  spec.claims.Schedule, impl.proofs.spec.claims.Schedule,
   spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain,

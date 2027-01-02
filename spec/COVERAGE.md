@@ -67,7 +67,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/PoolFuzzTest.lean | test | |
 | impl/PoolTest.lean | test | |
 | impl/ProgressTest.lean | test | |
-| impl/Schedule.lean | proved | spec/claims/Claims.lean |
+| impl/Schedule.lean | proved | spec/claims/Schedule.lean |
 | impl/ScheduleTest.lean | test | |
 | impl/Setup.lean | proved | spec/claims/Listening.lean |
 | impl/Sha256.lean | proved | spec/claims/Claims.lean |

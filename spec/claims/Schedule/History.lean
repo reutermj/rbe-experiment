@@ -8,6 +8,9 @@ public section
 
 namespace Schedule
 
+-- Two workers, two starts and two holds can be told apart, so that a statement can ask whether one is among some.
+deriving instance DecidableEq for Worker, Hold, Start
+
 /-- A worker of a shape with nothing to do. -/
 def allFree (shape : worker_shape) : Array Bool := Array.replicate shape.n_devices.toNat true
 

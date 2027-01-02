@@ -2075,56 +2075,28 @@ theorem apart_eq (h : Good q arrived starts running left) (hl : l ∈ q.lines) (
     · exact absurd h1 (h3 l hl' a h2)
     · exact ih hl' hm'
 
-/-- Those that hold what is held for older ones. -/
-theorem holdsOf_firsts (p : Hold → Bool) (a : Nat) {lines : List Line}
-    (h : lines.Pairwise fun l m => ∀ a ∈ l.waiting, a ∉ m.waiting) :
-    ∃ olders : List Nat, olders.length = rivalsOf p lines a ∧ olders.Pairwise (· ≠ ·) ∧
-      ∀ o ∈ olders, o < a ∧ ∃ l ∈ lines, l.first = o ∧ ∃ hold, l.hold = some hold ∧ p hold = true := by
-  induction h with
-  | nil => exact ⟨[], by simp [rivalsOf, holdsOf], .nil, fun _ h => nomatch h⟩
-  | @cons l lines h1 _ ih =>
-    obtain ⟨olders, h2, h3, h4⟩ := ih
-    have more : ∀ o ∈ olders, o < a ∧ ∃ m ∈ l :: lines, m.first = o ∧ ∃ hold, m.hold = some hold ∧ p hold = true :=
-      fun o ho => let ⟨h5, m, hm, h6⟩ := h4 o ho; ⟨h5, m, .tail _ hm, h6⟩
-    rw [rivalsOf_cons]
-    by_cases hc : l.first < a ∧ l.hold.any p = true
-    · obtain ⟨hlt, hany⟩ := hc
-      cases hh : l.hold with
-      | none => simp [hh] at hany
-      | some k =>
-        rw [hh] at hany
-        refine ⟨l.first :: olders, by simp [hlt, hany, h2], .cons (fun o ho e => ?_) h3,
-          List.forall_mem_cons.mpr ⟨⟨hlt, l, .head _, rfl, k, hh, by simpa using hany⟩, more⟩⟩
-        obtain ⟨-, m, hm, rfl, -⟩ := h4 o ho
-        exact h1 m hm l.first (first_mem l) (e ▸ first_mem m)
-    · exact ⟨olders, by simp [hc, h2], h3, more⟩
-
-theorem overtaken_holds (events : List Event) {action : Nat} {request : device_request}
+/-- Who was overtaken too often is in a line that holds something, or as many older lines hold devices where it could run as keep it
+from that. -/
+theorem overtaken_line (events : List Event) {action : Nat} {request : device_request}
     (h : (after (events ++ [.start])).waits action request)
     (often : MAX_OVERTAKEN ≤ (after (events ++ [.start])).starts.countP
       fun s => action < s.action && couldRun s.worker.shape request)
     {w : Worker} (hw : w ∈ (after (events ++ [.start])).queue.workers) (hc : couldRun w.shape request = true) :
-    (∃ first hold, first ≤ action ∧ (after (events ++ [.start])).waits first request ∧
-      (after (events ++ [.start])).holds first hold) ∨
-    ∃ olders : List Nat, olders.length = MAX_HOLDS ∧ olders.Pairwise (· ≠ ·) ∧
-      ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold ∧
-        ∃ v ∈ (after (events ++ [.start])).queue.workers, v.id = hold.worker ∧ couldRun v.shape request = true := by
+    ∃ l ∈ (after (events ++ [.start])).queue.lines, action ∈ l.waiting ∧ l.request = request ∧ l.first ≤ action ∧
+      (l.hold.isSome = true ∨
+        MAX_HOLDS ≤ rivalsOf (fun k => l.able.contains k.worker) (after (events ++ [.start])).queue.lines l.first) := by
   have hg := after_good (events ++ [.start])
   obtain ⟨l, hl, ha, rfl⟩ := h
   have hle := first_le (hg.lines l hl) ha
   have hk := (hg.lines l hl).keeps_iff.mpr (Nat.le_trans often (List.countP_mono_left fun s _ h => by
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢; exact ⟨by omega, h.2⟩))
+  refine ⟨l, hl, ha, rfl, hle, ?_⟩
   cases hh : l.hold with
-  | some k => exact .inl ⟨l.first, k, hle, ⟨l, hl, first_mem l, rfl⟩, l, hl, rfl, hh⟩
+  | some k => exact .inl rfl
   | none =>
     rcases (after_rounded events).held l hl hk hh with h1 | h1
     · exact absurd (((hg.lines l hl).able _).mpr ⟨w, hw, rfl, hc⟩) (h1 w hw)
-    rw [rivals_length] at h1
-    obtain ⟨olders, h2, h3, h4⟩ := holdsOf_firsts (fun h => l.able.contains h.worker) l.first hg.apart
-    refine .inr ⟨olders.take MAX_HOLDS, by rw [List.length_take]; omega, h3.sublist (List.take_sublist ..), fun o ho => ?_⟩
-    obtain ⟨h5, m, hm, h6, k, h7, h8⟩ := h4 o (List.mem_of_mem_take ho)
-    obtain ⟨v, hv, e, hcv⟩ := ((hg.lines l hl).able _).mp (by simpa using h8)
-    exact ⟨Nat.lt_of_lt_of_le h5 hle, k, ⟨m, hm, h6, h7⟩, v, hv, e, hcv⟩
+    · rw [rivals_length] at h1; exact .inr h1
 
 theorem holds_often (events : List Event) {action : Nat} {request : device_request} {hold : Hold}
     (h : (after events).holds action hold) (hw : (after events).waits action request) :
@@ -2134,8 +2106,6 @@ theorem holds_often (events : List Event) {action : Nat} {request : device_reque
   obtain rfl := apart_eq (after_good _) hl hm (first_mem l) ha
   have h1 := (after_good events).lines l hl
   exact h1.keeps_iff.mp (h1.often hold hk)
-
-theorem some_hold : 0 < MAX_HOLDS := by decide
 
 theorem holds_fit (events : List Event) {action : Nat} {hold : Hold} (h : (after events).holds action hold) :
     ∃ request, (after events).waits action request ∧ ∃ w ∈ (after events).queue.workers, w.id = hold.worker ∧

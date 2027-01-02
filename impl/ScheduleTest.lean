@@ -4,7 +4,7 @@ import impl.Platform
 import spec.claims.Schedule.History
 
 /-! What the queue of a platform does with a topology, as a story, and how long it takes when it is full. That it is right at all is proved:
-see `spec.claims.Claims`. -/
+see `spec.claims.Schedule`. -/
 
 open Schedule
 

@@ -224,6 +224,8 @@ lean_module(
         "//spec/requirements:Workers",
         "//spec/external/reapi/ActionCache:History",
         "//spec/external/reapi/Capabilities:Server",
+        "//impl/proofs/spec/claims:Schedule",
+        "//spec/claims:Schedule",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

@@ -41,7 +41,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
   function there needs to end, and `spec/external/fips/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
-  `Waiting.lean`, `Machines.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
+  `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`), and beside them the definitions that only
   these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`, `Outputs/Model.lean`, the `History.lean` of `Schedule`,
   `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
@@ -90,7 +90,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Placement.lean`, which devices of a worker an action gets: they do for it, by `spec/requirements/Placement.lean`,
     and it finds some if there are any (`Placement.lean` is about the search, and
     `Placement/Model.lean` ties it to the spec).
-  - `Schedule.lean`, which action runs next: `Claims.lean` says what is proved of it, over any history of
+  - `Schedule.lean`, which action runs next: `spec/claims/Schedule.lean` says what is proved of it, over any history of
     `spec/claims/Schedule/History.lean`.
   - `Pool/Steps.lean`, what happens to actions and workers: `Claims.lean` says what is proved of it, over any
     steps of `spec/claims/Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.

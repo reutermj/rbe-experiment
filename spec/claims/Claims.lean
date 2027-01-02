@@ -600,7 +600,7 @@ comes from a pair that is broken already, and other pairs stay for those that ne
 
 Not proved: which groups it breaks if it has to break any, as it always does on a worker that has nothing else to do. Then this says nothing
 of the others, either. Nor what an action of several parts breaks. We prefer to break few, and that has tests, but in rare cases there is a
-better way that we do not find. Which worker it is, `one_part_goes_where_groups_stay_whole` says below. -/
+better way that we do not find. Which worker it is, `prop_one_part_goes_where_groups_stay_whole` in `spec.claims.Schedule` says. -/
 theorem one_part_leaves_whole_groups_whole (shape : worker_shape) (free : Array Bool)
     (request : device_request) (hs : shape_valid shape = true) (hr : request_valid request = true)
     (one : request.n_parts = 1) (given : Array UInt32)
@@ -684,241 +684,13 @@ theorem examples_of_kinds :
 
 /-! ## Which action runs next
 
-The queue of one platform. `after events` is what came of any events, one after the other: actions that arrive or leave, workers that join
-or are lost, and `start`, which has all actions start that can. The server calls the same functions with a lock held, and `start` after each
-of the others. Actions have numbers, in the order they came.
+`spec.claims.Schedule` has what is proved of the queue of one platform: which action starts next and where, which devices an action
+that waits holds, and that younger ones do not get them. They are properties in C, like those of `spec/requirements/`: each is a
+function that returns `true` for every argument.
 
 The actions and workers around it are in the section "Actions and workers". -/
 
 open Schedule
-
-/-- What starts came with that request, and gets devices of its worker that do for it. -/
-theorem starts_get_what_they_asked_for (events : List Event) : ∀ s ∈ (after events).starts,
-    (s.action, s.request) ∈ (after events).arrived ∧
-    Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true :=
-  starts_do events
-
-/-- What waits came with that request, has not left, and has not started: so nothing holds up others that nobody wants any more. -/
-theorem only_what_is_wanted_waits (events : List Event) (action : Nat) (request : device_request)
-    (h : (after events).waits action request) : (action, request) ∈ (after events).arrived ∧
-    action ∉ (after events).left ∧ ∀ s ∈ (after events).starts, s.action ≠ action :=
-  what_waits events h
-
-/-- What starts next waited until then, and so has not left. Its worker is there. -/
-theorem only_what_waits_starts (events : List Event) : ∀ s ∈ (after events).queue.start.2,
-    (∃ request, (after events).waits s.action request) ∧ s.action ∉ (after events).left ∧
-    (s.worker.id, s.worker.shape) ∈ (after events).joined ∧ s.worker.id ∉ (after events).lost := by
-  intro s hs
-  obtain ⟨⟨request, h⟩, h1⟩ := starts_are_there events s hs
-  exact ⟨⟨request, h⟩, left_do_not_wait events h, h1⟩
-
-/-- The workers are those that joined, with the devices they had then, but for those that were lost. -/
-theorem workers_are_those_that_joined (events : List Event) :
-    (after events).queue.workers.map (fun w => (w.id, w.shape)) =
-      (after events).joined.filter fun p => !(after events).lost.contains p.1 :=
-  (after_tied events).here
-
-/-- No action starts twice, and no two have one number. -/
-theorem nothing_starts_twice (events : List Event) :
-    (after events).starts.Pairwise (·.action ≠ ·.action) ∧
-    (after events).arrived.Pairwise (·.1 ≠ ·.1) :=
-  ⟨starts_once events, numbers_differ events⟩
-
-/-- No device is for two actions that run on one worker, whatever came before. -/
-theorem no_device_is_given_twice (events : List Event) (r s : Start)
-    (hr : r ∈ (after events).running) (hs : s ∈ (after events).running)
-    (hw : r.worker.id = s.worker.id) (d : Nat) (hd : d < r.worker.shape.n_devices.toNat)
-    (h1 : r.gets[d]! ≠ 0) (h2 : s.gets[d]! ≠ 0) : r.action = s.action :=
-  no_device_twice events hr hs hw hd h1 h2
-
-/-- Whatever arrived waits, or has started, or was said to have left. -/
-theorem no_action_is_forgotten (events : List Event) : ∀ p ∈ (after events).arrived,
-    (after events).waits p.1 p.2 ∨ (∃ s ∈ (after events).starts, s.action = p.1) ∨
-      p.1 ∈ (after events).left :=
-  nothing_forgotten events
-
-/-! Small actions would keep a large one waiting for ever if they took each device that becomes free. So an action that was overtaken
-`MAX_OVERTAKEN` times holds devices on one worker, which younger ones do not get, unless `MAX_HOLDS` older ones hold some already on workers
-that could run it. Younger ones still get all others, and may go on to overtake it with these. `Schedule.Hold` has the worker and the
-devices, and `busy` says how many of these some action has.
-
-What is held on workers that could not run an action does not keep it from holding devices. So an action that one worker alone could run,
-as each of those is that an action on several machines is for its machines (`impl.Pool`), holds devices there once it was overtaken
-so often, unless `MAX_HOLDS` older ones hold devices of that very worker, which go first there in any case. Its other machines wait
-for that one with nothing to do, so it is not to wait for what others hold elsewhere: `impl.ScheduleTest` has that as a story.
-
-No action that some worker could run waits for ever, if each that runs ends some time and workers are not lost all the time. That is not a
-theorem here, but follows from those up to `what_is_held_becomes_free`. Take the oldest action that some worker could run:
-
-- If it holds nothing, then it was overtaken fewer than `MAX_OVERTAKEN` times. So it holds devices after some more, or no more start on
-  workers that could run it, and once one of these is empty, it has no reason to wait.
-- If it holds devices, then no step has more of them busy, and fewer are once an action that has some is done. It changes to others only if
-  fewer of those are busy, so that it cannot go back and forth.
-- With none busy, it starts. Then another is the oldest.
-
-If the worker is lost, then the action starts elsewhere or holds others with the next `start`, if some worker could still run it. If one
-joins that could run an older action, then that is the oldest now. But only so many are older.
-
-Not proved: that what is held has the fewest busy devices that there could be, which it often has not, as we look at few workers. That has
-tests. And two actions may hold the same devices: if we find no others for the younger one, or if the older one comes to hold them later.
-Then the older one gets them first. -/
-
-/-- An action waits, though there are devices that do for it on a worker, only if some of these are held for an older one. -/
-theorem nothing_waits_without_a_reason (events : List Event) (action : Nat)
-    (request : device_request)
-    (h : (after (events ++ [.start])).waits action request)
-    (w : Worker) (hw : w ∈ (after (events ++ [.start])).queue.workers)
-    (hr : request_valid request = true) (hs : shape_valid w.shape = true)
-    (gets : Array UInt32) (ok : Placement.is_good w.shape w.free request gets = true) :
-    ∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧
-      hold.worker = w.id ∧ ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 :=
-  waits_for_a_reason events h hw hr hs ok
-
-/-- An action that waits and was overtaken `MAX_OVERTAKEN` times, by younger ones that started on workers that could run it, holds devices
-if there is such a worker now. Or an older one does that asks for the same, and so goes first. Or `MAX_HOLDS` older ones do, each on a
-worker that could run this one: so this may be so of many, but the oldest that some worker could run holds some itself, and so does one
-for which no `MAX_HOLDS` older ones hold devices where it could run. -/
-theorem what_is_overtaken_often_holds_devices (events : List Event) (action : Nat)
-    (request : device_request) (h : (after (events ++ [.start])).waits action request)
-    (often : MAX_OVERTAKEN ≤ (after (events ++ [.start])).starts.countP
-      fun s => action < s.action && couldRun s.worker.shape request)
-    (w : Worker) (hw : w ∈ (after (events ++ [.start])).queue.workers)
-    (could : couldRun w.shape request = true) :
-    (∃ first hold, first ≤ action ∧ (after (events ++ [.start])).waits first request ∧
-      (after (events ++ [.start])).holds first hold) ∨
-    ∃ olders : List Nat, olders.length = MAX_HOLDS ∧ olders.Pairwise (· ≠ ·) ∧
-      ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold ∧
-        ∃ v ∈ (after (events ++ [.start])).queue.workers, v.id = hold.worker ∧ couldRun v.shape request = true :=
-  overtaken_holds events h often hw could
-
-/-- Only what was overtaken that often holds devices: so nothing is kept from younger ones before. -/
-theorem only_what_is_overtaken_often_holds_devices (events : List Event) (action : Nat)
-    (request : device_request) (hold : Hold) (h : (after events).holds action hold)
-    (hw : (after events).waits action request) :
-    MAX_OVERTAKEN ≤ (after events).starts.countP
-      fun s => action < s.action && couldRun s.worker.shape request :=
-  holds_often events h hw
-
-/-- `MAX_HOLDS` older ones that hold devices, as above, are at least one. -/
-theorem some_may_hold_devices : 0 < MAX_HOLDS := some_hold
-
-/-- What an action holds would do for it, if it were free. The action waits, and the worker is there. -/
-theorem what_is_held_does (events : List Event) (action : Nat) (hold : Hold)
-    (h : (after events).holds action hold) :
-    ∃ request, (after events).waits action request ∧
-      ∃ w ∈ (after events).queue.workers, w.id = hold.worker ∧
-        couldRun w.shape request = true ∧
-        Placement.is_good w.shape (allFree w.shape) request hold.gets = true :=
-  holds_fit events h
-
-/-- No younger action gets a device that is held. This is for one that was overtaken often enough before this `start`: if it is so only
-during it, then younger ones may have started just before. -/
-theorem younger_ones_do_not_get_what_is_held (events : List Event) (action : Nat)
-    (request : device_request) (hold : Hold) (h : (after (events ++ [.start])).holds action hold)
-    (hw : (after (events ++ [.start])).waits action request)
-    (often : MAX_OVERTAKEN ≤ (after events).starts.countP
-      fun s => action < s.action && couldRun s.worker.shape request)
-    (s : Start) (hs : s ∈ (after events).queue.start.2) (younger : action < s.action)
-    (same : s.worker.id = hold.worker) (d : Nat) (hd : d < s.worker.shape.n_devices.toNat)
-    (held : hold.gets[d]! ≠ 0) : s.gets[d]! = 0 :=
-  held_is_not_given events h hw often hs younger same d hd held
-
-/-- If an action holds devices, and no worker could run any older one that waits, then with a `start` it starts, or it still waits for some
-of what it holds. That is the same as before, and as much of it is busy, or it is something else, of which less is busy. -/
-theorem the_oldest_starts_or_waits_for_no_more (events : List Event) (action : Nat) (hold : Hold)
-    (h : (after events).holds action hold)
-    (oldest : ∀ older request, older < action → (after events).waits older request →
-      ∀ w ∈ (after events).queue.workers, couldRun w.shape request = false) :
-    (∃ s ∈ (after events).queue.start.2, s.action = action) ∨
-    ∃ now, (after (events ++ [.start])).holds action now ∧
-      0 < now.busy (after (events ++ [.start])).queue.workers ∧
-      (now = hold ∧ now.busy (after (events ++ [.start])).queue.workers =
-          hold.busy (after events).queue.workers ∨
-        now.busy (after (events ++ [.start])).queue.workers <
-          hold.busy (after events).queue.workers) :=
-  oldest_waits_for_less events h oldest
-
-/-- With all else that may happen, an action holds the same, and no more of it is busy, unless the action leaves or the worker is lost.
-Fewer are, once an action that has some of it is done. -/
-theorem what_is_held_becomes_free (events : List Event) (event : Event) (action : Nat) (hold : Hold)
-    (h : (after events).holds action hold) (other : event ≠ .start) (stays : event ≠ .leave action)
-    (there : event ≠ .lose hold.worker) :
-    let before := hold.busy (after events).queue.workers
-    let now := hold.busy (after (events ++ [event])).queue.workers
-    (after (events ++ [event])).holds action hold ∧ now ≤ before ∧
-      ∀ r ∈ (after events).running, event = .leave r.action → r.worker.id = hold.worker →
-        (∃ d < r.worker.shape.n_devices.toNat, r.gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0) → now < before :=
-  holds_until events event h other stays there
-
-/-- What `busy` says: how many devices of its worker an action holds that another one has. -/
-theorem busy_says_how_many_are_not_free (events : List Event) (hold : Hold) (w : Worker)
-    (hw : w ∈ (after events).queue.workers) (same : w.id = hold.worker) :
-    hold.busy (after events).queue.workers = (List.range w.shape.n_devices.toNat).countP
-      fun (d : Nat) => hold.gets[d]! != 0 && !w.free[d]! :=
-  busy_says events hw same
-
-/-- What a start says of its worker is so: a device was free then if nothing had it that ran already, or started earlier in the same round.
-What started last is first in the list. -/
-theorem starts_say_what_was_free (events : List Event) (s : Start) (later earlier : List Start)
-    (hs : (after events).queue.start.2 = later ++ s :: earlier)
-    (d : Nat) (hd : d < s.worker.shape.n_devices.toNat) :
-    s.worker.free[d]! = true ↔ ¬∃ r ∈ earlier ++ (after events).running,
-      r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0 :=
-  starts_know_what_is_free events hs hd
-
-/-- The oldest goes first. If an action still waits once a younger one started, then what was free on that worker did not do for it, or only
-with devices that are held for one that is older still. -/
-theorem the_oldest_goes_first (events : List Event) (s : Start)
-    (hs : s ∈ (after events).queue.start.2) (action : Nat) (request : device_request)
-    (older : action < s.action) (h : (after (events ++ [.start])).waits action request)
-    (hr : request_valid request = true) (hw : shape_valid s.worker.shape = true)
-    (gets : Array UInt32) (ok : Placement.is_good s.worker.shape s.worker.free request gets = true) :
-    ∃ oldest hold, oldest < action ∧ (after (events ++ [.start])).holds oldest hold ∧
-      hold.worker = s.worker.id ∧
-      ∃ d < s.worker.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 :=
-  oldest_first events hs older h hr hw ok
-
-/-- An action that asks for a single part goes to a worker where all groups that are whole stay so, if there is one. `find` chooses the
-worker, of those that are `able` to run it, and `open` are the devices that are free there and not in `holds`, which are those of older
-actions. A group is whole here if all of it is open.
-
-Not proved: that `round` calls `find` with these, which is there to read. -/
-theorem one_part_goes_where_groups_stay_whole (request : device_request) (able : List Nat)
-    (holds : List Hold) (workers : List Worker) (one : request.n_parts = 1)
-    (w : Worker) (gets : Array UInt32) (h : find request able holds none workers = some (w, gets))
-    (v : Worker) (hv : v ∈ workers) (ha : v.id ∈ able) (hs : shape_valid v.shape = true)
-    (other : Array UInt32) (does : Placement.is_good v.shape (v.open holds) request other = true)
-    (without : Placement.breaks_no_group v.shape (v.open holds) other = true) :
-    Placement.breaks_no_group w.shape (w.open holds) gets = true :=
-  find_breaks_none one h hv ha does without hs
-
-/-- What `open` says of a worker. -/
-theorem open_devices_are_free_and_not_held (w : Worker) (holds : List Hold)
-    (hw : w.holders.size = w.shape.n_devices.toNat) (d : Nat) (hd : d < w.shape.n_devices.toNat) :
-    (w.open holds)[d]! = true ↔
-      w.free[d]! = true ∧ ¬∃ h ∈ holds, h.worker = w.id ∧ h.gets[d]! ≠ 0 :=
-  open_says hw holds hd
-
-/-- An action is let in if its request is valid, and some worker that is there could run it. -/
-theorem accepts_what_could_run (events : List Event) (request : device_request) :
-    (after events).queue.accepts request = true ↔ request_valid request = true ∧
-      ∃ w ∈ (after events).queue.workers, couldRun w.shape request = true :=
-  accepts_iff _ _
-
-/-- What `couldRun` says of a worker: there are devices that do, if they are all free. -/
-theorem couldRun_says_if_it_could (shape : worker_shape) (request : device_request)
-    (hs : shape_valid shape = true) (hr : request_valid request = true) :
-    couldRun shape request = true ↔
-      ∃ gets : Array UInt32, Placement.is_good shape (allFree shape) request gets = true :=
-  couldRun_iff hr hs
-
-/-- That a device is free means that no action which runs has it. -/
-theorem free_devices_are_nobodys (events : List Event) (w : Worker)
-    (hw : w ∈ (after events).queue.workers)
-    (d : Nat) (hd : d < w.shape.n_devices.toNat) :
-    w.free[d]! = true ↔
-      ¬∃ r ∈ (after events).running, r.worker.id = w.id ∧ r.gets[d]! ≠ 0 :=
-  free_iff_nobodys events hw hd
 
 /-! ## Machines for an action that runs on several
 
@@ -1420,7 +1192,8 @@ theorem refused_without_workers (s : Pool.Steps.State J W) (wanted : Platform.Wa
   admit_without_workers named none remembered
 
 /-- What `couldRun` says of an action: what it asks for makes sense, and some worker could run it with nothing else to do, of those that
-are there and those that went of late and are remembered. `couldRun_says_if_it_could` says what that is for one worker. -/
+are there and those that went of late and are remembered. `spec.claims.Schedule` says what that is for one worker, in the section
+"Who is let in". -/
 theorem could_run_says_if_a_worker_could (s : Pool.Steps.State J W) (request : device_request) :
     s.couldRun request = true ↔ request_valid request = true ∧
       ((∃ w ∈ s.queue.workers, Schedule.couldRun w.shape request = true) ∨

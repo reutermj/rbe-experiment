@@ -231,8 +231,8 @@ reserves them: nothing keeps a command from others. The oldest action that fits 
 one that waits for much. Once 16 did, it holds devices on one worker, which younger ones no longer get. They still get all
 others. It starts once what it holds is free, or before that if it fits elsewhere. It holds none while eight older actions
 hold devices on workers that could run it: what is held on other workers does not count. An action goes to a worker where it
-breaks up no board or pair that is all free, if we find one.
-[impl/Platform.lean](impl/Platform.lean) has the syntax.
+breaks up no board or pair that is all free, if we find one. [spec/claims/Schedule.lean](spec/claims/Schedule.lean) has what
+is proved of that. [impl/Platform.lean](impl/Platform.lean) has the syntax.
 
 An action may also run on several machines at once, each of which it has to itself. A worker that takes part says what
 it is called, and where it is, the largest place first:
