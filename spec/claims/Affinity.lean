@@ -19,7 +19,8 @@ Not proved:
   action the pool does not run then: it reads from memory or from shards, and answers a caller. `impl.ExecutionTest` has these.
 - That a directory has as many bytes as its digest says, by which the bytes that are read have a limit here: the storage sees to
   that when a blob comes.
-- That `impl.Pool` hands what an action says to the line that takes it: threads pass it on, and nothing is decided by it yet.
+- That `impl.Pool` hands what an action says to the line that takes it: threads pass it on. What the queue then does with
+  the key is in `spec.claims.Schedule`.
   `shared-setups` in `spec/tested/Pool.md` is about that.
 - That the paths which `rules/affinity.bzl` writes are where Bazel puts a test's files among its inputs: that is Bazel's to say.
   The tests with Bazel have each test look for its tools there, and read in the server's log that it found them. They have no
@@ -214,7 +215,8 @@ def digests_at (blobs : blob_source) (root : Digest) (paths : text_list) : diges
 def lacks_one (blobs : blob_source) (root : Digest) (paths : text_list) : Bool :=
   paths.any fun path => (found_at blobs root (names_in path)).isNone
 
-/-- The bytes that are hashed for some digests and for a text that Bazel sent, and the SHA-256 of bytes, which `spec.claims.Claims` says is the spec's. -/
+/-- The bytes that are hashed for some digests, and those for a text that Bazel sent. Then the SHA-256 of bytes, which
+`spec.claims.Claims` says is the spec's. -/
 def what_is_hashed (digests : digest_list) : ByteArray := Affinity.hashed digests
 def what_is_hashed_for_text (value : text) : ByteArray := Affinity.sentBytes value
 def hash_of (bytes : ByteArray) : sha256_hash := Sha256.hash bytes
@@ -352,8 +354,8 @@ bool prop_an_action_with_tools_has_the_key_of_its_tools(blob_source blobs, names
   return has_key_of_tools(said, hash_of(what_is_hashed(tools)));
 }
 
--- If it names none, or one of them is not there, its key is one that Bazel sent, if it sent one: the hash of what is hashed for that
--- text. So two actions that were sent the same text have the same key.
+-- If it names none, or one of them is not there, its key is the hash of the text that Bazel sent, if it sent one. So two actions that
+-- were sent the same text have the same key.
 --
 -- Why: our choice. That a tool is missing is no error: Bazel gives the variable to a second action of each test, which has none of the
 -- files. And the hash, as the text may have ten thousand bytes, and the queue of a platform compares keys.

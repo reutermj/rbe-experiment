@@ -304,8 +304,8 @@ def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → St
   IO.println s!"{workers} x {has}, {waiting} waiting, {kinds} kinds of them{if homes == 0 then "" else s!", {homes} homes"}: \
     {each} us for one to leave and one to come, at most {longest / 1000}"
 
-/-- Time for a round in which nothing starts: as many different requests wait as may for a worker that is busy, each with a key
-of its own that has no home, if `key` gives one, and a home is remembered for as many other keys as may be. -/
+/-- Time for a round in which nothing starts: `waiting` different requests wait for a worker that is busy, each with a key of its
+own that has no home, if `key` gives one, and a home is remembered for as many other keys as may be. -/
 def stuck (waiting : Nat) (what : String) (key : Nat → Option Affinity.Key) : Story Unit := do
   join "64 cpu"
   for i in [0:maxHomes] do

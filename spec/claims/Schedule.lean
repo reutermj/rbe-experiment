@@ -228,13 +228,11 @@ def has_one_that_is_held (s : queue_start) (k : devices_held) : Bool :=
 def most_overtaken : how_many := MAX_OVERTAKEN
 def most_older_holders : how_many := MAX_HOLDS
 
-/-- Whether so many younger actions started, on workers that could run what this one asks for, as it may be overtaken. -/
-def was_overtaken_often (h : queue_history) (a : action_number) (r : device_request) : Bool :=
-  MAX_OVERTAKEN ≤ (after h).starts.countP fun s => a < s.action && couldRun s.worker.shape r
-
-/-- The same, counted with some starts that the history does not have yet: those that come earlier in the next `start`. -/
+/-- Whether so many younger actions started, on workers that could run what this one asks for, as it may be overtaken. First counted
+with some starts that the history does not have yet, those that come `earlier` in the next `start`, and then without any. -/
 def was_overtaken_often_with (h : queue_history) (earlier : queue_starts) (a : action_number) (r : device_request) : Bool :=
   MAX_OVERTAKEN ≤ (earlier ++ (after h).starts).countP fun s => a < s.action && couldRun s.worker.shape r
+def was_overtaken_often (h : queue_history) (a : action_number) (r : device_request) : Bool := was_overtaken_often_with h [] a r
 
 /-- Whether an action that asks for the same and is not younger holds devices: the oldest of those, which goes first. -/
 def oldest_of_its_request_holds (h : queue_history) (a : action_number) (r : device_request) : Bool :=
@@ -258,8 +256,8 @@ def held_would_do (h : queue_history) (k : devices_held) (r : device_request) : 
   (after h).queue.workers.any fun w =>
     w.id == k.worker && couldRun w.shape r && Placement.is_good w.shape (allFree w.shape) r k.gets
 
-/-- How many of the devices that are held are not free on a worker. Then how many of them are busy: so many as are not free on the
-worker that is there with their number, and none if there is no such worker. -/
+/-- How many of the devices that are held are not free on a worker. Then the same on the worker that they are of: none if it is not
+there. -/
 def held_and_not_free (w : queue_worker) (k : devices_held) : how_many :=
   (List.range w.shape.n_devices.toNat).countP fun d => k.gets[d]! != (0 : UInt32) && !w.free[d]!
 def busy_of (h : queue_history) (k : devices_held) : how_many :=
@@ -554,10 +552,12 @@ bool prop_what_is_held_would_do_if_it_were_free(queue_history h, action_number a
   return held_would_do(h, k, r);
 }
 
--- No younger action gets a device that is held, once the action that holds it was overtaken often enough: by those that started before
--- this `start`, and by those that start earlier in it. So the 16 are counted within one `start` too: of many small actions that start
--- in one, those after the sixteenth get nothing of what the large one holds after it. What starts last comes first: `earlier` are those
--- before `s`. `d` is any device.
+-- Once 16 younger actions have started on workers that could run an older one, no further one gets a device that the older one holds.
+-- Those that started before this `start` count, and so do those that start earlier in it. So if forty small actions could start at once,
+-- those after the sixteenth get nothing of what the large one holds when the `start` is over.
+--
+-- `a` is the older one: it waits for `r` and holds `k` after this `start`. `s` is one of those that start. What starts last comes first
+-- in the list: `earlier` are those that start before `s`, and `later` those after it. `d` is any device.
 bool prop_younger_ones_do_not_get_what_is_held(queue_history h, queue_starts later, queue_start s, queue_starts earlier,
     action_number a, device_request r, devices_held k, uint32_t d) {
   queue_history now = and_then(h, starting);

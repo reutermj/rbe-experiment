@@ -346,9 +346,9 @@ A key comes in one of two ways:
 
 - For ordinary actions, from Bazel. With `--experimental_remote_mark_tool_inputs`, Bazel sends the platform property
   `persistentWorkerKey` for each action that says it `supports-workers`, has tools, and takes its arguments from an `@file`: a
-  hash of its tools, arguments and variables. Actions that are sent the same text have the same key, and one that is sent
-  is never the key of a test's tools. The action has to run remotely for that: with
-  the strategy `worker`, Bazel runs it in a worker of its own.
+  hash of its tools, arguments and variables. Actions with the same text have the same key, and a key from Bazel
+  is never taken for the key of a test's tools. The action has to run remotely for that: with the strategy `worker`, Bazel
+  runs it in a worker of its own.
 - For tests, from the tools that a test names. [rules/affinity.bzl](rules/affinity.bzl) has `affinity_test`, which wraps any test:
 
   ```python

@@ -391,7 +391,7 @@ open Schedule.Means
     fun hw ho hi hc => by
       have hg := after_good (h ++ [.start])
       obtain ⟨l, hl, ha, rfl, hle, hold⟩ := overtaken_line h ((waits_for_iff _ a _).mp hw)
-        (by simpa [was_overtaken_often, and_then_start] using ho) ((is_worker_iff _ w).mp hi) hc
+        (by simpa [was_overtaken_often, was_overtaken_often_with, and_then_start] using ho) ((is_worker_iff _ w).mp hi) hc
       rw [Bool.or_eq_true]
       rcases hold with hold | many
       · refine .inl ?_
@@ -438,7 +438,7 @@ open Schedule.Means
   intro h a r
   have key : holds_some h a = true → waits_for h a r = true → was_overtaken_often h a r = true := fun hh hw => by
     obtain ⟨k, hk⟩ := (holds_some_iff h a).mp hh
-    simpa [was_overtaken_often] using holds_often h hk ((waits_for_iff h a r).mp hw)
+    simpa [was_overtaken_often, was_overtaken_often_with] using holds_often h hk ((waits_for_iff h a r).mp hw)
   simp only [prop_only_what_is_overtaken_often_holds_devices]
   by_cases h1 : holds_some h a = true <;> by_cases h2 : waits_for h a r = true <;> simp [CStyle.CCond.isTrue, h1, h2, key]
 
