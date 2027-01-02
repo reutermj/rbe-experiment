@@ -443,3 +443,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Hashing",
+    src = "Hashing.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Hashing",
+    public_deps = [
+        ":Affinity",
+        "//impl:Sha256",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

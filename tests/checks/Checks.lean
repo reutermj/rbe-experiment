@@ -192,6 +192,8 @@ import all spec.claims.Lines
 import all impl.proofs.spec.claims.Lines
 import all spec.claims.Admitted
 import all impl.proofs.spec.claims.Admitted
+import all spec.claims.Hashing
+import all impl.proofs.spec.claims.Hashing
 import all impl.Affinity.Key
 import all impl.Affinity
 import all impl.proofs.Schedule.Keys
@@ -310,7 +312,7 @@ open CStyle.Ext.Api
   spec.claims.Statuses.Rules, spec.claims.WhyNoWorker, impl.proofs.spec.claims.WhyNoWorker,
   spec.claims.Statuses, impl.proofs.spec.claims.Statuses, spec.claims.Queued, impl.proofs.spec.claims.Queued,
   spec.claims.Actions, impl.proofs.spec.claims.Actions, spec.claims.Lines, impl.proofs.spec.claims.Lines,
-  spec.claims.Admitted, impl.proofs.spec.claims.Admitted,
+  spec.claims.Admitted, impl.proofs.spec.claims.Admitted, spec.claims.Hashing, impl.proofs.spec.claims.Hashing,
   impl.Affinity.Key, impl.proofs.Schedule.Keys, impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
   spec.claims.Addresses, impl.proofs.spec.claims.Addresses,
   impl.Setup, spec.claims.Listening, impl.proofs.spec.claims.Listening,

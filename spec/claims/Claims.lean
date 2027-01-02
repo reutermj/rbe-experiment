@@ -36,12 +36,12 @@ public section
 
 namespace Claims
 
-/-! ## SHA-256 -/
+/-! ## SHA-256
 
-/-- The server's SHA-256 is the spec's, for every blob whose size is that of its data. -/
-theorem hash_is_sha256 (b : Blob) (hb : b.size.toNat = b.data.size) :
-    Sha256.hash b.data = sha256 b :=
-  Sha256.hash_eq b hb
+`spec.claims.Hashing` has what is proved of the hash that the server computes, and of when it uses the processor's instructions for that,
+as properties in C. What is proved of the assembly is here, as theorems of Lean. They say that memory can be divided into parts, that every
+run of the program ends in a certain way, and that there is such a call. A property in C is a function that gives `true` or `false`, and
+none computes whether that is so. -/
 
 section
 open Kraken.X64 Std.ExtHashMap LeanObject
@@ -135,23 +135,6 @@ theorem assembly_can_be_called : Nonempty (Kraken.WellFormedLayout Sha256.Asm.pr
   ⟨⟨Sha256.Asm.layout⟩, Sha256.Asm.call_exists⟩
 
 end
-
-/-- The server takes the processor to have the assembly's instructions if the text of `/proc/cpuinfo` says so, and else not:
-1. What counts is the first line that starts with `flags`. Without one the answer is no.
-2. That line has to have `ssse3` and `sha_ni`, each as a word between spaces.
-
-Example: `flags : fpu sse2 ssse3 sha_ni` is enough, and `flags : fpu sse2 sha_ni` is not.
-
-Why: the assembly uses SSE2, which is part of every x86-64 processor, `pshufb` and `palignr`, which are SSSE3, and the SHA instructions.
-Linux has a line for each processor, with these names.
-
-Not covered: that the system says what is so, and that no more than the first 16 KiB of the file are looked at. With a wrong answer the
-program ends at an instruction that is not there, or is slower: it computes no other hash. -/
-theorem instructions_are_those_listed (text : String) :
-    Sha256.Asm.offers text = true ↔ ∃ before line after, text.splitOn "\n" = before ++ line :: after ∧
-      (∀ other ∈ before, other.startsWith "flags" = false) ∧ line.startsWith "flags" = true ∧
-      ∀ set ∈ ["ssse3", "sha_ni"], set ∈ line.splitOn " " :=
-  Sha256.Asm.offers_iff text
 
 /-! ## Answers of the CAS
 

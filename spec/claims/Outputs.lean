@@ -49,7 +49,7 @@ inductive Node where
   | directory (entries : List (String × Node))
   | other
 
-/-- The digest of a blob: its hash, which `spec.claims.Claims` says is its SHA-256, and its size. -/
+/-- The digest of a blob: its hash, which `spec.claims.Hashing` says is its SHA-256, and its size. -/
 def digest_of (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
 
 /-- Blobs that were stored, each with the digest that it was stored under. -/

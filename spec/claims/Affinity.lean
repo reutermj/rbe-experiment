@@ -11,8 +11,8 @@ say when it is about them. Where an action goes by its key is in `spec.claims.Sc
 
 Not proved:
 
-- That two sets of digests never have the same key, nor two texts that Bazel sent. The key is a SHA-256, which can collide:
-  `spec.claims.Claims` takes that hashes do not, for all that is stored. What is proved is that what is hashed says which digests
+- That two sets of digests never have the same key, nor two texts that Bazel sent. The key is a SHA-256, which can collide,
+  as can the names of all that is stored. What is proved is that what is hashed says which digests
   there are, or which text.
 - That `impl.Execution` asks for what an action says before it is given to a worker, with the blobs that the storage has then,
   refuses it with the status here, hands what it read on with the action, and tells it whether the caller has left, whose
@@ -216,7 +216,7 @@ def lacks_one (blobs : blob_source) (root : Digest) (paths : text_list) : Bool :
   paths.any fun path => (found_at blobs root (names_in path)).isNone
 
 /-- The bytes that are hashed for some digests, and those for a text that Bazel sent. Then the SHA-256 of bytes, which
-`spec.claims.Claims` says is the spec's. -/
+`spec.claims.Hashing` says is the spec's. -/
 def what_is_hashed (digests : digest_list) : ByteArray := Affinity.hashed digests
 def what_is_hashed_for_text (value : text) : ByteArray := Affinity.sentBytes value
 def hash_of (bytes : ByteArray) : sha256_hash := Sha256.hash bytes

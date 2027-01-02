@@ -384,26 +384,4 @@ theorem State.Of.finishAll_eq {s : State} {b : Blob} (h : s.Of b.data.data.toLis
 theorem hash_eq (b : Blob) (hb : b.size.toNat = b.data.size) : hash b.data = sha256 b :=
   Stream.Of.finish_eq (by simpa using Stream.Of.empty.update b.data) hb
 
-theorem Asm.offers_iff (text : String) :
-    Asm.offers text = true ↔ ∃ before line after, text.splitOn "\n" = before ++ line :: after ∧
-      (∀ other ∈ before, other.startsWith "flags" = false) ∧ line.startsWith "flags" = true ∧
-      ∀ set ∈ ["ssse3", "sha_ni"], set ∈ line.splitOn " " := by
-  rw [Asm.offers]
-  split
-  · next line h =>
-    obtain ⟨hl, before, after, e, hb⟩ := List.find?_eq_some_iff_append.mp h
-    constructor
-    · intro h'
-      exact ⟨before, line, after, e, fun o ho => by simpa using hb o ho, hl, by simpa [Asm.instructions] using h'⟩
-    · rintro ⟨before', line', after', e', hb', hl', hs⟩
-      have h' : (text.splitOn "\n").find? (·.startsWith "flags") = some line' :=
-        List.find?_eq_some_iff_append.mpr ⟨hl', before', after', e', fun o ho => by simpa using hb' o ho⟩
-      cases h.symm.trans h'
-      simpa [Asm.instructions] using hs
-  · next h =>
-    refine ⟨nofun, ?_⟩
-    rintro ⟨before, line, after, e, -, hl, -⟩
-    have := List.find?_eq_none.mp h line (by rw [e]; simp)
-    exact absurd hl this
-
 end Sha256

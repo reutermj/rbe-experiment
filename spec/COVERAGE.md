@@ -8,8 +8,8 @@ there, and not that they say or test anything of the file. It also checks that e
 `tests/checks/Checks.lean` has looked at for missing proofs. `//tests/checks:coverage_fails_test` shows that it complains.
 
 The assembly, `impl/asm/`, is proved (`spec/claims/Claims.lean`, "SHA-256"), as far as Kraken describes the processor and
-`spec/assumptions/LeanObject.lean` compiled Lean. Reading from the system which instructions there are is not, and
-`//impl:sha256_test` runs all of it.
+`spec/assumptions/LeanObject.lean` compiled Lean. What is made of the system's text about the processor is in
+`spec/claims/Hashing.lean`. Reading that text from the system is not proved, and `//impl:sha256_test` runs all of it.
 
 - **proved**: what it decides is stated in the file named, and proved.
 - **in part**: some of what it decides is stated in the file of claims named, and proved, and the test named runs the rest. The
@@ -74,8 +74,8 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Schedule.lean | proved | spec/claims/Schedule.lean |
 | impl/ScheduleTest.lean | test | |
 | impl/Setup.lean | proved | spec/claims/Listening.lean |
-| impl/Sha256.lean | proved | spec/claims/Claims.lean |
-| impl/Sha256/Blocks.lean | proved | spec/claims/Claims.lean |
+| impl/Sha256.lean | proved | spec/claims/Hashing.lean, spec/claims/Claims.lean |
+| impl/Sha256/Blocks.lean | proved | spec/claims/Hashing.lean, spec/claims/Claims.lean |
 | impl/Sha256Test.lean | test | |
 | impl/ShardServer.lean | tested | //impl:shards_test |
 | impl/Shards.lean | in part | spec/claims/Shards.lean, spec/claims/Addresses.lean, spec/claims/Fetched.lean, //impl:shards_test |

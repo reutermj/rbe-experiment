@@ -549,3 +549,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Hashing",
+    src = "Hashing.lean",
+    all_deps = ["//spec/claims:Hashing"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Hashing",
+    public_deps = [
+        "//spec/claims:Hashing",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+    deps = ["//impl/proofs:Sha256"],
+)

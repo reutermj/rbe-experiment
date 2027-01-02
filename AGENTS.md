@@ -40,14 +40,14 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   those about `impl/B.lean` in `impl/proofs/B.lean`. No other file holds one, except that some theorems of
   `spec/claims/Claims.lean` have a few lines of proof below them, `impl/Schedule.lean` has two about lengths that a
   function there needs to end, and `spec/external/fips/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
-- `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
+- `spec/claims/`: `Claims.lean`, the properties in C that replace its sections, but for the assembly (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
   `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`, `Shards.lean`, `Storage.lean`, `WhyNoWorker.lean`,
-  `Queued.lean`, `Actions.lean`, `Lines.lean`, `Admitted.lean`), and beside them the definitions that only these statements need
-  (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads
-  can do to the storage, and `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small functions that decide
-  something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`,
+  `Queued.lean`, `Actions.lean`, `Lines.lean`, `Admitted.lean`, `Hashing.lean`), and beside them the definitions that only these statements
+  need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what
+  threads can do to the storage, and `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small functions
+  that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`,
   `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`, `Shared/Rules.lean`). The
   server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
