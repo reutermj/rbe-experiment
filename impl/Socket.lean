@@ -40,7 +40,7 @@ seconds, or never for 0. -/
 def connect (address : UInt32) (port : UInt16) (patience : UInt32 := 0) : IO Socket :=
   return ⟨← connectRaw address port patience⟩
 
-/-- Waits for a client. -/
+/-- Waits for a client. If that is gone one day without a word, such as with its machine, `recv` and `wait` notice within about a minute. -/
 def accept (s : Socket) : IO Socket := return ⟨← acceptRaw s.fd⟩
 
 /-- The bytes of `buffer` from `start` on, followed by bytes the client sent: at least one, unless it will send no more, and at most `max`,

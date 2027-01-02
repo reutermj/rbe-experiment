@@ -53,6 +53,18 @@ lean_object *rbe_socket_accept(uint32_t fd) {
   if (client < 0) return failed();
   int on = 1;
   setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on); // only a matter of speed
+  // A peer that is gone without a word is noticed after a minute, whether anything is to come from it or not.
+  int idle = 30, every = 10, tries = 3;
+  unsigned int unanswered = 60000; // ms, for what was sent and not acknowledged
+  if (setsockopt(client, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on) < 0 ||
+      setsockopt(client, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle) < 0 ||
+      setsockopt(client, IPPROTO_TCP, TCP_KEEPINTVL, &every, sizeof every) < 0 ||
+      setsockopt(client, IPPROTO_TCP, TCP_KEEPCNT, &tries, sizeof tries) < 0 ||
+      setsockopt(client, IPPROTO_TCP, TCP_USER_TIMEOUT, &unanswered, sizeof unanswered) < 0) {
+    lean_object *error = failed();
+    close(client);
+    return error;
+  }
   return lean_io_result_mk_ok(lean_box_uint32((uint32_t)client));
 }
 
