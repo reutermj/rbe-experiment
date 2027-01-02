@@ -34,11 +34,11 @@ def start : Story (List Nat) := modifyGet fun s =>
   let (queue, starts) := s.queue.start
   (starts.reverse.map (·.action), { s with queue })
 
-/-- An action comes. Gives its number, and which ones start then. -/
-def arrive (devices : String) (within : String := "") : Story (Nat × List Nat) := do
+/-- An action comes, with a key if it has one. Gives its number, and which ones start then. -/
+def arrive (devices : String) (within : String := "") (key : Option String := none) : Story (Nat × List Nat) := do
   let r ← request devices within
   let number := (← get).queue.nextAction
-  modify fun s => { s with queue := s.queue.arrive r }
+  modify fun s => { s with queue := s.queue.arrive r (key.map .sent) }
   return (number, ← start)
 
 def leave (action : Nat) : Story (List Nat) := do
@@ -149,11 +149,15 @@ def lastMachine : Story Unit := do
   let (long, _) ← arrive "1 gpu"
   for cores in [1:MAX_HOLDS + 1] do
     check (← arrive s!"1 gpu, {cores} cpu").2.isEmpty "the GPU was taken"
+  -- One more than may keep another from holding devices: it is overtaken as often, and does not start to hold any.
+  let (ninth, now) ← arrive "1 gpu, 1 cpu, 1 cpu"
+  check now.isEmpty "the GPU was taken"
   for i in [0:MAX_OVERTAKEN] do
     let (small, now) ← arrive "1 cpu"
     check (now == [small]) s!"the {i}th small one waits"
     check (← leave small).isEmpty "something else started"
-  check (((← get).queue.lines.filter (·.hold.isSome)).length == MAX_HOLDS) "not all of them hold devices"
+  check (((← get).queue.lines.filter (·.hold.isSome)).length == MAX_HOLDS) "not just as many hold devices as may keep another from it"
+  check ((← get).queue.lines.any fun l => l.first == ninth && l.hold.isNone) "the ninth holds devices"
   -- Two small ones run on the second machine when the action comes. Its first machine is free.
   let mut running := []
   for _ in [0:2] do
@@ -175,6 +179,44 @@ def lastMachine : Story Unit := do
   check (← leave running.head!).isEmpty "the second machine was free"
   check ((← leave running.tail.head!) == [second]) "the action did not get its last machine"
   check ((← get).queue.workers.any (·.holders.contains (some long))) "the long one is done"
+
+/-- An action goes where one of its key last started, if there is room, and elsewhere at once if there is not, or if that worker
+went. One with another key, or none, goes where it would in any case. -/
+def home : Story Unit := do
+  join "2 cpu"
+  join "2 cpu"
+  let on (action : Nat) : Story (Option Nat) :=
+    return ((← get).queue.workers.find? (·.holders.contains (some action))).map (·.id)
+  -- The first worker is full when the first action of the key comes, so that starts on the second one.
+  let (full, _) ← arrive "2 cpu"
+  let (first, now) ← arrive "1 cpu" (key := some "k")
+  check (now == [first] && (← on first) == some 1) "the first of its key did not start on the worker with room"
+  discard <| leave full
+  discard <| leave first
+  -- One without a key goes to the first worker. The next without a home goes there too, as that leaves the other worker whole. But
+  -- the next of the key goes to the second worker.
+  let (plain, _) ← arrive "1 cpu"
+  check ((← on plain) == some 0) "one without a key did not go to the first worker"
+  let (second, now) ← arrive "1 cpu" (key := some "k")
+  check (now == [second] && (← on second) == some 1) "it did not start where its key last did"
+  let (other, _) ← arrive "1 cpu" (key := some "another")
+  check ((← on other) == some 0) "one with another key did not go where one without a home goes"
+  -- With no room at its home, one of the key starts elsewhere at once, and that is the home then.
+  let (third, _) ← arrive "1 cpu" (key := some "k")
+  discard <| leave plain
+  let (fourth, now) ← arrive "1 cpu" (key := some "k")
+  check ((← on third) == some 1 && now == [fourth] && (← on fourth) == some 0) "it waited for its home, or did not start there"
+  discard <| leave third
+  discard <| leave second
+  let (fifth, _) ← arrive "1 cpu" (key := some "k")
+  check ((← on fifth) == some 1) "with no room at its new home, it did not start where there was some"
+  -- The home goes: the next of the key starts on what is left.
+  for action in [other, fourth, fifth] do discard <| leave action
+  modify fun s => { s with queue := s.queue.lose 1 }
+  let (last, now) ← arrive "1 cpu" (key := some "k")
+  check (now == [last] && (← on last) == some 0) "it did not start at once when its home had gone"
+  discard <| leave last
+  check ((← get).queue.keys.isEmpty) "a key is kept of an action that does not wait"
 
 /-- Two large ones that are overtaken at the same time hold different devices, if there are enough. -/
 def apart : Story Unit := do
@@ -212,12 +254,21 @@ def choosing : Story Unit := do
   check (workerOf small == workerOf one) "it broke a pair of the first worker"
   check (workerOf pair == some 1) "the pair is elsewhere"
 
-/-- Time for each action that comes and goes, with this many waiting. -/
-def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → String) : Story Unit := do
+/-- One action after the other, each with a key of its own, and more of them than a home is remembered for. -/
+def manyKeys : Story Unit := do
+  join "1 cpu"
+  for i in [0:maxHomes + 1] do
+    let (a, _) ← arrive "1 cpu" (key := some s!"key{i}")
+    discard <| leave a
+  check ((← get).queue.homes.length == maxHomes) "not as many homes as may be are remembered"
+
+/-- Time for each action that comes and goes, with this many waiting. Each may have a key, by when it comes. -/
+def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → String) (key : Nat → Option String := fun _ => none) :
+    Story Unit := do
   for _ in [0:workers] do join has
   for i in [0:waiting] do
     let r ← request (asks (i % kinds))
-    modify fun s => { s with queue := s.queue.arrive r }
+    modify fun s => { s with queue := s.queue.arrive r ((key i).map .sent) }
   let mut running ← start
   let begin ← IO.monoNanosNow
   let rounds := 200
@@ -226,11 +277,12 @@ def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → St
     let before ← IO.monoNanosNow
     let some a := running.head? | throw (.userError "nothing runs")
     let started ← leave a
-    let (_, more) ← arrive (asks (i % kinds))
+    let (_, more) ← arrive (asks (i % kinds)) (key := key (waiting + i))
     running := running.tail ++ started ++ more
     longest := max longest ((← IO.monoNanosNow) - before)
   let each := ((← IO.monoNanosNow) - begin) / 1000 / rounds
-  IO.println s!"{workers} x {has}, {waiting} waiting, {kinds} kinds of them: \
+  let homes := (← get).queue.homes.length
+  IO.println s!"{workers} x {has}, {waiting} waiting, {kinds} kinds of them{if homes == 0 then "" else s!", {homes} homes"}: \
     {each} us for one to leave and one to come, at most {longest / 1000}"
 
 /-- To measure how long it takes with many workers, build with `-c opt` and give their number: `--test_arg=100`. -/
@@ -241,6 +293,8 @@ public def main (args : List String) : IO UInt32 := do
   holding.run' {}
   changing.run' {}
   lastMachine.run' {}
+  home.run' {}
+  manyKeys.run' {}
   apart.run' {}
   choosing.run' {}
   (full 1 "8 cpu" 1 10000 fun _ => "1 cpu").run' {}
@@ -252,4 +306,9 @@ public def main (args : List String) : IO UInt32 := do
     fun i => ["1 cpu", "4 cpu in socket", "2 gpu in pair, 2 cpu", "4 gpu in board"][i]!).run' {}
   (full many "64 cpu" 1 100 fun _ => "1 cpu").run' {}
   (full (many / 10) "64 cpu" 200 1000 fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu").run' {}
+  -- Only to measure: as many different requests as may wait, without keys and then with
+  -- more keys than a home is remembered for.
+  if args.isEmpty then return 0
+  (full many "64 cpu" 600 10000 fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu").run' {}
+  (full many "64 cpu" 600 10000 (fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu") fun i => some s!"key{i % 1500}").run' {}
   return 0

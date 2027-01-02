@@ -6,6 +6,7 @@ import all spec.claims.Platform
 import all impl.Schedule
 import all spec.claims.Schedule.History
 public import impl.proofs.Schedule
+public import impl.proofs.Schedule.Keys
 import all impl.proofs.Schedule
 
 /-! Proves the properties of `spec.claims.Schedule`. The build checks these proofs: review the properties. -/
@@ -166,6 +167,15 @@ open Schedule.Means
       simp [CStyle.CCond.isTrue, h1, this]
   · simp [CStyle.CCond.isTrue, h1]
 
+#property prop_what_comes_later_has_a_larger_number by
+  intro h r key a r2
+  have h1 : came_with (and_then h (arriving r key)) (next_number h) r = true := by
+    simp [came_with, and_then, arriving, next_number, after, History.next]
+  have h2 : came_with h a r2 = true → is_older a (next_number h) = true := fun hc =>
+    decide_eq_true ((after_good h).actions _ (by simpa [came_with] using hc))
+  simp only [prop_what_comes_later_has_a_larger_number]
+  by_cases h3 : came_with h a r2 = true <;> simp [CStyle.CCond.isTrue, h1, h3, h2]
+
 #property prop_no_two_actions_have_one_number by
   intro h a
   have := countP_le_one (fun p : Nat × device_request => p.1) (numbers_differ h) a
@@ -210,11 +220,22 @@ open Schedule.Means
 /-! ## Workers and their devices -/
 
 #property prop_the_workers_are_those_that_joined_and_were_not_lost by
-  intro h i
-  have : ((after h).queue.workers.map fun w => (w.id, w.shape))[i]? =
-      ((after h).joined.filter fun p => !(after h).lost.contains p.1)[i]? := by rw [(after_tied h).here]
-  simpa [prop_the_workers_are_those_that_joined_and_were_not_lost, CStyle.CCond.isTrue, is_same_worker_or_none, worker_at,
-    joined_and_stayed_at] using this
+  intro h w shape
+  have key : is_there_with h w shape = (joined_with h w shape && !was_lost_number h w) := by
+    have : (w, shape) ∈ (after h).queue.workers.map (fun v => (v.id, v.shape)) ↔
+        (w, shape) ∈ (after h).joined.filter fun p => !(after h).lost.contains p.1 := by rw [(after_tied h).here]
+    rw [Bool.eq_iff_iff]
+    simp only [is_there_with, joined_with, was_lost_number, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem,
+      Bool.not_eq_true', decide_eq_false_iff_not]
+    simp only [List.mem_map, Prod.mk.injEq, List.mem_filter, List.contains_iff_mem, Bool.not_eq_true', decide_eq_false_iff_not] at this
+    exact this
+  simp [prop_the_workers_are_those_that_joined_and_were_not_lost, CStyle.CCond.isTrue, key]
+
+#property prop_no_two_workers_have_one_number by
+  intro h w
+  have := countP_le_one (fun v : Worker => v.id) (after_good h).workers.ids w
+  simp only [prop_no_two_workers_have_one_number, CStyle.CCond.isTrue, is_once_at_most, workers_numbered]
+  exact decide_eq_true this
 
 #property prop_a_device_is_free_if_no_action_that_runs_has_it by
   intro h w d
@@ -368,7 +389,7 @@ open Schedule.Means
 #property prop_an_action_is_overtaken_16_times_before_it_holds_devices by
   decide
 
-#property prop_eight_older_actions_that_hold_devices_keep_one_from_holding_any by
+#property prop_one_older_action_that_holds_devices_keeps_none_from_it by
   decide
 
 #property prop_only_the_oldest_of_a_request_holds_devices by
@@ -587,399 +608,183 @@ end Schedule.Means
 
 #witness witness_nothing_is_let_in_without_workers
 
-/-! ## The theorems that the properties replace
+/-! ## Where an action with a key goes -/
 
-Each theorem that `spec.claims.Claims` had about the queue, as it was stated there, proved from the properties alone: from `holds` of
-each, and from what the functions of the properties are by their definitions. None uses a lemma of `impl.proofs.Schedule` about the
-queue. So the properties say no less. The eight older actions of `what_is_overtaken_often_holds_devices` are as that theorem is
-since only those count that hold devices on workers which could run the action. -/
+namespace Schedule.Means
 
-namespace Schedule.Replaced
+theorem is_home_iff (h : queue_history) (k : Affinity.Key) (w : Nat) :
+    is_home_of h k w = true ↔ (k, w) ∈ (after h).queue.homes := by
+  simp only [is_home_of, beq_iff_eq]
+  exact lookup_iff (after_keyed h).once k w
 
-/-- A number of a device is one of 32 bits. -/
-theorem fits {n : UInt32} {d : Nat} (hd : d < n.toNat) : d.toUInt32.toNat = d ∧ d.toUInt32 < n := by
-  have := n.toNat_lt
-  have e : d.toUInt32.toNat = d := by simp [Nat.toUInt32, Nat.mod_eq_of_lt (show d < 4294967296 by omega)]
-  exact ⟨e, UInt32.lt_iff_toNat_lt.mpr (by rw [e]; exact hd)⟩
+theorem has_key_iff (h : queue_history) (a : Nat) (k : Affinity.Key) :
+    has_key h a k = true ↔ (after h).queue.keys[a]? = some k := by
+  simp [has_key]
 
-/-- If each number is there once at most, then no two of a list have one number. -/
-theorem pairwise_of_countP {α β : Type} [DecidableEq β] (f : α → β) : ∀ {l : List α}, (∀ b, l.countP (f · == b) ≤ 1) →
-    l.Pairwise (f · ≠ f ·)
-  | [], _ => .nil
-  | x :: l, h => by
-    have tail : ∀ b, l.countP (f · == b) ≤ 1 := fun b => by
-      have := h b
-      rw [List.countP_cons] at this
-      omega
-    refine .cons (fun y hy e => ?_) (pairwise_of_countP f tail)
-    have h1 := h (f x)
-    rw [List.countP_cons] at h1
-    have : 0 < l.countP (f · == f x) := List.countP_pos_iff.mpr ⟨y, hy, by simpa using e.symm⟩
-    simp only [beq_self_eq_true, if_true] at h1
-    omega
-
-theorem starts_get_what_they_asked_for (events : List Event) : ∀ s ∈ (after events).starts,
-    (s.action, s.request) ∈ (after events).arrived ∧
-    Placement.is_good s.worker.shape (allFree s.worker.shape) s.request s.gets = true := by
-  intro s hs
-  have hs : has_started_as events s = true := by simpa [has_started_as] using hs
-  have h1 := prop_what_started_came_with_its_request.holds events s
-  have h2 := prop_what_started_got_devices_that_do_for_it.holds events s
-  simp [prop_what_started_came_with_its_request, CStyle.CCond.isTrue, hs, came_with, its_action, its_request] at h1
-  simp [prop_what_started_got_devices_that_do_for_it, CStyle.CCond.isTrue, hs, gets_what_does] at h2
-  exact ⟨h1, h2⟩
-
-theorem only_what_is_wanted_waits (events : List Event) (action : Nat) (request : device_request)
-    (h : (after events).waits action request) : (action, request) ∈ (after events).arrived ∧
-    action ∉ (after events).left ∧ ∀ s ∈ (after events).starts, s.action ≠ action := by
-  have hf := (waits_for_iff events action request).mpr h
-  have hw := (waits_iff events action).mpr ⟨request, h⟩
-  have h1 := prop_what_waits_came_with_its_request.holds events action request
-  have h2 := prop_what_waits_has_neither_left_nor_started.holds events action
-  simp [prop_what_waits_came_with_its_request, CStyle.CCond.isTrue, hf, came_with] at h1
-  simp [prop_what_waits_has_neither_left_nor_started, CStyle.CCond.isTrue, hw, has_left, has_started] at h2
-  exact ⟨h1, h2.1, h2.2⟩
-
-theorem only_what_waits_starts (events : List Event) : ∀ s ∈ (after events).queue.start.2,
-    (∃ request, (after events).waits s.action request) ∧ s.action ∉ (after events).left ∧
-    (s.worker.id, s.worker.shape) ∈ (after events).joined ∧ s.worker.id ∉ (after events).lost := by
-  intro s hs
-  have hs : starts_next_as events s = true := by simpa [starts_next_as] using hs
-  have h1 := prop_what_starts_waited_until_then.holds events s
-  have h2 := prop_what_starts_has_a_worker_that_is_there.holds events s
-  simp [prop_what_starts_waited_until_then, CStyle.CCond.isTrue, hs, its_action] at h1
-  simp [prop_what_starts_has_a_worker_that_is_there, CStyle.CCond.isTrue, hs, joined_as, was_lost, its_worker] at h2
-  obtain ⟨request, hr⟩ := (waits_iff events s.action).mp h1
-  exact ⟨⟨request, hr⟩, (only_what_is_wanted_waits events _ _ hr).2.1, h2.1, h2.2⟩
-
-theorem workers_are_those_that_joined (events : List Event) :
-    (after events).queue.workers.map (fun w => (w.id, w.shape)) =
-      (after events).joined.filter fun p => !(after events).lost.contains p.1 := by
-  refine List.ext_getElem? fun i => ?_
-  have := prop_the_workers_are_those_that_joined_and_were_not_lost.holds events i
-  simpa [prop_the_workers_are_those_that_joined_and_were_not_lost, CStyle.CCond.isTrue, is_same_worker_or_none, worker_at,
-    joined_and_stayed_at] using this
-
-theorem nothing_starts_twice (events : List Event) :
-    (after events).starts.Pairwise (·.action ≠ ·.action) ∧
-    (after events).arrived.Pairwise (·.1 ≠ ·.1) := by
-  refine ⟨pairwise_of_countP (fun s : Start => s.action) fun a => ?_,
-    pairwise_of_countP (fun p : Nat × device_request => p.1) fun a => ?_⟩
-  · have := prop_no_action_starts_twice.holds events a
-    simp only [prop_no_action_starts_twice, CStyle.CCond.isTrue, is_once_at_most, times_started] at this
-    exact of_decide_eq_true this
-  · have := prop_no_two_actions_have_one_number.holds events a
-    simp only [prop_no_two_actions_have_one_number, CStyle.CCond.isTrue, is_once_at_most, times_came] at this
-    exact of_decide_eq_true this
-
-theorem no_device_is_given_twice (events : List Event) (r s : Start)
-    (hr : r ∈ (after events).running) (hs : s ∈ (after events).running)
-    (hw : r.worker.id = s.worker.id) (d : Nat) (hd : d < r.worker.shape.n_devices.toNat)
-    (h1 : r.gets[d]! ≠ 0) (h2 : s.gets[d]! ≠ 0) : r.action = s.action := by
-  obtain ⟨e, lt⟩ := fits hd
-  have := prop_no_device_is_for_two_actions_that_run.holds events r s d.toUInt32
-  simpa [prop_no_device_is_for_two_actions_that_run, CStyle.CCond.isTrue, runs_as, hr, hs, is_on_one_worker, hw, is_device_of, is_given,
-    its_worker, e, lt, h1, h2, is_same_action, its_action] using this
-
-theorem no_action_is_forgotten (events : List Event) : ∀ p ∈ (after events).arrived,
-    (after events).waits p.1 p.2 ∨ (∃ s ∈ (after events).starts, s.action = p.1) ∨
-      p.1 ∈ (after events).left := by
-  intro p hp
-  have := prop_no_action_is_forgotten.holds events p.1 p.2
-  simp only [prop_no_action_is_forgotten, CStyle.CCond.isTrue, came_with, List.contains_iff_mem.mpr hp] at this
-  simp only [← waits_for_iff]
-  cases hw : waits_for events p.1 p.2
-  · cases hs : has_started events p.1
-    · simp [hw, hs, has_left] at this
-      exact .inr (.inr this)
-    · exact .inr (.inl (by simpa [has_started] using hs))
-  · exact .inl rfl
-
-theorem nothing_waits_without_a_reason (events : List Event) (action : Nat)
-    (request : device_request)
-    (h : (after (events ++ [.start])).waits action request)
-    (w : Worker) (hw : w ∈ (after (events ++ [.start])).queue.workers)
-    (hr : request_valid request = true) (hs : shape_valid w.shape = true)
-    (gets : Array UInt32) (ok : Placement.is_good w.shape w.free request gets = true) :
-    ∃ older hold, older < action ∧ (after (events ++ [.start])).holds older hold ∧
-      hold.worker = w.id ∧ ∃ d < w.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 := by
-  have h1 : waits_for (and_then events starting) action request = true := (waits_for_iff _ _ _).mpr h
-  have h2 : is_worker (and_then events starting) w = true := (is_worker_iff _ w).mpr hw
-  have h3 : would_do_now w request gets = true := ok
-  have h4 : shape_valid (shape_of w) = true := hs
-  have := prop_nothing_waits_without_a_reason.holds events action request w gets
-  simp only [prop_nothing_waits_without_a_reason, CStyle.CCond.isTrue, h1, h2, h3, h4, hr] at this
-  exact (older_holds_iff (events ++ [.start]) action w gets).mp (by simpa [and_then, starting] using this)
-
-theorem what_is_overtaken_often_holds_devices (events : List Event) (action : Nat)
-    (request : device_request) (h : (after (events ++ [.start])).waits action request)
-    (often : MAX_OVERTAKEN ≤ (after (events ++ [.start])).starts.countP
-      fun s => action < s.action && couldRun s.worker.shape request)
-    (w : Worker) (hw : w ∈ (after (events ++ [.start])).queue.workers)
-    (could : couldRun w.shape request = true) :
-    (∃ first hold, first ≤ action ∧ (after (events ++ [.start])).waits first request ∧
-      (after (events ++ [.start])).holds first hold) ∨
-    ∃ olders : List Nat, olders.length = MAX_HOLDS ∧ olders.Pairwise (· ≠ ·) ∧
-      ∀ o ∈ olders, o < action ∧ ∃ hold, (after (events ++ [.start])).holds o hold ∧
-        ∃ v ∈ (after (events ++ [.start])).queue.workers, v.id = hold.worker ∧ couldRun v.shape request = true := by
-  have h1 : waits_for (and_then events starting) action request = true := (waits_for_iff _ _ _).mpr h
-  have h2 : was_overtaken_often (and_then events starting) action request = true := decide_eq_true often
-  have h3 : is_worker (and_then events starting) w = true := (is_worker_iff _ w).mpr hw
-  have h4 : could_run (shape_of w) request = true := could
-  have := prop_what_is_overtaken_often_holds_devices.holds events action request w
-  simp only [prop_what_is_overtaken_often_holds_devices, CStyle.CCond.isTrue, h1, h2, h3, h4] at this
-  cases ho : oldest_of_its_request_holds (and_then events starting) action request
-  · refine .inr ?_
-    have many : many_older_hold_where_it_could_run (and_then events starting) action request = true := by simpa [ho] using this
-    have many : MAX_HOLDS ≤ ((List.range action).filter fun o => holds_where_could_run (and_then events starting) o request).length := by
-      rw [← List.countP_eq_length_filter]; exact of_decide_eq_true many
-    refine ⟨((List.range action).filter fun o => holds_where_could_run (and_then events starting) o request).take MAX_HOLDS,
-      by rw [List.length_take]; omega, ?_, fun o ho => ?_⟩
-    · exact (List.pairwise_lt_range.imp (fun h => Nat.ne_of_lt h)).sublist ((List.take_sublist ..).trans List.filter_sublist)
-    · obtain ⟨h5, h6⟩ := List.mem_filter.mp (List.mem_of_mem_take ho)
-      simp only [holds_where_could_run, is_held_where_could_run, List.any_eq_true, Bool.and_eq_true, beq_iff_eq,
-        Option.any_eq_true] at h6
-      obtain ⟨l, hl, rfl, k, hk, v, hv, e, hc⟩ := h6
-      exact ⟨List.mem_range.mp h5, k, ⟨l, hl, rfl, hk⟩, v, hv, e, hc⟩
-  · refine .inl ?_
-    simp only [oldest_of_its_request_holds, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-      Option.isSome_iff_exists] at ho
-    obtain ⟨l, hl, ⟨rfl, hle⟩, k, hk⟩ := ho
-    exact ⟨l.first, k, hle, ⟨l, hl, .head _, rfl⟩, l, hl, rfl, hk⟩
-
-theorem only_what_is_overtaken_often_holds_devices (events : List Event) (action : Nat)
-    (request : device_request) (hold : Hold) (h : (after events).holds action hold)
-    (hw : (after events).waits action request) :
-    MAX_OVERTAKEN ≤ (after events).starts.countP
-      fun s => action < s.action && couldRun s.worker.shape request := by
-  have h1 : holds_some events action = true := (holds_some_iff _ _).mpr ⟨hold, h⟩
-  have h2 : waits_for events action request = true := (waits_for_iff _ _ _).mpr hw
-  have := prop_only_what_is_overtaken_often_holds_devices.holds events action request
-  simp only [prop_only_what_is_overtaken_often_holds_devices, CStyle.CCond.isTrue, h1, h2] at this
-  exact of_decide_eq_true (show was_overtaken_often events action request = true by simpa using this)
-
-theorem some_may_hold_devices : 0 < MAX_HOLDS := by
-  have := prop_eight_older_actions_that_hold_devices_keep_one_from_holding_any.holds
-  rcases Nat.eq_zero_or_pos MAX_HOLDS with e | e
-  · simp [prop_eight_older_actions_that_hold_devices_keep_one_from_holding_any, CStyle.CCond.isTrue, most_older_holders, e] at this
-  · exact e
-
-theorem what_is_held_does (events : List Event) (action : Nat) (hold : Hold)
-    (h : (after events).holds action hold) :
-    ∃ request, (after events).waits action request ∧
-      ∃ w ∈ (after events).queue.workers, w.id = hold.worker ∧
-        couldRun w.shape request = true ∧
-        Placement.is_good w.shape (allFree w.shape) request hold.gets = true := by
-  have h1 : holds_some events action = true := (holds_some_iff _ _).mpr ⟨hold, h⟩
-  have h2 : holds events action hold = true := (holds_iff _ _ _).mpr h
-  have hw := prop_what_holds_devices_waits.holds events action
-  simp only [prop_what_holds_devices_waits, CStyle.CCond.isTrue, h1] at hw
-  obtain ⟨request, hr⟩ := (waits_iff events action).mp (by simpa using hw)
-  have h3 : waits_for events action request = true := (waits_for_iff _ _ _).mpr hr
-  have := prop_what_is_held_would_do_if_it_were_free.holds events action hold request
-  simp only [prop_what_is_held_would_do_if_it_were_free, CStyle.CCond.isTrue, h2, h3] at this
-  have : held_would_do events hold request = true := by simpa using this
-  simp only [held_would_do, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at this
-  obtain ⟨w, hw, ⟨e, hc⟩, hd⟩ := this
-  exact ⟨request, hr, w, hw, e, hc, hd⟩
-
-theorem younger_ones_do_not_get_what_is_held (events : List Event) (action : Nat)
-    (request : device_request) (hold : Hold) (h : (after (events ++ [.start])).holds action hold)
-    (hw : (after (events ++ [.start])).waits action request)
-    (often : MAX_OVERTAKEN ≤ (after events).starts.countP
-      fun s => action < s.action && couldRun s.worker.shape request)
-    (s : Start) (hs : s ∈ (after events).queue.start.2) (younger : action < s.action)
-    (same : s.worker.id = hold.worker) (d : Nat) (hd : d < s.worker.shape.n_devices.toNat)
-    (held : hold.gets[d]! ≠ 0) : s.gets[d]! = 0 := by
-  obtain ⟨e, lt⟩ := fits hd
-  have h1 : holds (and_then events starting) action hold = true := (holds_iff _ _ _).mpr h
-  have h2 : waits_for (and_then events starting) action request = true := (waits_for_iff _ _ _).mpr hw
-  have h3 : was_overtaken_often events action request = true := decide_eq_true often
-  have h4 : starts_next_as events s = true := by simpa [starts_next_as] using hs
-  have h5 : is_older action (its_action s) = true := decide_eq_true younger
-  have h6 : is_held_on_worker_of hold s = true := by simp [is_held_on_worker_of, same]
-  have h7 : is_device_of (its_worker s) d.toUInt32 = true := decide_eq_true lt
-  have h8 : is_held hold d.toUInt32 = true := by simpa [is_held, e] using held
-  have := prop_younger_ones_do_not_get_what_is_held.holds events action request hold s d.toUInt32
-  simp only [prop_younger_ones_do_not_get_what_is_held, CStyle.CCond.isTrue, h1, h2, h3, h4, h5, h6, h7, h8] at this
-  simpa [is_given, e] using this
-
-theorem the_oldest_starts_or_waits_for_no_more (events : List Event) (action : Nat) (hold : Hold)
-    (h : (after events).holds action hold)
-    (oldest : ∀ older request, older < action → (after events).waits older request →
-      ∀ w ∈ (after events).queue.workers, couldRun w.shape request = false) :
-    (∃ s ∈ (after events).queue.start.2, s.action = action) ∨
-    ∃ now, (after (events ++ [.start])).holds action now ∧
-      0 < now.busy (after (events ++ [.start])).queue.workers ∧
-      (now = hold ∧ now.busy (after (events ++ [.start])).queue.workers =
-          hold.busy (after events).queue.workers ∨
-        now.busy (after (events ++ [.start])).queue.workers <
-          hold.busy (after events).queue.workers) := by
-  have h1 : holds_some events action = true := (holds_some_iff _ _).mpr ⟨hold, h⟩
-  have h2 : holds events action hold = true := (holds_iff _ _ _).mpr h
-  have h3 : no_older_could_run events action = true := (no_older_iff _ _).mpr oldest
-  have p1 := prop_the_oldest_starts_or_holds_devices_still.holds events action
-  simp only [prop_the_oldest_starts_or_holds_devices_still, CStyle.CCond.isTrue, h1, h3] at p1
-  cases hs : starts_next events action
-  · refine .inr ?_
-    have : holds_some (and_then events starting) action = true := by simpa [hs] using p1
-    obtain ⟨now, hn⟩ := (holds_some_iff _ _).mp this
-    have h4 : holds (and_then events starting) action now = true := (holds_iff _ _ _).mpr hn
-    have p2 := prop_the_oldest_waits_only_for_what_it_holds.holds events action now
-    have p3 := prop_the_oldest_waits_for_no_more.holds events action hold now
-    simp only [prop_the_oldest_waits_only_for_what_it_holds, CStyle.CCond.isTrue, h1, h3, h4] at p2
-    simp only [prop_the_oldest_waits_for_no_more, CStyle.CCond.isTrue, h2, h3, h4] at p3
-    refine ⟨now, hn, of_decide_eq_true (show Platform.is_less 0 (busy_of (and_then events starting) now) = true by simpa using p2), ?_⟩
-    by_cases hl : Platform.is_less (busy_of (and_then events starting) now) (busy_of events hold) = true
-    · exact .inr (of_decide_eq_true hl)
-    · simp [hl, Platform.is_same_count] at p3
-      exact .inl p3
-  · refine .inl ?_
-    simpa [starts_next] using hs
-
-theorem what_is_held_becomes_free (events : List Event) (event : Event) (action : Nat) (hold : Hold)
-    (h : (after events).holds action hold) (other : event ≠ .start) (stays : event ≠ .leave action)
-    (there : event ≠ .lose hold.worker) :
-    let before := hold.busy (after events).queue.workers
-    let now := hold.busy (after (events ++ [event])).queue.workers
-    (after (events ++ [event])).holds action hold ∧ now ≤ before ∧
-      ∀ r ∈ (after events).running, event = .leave r.action → r.worker.id = hold.worker →
-        (∃ d < r.worker.shape.n_devices.toNat, r.gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0) → now < before := by
-  have h1 : holds events action hold = true := (holds_iff _ _ _).mpr h
-  have h2 : is_starting event = false := by cases event <;> simp_all [is_starting]
-  have h3 : is_leaving_of event action = false := by cases event <;> simp_all [is_leaving_of]
-  have h4 : is_losing_of event (worker_held hold) = false := by cases event <;> simp_all [is_losing_of, worker_held]
-  have p1 := prop_what_is_held_stays_held.holds events event action hold
-  have p2 := prop_no_more_of_what_is_held_becomes_busy.holds events event action hold
-  simp only [prop_what_is_held_stays_held, CStyle.CCond.isTrue, h1, h2, h3, h4] at p1
-  simp only [prop_no_more_of_what_is_held_becomes_busy, CStyle.CCond.isTrue, h1, h2, h3, h4] at p2
-  refine ⟨(holds_iff (events ++ [event]) action hold).mp (by simpa [and_then] using p1),
-    of_decide_eq_true (show Platform.is_at_most (busy_of (and_then events event) hold) (busy_of events hold) = true by simpa using p2),
-    fun r hr e same some => ?_⟩
-  subst e
-  have h5 : runs_as events r = true := by simpa [runs_as] using hr
-  have h6 : is_same_action (its_action r) action = false := by
-    simpa [is_same_action, its_action] using fun e => stays (by rw [e])
-  have h7 : is_held_on_worker_of hold r = true := by simp [is_held_on_worker_of, same]
-  have h8 : has_one_that_is_held r hold = true := (has_one_iff r hold).mpr some
-  have p3 := prop_less_of_what_is_held_is_busy_once_an_action_is_done.holds events action hold r
-  simp only [prop_less_of_what_is_held_is_busy_once_an_action_is_done, CStyle.CCond.isTrue, h1, h5, h6, h7, h8] at p3
-  exact of_decide_eq_true
-    (show Platform.is_less (busy_of (and_then events (leaving (its_action r))) hold) (busy_of events hold) = true by simpa using p3)
-
-theorem busy_says_how_many_are_not_free (events : List Event) (hold : Hold) (w : Worker)
-    (hw : w ∈ (after events).queue.workers) (same : w.id = hold.worker) :
-    hold.busy (after events).queue.workers = (List.range w.shape.n_devices.toNat).countP
-      fun (d : Nat) => hold.gets[d]! != 0 && !w.free[d]! := by
-  have h1 : is_worker events w = true := (is_worker_iff _ w).mpr hw
-  have := prop_what_is_busy_is_held_and_not_free.holds events hold w
-  simpa [prop_what_is_busy_is_held_and_not_free, CStyle.CCond.isTrue, h1, number_of, worker_held, same, Platform.is_same_count, busy_of,
-    held_and_not_free] using this
-
-theorem starts_say_what_was_free (events : List Event) (s : Start) (later earlier : List Start)
-    (hs : (after events).queue.start.2 = later ++ s :: earlier)
-    (d : Nat) (hd : d < s.worker.shape.n_devices.toNat) :
-    s.worker.free[d]! = true ↔ ¬∃ r ∈ earlier ++ (after events).running,
-      r.worker.id = s.worker.id ∧ r.gets[d]! ≠ 0 := by
-  obtain ⟨e, lt⟩ := fits hd
-  have h1 : starts_next_in_order events later s earlier = true := by simp [starts_next_in_order, hs]
-  have h2 : is_device_of (its_worker s) d.toUInt32 = true := decide_eq_true lt
-  have := prop_a_start_says_what_was_free_on_its_worker.holds events later s earlier d.toUInt32
-  simp only [prop_a_start_says_what_was_free_on_its_worker, CStyle.CCond.isTrue, h1, h2] at this
-  have : is_free (its_worker s) d.toUInt32 = !is_taken_before events earlier s d.toUInt32 := by simpa using this
-  simp only [is_free, is_taken_before, its_worker, e] at this
-  rw [this]
-  simp only [Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, not_and, Decidable.not_not,
-    not_exists]
-
-theorem the_oldest_goes_first (events : List Event) (s : Start)
-    (hs : s ∈ (after events).queue.start.2) (action : Nat) (request : device_request)
-    (older : action < s.action) (h : (after (events ++ [.start])).waits action request)
-    (hr : request_valid request = true) (hw : shape_valid s.worker.shape = true)
-    (gets : Array UInt32) (ok : Placement.is_good s.worker.shape s.worker.free request gets = true) :
-    ∃ oldest hold, oldest < action ∧ (after (events ++ [.start])).holds oldest hold ∧
-      hold.worker = s.worker.id ∧
-      ∃ d < s.worker.shape.n_devices.toNat, gets[d]! ≠ 0 ∧ hold.gets[d]! ≠ 0 := by
-  have h1 : starts_next_as events s = true := by simpa [starts_next_as] using hs
-  have h2 : is_older action (its_action s) = true := decide_eq_true older
-  have h3 : waits_for (and_then events starting) action request = true := (waits_for_iff _ _ _).mpr h
-  have h4 : shape_valid (shape_of (its_worker s)) = true := hw
-  have h5 : would_do_now (its_worker s) request gets = true := ok
-  have := prop_the_oldest_goes_first.holds events s action request gets
-  simp only [prop_the_oldest_goes_first, CStyle.CCond.isTrue, h1, h2, h3, h4, h5, hr] at this
-  exact (older_holds_iff (events ++ [.start]) action s.worker gets).mp (by simpa [and_then, starting, its_worker] using this)
-
-theorem one_part_goes_where_groups_stay_whole (request : device_request) (able : List Nat)
-    (holds : List Hold) (workers : List Worker) (one : request.n_parts = 1)
-    (w : Worker) (gets : Array UInt32) (h : find request able holds none workers = some (w, gets))
-    (v : Worker) (hv : v ∈ workers) (ha : v.id ∈ able) (hs : shape_valid v.shape = true)
-    (other : Array UInt32) (does : Placement.is_good v.shape (v.open holds) request other = true)
-    (without : Placement.breaks_no_group v.shape (v.open holds) other = true) :
-    Placement.breaks_no_group w.shape (w.open holds) gets = true := by
-  have h1 : asks_for_one_part request = true := by simp [asks_for_one_part, one]
-  have h2 : is_chosen request able holds workers w gets = true := by simp [is_chosen, h]
-  have h3 : is_among v workers = true := by simpa [is_among] using hv
-  have h4 : is_able able v = true := by simpa [is_able] using ha
-  have h5 : shape_valid (shape_of v) = true := hs
-  have h6 : would_do_where_open v holds request other = true := does
-  have h7 : leaves_groups_whole v holds other = true := without
-  have := prop_one_part_goes_where_groups_stay_whole.holds request able holds workers w gets v other
-  simp only [prop_one_part_goes_where_groups_stay_whole, CStyle.CCond.isTrue, h1, h2, h3, h4, h5, h6, h7] at this
-  simpa [leaves_groups_whole] using this
-
-theorem open_devices_are_free_and_not_held (w : Worker) (holds : List Hold)
-    (hw : w.holders.size = w.shape.n_devices.toNat) (d : Nat) (hd : d < w.shape.n_devices.toNat) :
-    (w.open holds)[d]! = true ↔
-      w.free[d]! = true ∧ ¬∃ h ∈ holds, h.worker = w.id ∧ h.gets[d]! ≠ 0 := by
-  obtain ⟨e, lt⟩ := fits hd
-  have h1 : says_who_has_each_device w = true := by simp [says_who_has_each_device, hw]
-  have h2 : is_device_of w d.toUInt32 = true := decide_eq_true lt
-  have := prop_a_device_is_open_if_it_is_free_and_not_held.holds w holds d.toUInt32
-  simp only [prop_a_device_is_open_if_it_is_free_and_not_held, CStyle.CCond.isTrue, h1, h2] at this
-  have : is_open w holds d.toUInt32 = (is_free w d.toUInt32 && !is_held_by_one_of holds w d.toUInt32) := by simpa using this
-  simp only [is_open, is_free, is_held_by_one_of, e] at this
-  rw [this]
-  simp
-
-theorem accepts_what_could_run (events : List Event) (request : device_request) :
-    (after events).queue.accepts request = true ↔ request_valid request = true ∧
-      ∃ w ∈ (after events).queue.workers, couldRun w.shape request = true := by
-  have := prop_an_action_is_let_in_if_some_worker_could_run_it.holds events request
-  simp only [prop_an_action_is_let_in_if_some_worker_could_run_it, CStyle.CCond.isTrue] at this
-  have : is_let_in events request = (request_valid request && some_worker_could_run events request) := by simpa using this
-  simp only [is_let_in] at this
-  rw [this]
-  simp [some_worker_could_run]
-
-theorem couldRun_says_if_it_could (shape : worker_shape) (request : device_request)
-    (hs : shape_valid shape = true) (hr : request_valid request = true) :
-    couldRun shape request = true ↔
-      ∃ gets : Array UInt32, Placement.is_good shape (allFree shape) request gets = true := by
+/-- What waits is what the queue may have a key for. -/
+theorem waits_keyed (h : queue_history) (a : Nat) : waits h a = true ↔
+    (∃ r, (a, r) ∈ (after h).arrived) ∧ a ∉ (after h).left ∧ ∀ s ∈ (after h).starts, s.action ≠ a := by
+  rw [waits_iff]
   constructor
-  · intro hc
-    have h3 : could_run shape request = true := hc
-    have := prop_a_worker_that_could_run_something_has_devices_for_it.holds shape request
-    simp only [prop_a_worker_that_could_run_something_has_devices_for_it, CStyle.CCond.isTrue, hs, hr, h3] at this
-    exact ⟨_, by simpa [would_do_with_nothing_to_do] using this⟩
-  · rintro ⟨gets, hg⟩
-    have h3 : would_do_with_nothing_to_do shape request gets = true := hg
-    have := prop_a_worker_with_devices_for_something_could_run_it.holds shape request gets
-    simp only [prop_a_worker_with_devices_for_something_could_run_it, CStyle.CCond.isTrue, hs, hr, h3] at this
-    simpa [could_run] using this
+  · rintro ⟨r, hr⟩
+    obtain ⟨h1, h2, h3⟩ := what_waits h hr
+    exact ⟨⟨r, h1⟩, h2, h3⟩
+  · rintro ⟨⟨r, h1⟩, h2, h3⟩
+    rcases nothing_forgotten h _ h1 with hw | ⟨s, hs, e⟩ | hl
+    · exact ⟨r, hw⟩
+    · exact absurd e (h3 s hs)
+    · exact absurd hl h2
 
-theorem free_devices_are_nobodys (events : List Event) (w : Worker)
-    (hw : w ∈ (after events).queue.workers)
-    (d : Nat) (hd : d < w.shape.n_devices.toNat) :
-    w.free[d]! = true ↔
-      ¬∃ r ∈ (after events).running, r.worker.id = w.id ∧ r.gets[d]! ≠ 0 := by
-  obtain ⟨e, lt⟩ := fits hd
-  have h1 : is_worker events w = true := (is_worker_iff _ w).mpr hw
-  have h2 : is_device_of w d.toUInt32 = true := decide_eq_true lt
-  have := prop_a_device_is_free_if_no_action_that_runs_has_it.holds events w d.toUInt32
-  simp only [prop_a_device_is_free_if_no_action_that_runs_has_it, CStyle.CCond.isTrue, h1, h2] at this
-  have : is_free w d.toUInt32 = !is_taken_by_running events w d.toUInt32 := by simpa using this
-  simp only [is_free, is_taken_by_running, e] at this
-  rw [this]
-  simp
+end Schedule.Means
 
-end Schedule.Replaced
+#property prop_no_home_is_remembered_at_first by
+  intro k w
+  simp [prop_no_home_is_remembered_at_first, CStyle.CCond.isTrue, is_home_of, no_events, after]
+
+#property prop_an_action_that_waits_has_the_key_that_it_came_with by
+  intro h a k
+  have key : waits h a = true → has_key h a k = came_with_key h a k := fun hw => by
+    obtain ⟨-, h2, h3⟩ := (waits_keyed h a).mp hw
+    rw [Bool.eq_iff_iff, has_key_iff, (after_keyed h).keys a k]
+    simp only [came_with_key, List.contains_iff_mem]
+    exact ⟨fun x => x.1, fun x => ⟨x, h2, h3⟩⟩
+  simp only [prop_an_action_that_waits_has_the_key_that_it_came_with]
+  by_cases h1 : waits h a = true <;> simp [CStyle.CCond.isTrue, h1, key]
+
+#property prop_only_an_action_that_waits_has_a_key by
+  intro h a k
+  have key : waits h a = false → has_key h a k = false := fun hw => by
+    refine Bool.eq_false_iff.mpr fun hk => ?_
+    obtain ⟨h1, h2, h3⟩ := ((after_keyed h).keys a k).mp ((has_key_iff h a k).mp hk)
+    have := (waits_keyed h a).mpr ⟨(after_keyed h).came _ h1, h2, h3⟩
+    rw [hw] at this; cases this
+  simp only [prop_only_an_action_that_waits_has_a_key]
+  by_cases h1 : waits h a = true <;> simp_all [CStyle.CCond.isTrue]
+
+#property prop_an_action_is_sent_to_the_home_of_its_key by
+  intro h a k w
+  have key : has_key h a k = true → is_sent_home_to h a w = is_home_of h k w := fun hk => by
+    simp [is_sent_home_to, is_home_of, Queue.home, (has_key_iff h a k).mp hk]
+  simp only [prop_an_action_is_sent_to_the_home_of_its_key]
+  by_cases h1 : has_key h a k = true <;> simp [CStyle.CCond.isTrue, h1, key]
+
+#property prop_an_action_without_a_key_is_sent_to_no_home by
+  intro h a w
+  have key : has_some_key h a = false → is_sent_home_to h a w = false := fun hk => by
+    have : (after h).queue.keys[a]? = none := by
+      cases e : (after h).queue.keys[a]? with
+      | none => rfl
+      | some k => simp [has_some_key, e] at hk
+    simp [is_sent_home_to, Queue.home, this]
+  simp only [prop_an_action_without_a_key_is_sent_to_no_home]
+  by_cases h1 : has_some_key h a = true <;> simp_all [CStyle.CCond.isTrue]
+
+#property prop_few_homes_are_remembered by
+  intro h
+  have : Platform.is_at_most (homes_remembered h) most_homes = true :=
+    decide_eq_true (after_keyed h).few
+  simp [prop_few_homes_are_remembered, CStyle.CCond.isTrue, this]
+
+#property prop_a_home_is_remembered_for_1000_keys by
+  decide
+
+#property prop_a_home_is_a_worker_that_is_there by
+  intro h k w
+  have key : is_home_of h k w = true → is_number_of_worker h w = true := fun hh => by
+    obtain ⟨v, hv, e⟩ := (after_keyed h).there _ ((is_home_iff h k w).mp hh)
+    simp only [is_number_of_worker, List.any_eq_true, beq_iff_eq]
+    exact ⟨v, hv, e⟩
+  simp only [prop_a_home_is_a_worker_that_is_there]
+  by_cases h1 : is_home_of h k w = true <;> simp [CStyle.CCond.isTrue, h1, key]
+
+#property prop_an_action_starts_at_the_home_of_its_key_if_it_has_room_there by
+  intro h s k w gets
+  have key : starts_next_as h s = true → has_key h (its_action s) k = true → is_home_of h k (number_of w) = true →
+      is_worker (and_then h starting) w = true → shape_valid (shape_of w) = true → request_valid (its_request s) = true →
+      would_do_but_for_older (and_then h starting) (its_action s) w (its_request s) gets = true → is_on_worker s w = true :=
+    fun hs hk hh hw hv hr ok => by
+      have hc : couldRun w.shape s.request = true :=
+        (couldRun_iff hr hv).mpr ⟨gets, ok_mono (fun d hd _ => allFree_free _ hd) ok⟩
+      rcases starts_at_home h (by simpa [starts_next_as] using hs) ((is_worker_iff _ w).mp hw)
+        (by have hk' : (after h).queue.keys[s.action]? = some k := (has_key_iff h _ k).mp hk
+            rw [Queue.home, hk']
+            simpa [is_home_of, number_of] using hh) hc with e | none
+      · simpa [is_on_worker] using e
+      · have : (Placement.place w.shape (w.open (holdsOf (after (h ++ [.start])).queue.lines s.action)) s.request).isSome = true :=
+          (Placement.place_spec hv hr).2 ⟨gets, ok⟩
+        rw [none] at this; cases this
+  simp only [prop_an_action_starts_at_the_home_of_its_key_if_it_has_room_there]
+  by_cases h1 : starts_next_as h s = true <;> by_cases h0 : has_key h (its_action s) k = true <;>
+    by_cases h2 : is_home_of h k (number_of w) = true <;>
+    by_cases h3 : is_worker (and_then h starting) w = true <;> by_cases h4 : shape_valid (shape_of w) = true <;>
+    by_cases h5 : request_valid (its_request s) = true <;>
+    by_cases h6 : would_do_but_for_older (and_then h starting) (its_action s) w (its_request s) gets = true <;>
+    simp [CStyle.CCond.isTrue, h1, h0, h2, h3, h4, h5, h6, key]
+
+#property prop_where_an_action_of_a_key_starts_is_its_home by
+  intro h later s earlier k
+  have key : starts_next_in_order h later s earlier = true → has_key h (its_action s) k = true → none_has_key h later k = true →
+      are_fewer_than_homes later = true → is_home_of (and_then h starting) k (number_of (its_worker s)) = true :=
+    fun hs hk hn hf => by
+      have e : (after h).queue.start.2 = later ++ s :: earlier := by simpa [starts_next_in_order] using hs
+      have := learned_last (after h).queue later s earlier ((has_key_iff h _ k).mp hk)
+        (fun t ht => by simpa [none_has_key] using (List.all_eq_true.mp hn) t ht) (of_decide_eq_true hf)
+      rw [← e] at this
+      refine (is_home_iff _ k _).mpr ?_
+      rw [and_then_start, after_start]
+      exact List.mem_of_mem_take this
+  simp only [prop_where_an_action_of_a_key_starts_is_its_home]
+  by_cases h1 : starts_next_in_order h later s earlier = true <;> by_cases h2 : has_key h (its_action s) k = true <;>
+    by_cases h3 : none_has_key h later k = true <;> by_cases h4 : are_fewer_than_homes later = true <;>
+    simp [CStyle.CCond.isTrue, h1, h2, h3, h4, key]
+
+#property prop_a_home_is_remembered_until_its_worker_goes by
+  intro h e k w
+  have key : is_home_of h k w = true → is_starting e = false → is_losing_of e w = false →
+      is_home_of (and_then h e) k w = true := fun hh h1 h2 => by
+    have hm := (is_home_iff h k w).mp hh
+    refine (is_home_iff _ k w).mpr ?_
+    have ha : after (and_then h e) = (after h).next e := by simp [and_then, after]
+    rw [ha]
+    cases e with
+    | start => simp [is_starting] at h1
+    | arrive request key => show (k, w) ∈ ((after h).queue.arrive request key).homes; rw [arrive_homes]; exact hm
+    | leave action => exact hm
+    | join shape => exact hm
+    | lose worker =>
+      have : worker ≠ w := by simpa [is_losing_of] using h2
+      exact List.mem_filter.mpr ⟨hm, by simpa using Ne.symm this⟩
+  simp only [prop_a_home_is_remembered_until_its_worker_goes]
+  by_cases h1 : is_home_of h k w = true <;> by_cases h2 : is_starting e = true <;> by_cases h3 : is_losing_of e w = true <;>
+    simp_all [CStyle.CCond.isTrue]
+
+#property prop_a_start_leaves_the_homes_of_other_keys by
+  intro h k w
+  have key : is_home_of h k w = true → none_that_starts_has_key h k = true → has_room_for_all_that_start h = true →
+      is_home_of (and_then h starting) k w = true := fun hh hn hr => by
+    have hk := after_keyed h
+    refine (is_home_iff _ k w).mpr ?_
+    rw [and_then_start, after_start]
+    exact learned_keeps (after h).queue _ hk.few hk.once ((is_home_iff h k w).mp hh)
+      (fun s hs => by simpa [none_that_starts_has_key, none_has_key] using (List.all_eq_true.mp hn) s hs) (of_decide_eq_true hr)
+  simp only [prop_a_start_leaves_the_homes_of_other_keys]
+  by_cases h1 : is_home_of h k w = true <;> by_cases h2 : none_that_starts_has_key h k = true <;>
+    by_cases h3 : has_room_for_all_that_start h = true <;> simp [CStyle.CCond.isTrue, h1, h2, h3, key]
+
+#property prop_an_action_without_room_at_home_goes_where_one_without_a_key_does by
+  intro r able holds home workers w gets
+  have key : has_room_at_home r able holds home workers = false →
+      choose r able holds home workers = find r able holds none workers := fun hn => by
+    simp only [has_room_at_home] at hn
+    unfold choose
+    split
+    · rfl
+    · next v hv =>
+      rw [hv] at hn
+      cases hp : Placement.place v.shape (v.open holds) r with
+      | none => rfl
+      | some g => simp [hp] at hn
+  simp only [prop_an_action_without_room_at_home_goes_where_one_without_a_key_does]
+  by_cases h1 : has_room_at_home r able holds home workers = true
+  · simp [CStyle.CCond.isTrue, h1]
+  · simp [CStyle.CCond.isTrue, h1, is_chosen_with_home, is_chosen, key (by simpa using h1)]

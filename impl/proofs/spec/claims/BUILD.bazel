@@ -278,6 +278,7 @@ lean_module(
         "//impl/proofs:Schedule",
         "//spec/claims:Schedule",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs/Schedule:Keys",
     ],
     visibility = ["//:__subpackages__"],
 )

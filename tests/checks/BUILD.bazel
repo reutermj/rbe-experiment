@@ -226,6 +226,8 @@ lean_module(
         "//spec/external/reapi/Capabilities:Server",
         "//impl/proofs/spec/claims:Schedule",
         "//spec/claims:Schedule",
+        "//impl/Affinity:Key",
+        "//impl/proofs/Schedule:Keys",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

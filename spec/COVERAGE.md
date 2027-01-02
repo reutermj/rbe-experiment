@@ -31,6 +31,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 |---|---|---|
 | impl/ActionCache.lean | proved | spec/claims/Claims.lean |
 | impl/Affinity.lean | in part | spec/claims/Affinity.lean, //impl:affinity_test |
+| impl/Affinity/Key.lean | proved | spec/claims/Affinity.lean, spec/claims/Schedule.lean |
 | impl/AffinityTest.lean | test | |
 | impl/Bytes.lean | unproved | //impl:messages_test |
 | impl/Cache.lean | tested | //impl:cache_test |

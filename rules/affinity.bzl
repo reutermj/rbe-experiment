@@ -1,7 +1,8 @@
 """Tests that share a setup on the machine that runs them.
 
 A test names its tools, and the server gives tests with the same tools the same key. A script of the user's makes the setup for a
-key on a machine, and does its own locking and cleaning up: the server only reads the key, and does not schedule by it yet.
+key on a machine, and does its own locking and cleaning up: the server reads the key, and sends a test to the worker where one
+of its key last started, if it can start there.
 
 The tools are named in the variable RBE_AFFINITY of the test's action: the paths at which they are in the action's input root,
 sorted, with ':' between them. The server looks up what is at each path, and the key is the hash of those digests alone, whatever

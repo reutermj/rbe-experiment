@@ -166,7 +166,9 @@ import all impl.proofs.spec.claims.Refused
 import all spec.claims.Statuses.Rules
 import all spec.claims.Statuses
 import all impl.proofs.spec.claims.Statuses
+import all impl.Affinity.Key
 import all impl.Affinity
+import all impl.proofs.Schedule.Keys
 import all spec.claims.Affinity
 import all impl.proofs.spec.claims.Affinity
 import all spec.claims.Platform
@@ -271,7 +273,7 @@ open CStyle.Ext.Api
   impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,
   spec.claims.Refused, impl.proofs.spec.claims.Refused,
   spec.claims.Statuses.Rules, spec.claims.Statuses, impl.proofs.spec.claims.Statuses,
-  impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
+  impl.Affinity.Key, impl.proofs.Schedule.Keys, impl.Affinity, spec.claims.Affinity, impl.proofs.spec.claims.Affinity,
   spec.claims.Addresses, impl.proofs.spec.claims.Addresses,
   impl.Setup, spec.claims.Listening, impl.proofs.spec.claims.Listening,
   spec.claims.Waiting, impl.proofs.spec.claims.Waiting, spec.claims.Machines, impl.proofs.spec.claims.Machines,

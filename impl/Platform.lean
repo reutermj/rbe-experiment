@@ -351,6 +351,9 @@ structure Wanted where
   nodes : Option Nat := none
   /-- The type of a place that has all of these machines. -/
   nodesWithin : Option String := none
+  /-- Which actions it shares a setup with, and how it wants that used, if it says so. The properties alone do not say it: whoever has the
+  action's blobs reads it (`Affinity.read`) and puts it here. -/
+  said : Option Affinity.Said := none
 deriving DecidableEq
 
 /-- The properties that say what an action needs of its worker's devices and machines. Then all that are for the server to read, with

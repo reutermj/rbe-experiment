@@ -161,6 +161,7 @@ lean_module(
         "//spec/claims/Pool:History",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap.Lemmas",
+        "//impl/proofs/Schedule:Keys",
     ],
     visibility = ["//:__subpackages__"],
 )

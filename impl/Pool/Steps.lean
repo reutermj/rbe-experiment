@@ -249,8 +249,12 @@ def State.named (s : State J W) (act : StateT Platform.Names (Except String) α)
       s.jobs.toList.flatMap (Platform.numbersOfRequest ·.2.request) ++
       s.went.flatMap (Platform.numbersOfShape ·.1)
 
+/-- The key that the queue places an action by, if it has one: that of the actions that it shares a setup with, whichever way it wants
+that used. -/
+def keyOf (wanted : Platform.Wanted) : Option Affinity.Key := wanted.said.map (·.key)
+
 /-- Has a job wait that has no worker, or answers why it is not to. It is the youngest then, also if it had a worker already: it does not
-get its place in the queue back. -/
+get its place in the queue back. It waits with its key, also the second time. -/
 def State.enter (s : State J W) (id : Nat) : State J W :=
   match s.jobs[id]? with
   | none => s
@@ -258,7 +262,7 @@ def State.enter (s : State J W) (id : Nat) : State J W :=
     if job.unwanted then s.answer id abandoned
     else if job.lost ≥ MAX_LOST_WORKERS.toNat then s.answer id (tooManyLost job.lost)
     else { s with
-      queue := s.queue.arrive job.request
+      queue := s.queue.arrive job.request (keyOf job.wanted)
       waiting := s.waiting.insert s.queue.nextAction id
       jobs := s.jobs.modify id ({ · with number := some s.queue.nextAction }) }
 

@@ -224,15 +224,18 @@ cc_test(
 )
 ```
 
-A command that asked for devices, with `devices` or `within`, finds their names in `RBE_DEVICES`, such as
-`gpu2 gpu3;cpu0 cpu1 gpu0`. One that did not has no such variable, whatever it got. So a worker cannot
-have a kind of device whose name ends in a digit: `gpu1` and `gpu` might both have a `gpu10`. This only
-reserves them: nothing keeps a command from others. The oldest action that fits runs first. So small ones may overtake
-one that waits for much. Once 16 did, it holds devices on one worker, which younger ones no longer get. They still get all
-others. It starts once what it holds is free, or before that if it fits elsewhere. It holds none while eight older actions
-hold devices on workers that could run it: what is held on other workers does not count. An action goes to a worker where it
-breaks up no board or pair that is all free, if we find one. [spec/claims/Schedule.lean](spec/claims/Schedule.lean) has what
-is proved of that. [impl/Platform.lean](impl/Platform.lean) has the syntax.
+A command that asked for devices, with `devices` or `within`, finds their names in `RBE_DEVICES`, such as `gpu2 gpu3;cpu0
+cpu1 gpu0`. One that did not has no such variable, whatever it got. So a worker cannot have a kind of device whose name ends
+in a digit: `gpu1` and `gpu` might both have a `gpu10`. This only reserves them: nothing keeps a command from others. The
+oldest action that fits runs first. So small ones may overtake one that waits for much. Once 16 did, it holds devices on one
+worker, which younger ones no longer get. They still get all others. It starts once what it holds is free, or before that if
+it fits elsewhere. It does not start to hold any while several older actions hold devices on workers that could run it,
+though it may want none of theirs: it waits until one of those starts, leaves, or no longer holds devices there. What is held on
+other workers does not count. While large actions wait on a platform that is nearly full, the devices that are held for them
+have nothing to do, so small ones may wait too. An action goes to a worker where it breaks up no board or pair that is all
+free, if we find one, unless its key has a home with room (see [below](#actions-that-share-a-setup)).
+[spec/claims/Schedule.lean](spec/claims/Schedule.lean) has what is proved of that. [impl/Platform.lean](impl/Platform.lean)
+has the syntax.
 
 An action may also run on several machines at once, each of which it has to itself. A worker that takes part says what
 it is called, and where it is, the largest place first:
@@ -322,8 +325,22 @@ Some actions need something that takes long to make and that many of them can us
 that a test fills. Such actions can have a key, and those with the same key are meant to run where that setup already is. The
 setup is yours: a script of your own makes it on the machine when the first action with a key comes, and has to do its own
 locking and cleaning up, as several actions with one key may run there at once, and the server tells nobody when the last one is
-done. **The server does not place actions by their keys yet.** It reads the key of each action and how it wants that used, and
-runs the action like any other.
+done.
+
+**An action goes to the worker where an action of its key last started, if it can start there now.** If it cannot, because
+that worker has no room for it, could not run it, or has gone, it starts elsewhere at once, as it would without a key, and
+from then on that worker is where its key last started. So no action waits for its home: one that could start somewhere
+starts at once, as it would without a key. But what it takes there may be what a later action needs: a key may break up a
+board, a pair or a worker that would have stayed whole, or take the only worker with a GPU, and that action then waits
+longer. The server remembers this for 1000 keys of a platform, and forgets some when there are more. A worker that goes is
+forgotten with it, and one that comes back is a new worker. A setup that is left on a machine is not the server's to clean
+up: it tells nobody when a key is forgotten. Actions of one key that start at the very same moment, as when a worker comes,
+do not know of each other: each goes where the key last started before, or where it would without a key. Actions that ask
+for the same `devices` still wait in one line, whatever their keys. [spec/claims/Schedule.lean](spec/claims/Schedule.lean)
+has what is proved of this, in the section "Where an action with a key goes".
+
+**`exclusive` is not there yet**: an action that says it is placed like one that says `preferred`, so actions of several keys
+may run on one worker at once. Nor does an action that runs on several machines go by its key.
 
 A key comes in one of two ways:
 

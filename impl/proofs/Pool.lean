@@ -3,6 +3,7 @@ module
 public import spec.claims.Pool.History
 public import impl.proofs.Platform
 public import impl.proofs.Schedule
+public import impl.proofs.Schedule.Keys
 public import Std.Data.TreeMap.Lemmas
 import all impl.Schedule
 import all spec.claims.Schedule.History
@@ -53,8 +54,8 @@ theorem started_here (events : List Event) :
       have := ih (b ++ [e]) (by
         rw [after_next]
         cases e with
-        | arrive r =>
-          have : (((after b).next (.arrive r)).queue).nextWorker = (after b).queue.nextWorker := by
+        | arrive r key =>
+          have : (((after b).next (.arrive r key)).queue).nextWorker = (after b).queue.nextWorker := by
             simp only [History.next, Queue.arrive]; split <;> rfl
           rw [this]; exact h
         | leave a => exact h
@@ -93,8 +94,9 @@ theorem here_leave (h : History) (a k : Nat) : (h.next (.leave a)).here k ↔ h.
   · rintro ⟨_, ⟨w, hw, rfl⟩, e⟩; exact ⟨w, hw, e⟩
   · rintro ⟨w, hw, e⟩; exact ⟨_, ⟨w, hw, rfl⟩, e⟩
 
-theorem here_arrive (h : History) (r : device_request) (k : Nat) : (h.next (.arrive r)).here k ↔ h.here k := by
-  have : (h.queue.arrive r).workers = h.queue.workers := by simp only [Queue.arrive]; split <;> rfl
+theorem here_arrive (h : History) (r : device_request) (key : Option Affinity.Key) (k : Nat) :
+    (h.next (.arrive r key)).here k ↔ h.here k := by
+  have : (h.queue.arrive r key).workers = h.queue.workers := by simp only [Queue.arrive]; split <;> rfl
   simp only [History.here, History.next, this]
 
 theorem here_join (h : History) (shape : worker_shape) (k : Nat) :
@@ -138,10 +140,10 @@ theorem waits_start (events : List Event) (n : Nat) : (∃ r, (after events).wai
     · exact h1.mpr ⟨a, fun s hs => b s (.inr hs), c⟩
     · exact (h3 s hs).1
 
-theorem waits_arrive (events : List Event) (r : device_request) (n : Nat) :
-    (∃ q, ((after events).next (.arrive r)).waits n q) ↔
+theorem waits_arrive (events : List Event) (r : device_request) (key : Option Affinity.Key) (n : Nat) :
+    (∃ q, ((after events).next (.arrive r key)).waits n q) ↔
       (∃ q, (after events).waits n q) ∨ n = (after events).queue.nextAction := by
-  have h2 := waits_iff (events ++ [.arrive r]) n
+  have h2 := waits_iff (events ++ [.arrive r key]) n
   rw [after_next] at h2
   rw [h2, waits_iff events n]
   simp only [History.next, List.mem_cons, Prod.mk.injEq]
@@ -269,6 +271,8 @@ structure Good (s : State J W) (g : Past J) (todo : List Start) (loose : List Na
   shapes : ∀ p ∈ s.queue.workers.map (fun w => (w.id, w.shape)),
     ∃ items, (p.1, items) ∈ g.joined ∧ Platform.shapeOf items s.names = .ok (p.2, s.names)
   entry : ∀ (id : Nat) (j : Job J), s.jobs[id]? = some j → ∀ n, j.number = some n → (n, j.request) ∈ g.h.arrived
+  keyed : ∀ (id : Nat) (j : Job J), s.jobs[id]? = some j → ∀ n, j.number = some n →
+    ∀ k, (n, k) ∈ g.h.keyed ↔ keyOf j.wanted = some k
   workEntry : ∀ k p w, s.Has k p w → ∀ j : Job J, s.jobs[w.job]? = some j → w.start.request = j.request
   leftOnly : ∀ (id : Nat) (j : Job J), s.jobs[id]? = some j → j.unwanted = true → id ∈ g.left
   reason : ∀ e ∈ s.out.filterMap Effect.answered, (e.2.2 = abandoned ∧ e.1 ∈ g.left) ∨
@@ -464,6 +468,11 @@ theorem Good.give {t : Start} (h : Good s g (t :: todo) loose) : Good (s.give t)
         rcases hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
         · exact h.entry i x hx n hn
         · cases hn
+      keyed := fun i x hx n hn => by
+        rw [h1, hjob] at hx
+        rcases hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
+        · exact h.keyed i x hx n hn
+        · cases hn
       workEntry := fun k p w hw x hx => by
         rw [h1, hjob] at hx
         rcases (has _ _ _).mp hw with hw | ⟨rfl, rfl, rfl⟩ <;> rcases hx with ⟨hne, hx⟩ | ⟨e, rfl⟩
@@ -617,6 +626,7 @@ theorem Good.answer {id : Nat} (h : Good s g [] (id :: loose)) (p : Execution.Pe
     looseOnce := l2
     asks := fun i x hx => h.asks i x ((hjob i x).mp hx).2
     entry := fun i x hx => h.entry i x ((hjob i x).mp hx).2
+    keyed := fun i x hx => h.keyed i x ((hjob i x).mp hx).2
     workEntry := fun k p w hw x hx => h.workEntry k p w hw x ((hjob _ _).mp hx).2
     leftOnly := fun i x hx => h.leftOnly i x ((hjob i x).mp hx).2
     reason := fun e he => by
@@ -649,6 +659,7 @@ theorem Good.answer_same {id : Nat} {j j' : Job J} (h : Good { s with jobs := s.
     nowhere := fun i => he i ▸ this.nowhere i
     asks := fun i => he i ▸ this.asks i
     entry := fun i => he i ▸ this.entry i
+    keyed := fun i => he i ▸ this.keyed i
     workEntry := fun k p w hp => he w.job ▸ this.workEntry k p w hp
     leftOnly := fun i => he i ▸ this.leftOnly i }
 
@@ -656,16 +667,16 @@ theorem Good.answer_same {id : Nat} {j j' : Job J} (h : Good { s with jobs := s.
 theorem Good.arrive {id : Nat} {j : Job J} (h : Good s g [] (id :: loose)) (hj : s.jobs[id]? = some j)
     (hw1 : j.unwanted = false) (hw2 : j.lost < MAX_LOST_WORKERS.toNat) :
     Good { s with
-      queue := s.queue.arrive j.request, waiting := s.waiting.insert s.queue.nextAction id
+      queue := s.queue.arrive j.request (keyOf j.wanted), waiting := s.waiting.insert s.queue.nextAction id
       jobs := s.jobs.modify id ({ · with number := some s.queue.nextAction }) }
-      { g with h := g.h.next (.arrive j.request) } [] loose := by
+      { g with h := g.h.next (.arrive j.request (keyOf j.wanted)) } [] loose := by
   obtain ⟨-, hno⟩ := h.nowhere id (.head _)
   obtain ⟨l1, l2⟩ := List.nodup_cons.mp h.looseOnce
   obtain ⟨events, e⟩ := h.past
   have hq := h.queue
-  have hwa := Schedule.waits_arrive events j.request
+  have hwa := Schedule.waits_arrive events j.request (keyOf j.wanted)
   rw [← e, ← hq] at hwa
-  have hh (k) := Schedule.here_arrive g.h j.request k
+  have hh (k) := Schedule.here_arrive g.h j.request (keyOf j.wanted) k
   have hnew : ∀ n i, s.waiting[n]? = some i → n ≠ s.queue.nextAction := by
     rintro n i hn rfl
     rcases (h.inQueue _).mp ⟨i, hn⟩ with hr | ⟨t, ht, -⟩
@@ -677,13 +688,13 @@ theorem Good.arrive {id : Nat} {j : Job J} (h : Good s g [] (id :: loose)) (hj :
   have hjob (i : Nat) (x : Job J) : (s.jobs.modify id ({ · with number := some s.queue.nextAction }))[i]? = some x ↔
       (i ≠ id ∧ s.jobs[i]? = some x) ∨ i = id ∧ x = { j with number := some s.queue.nextAction } := by grind
   exact { h with
-    past := ⟨events ++ [.arrive j.request], by rw [Schedule.after_next, e]⟩
-    grows := grown h.grows (.arrive j.request)
+    past := ⟨events ++ [.arrive j.request (keyOf j.wanted)], by rw [Schedule.after_next, e]⟩
+    grows := grown h.grows (.arrive j.request (keyOf j.wanted))
     queue := by simp only [History.next, hq]
     known := fun i => by
       have a := h.known i
       have ha : State.answers { s with
-        queue := s.queue.arrive j.request, waiting := s.waiting.insert s.queue.nextAction id
+        queue := s.queue.arrive j.request (keyOf j.wanted), waiting := s.waiting.insert s.queue.nextAction id
         jobs := s.jobs.modify id ({ · with number := some s.queue.nextAction }) } = s.answers := rfl
       rw [ha]; simp only [hjob, a]; grind
     still := fun i x hx => by
@@ -743,7 +754,7 @@ theorem Good.arrive {id : Nat} {j : Job J} (h : Good s g [] (id :: loose)) (hj :
     looseOnce := l2
     members := fun k => (h.members k).trans (hh k).symm
     joinedBefore := fun p hp => by
-      have : (g.h.queue.arrive j.request).nextWorker = g.h.queue.nextWorker := by
+      have : (g.h.queue.arrive j.request (keyOf j.wanted)).nextWorker = g.h.queue.nextWorker := by
         simp only [Schedule.Queue.arrive]; split <;> rfl
       exact this ▸ h.joinedBefore p hp
     asks := fun i x hx => by
@@ -751,13 +762,35 @@ theorem Good.arrive {id : Nat} {j : Job J} (h : Good s g [] (id :: loose)) (hj :
       · exact h.asks i x hx
       · exact h.asks i j hj
     shapes := by
-      have : (s.queue.arrive j.request).workers = s.queue.workers := by
+      have : (s.queue.arrive j.request (keyOf j.wanted)).workers = s.queue.workers := by
         simp only [Schedule.Queue.arrive]; split <;> rfl
       simp only [this]; exact h.shapes
     entry := fun i x hx n hn => by
       rcases (hjob i x).mp hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
       · exact .tail _ (h.entry i x hx n hn)
       · obtain rfl := Option.some.inj hn; rw [hq]; exact .head _
+    keyed := fun i x hx n hn k => by
+      have mem : (n, k) ∈ (g.h.next (.arrive j.request (keyOf j.wanted))).keyed ↔
+          (n, k) ∈ g.h.keyed ∨ n = g.h.queue.nextAction ∧ keyOf j.wanted = some k := by
+        simp only [History.next]
+        cases keyOf j.wanted with
+        | none => simp
+        | some k0 => simp [eq_comm, or_comm]
+      show (n, k) ∈ (g.h.next (.arrive j.request (keyOf j.wanted))).keyed ↔ _
+      rw [mem]
+      rcases (hjob i x).mp hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
+      · -- A job that waited has an older number, and what is said of it is as before.
+        have lt : n < g.h.queue.nextAction := by
+          have := Schedule.arrived_before events _ (e ▸ h.entry i x hx n hn)
+          rw [← e] at this; exact this
+        rw [h.keyed i x hx n hn k]
+        exact ⟨fun h1 => h1.elim (fun h2 => h2) fun h2 => absurd h2.1 (Nat.ne_of_lt lt), .inl⟩
+      · -- The job that comes has the next number, which nothing had.
+        obtain rfl := Option.some.inj hn
+        have new : (s.queue.nextAction, k) ∉ g.h.keyed := fun hm => by
+          have := (Schedule.after_keyed events).known _ (e ▸ hm)
+          rw [← e, ← hq] at this; exact Nat.lt_irrefl _ this
+        exact ⟨fun h1 => h1.elim (fun h2 => absurd h2 new) (·.2), fun h1 => .inr ⟨by rw [hq], h1⟩⟩
     workEntry := fun k p w hp x hx => by
       rcases (hjob _ x).mp hx with ⟨-, hx⟩ | ⟨e, -⟩
       · exact h.workEntry k p w hp x hx
@@ -1299,6 +1332,10 @@ theorem Good.newJob (h : Good s g todo loose) (to : J) (wanted : Platform.Wanted
       rcases (hjob i x).mp hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
       · exact h.entry i x hx n hn
       · cases hn
+    keyed := fun i x hx n hn => by
+      rcases (hjob i x).mp hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
+      · exact h.keyed i x hx n hn
+      · cases hn
     workEntry := fun k p w hp x hx => by
       rcases (hjob _ x).mp hx with ⟨-, hx⟩ | ⟨e, -⟩
       · exact h.workEntry k p w hp x hx
@@ -1448,6 +1485,12 @@ theorem Good.unwant (h : Good s g todo loose) {id : Nat} (hn : ∀ j, s.jobs[id]
       by_cases e : i = id
       · rw [if_pos e] at hxn ⊢; exact this hxn
       · rw [if_neg e] at hxn ⊢; exact this hxn
+    keyed := fun i x hx n hxn => by
+      obtain ⟨y, hy, rfl⟩ := (hjob i x).mp hx
+      have := h.keyed i y hy n
+      by_cases e : i = id
+      · rw [if_pos e] at hxn ⊢; exact this hxn
+      · rw [if_neg e] at hxn ⊢; exact this hxn
     workEntry := fun k p w hp x hx => by
       obtain ⟨y, hy, rfl⟩ := (hjob _ x).mp hx
       have := h.workEntry k p w hp y hy
@@ -1550,6 +1593,12 @@ theorem Good.blame {id : Nat} (h : Good s g todo (id :: loose)) {j : Job J} (hj 
     entry := fun i x hx n hxn => by
       obtain ⟨y, hy, rfl⟩ := (hjob i x).mp hx
       have := h.entry i y hy n
+      by_cases e : i = id
+      · rw [if_pos e] at hxn ⊢; exact this hxn
+      · rw [if_neg e] at hxn ⊢; exact this hxn
+    keyed := fun i x hx n hxn => by
+      obtain ⟨y, hy, rfl⟩ := (hjob i x).mp hx
+      have := h.keyed i y hy n
       by_cases e : i = id
       · rw [if_pos e] at hxn ⊢; exact this hxn
       · rw [if_neg e] at hxn ⊢; exact this hxn
@@ -1696,6 +1745,10 @@ theorem Good.dismissed (h : Good s g [] loose) {id number : Nat} {j : Job J} (hj
     entry := fun i x hx n hxn => by
       rcases (hjob i x).mp hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
       · exact h.entry i x hx n hxn
+      · cases hxn
+    keyed := fun i x hx n hxn => by
+      rcases (hjob i x).mp hx with ⟨-, hx⟩ | ⟨rfl, rfl⟩
+      · exact h.keyed i x hx n hxn
       · cases hxn
     workEntry := fun k p w hp x hx => by
       rcases (hjob _ x).mp hx with ⟨-, hx⟩ | ⟨e, -⟩
@@ -2631,7 +2684,7 @@ theorem World.Good.next {w : World J W} {events : List Schedule.Event} (h : w.Go
     · obtain ⟨wanted, hw⟩ := h3 x hx; exact ⟨wanted, ha _ hw⟩
 
 theorem started_nothing : Schedule.after ([] ++ [.start]) = {} := by
-  simp [Schedule.after, History.next, Schedule.Queue.start, Schedule.round]
+  simp [Schedule.after, History.next, Schedule.Queue.start, Schedule.round, Schedule.Queue.learned]
 
 theorem good_nothing : ({} : World J W).Good [.start] := by
   refine ⟨⟨[], rfl⟩, ?_, rfl, fun _ h => (nomatch h)⟩
@@ -2668,7 +2721,7 @@ theorem good_nothing : ({} : World J W).Good [.start] := by
     arrivedBefore := fun _ h => (nomatch h), arrivedOnce := .nil
     names := Platform.Names.good_empty
     asks := fun _ _ h => absurd h (no _ _), shapes := fun _ h => (nomatch h)
-    entry := fun _ _ h => absurd h (no _ _), workEntry := fun _ _ _ h => absurd h (hno _ _ _)
+    entry := fun _ _ h => absurd h (no _ _), keyed := fun _ _ h => absurd h (no _ _), workEntry := fun _ _ _ h => absurd h (hno _ _ _)
     leftOnly := fun _ _ h => absurd h (no _ _), reason := fun _ h => (nomatch h)
     tokens := fun _ _ _ _ h => absurd h (no _ _), gone := rfl, wentNames := fun _ h => (nomatch h)
     fresh := fun _ _ h => absurd h (no _ _) }
@@ -4115,6 +4168,24 @@ theorem names_mean (steps : List (Step J W)) : let s := (after steps).state
     fun w hw => hg.shapes _ (List.mem_map_of_mem hw), hg.wentNames, hg.names.apart, fun a x hx e => ?_⟩
   have := (hg.names.below a x hx).1
   rw [e] at this; cases this
+
+/-- The queue has for each job that waits the key that is wanted of it, and none if none is. -/
+theorem keys_mean (steps : List (Step J W)) : let s := (after steps).state
+    ∀ (id : Nat) (job : Job J), s.jobs[id]? = some job → ∀ n, job.number = some n → s.queue.keys[n]? = keyOf job.wanted := by
+  obtain ⟨all, -, hall⟩ := histories (J := J) (W := W)
+  obtain ⟨⟨events, he⟩, hg, -, -⟩ := hall steps
+  rw [he] at hg
+  intro s id job hj n hn
+  have h1 : (∃ id, (after steps).state.waiting[n]? = some id) ↔ _ := hg.inQueue n
+  simp only [List.not_mem_nil, false_and, exists_false, or_false] at h1
+  obtain ⟨r, hr⟩ := h1.mp ⟨id, (hg.waits n id).mpr ⟨job, hj, hn⟩⟩
+  obtain ⟨-, hl, hs⟩ := Schedule.what_waits _ hr
+  refine Option.ext fun k => ?_
+  show (after steps).state.queue.keys[n]? = some k ↔ _
+  rw [hg.queue]
+  show (Schedule.after (events ++ [.start])).queue.keys[n]? = some k ↔ _
+  rw [(Schedule.after_keyed _).keys n k]
+  exact ⟨fun h2 => (hg.keyed id job hj n hn k).mp h2.1, fun h2 => ⟨(hg.keyed id job hj n hn k).mpr h2, hl, hs⟩⟩
 
 /-! ## Workers that went, and who waits for them -/
 

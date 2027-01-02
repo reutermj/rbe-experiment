@@ -17,11 +17,14 @@ has after a history.
 
 Small actions would keep a large one waiting for ever if they took each device that becomes free. So an action that was overtaken 16
 times holds devices on one worker, which younger ones do not get, unless eight older ones hold some already on workers that could
-run it. Younger ones still get all others, and may go on to overtake it with these. What is held on workers that could not run an
-action does not keep it from holding devices. So an action that one worker alone could run, as each of those is that an action on
-several machines is for its machines (`impl.Pool`), holds devices there once it was overtaken so often, unless eight older ones hold
-devices of that very worker, which go first there in any case. Its other machines wait for that one with nothing to do, so it is not
-to wait for what others hold elsewhere: `impl.ScheduleTest` has that as a story.
+run it: then it does not start to hold any, and what it holds already it keeps. Younger ones still get all others, and may go on to
+overtake it with these. What is held on workers that could not run an action does not keep it from holding devices. So an action
+that one worker alone could run, as each of those is that an action on several machines is for its machines (`impl.Pool`), holds
+devices there once it was overtaken so often, unless eight older ones hold devices of that very worker. If it wants all devices of
+the worker, as one for a machine does, those go first there in any case. If it wants others than they hold, they do not: then it
+starts to hold nothing until one of them starts, leaves, or holds devices elsewhere, and younger ones may overtake it with the
+devices that it waits for, as often as they come. Its other machines wait for that one with nothing to do, so it is not to wait for
+what others hold elsewhere: `impl.ScheduleTest` has that as a story.
 
 No action that some worker could run waits for ever, if each that runs ends some time and workers are not lost all the time. That is
 not a property here, but follows from those of the sections "Devices that are held" and "What is held becomes free". Take the oldest
@@ -36,12 +39,19 @@ action that some worker could run:
 If the worker is lost, then the action starts elsewhere or holds others with the next `start`, if some worker could still run it. If
 one joins that could run an older action, then that is the oldest now. But only so many are older.
 
-Not proved: that `impl.Pool.Steps` calls these functions as a history does, which `pool_follows_the_queue` in `spec.claims.Claims`
-says. That what is held has the fewest busy devices that there could be, which it often has not, as we look at few workers: that has
-tests. Two actions may hold the same devices: if we find no others for the younger one, or if the older one comes to hold them
-later. Then the older one gets them first. Which whole groups an action takes devices from, but for what the property about a
-single part says, and that `round` calls `find` with the devices that are open: that is there to read. And that an action on several
-machines begins in the end: its machines run nothing of it until each has it, so "each that runs ends" is not so of them.
+That is about the oldest alone. One that is not the oldest may hold nothing for as long as eight older ones hold devices where it
+could run, whatever they wait for and though it may want none of what they hold: it is overtaken without a limit meanwhile, and
+waits for as long as they do. It does not wait for ever, as each of them is the oldest some time, if each that runs ends.
+
+Proved in `spec.claims.Claims`, and not here: that `impl.Pool.Steps` calls these functions as a history does
+(`pool_follows_the_queue`), and that an action waits with the key that is wanted of it (`the_queue_has_the_key_that_is_wanted`).
+
+Not proved: that `impl.Pool` hands on the key that was read of an action, which it does on threads. That what is held has the fewest busy
+devices that there could be, which it often has not, as we look at few workers: that has tests. Two actions may hold the same devices: if
+we find no others for the younger one, or if the older one comes to hold them later. Then the older one gets them first. Which whole
+groups an action takes devices from, but for what the property about a single part says, and that `round` has `find` choose among the
+devices that are open, for an action whose key has no home or no room there: that is there to read. And that an action on several machines
+begins in the end: its machines run nothing of it until each has it, so "each that runs ends" is not so of them.
 
 The one example is of a queue without workers: the build cannot run one in which an action starts, as a round of the queue does not
 evaluate in Lean's kernel. So the properties that say nothing of some arguments have no example here that gets past their first
@@ -77,6 +87,11 @@ abbrev devices_given := Array UInt32
 abbrev queue_workers := List Schedule.Worker
 abbrev worker_numbers := List Nat
 
+/-- The key of actions that share a setup, and the number of a worker, or none. -/
+abbrev shared_key := Affinity.Key
+abbrev key_or_none := Option Affinity.Key
+abbrev worker_or_none := Option Nat
+
 namespace Schedule
 
 /-! ## What the properties ask of the Lean code -/
@@ -106,6 +121,10 @@ def is_same_action (a b : action_number) : Bool := a == b
 def waits (h : queue_history) (a : action_number) : Bool := (after h).queue.lines.any fun l => l.waiting.contains a
 def waits_for (h : queue_history) (a : action_number) (r : device_request) : Bool :=
   (after h).queue.lines.any fun l => l.waiting.contains a && l.request == r
+
+/-- The number that the next action gets, and the event of an action that comes, with a key or none. -/
+def next_number (h : queue_history) : action_number := (after h).queue.nextAction
+def arriving (r : device_request) (key : key_or_none) : queue_event := .arrive r key
 
 /-- Whether an action came with that request, and how many came with its number. Whether it was said to have left. -/
 def came_with (h : queue_history) (a : action_number) (r : device_request) : Bool := (after h).arrived.contains (a, r)
@@ -146,12 +165,13 @@ def is_worker (h : queue_history) (w : queue_worker) : Bool := (after h).queue.w
 def number_of (w : queue_worker) : worker_number := w.id
 def shape_of (w : queue_worker) : worker_shape := w.shape
 
-/-- The number and the shape of the worker at a place among those that are there, if there are so many. The same of the workers that
-joined and were not lost, in the order they joined. Whether the two are the same: both the same worker, or both none. -/
-def worker_at (h : queue_history) (i : how_many) : Option (Nat × worker_shape) := ((after h).queue.workers[i]?).map fun w => (w.id, w.shape)
-def joined_and_stayed_at (h : queue_history) (i : how_many) : Option (Nat × worker_shape) :=
-  ((after h).joined.filter fun p => !(after h).lost.contains p.1)[i]?
-def is_same_worker_or_none (a b : Option (Nat × worker_shape)) : Bool := a == b
+/-- Whether a worker of that number and shape is there, and how many workers of that number are. Whether one joined so, and
+whether one of that number was lost. -/
+def is_there_with (h : queue_history) (w : worker_number) (shape : worker_shape) : Bool :=
+  (after h).queue.workers.any fun v => v.id == w && v.shape == shape
+def workers_numbered (h : queue_history) (w : worker_number) : how_many := (after h).queue.workers.countP (·.id == w)
+def joined_with (h : queue_history) (w : worker_number) (shape : worker_shape) : Bool := (after h).joined.contains (w, shape)
+def was_lost_number (h : queue_history) (w : worker_number) : Bool := (after h).lost.contains w
 
 /-- Whether a worker joined with that number and shape, and whether one of that number was lost. -/
 def joined_as (h : queue_history) (w : queue_worker) : Bool := (after h).joined.contains (w.id, w.shape)
@@ -205,8 +225,8 @@ def has_one_that_is_held (s : queue_start) (k : devices_held) : Bool :=
   (List.range s.worker.shape.n_devices.toNat).any fun d => s.gets[d]! != 0 && k.gets[d]! != 0
 
 /-- How often an action may be overtaken before it holds devices, and how many older ones that hold devices keep it from that. -/
-def most_overtaken : UInt32 := MAX_OVERTAKEN.toUInt32
-def most_older_holders : UInt32 := MAX_HOLDS.toUInt32
+def most_overtaken : how_many := MAX_OVERTAKEN
+def most_older_holders : how_many := MAX_HOLDS
 
 /-- Whether so many younger actions started, on workers that could run what this one asks for, as it may be overtaken. -/
 def was_overtaken_often (h : queue_history) (a : action_number) (r : device_request) : Bool :=
@@ -271,6 +291,54 @@ def would_do_where_open (w : queue_worker) (holds : all_held) (r : device_reques
 def leaves_groups_whole (w : queue_worker) (holds : all_held) (gets : devices_given) : Bool :=
   Placement.breaks_no_group w.shape (w.open holds) gets
 
+/-- Whether an action waits with that key in the queue, whether it waits with any, and whether it came with that key. -/
+def has_key (h : queue_history) (a : action_number) (k : shared_key) : Bool := (after h).queue.keys[a]? == some k
+def has_some_key (h : queue_history) (a : action_number) : Bool := (after h).queue.keys[a]?.isSome
+def came_with_key (h : queue_history) (a : action_number) (k : shared_key) : Bool := (after h).keyed.contains (a, k)
+
+/-- Whether a worker of that number is the home of a key: where an action of it last started, as the queue remembers. -/
+def is_home_of (h : queue_history) (k : shared_key) (w : worker_number) : Bool := (after h).queue.homes.lookup k == some w
+
+/-- Whether an action is sent to that worker if it has room: the home with which the queue looks where the action is to start. -/
+def is_sent_home_to (h : queue_history) (a : action_number) (w : worker_number) : Bool := (after h).queue.home a == some w
+
+/-- For how many keys a home is remembered, and for how many it may be. Whether a worker of that number is there. -/
+def homes_remembered (h : queue_history) : how_many := (after h).queue.homes.length
+def most_homes : how_many := maxHomes
+def is_number_of_worker (h : queue_history) (w : worker_number) : Bool := (after h).queue.workers.any (·.id == w)
+
+/-- Whether a start is on that worker. -/
+def is_on_worker (s : queue_start) (w : queue_worker) : Bool := s.worker.id == w.id
+
+/-- Whether these devices would do for a request on a worker, of those that are free there and not held for an action that is older
+than `a`: `is_good` in `spec.requirements.Placement`. -/
+def would_do_but_for_older (h : queue_history) (a : action_number) (w : queue_worker) (r : device_request) (gets : devices_given) :
+    Bool :=
+  Placement.is_good w.shape (w.open (holdsOf (after h).queue.lines a)) r gets
+
+/-- Whether none of some starts is of an action that waits with that key, and the same of all that start next. -/
+def none_has_key (h : queue_history) (starts : queue_starts) (k : shared_key) : Bool :=
+  starts.all fun s => (after h).queue.keys[s.action]? != some k
+def none_that_starts_has_key (h : queue_history) (k : shared_key) : Bool := none_has_key h (after h).queue.start.2 k
+
+/-- Whether some starts are fewer than the keys that a home is remembered for. Whether there is room to remember a home for each
+action that starts next, with those that are remembered. -/
+def are_fewer_than_homes (starts : queue_starts) : Bool := starts.length < maxHomes
+def has_room_for_all_that_start (h : queue_history) : Bool :=
+  (after h).queue.homes.length + (after h).queue.start.2.length ≤ maxHomes
+
+/-- Whether the server chooses that worker and those devices for a request of an action whose key has that home, or none:
+`choose` in `impl.Schedule`, with the rest as for `is_chosen`. No home. -/
+def is_chosen_with_home (r : device_request) (able : worker_numbers) (holds : all_held) (home : worker_or_none)
+    (workers : queue_workers) (w : queue_worker) (gets : devices_given) : Bool :=
+  (choose r able holds home workers).any fun p => p.1 == w && p.2 == gets
+
+/-- Whether an action has a home that is one of the workers which are able to run it, with room for it among what is open there. -/
+def has_room_at_home (r : device_request) (able : worker_numbers) (holds : all_held) (home : worker_or_none)
+    (workers : queue_workers) : Bool :=
+  (home.bind fun id => workers.find? fun w => w.id == id && able.contains w.id).any fun w =>
+    (Placement.place w.shape (w.open holds) r).isSome
+
 end Schedule
 
 open Schedule
@@ -300,6 +368,13 @@ bool prop_what_waits_has_neither_left_nor_started(queue_history h, action_number
 bool prop_no_action_is_forgotten(queue_history h, action_number a, device_request r) {
   if (!came_with(h, a, r)) return true;
   return waits_for(h, a, r) || has_started(h, a) || has_left(h, a);
+}
+
+-- An action that comes has the next number, which is larger than that of each that came before: so of two actions, the one with the
+-- smaller number is the older, which is what "older" means here. `a` is any action that came before, and `r2` what it asked for.
+bool prop_what_comes_later_has_a_larger_number(queue_history h, device_request r, key_or_none key, action_number a, device_request r2) {
+  if (!came_with(and_then(h, arriving(r, key)), next_number(h), r)) return false;
+  return !came_with(h, a, r2) || is_older(a, next_number(h));
 }
 
 -- No two actions have one number. `a` is any number.
@@ -340,10 +415,17 @@ bool prop_what_started_got_devices_that_do_for_it(queue_history h, queue_start s
 
 /-! ## Workers and their devices -/
 
--- The workers are those that joined, with the devices they had then, but for those that were lost, in the order they joined. `i` is any
--- place among them.
-bool prop_the_workers_are_those_that_joined_and_were_not_lost(queue_history h, how_many i) {
-  return is_same_worker_or_none(worker_at(h, i), joined_and_stayed_at(h, i));
+-- Each worker that joined and was not lost is there, with the devices that it had then, and no other is. `w` is any number of a
+-- worker, and `shape` any shape.
+--
+-- Not covered: in which order the queue has them.
+bool prop_the_workers_are_those_that_joined_and_were_not_lost(queue_history h, worker_number w, worker_shape shape) {
+  return is_there_with(h, w, shape) == (joined_with(h, w, shape) && !was_lost_number(h, w));
+}
+
+-- No two workers have one number: each is there once.
+bool prop_no_two_workers_have_one_number(queue_history h, worker_number w) {
+  return is_once_at_most(workers_numbered(h, w));
 }
 
 -- If no action that runs has a device of a worker, it is free, and if one has, it is not.
@@ -381,7 +463,8 @@ bool prop_a_worker_that_could_run_something_has_devices_for_it(worker_shape shap
   return would_do_with_nothing_to_do(shape, r, found_with_nothing_to_do(shape, r));
 }
 
--- And if any devices would do for it there, then the server says that the worker could run it. `gets` is any devices.
+-- If any devices would do for a request on a worker with nothing else to do, then the server says that it could run it. `gets` is
+-- any devices.
 bool prop_a_worker_with_devices_for_something_could_run_it(worker_shape shape, device_request r, devices_given gets) {
   if (!shape_valid(shape) || !request_valid(r) || !would_do_with_nothing_to_do(shape, r, gets)) return true;
   return could_run(shape, r);
@@ -390,7 +473,7 @@ bool prop_a_worker_with_devices_for_something_could_run_it(worker_shape shape, d
 /-! ## The oldest goes first -/
 
 -- After a `start`, an action waits, though there are devices that do for it on a worker, only if some of these are held for an older one.
--- `gets` is any devices.
+-- `gets` is any devices. It is about valid requests and shapes, as the server lets in and takes no others (`spec.claims.Platform`).
 bool prop_nothing_waits_without_a_reason(queue_history h, action_number a, device_request r, queue_worker w, devices_given gets) {
   queue_history now = and_then(h, starting);
   if (!waits_for(now, a, r) || !is_worker(now, w)) return true;
@@ -399,7 +482,8 @@ bool prop_nothing_waits_without_a_reason(queue_history h, action_number a, devic
 }
 
 -- The oldest goes first. If an action still waits once a younger one started, then what was free on that worker did not do for it, or only
--- with devices that are held for one that is older still. `gets` is any devices.
+-- with devices that are held for one that is older still. `gets` is any devices. It is about valid requests and shapes, as the server
+-- lets in and takes no others.
 bool prop_the_oldest_goes_first(queue_history h, queue_start s, action_number a, device_request r, devices_given gets) {
   queue_history now = and_then(h, starting);
   if (!starts_next_as(h, s) || !is_older(a, its_action(s)) || !waits_for(now, a, r)) return true;
@@ -432,14 +516,17 @@ bool prop_only_what_is_overtaken_often_holds_devices(queue_history h, action_num
 --
 -- Why: our choice. It is exact, as the README tells users when an action holds devices.
 bool prop_an_action_is_overtaken_16_times_before_it_holds_devices(void) {
-  return most_overtaken == 16;
+  return Platform.is_same_count(most_overtaken, 16);
 }
 
--- Eight older actions that hold devices, on workers that could run it, keep an action from holding any.
+-- One older action that holds devices does not keep another from that: it takes more than one.
 --
--- Why: our choice. It keeps more for those that fit, and a round takes less time. It is exact, as the README tells users.
-bool prop_eight_older_actions_that_hold_devices_keep_one_from_holding_any(void) {
-  return most_older_holders == 8;
+-- Why: our choice. Otherwise only the oldest of those that a worker could run would ever hold devices there.
+--
+-- Not covered: how many it takes, which no user is told. And that an action does not start to hold then: without the limit every
+-- property here would stay true.
+bool prop_one_older_action_that_holds_devices_keeps_none_from_it(void) {
+  return Platform.is_less(1, most_older_holders);
 }
 
 -- Only the oldest of those that ask for the same holds devices. So no more actions hold devices than different requests wait, of which
@@ -480,15 +567,16 @@ bool prop_the_oldest_starts_or_holds_devices_still(queue_history h, action_numbe
   return starts_next(h, a) || holds_some(and_then(h, starting), a);
 }
 
--- If it holds devices still, it waits for some of them: an action has them.
-bool prop_the_oldest_waits_only_for_what_it_holds(queue_history h, action_number a, devices_held now) {
+-- If the oldest action that some worker could run holds devices before and after a `start`, then some of what it holds after is busy:
+-- otherwise it would have started.
+bool prop_the_oldest_waits_only_for_what_it_holds(queue_history h, action_number a, devices_held held) {
   queue_history after = and_then(h, starting);
-  if (!holds_some(h, a) || !no_older_could_run(h, a) || !holds(after, a, now)) return true;
-  return Platform.is_less(0, busy_of(after, now));
+  if (!holds_some(h, a) || !no_older_could_run(h, a) || !holds(after, a, held)) return true;
+  return Platform.is_less(0, busy_of(after, held));
 }
 
--- And what it holds then is the same as before, with as much of it busy, or it is something else, of which less is busy. So what the
--- oldest waits for never becomes more.
+-- With a `start`, the oldest action that some worker could run keeps what it holds, with as much of it busy, or changes to devices of
+-- which fewer are busy. `before` and `now` are what it holds before and after.
 bool prop_the_oldest_waits_for_no_more(queue_history h, action_number a, devices_held before, devices_held now) {
   queue_history after = and_then(h, starting);
   if (!holds(h, a, before) || !no_older_could_run(h, a) || !holds(after, a, now)) return true;
@@ -496,19 +584,20 @@ bool prop_the_oldest_waits_for_no_more(queue_history h, action_number a, devices
   return now == before && Platform.is_same_count(busy_of(after, now), busy_of(h, before));
 }
 
--- With all else that may happen, an action holds the same, unless the action leaves or the worker is lost. `e` is any event but a `start`.
+-- With any event but a `start`, an action holds the same devices still, unless it leaves or their worker is lost.
 bool prop_what_is_held_stays_held(queue_history h, queue_event e, action_number a, devices_held k) {
   if (!holds(h, a, k) || is_starting(e) || is_leaving_of(e, a) || is_losing_of(e, worker_held(k))) return true;
   return holds(and_then(h, e), a, k);
 }
 
--- And no more of it is busy then.
+-- With any event but a `start`, no more of the devices that an action holds become busy, unless it leaves or their worker is lost.
 bool prop_no_more_of_what_is_held_becomes_busy(queue_history h, queue_event e, action_number a, devices_held k) {
   if (!holds(h, a, k) || is_starting(e) || is_leaving_of(e, a) || is_losing_of(e, worker_held(k))) return true;
   return Platform.is_at_most(busy_of(and_then(h, e), k), busy_of(h, k));
 }
 
--- Less of it is busy once an action that has some of it is done. `s` is such an action, as it runs.
+-- Fewer of the devices that an action holds are busy once another action that has some of them is done. `s` is that other action,
+-- as it runs.
 bool prop_less_of_what_is_held_is_busy_once_an_action_is_done(queue_history h, action_number a, devices_held k, queue_start s) {
   if (!holds(h, a, k) || !runs_as(h, s) || is_same_action(its_action(s), a)) return true;
   if (!is_held_on_worker_of(k, s) || !has_one_that_is_held(s, k)) return true;
@@ -527,7 +616,8 @@ bool prop_what_is_busy_is_held_and_not_free(queue_history h, devices_held k, que
 -- and `gets`, of the workers that are `able` to run it. A device is open if it is free and not in `holds`, which are those of older
 -- actions, and a group is whole here if all of it is open. `v` is any worker, and `other` any devices.
 --
--- Not covered: that the server chooses with these, as the top of the file says.
+-- Not covered: that the server chooses with these, as the top of the file says. And an action whose key has a home with room, which
+-- goes there though it may break up a group.
 bool prop_one_part_goes_where_groups_stay_whole(device_request r, worker_numbers able, all_held holds, queue_workers workers,
     queue_worker w, devices_given gets, queue_worker v, devices_given other) {
   if (!asks_for_one_part(r) || !is_chosen(r, able, holds, workers, w, gets)) return true;
@@ -540,6 +630,113 @@ bool prop_one_part_goes_where_groups_stay_whole(device_request r, worker_numbers
 bool prop_a_device_is_open_if_it_is_free_and_not_held(queue_worker w, all_held holds, uint32_t d) {
   if (!says_who_has_each_device(w) || !is_device_of(w, d)) return true;
   return is_open(w, holds, d) == (is_free(w, d) && !is_held_by_one_of(holds, w, d));
+}
+
+/-! ## Where an action with a key goes
+
+An action may come with a key, which it shares with those that use the same setup on a machine. For each key the queue remembers
+where an action of it last started, its home, and an action goes there if it can start there now. If it cannot, it goes where it
+would go without a key. So a key never keeps the action itself from starting: the properties above about who waits, who starts
+and who goes first are about actions with keys as well, and none of them has a word about keys. It may make others wait that need
+what it takes: at its home it may break up a group that would have stayed whole, or take what a later action needs.
+
+The home of a key is what it was before a round: two actions of a key that start in one round do not know of each other. So if the
+key had no home, or no room there, each of them goes where it would without a key, which need not be one worker.
+
+Not covered: that an action which says `exclusive` has a worker to itself among keys. Nothing is done about that yet: it is placed
+like one that says `preferred`. Which home is forgotten when there are more keys than are remembered. And that an action goes
+where one of its key started earlier in the same round: the homes are those from before the round. -/
+
+-- At first no home is remembered. `k` is any key, and `w` any number of a worker.
+bool prop_no_home_is_remembered_at_first(shared_key k, worker_number w) {
+  return !is_home_of(no_events, k, w);
+}
+
+-- An action that waits has in the queue the key that it came with, and no other. `k` is any key.
+bool prop_an_action_that_waits_has_the_key_that_it_came_with(queue_history h, action_number a, shared_key k) {
+  if (!waits(h, a)) return true;
+  return has_key(h, a, k) == came_with_key(h, a, k);
+}
+
+-- Only an action that waits has a key in the queue: so no more keys are kept than actions wait.
+bool prop_only_an_action_that_waits_has_a_key(queue_history h, action_number a, shared_key k) {
+  if (waits(h, a)) return true;
+  return !has_key(h, a, k);
+}
+
+-- An action with a key is sent to the home of that key, and to no other worker.
+bool prop_an_action_is_sent_to_the_home_of_its_key(queue_history h, action_number a, shared_key k, worker_number w) {
+  if (!has_key(h, a, k)) return true;
+  return is_sent_home_to(h, a, w) == is_home_of(h, k, w);
+}
+
+-- An action without a key is sent to no home: it goes where it would if there were no keys.
+bool prop_an_action_without_a_key_is_sent_to_no_home(queue_history h, action_number a, worker_number w) {
+  if (has_some_key(h, a)) return true;
+  return !is_sent_home_to(h, a, w);
+}
+
+-- A home is remembered for no more keys than may be.
+bool prop_few_homes_are_remembered(queue_history h) {
+  return Platform.is_at_most(homes_remembered(h), most_homes);
+}
+
+-- A home is remembered for 1000 keys.
+--
+-- Why: our choice. It is exact, as the README tells users.
+bool prop_a_home_is_remembered_for_1000_keys(void) {
+  return Platform.is_same_count(most_homes, 1000);
+}
+
+-- A home is a worker that is there: so a worker that goes is nobody's home any more, and no action is sent to it.
+bool prop_a_home_is_a_worker_that_is_there(queue_history h, shared_key k, worker_number w) {
+  if (!is_home_of(h, k, w)) return true;
+  return is_number_of_worker(h, w);
+}
+
+-- An action that starts does so at the home of its key, if that has room for it. If it starts elsewhere, then on its home what is free
+-- after the round did not do for it, or only with devices that are held for an older one. `w` is the home as it is after the round, and
+-- `gets` any devices. `k` is its key, and the home is that from before the round.
+--
+-- Why: our choice. The setup that actions of its key share is there.
+bool prop_an_action_starts_at_the_home_of_its_key_if_it_has_room_there(
+    queue_history h, queue_start s, shared_key k, queue_worker w, devices_given gets) {
+  queue_history now = and_then(h, starting);
+  if (!starts_next_as(h, s) || !has_key(h, its_action(s), k) || !is_home_of(h, k, number_of(w)) || !is_worker(now, w)) return true;
+  if (!shape_valid(shape_of(w)) || !request_valid(its_request(s))) return true;
+  if (!would_do_but_for_older(now, its_action(s), w, its_request(s), gets)) return true;
+  return is_on_worker(s, w);
+}
+
+-- Where an action of a key starts is the home of that key afterwards, if no action of that key starts after it in the same round, and
+-- fewer start after it than homes are remembered. What starts last comes first: `later` are those after `s`.
+bool prop_where_an_action_of_a_key_starts_is_its_home(
+    queue_history h, queue_starts later, queue_start s, queue_starts earlier, shared_key k) {
+  if (!starts_next_in_order(h, later, s, earlier) || !has_key(h, its_action(s), k)) return true;
+  if (!none_has_key(h, later, k) || !are_fewer_than_homes(later)) return true;
+  return is_home_of(and_then(h, starting), k, number_of(its_worker(s)));
+}
+
+-- A home is remembered until its worker goes, whatever else happens. `e` is any event but a `start`.
+bool prop_a_home_is_remembered_until_its_worker_goes(queue_history h, queue_event e, shared_key k, worker_number w) {
+  if (!is_home_of(h, k, w) || is_starting(e) || is_losing_of(e, w)) return true;
+  return is_home_of(and_then(h, e), k, w);
+}
+
+-- A `start` leaves a home as it is if no action of that key starts, while there is room to remember one for each action that starts.
+--
+-- Not covered: which are forgotten when there is no room.
+bool prop_a_start_leaves_the_homes_of_other_keys(queue_history h, shared_key k, worker_number w) {
+  if (!is_home_of(h, k, w) || !none_that_starts_has_key(h, k) || !has_room_for_all_that_start(h)) return true;
+  return is_home_of(and_then(h, starting), k, w);
+}
+
+-- If an action has no home, or its home is not among the workers that are able to run it, or has no room for it among what is open, it
+-- is given the worker and the devices that one without a key is. `home` is its home, or none.
+bool prop_an_action_without_room_at_home_goes_where_one_without_a_key_does(device_request r, worker_numbers able, all_held holds,
+    worker_or_none home, queue_workers workers, queue_worker w, devices_given gets) {
+  if (has_room_at_home(r, able, holds, home, workers)) return true;
+  return is_chosen_with_home(r, able, holds, home, workers, w, gets) == is_chosen(r, able, holds, workers, w, gets);
 }
 
 /-! ## Examples -/

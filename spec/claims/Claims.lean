@@ -706,9 +706,11 @@ Not proved:
   Bazel. What it asks with is all of the machine's devices: `spec.claims.Platform` says so. When it begins and stops, and what it ends
   with, is in `spec.claims.Group` and `spec.claims.Combine`.
 - That an action which has its machines begins some time. On each machine it waits like any that asks for all devices, behind those that
-  waited there before, and the claims of "Which action runs next" are about that. But while it waits for one machine it has the others, with
-  nothing running there. If eight older actions hold devices of such machines, and the last machine always has something to do, then nothing
-  moves until whoever asked leaves.
+  waited there before, and the claims of "Which action runs next" are about that. But while it waits for one machine it has the others,
+  with nothing running there. What is held on other workers does not keep it from holding its last machine (`spec.claims.Schedule`).
+  What is left: while as many older actions hold devices of that very machine as keep one from starting to hold any, it holds nothing
+  there, and small ones may go on to start on what those do not hold. That ends when one of the older ones starts, leaves, or no
+  longer holds devices there, and not before.
 - That the machines it gets have little else to do. They are the first that do.
 
 `spec.claims.Machines` says what `Nodes.shapeOf` and `Nodes.requestOf` make, which the theorems here are written with: each machine
@@ -924,6 +926,15 @@ theorem pool_follows_the_queue : ∃ events : List (Step J W) → List Schedule.
       work.start ∈ h.starts ∧ work.start.worker.id = worker ∧
       ((∃ m, s.members[worker]? = some m) → work.start ∈ h.running)) :=
   the_queue
+
+/-- The queue has for each action that waits the key that is wanted of it, and none if none is wanted: also when it waits again after
+its worker went, as it is a job with a number then like any that waits. `Pool.Steps.keyOf` says which key that is: the one that the
+action said, whichever way it wants it used. So what `spec.claims.Schedule` says of an action's key is said of that one. -/
+theorem the_queue_has_the_key_that_is_wanted (steps : List (Step J W)) :
+    let s := (Pool.Steps.after steps).state
+    ∀ (id : Nat) (job : Job J), s.jobs[id]? = some job → ∀ number, job.number = some number →
+      s.queue.keys[number]? = keyOf job.wanted :=
+  keys_mean steps
 
 /-- What the queue has of actions and workers is what they said. An action's request is what it asked for, and so is the one that it started
 with, and a worker's shape is what it joined with, also that of a worker that went and is remembered. All have the same numbers for the

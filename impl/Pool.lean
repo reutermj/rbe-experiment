@@ -33,7 +33,8 @@ open Steps
 structure Job where
   private mk ::
   action : ByteArray
-  /-- Which actions it shares a setup with, and how it wants that used, if it says so. Nothing is placed by it yet. -/
+  /-- Which actions it shares a setup with, and how it wants that used, if it says so: for the line that runs it. The queue has it from
+  what is wanted of the action (`Platform.Wanted.said`). -/
   affinity : Option Affinity.Said := none
   private result : IO.Promise Execution.Performed
   /-- Variables for the command that say which of several machines this is. -/
@@ -329,7 +330,8 @@ private def runFor (p : Pool) (caller : Execution.Caller) (action : ByteArray) (
   let job : Job := { action, affinity, result := ← IO.Promise.new, began := caller.heard Progress.onTaken }
   let left ← caller.hasLeft
   -- Whoever asked hears that it waits if it is there after this step, and was not answered at once.
-  let (id, heard) ← site.step (·.arriveAndHear job wanted left)
+  -- The queue places it by the key that it said, if any: `Schedule.choose`.
+  let (id, heard) ← site.step (·.arriveAndHear job { wanted with said := affinity } left)
   -- Without the lock: the order in which stages are heard does not matter, as the furthest is kept (`spec.claims.Progress`).
   if let some stage := heard then caller.heard stage
   -- At once if they have left since.
@@ -348,7 +350,8 @@ goes when none is left nor remembered that could run it (`Pool.Steps.State.reent
 devices, reads which platform properties the action has, and what to do: `Pool.Steps.worded` has the words, for every answer.
 
 `affinity` is what the action says of the actions that it shares a setup with (`impl.Affinity`), which whoever has its blobs reads. It
-goes with the action to the line that takes it. -/
+goes with the action to the line that takes it, and into the queue, which sends an action to where one of its key last started if it
+can start there (`impl.Schedule`). An action for several machines is placed without its key. -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : Option Affinity.Said) :
     IO Execution.Performed := do
   if action.size > maxAction then

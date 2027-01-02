@@ -1,16 +1,24 @@
 module
 
 public import impl.Placement
+public import impl.Affinity.Key
+public import Std.Data.TreeMap
 
 /-! Which action runs next, and where: the queue of one platform. Nothing here knows of threads or connections, and actions are numbers,
 given out in the order they came.
 
-The oldest action that fits somewhere starts first. So small ones may overtake a large one that waits. Once `MAX_OVERTAKEN` of them started
-on workers that could run it, it holds devices that do for it, on one worker. Younger ones no longer get these, and may still have all
-others. So what it waits for only becomes less: it starts once all that it holds are free, or before that if it fits elsewhere. It holds
-others instead only if fewer of those are busy. With `MAX_HOLDS` older ones that hold devices on workers that could run it, it holds none
-until one of these starts. What is held on other workers does not count: so an action that few workers could run, such as one for a
-machine of an action that runs on several, is not kept from holding devices by what others wait for elsewhere.
+The oldest action that fits somewhere starts first. So small ones may overtake a large one that waits. Once `MAX_OVERTAKEN` of them
+started on workers that could run it, it holds devices that do for it, on one worker. Younger ones no longer get these, and may still have
+all others. So what it waits for only becomes less: it starts once all that it holds are free, or before that if it fits elsewhere. It
+holds others instead only if fewer of those are busy. With `MAX_HOLDS` older ones that hold devices on workers that could run it, it does
+not start to hold any until one of these starts, leaves, or no longer holds devices there: what it holds already, it keeps. What is held on
+other workers does not count: so an action that few workers could run, such as one for a machine of an action that runs on several, is not
+kept from holding devices by what others wait for elsewhere.
+
+An action may have a key, which it shares with those that use the same setup on a machine. For each key it is remembered where an action
+of it last started, its home, for `maxHomes` keys and for as long as that worker is there. An action goes to the home of its key if it can
+start there now, and else where it would go without a key: so a key never keeps the action itself from starting, and may make others wait
+that need what it takes.
 
 Actions that ask for the same are in one line: if the first one does not fit, then none of them does. So a queue of thousands takes as long
 to look through as it has different requests. -/
@@ -25,7 +33,8 @@ open Placement
 def MAX_OVERTAKEN : Nat := 16
 
 /-- With so many older actions that hold devices on workers that could run it, an action does not start to hold any. That keeps more for
-those that fit, and a round takes less time. -/
+those that fit, and fewer look for devices to hold on those workers. It is no limit on how many hold devices on a platform: where
+each of many workers has an action that it alone could run, each of these may hold devices, and a round takes longer for it. -/
 def MAX_HOLDS : Nat := 8
 
 structure Worker where
@@ -214,6 +223,24 @@ def find (request : device_request) (able : List Nat) (holds : List Hold) (best 
       if leavesWhole w.shape free request gets then some (w, gets)
       else find request able holds (best <|> some (w, gets)) workers
 
+/-- Where an action starts, and with which devices: on its home, if that is one of the workers that are able to run it and has room among
+what is open there, and else where `find` says. So it is none only if `find` finds none. -/
+def choose (request : device_request) (able : List Nat) (holds : List Hold) (home : Option Nat) (workers : List Worker) :
+    Option (Worker × Array UInt32) :=
+  match home.bind fun id => workers.find? fun w => w.id == id && able.contains w.id with
+  | none => find request able holds none workers
+  | some w => match place w.shape (w.open holds) request with
+    | none => find request able holds none workers
+    | some gets => some (w, gets)
+
+/-- For how many keys it is remembered where an action of them last started. -/
+def maxHomes : Nat := 1000
+
+/-- What is remembered once an action of a key started on a worker: that first, nothing else of that key, and no more than `maxHomes`. So
+when there are too many, some are forgotten: here, those of which no action started for longest. -/
+def homed (homes : List (Affinity.Key × Nat)) (key : Affinity.Key) (worker : Nat) : List (Affinity.Key × Nat) :=
+  ((key, worker) :: homes.filter (·.1 != key)).take maxHomes
+
 /-- Puts a line among others, which are sorted by who is first. -/
 def insert (l : Line) : List Line → List Line
   | [] => [l]
@@ -262,20 +289,21 @@ theorem insert_length (l : Line) (lines : List Line) :
   | cons m lines ih => simp only [insert]; split <;> simp_all; omega
 
 /-- Starts what can start. `todo` are the lines to go through, sorted by who is first, and `stuck` those whose first fits nowhere, the
-youngest first. All of these are older. `freed` are the workers that have had something freed since the last round, or came since. -/
-def round (freed : List Nat) (stuck : List Line) (workers : List Worker) (starts : List Start)
+youngest first. All of these are older. `freed` are the workers that have had something freed since the last round, or came since, and
+`home` says for an action where one of its key last started, as it was before the round. -/
+def round (freed : List Nat) (home : Nat → Option Nat) (stuck : List Line) (workers : List Worker) (starts : List Start)
     (todo : List Line) : Round :=
   match todo with
   | [] => { lines := stuck, workers, starts }
   | l :: todo =>
     let holds := holdsOf stuck l.first
-    match find l.request l.able holds none workers with
-    | none => round freed (l.settled holds freed workers :: stuck) workers starts todo
+    match choose l.request l.able holds (home l.first) workers with
+    | none => round freed home (l.settled holds freed workers :: stuck) workers starts todo
     | some (w, gets) =>
       let s := { action := l.first, request := l.request, worker := w, gets }
       match h : l.next with
-      | none => round freed (overtake stuck (started workers s) s) (started workers s) (s :: starts) todo
-      | some l => round freed (overtake stuck (started workers s) s) (started workers s) (s :: starts) (insert l todo)
+      | none => round freed home (overtake stuck (started workers s) s) (started workers s) (s :: starts) todo
+      | some l => round freed home (overtake stuck (started workers s) s) (started workers s) (s :: starts) (insert l todo)
 termination_by (todo.map (·.waiting.length)).sum
 decreasing_by
   · simp [Line.waiting]
@@ -292,21 +320,36 @@ structure Queue where
   /-- The number for the next action, and for the next worker. -/
   nextAction : Nat := 0
   nextWorker : Nat := 0
+  /-- The keys of the actions that wait and have one. -/
+  keys : Std.TreeMap Nat Affinity.Key := ∅
+  /-- For a key, the worker where an action of it last started, the latest first: at most `maxHomes`, and only workers that are there. -/
+  homes : List (Affinity.Key × Nat) := []
 deriving Inhabited
 
-/-- Starts what can start, the oldest first. What starts last comes first in the list. -/
+/-- The worker where an action of the key of this one last started, if the action waits with a key and that is remembered. -/
+def Queue.home (q : Queue) (action : Nat) : Option Nat := q.keys[action]?.bind fun key => q.homes.lookup key
+
+/-- What is remembered once these have started, the last of them first in the list: each that had a key is where its key last started. -/
+def Queue.learned (q : Queue) (starts : List Start) : List (Affinity.Key × Nat) :=
+  starts.foldr (init := q.homes) fun s homes => match q.keys[s.action]? with
+    | some key => homed homes key s.worker.id
+    | none => homes
+
+/-- Starts what can start, the oldest first. What starts last comes first in the list. What started no longer waits, so its key is
+forgotten, and where it started is remembered for its key. -/
 def Queue.start (q : Queue) : Queue × List Start :=
-  let r := round q.freed [] q.workers [] (q.lines.foldr insert [])
-  ({ q with lines := r.lines.reverse, workers := r.workers, freed := [] }, r.starts)
+  let r := round q.freed q.home [] q.workers [] (q.lines.foldr insert [])
+  ({ q with lines := r.lines.reverse, workers := r.workers, freed := []
+            homes := q.learned r.starts, keys := r.starts.foldl (fun keys s => keys.erase s.action) q.keys }, r.starts)
 
 /-- Whether an action could run some time, on a worker that is there. -/
 def Queue.accepts (q : Queue) (request : device_request) : Bool :=
   request_valid request && q.workers.any fun w => couldRun w.shape request
 
-/-- Has an action wait, with the number `nextAction`. -/
-def Queue.arrive (q : Queue) (request : device_request) : Queue :=
+/-- Has an action wait, with the number `nextAction`, and with its key if it has one. -/
+def Queue.arrive (q : Queue) (request : device_request) (key : Option Affinity.Key) : Queue :=
   let action := q.nextAction
-  let q := { q with nextAction := action + 1 }
+  let q := { q with nextAction := action + 1, keys := match key with | some key => q.keys.insert action key | none => q.keys }
   if q.lines.any (·.request == request) then
     { q with lines := q.lines.map fun l => if l.request == request then { l with back := action :: l.back } else l }
   else
@@ -317,6 +360,7 @@ def Queue.arrive (q : Queue) (request : device_request) : Queue :=
 def Queue.leave (q : Queue) (action : Nat) : Queue :=
   { q with
     lines := q.lines.filterMap (·.without action)
+    keys := q.keys.erase action
     workers := q.workers.map (·.release action)
     freed := (q.workers.filter (·.holders.contains (some action))).map (·.id) ++ q.freed }
 
@@ -329,10 +373,11 @@ def Queue.join (q : Queue) (shape : worker_shape) : Queue :=
     freed := id :: q.freed
     lines := q.lines.map fun l => if couldRun shape l.request then { l with able := id :: l.able } else l }
 
-/-- A worker goes. What it ran is no longer known here, and has to `arrive` again. -/
+/-- A worker goes. What it ran is no longer known here, and has to `arrive` again. It is nobody's home any more. -/
 def Queue.lose (q : Queue) (worker : Nat) : Queue :=
   { q with
     workers := q.workers.filter (·.id != worker)
+    homes := q.homes.filter (·.2 != worker)
     lines := q.lines.map fun l =>
       { l with able := l.able.filter (· != worker), hold := l.hold.filter (·.worker != worker) } }
 

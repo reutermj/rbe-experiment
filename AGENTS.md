@@ -114,7 +114,10 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Affinity.lean`, which reads the key of an action that shares a setup with others, and how it wants that used: from Bazel's
     `persistentWorkerKey`, or from the tools that a test names in `RBE_AFFINITY`, which it looks up among the inputs.
     `spec/claims/Affinity.lean` says what is proved of it. `impl/Execution.lean` asks it when an action is to run, and `impl/Pool.lean`
-    hands what it says to the line that takes the action. Nothing is placed by it yet.
+    hands what it says to the line that takes the action, and with `Platform.Wanted` to the queue. `Affinity/Key.lean` has the key
+    and the two ways to use it, apart, so that `Schedule.lean` knows a key without knowing how one is read. The queue sends an
+    action to where one of its key last started, if it can start there (`Schedule.choose`): `spec/claims/Schedule.lean` says what
+    is proved of that, and `impl/proofs/Schedule/Keys.lean` proves it. `exclusive` is placed like `preferred` so far.
   - `Inputs.lean`, which inputs an action has: the answer is the model's, all of them are found, each after
     the directory that it is in, and they are within limits (`Inputs.lean`), if a `Directory` refers
     to what we decode, which the model leaves open.

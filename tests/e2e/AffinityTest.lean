@@ -5,7 +5,7 @@ import tests.e2e.Bazel
 /-! Bazel runs tests that name their tools, with the rules of `rules/affinity.bzl`, and an action for which it sends a key of its
 own. Each has to run on the server like any other action, on a worker that has neither `affinity` nor `persistentWorkerKey`: the
 second action of each test too, which has the variable and not the tools. A test with another `affinity` than the two is refused,
-and Bazel shows why. Nothing is scheduled by the keys yet, so no client sees one. The server's log says of each action which kind
+and Bazel shows why. Where an action goes by its key is what `tests.e2e.HomeTest` is about. The server's log says of each action which kind
 of key was read of it (`Affinity.logged`), and that is read here: each test has a key of its tools, which the server found among
 its inputs at the paths that the rules wrote, its second action has none, and the other action has the key that Bazel sent.
 `impl.AffinityTest` has that the key is the same for the same tools. A worker that says it has `affinity` is refused.

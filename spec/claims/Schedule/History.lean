@@ -15,7 +15,8 @@ deriving instance DecidableEq for Worker, Hold, Start
 def allFree (shape : worker_shape) : Array Bool := Array.replicate shape.n_devices.toNat true
 
 inductive Event where
-  | arrive (request : device_request)
+  /-- An action comes, with its key if it has one. -/
+  | arrive (request : device_request) (key : Option Affinity.Key)
   /-- An action is done, or nobody waits for it any more. -/
   | leave (action : Nat)
   | join (shape : worker_shape)
@@ -27,6 +28,8 @@ structure History where
   queue : Queue := {}
   /-- All that ever came, with what they ask for. -/
   arrived : List (Nat × device_request) := []
+  /-- All that ever came with a key, and the key. -/
+  keyed : List (Nat × Affinity.Key) := []
   /-- All that ever started, the latest first. -/
   starts : List Start := []
   /-- Those of them that have not left, and whose worker has not gone. -/
@@ -39,10 +42,11 @@ structure History where
   lost : List Nat := []
 
 def History.next (h : History) : Event → History
-  | .arrive request =>
+  | .arrive request key =>
     { h with
-      queue := h.queue.arrive request
-      arrived := (h.queue.nextAction, request) :: h.arrived }
+      queue := h.queue.arrive request key
+      arrived := (h.queue.nextAction, request) :: h.arrived
+      keyed := match key with | some key => (h.queue.nextAction, key) :: h.keyed | none => h.keyed }
   | .leave action =>
     { h with
       queue := h.queue.leave action

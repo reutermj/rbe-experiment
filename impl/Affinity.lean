@@ -2,10 +2,11 @@ module
 
 public import impl.ExecutionMessages
 public import impl.Sha256
+public import impl.Affinity.Key
 
 /-! Which actions share a setup: an action may have a key, and those with the same key are to run where that setup is. The setup is the
 user's own: a script of theirs makes it on a machine, locks it and cleans up. The server only reads the key here, and how the action
-wants it used. Nothing is scheduled by it yet.
+wants it used: `impl.Affinity.Key` has the words for that. Where an action goes by its key is decided in `impl.Schedule`.
 
 A key comes in one of two ways:
 
@@ -42,25 +43,6 @@ def maxDirectoryBytes : Nat := 4194304
 
 /-- The most bytes that the digest of a command may say it has, for its variables to be read. -/
 def maxCommandBytes : Nat := 1048576
-
-/-- Whether actions with the same key would rather run where their setup is, or must. -/
-inductive Mode where
-  | preferred
-  | exclusive
-deriving DecidableEq
-
-inductive Key where
-  /-- What Bazel sent. -/
-  | sent (value : String)
-  /-- The hash of the digests of a test's tools: see `hashed`. -/
-  | tools (hash : sha256_hash)
-deriving DecidableEq
-
-/-- What an action says of where it is to run, if it has a key. -/
-structure Said where
-  key : Key
-  mode : Mode
-deriving DecidableEq
 
 /-! ## What is asked for -/
 

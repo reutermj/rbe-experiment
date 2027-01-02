@@ -7,7 +7,7 @@ public import spec.external.bazel.Execution
 
 /-! What is proved of the keys of actions that share a setup: `impl.Affinity`, which reads an action's key and how it wants that used,
 and that `impl.Platform` asks no worker for the two properties that say so. Each property holds for every argument: the first lines
-say when it is about them. Nothing is scheduled by a key yet.
+say when it is about them. Where an action goes by its key is in `spec.claims.Schedule`.
 
 Not proved:
 

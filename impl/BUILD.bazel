@@ -538,6 +538,8 @@ lean_module(
     public_deps = [
         ":Placement",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/Affinity:Key",
+        "@rules_lean//lean/stdlib:Std.Data.TreeMap",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -757,6 +759,7 @@ lean_module(
         ":ExecutionMessages",
         ":Sha256",
         "@rules_lean//lean/stdlib:Init",
+        "//impl/Affinity:Key",
     ],
     visibility = ["//:__subpackages__"],
 )

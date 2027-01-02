@@ -26,7 +26,8 @@ Not modelled yet:
   proved of which machines it has, and `spec.claims.Waiting` of whether it may wait for them. `affinity` and `persistentWorkerKey` say
   which actions share a setup, and no worker has to have them: `spec.claims.Affinity` says what is read of them and of the variable
   `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action.
-  Nothing is placed by them yet. No worker has any of these six. All others have to be the properties of the worker that runs it, and the
+  An action goes where one of its key last started, if it can start there now: `spec.claims.Schedule` says what is proved of that.
+  No worker has any of these six. All others have to be the properties of the worker that runs it, and the
   call ends with `FAILED_PRECONDITION` until there was one, or with `UNAVAILABLE` while the server is new, as above. Which action goes
   first, and who waits for a worker that went, is in `spec.claims.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
