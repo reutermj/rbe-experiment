@@ -9,6 +9,7 @@ import all spec.claims.Waiting
 import all impl.Nodes
 import all spec.claims.Nodes.History
 import impl.proofs.Placement.Model
+import impl.proofs.spec.claims.Waiting
 
 /-! Proves the properties of `spec.claims.Machines`. The build checks these proofs: review the properties. -/
 
@@ -259,6 +260,63 @@ theorem machines_types_fit {said : List (List String)} (hb : can_be_counted said
     simp only [locations_after, List.length_map, List.length_append] at deep ⊢
     omega
   simp [prop_machines_can_be_counted_after_any_history, CStyle.CCond.isTrue, counted]
+
+/-- A machine that some action has is still that action's after an event that neither ends the action nor takes the machine away. -/
+theorem has_still {s : machines_state} (hs : Sound s) {n : Node} {id : Nat} (hn : n ∈ s.nodes) (his : n.gang = some id)
+    (e : machines_event) (undone : is_done_in [e] (some id) = false) (stays : Waiting.goes_in [e] n.name = false) :
+    n ∈ (s.then e).nodes := by
+  cases e with
+  | join name location gang =>
+    rcases join_cases s name location gang with e | e <;> rw [e]
+    · exact hn
+    · exact List.mem_append_left _ hn
+  | lose name now =>
+    have ne : name ≠ n.name := by simpa [Waiting.goes_in] using stays
+    simp only [State.then, State.lose]
+    split
+    · exact hn
+    · exact List.mem_filter.mpr ⟨hn, by simpa using ne.symm⟩
+  | remove name =>
+    have ne : name ≠ n.name := by simpa [Waiting.goes_in] using stays
+    rw [State.then, (remove_same s name).2.2.1]
+    exact List.mem_filter.mpr ⟨hn, by simpa using ne.symm⟩
+  | expire now grace => exact hn
+  | arrive count within => rw [State.then, arrive_nodes]; exact hn
+  | grant =>
+    have g := grant_right s hs.few hs.unlike
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hn
+    have hl : i < s.grant.2.nodes.length := by
+      have := (List.getElem?_eq_some_iff.mp hi).1
+      have e := congrArg List.length g.names
+      simp only [List.length_map] at e; omega
+    have := g.kept i n _ hi (List.getElem?_eq_getElem hl) (by simp [his])
+    exact this ▸ List.getElem_mem hl
+  | release other =>
+    have ne : other ≠ id := by simpa [is_done_in] using undone
+    exact List.mem_map.mpr ⟨n, hn, by simp [his, ne.symm]⟩
+  | fresh => exact hn
+
+#property prop_an_action_has_its_machine_until_it_is_done_after_any_history by
+  intro h name location whose later
+  have key (s : machines_state) (hs : Sound s) (his : Waiting.is_there_as s name location whose = true) (some_ : is_somebodys whose = true)
+      (undone : is_done_in later whose = false) (stays : Waiting.goes_in later name = false) :
+      Waiting.is_there_as (Waiting.after_events s later) name location whose = true := by
+    obtain ⟨id, rfl⟩ := Option.isSome_iff_exists.mp some_
+    induction later generalizing s with
+    | nil => exact his
+    | cons e later ih =>
+      have u : is_done_in [e] (some id) = false ∧ is_done_in later (some id) = false := by
+        simpa only [is_done_in, List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_false_iff] using undone
+      have g : Waiting.goes_in [e] name = false ∧ Waiting.goes_in later name = false := by
+        simpa only [Waiting.goes_in, List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_false_iff] using stays
+      refine ih (s.then e) (hs.then e) g.2 ?_ u.2
+      obtain ⟨n, hn, e1⟩ := List.any_eq_true.mp his
+      have e2 : (n.name = name ∧ n.location = location) ∧ n.gang = some id := by simpa using e1
+      exact List.any_eq_true.mpr ⟨n, has_still hs hn e2.2 e u.1 (e2.1.1 ▸ g.1), e1⟩
+  simp only [prop_an_action_has_its_machine_until_it_is_done_after_any_history]
+  have key := key (Waiting.after_history h) (after_sound h)
+  cases h1 : Waiting.is_there_as (Waiting.after_history h) name location whose <;> cases h2 : is_somebodys whose <;>
+    cases h3 : is_done_in later whose <;> cases h4 : Waiting.goes_in later name <;> simp_all [CStyle.CCond.isTrue]
 
 /-! ## Example -/
 

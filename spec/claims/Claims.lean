@@ -788,16 +788,14 @@ theorem machines_given_are_those_found (s : State) : ∀ p ∈ s.grant.1, ∃ g 
   grant_found s
 
 /-- No machine is given to two actions. What is given was nobody's, and is that action's then. No two actions are given a machine of one
-name at once. And who had a machine before has it still. -/
+name at once. -/
 theorem no_machine_is_given_twice (s : State) (few : s.nodes.length ≤ maxNodes)
     (unlike : (s.nodes.map (·.name)).Nodup) :
     (∀ p ∈ s.grant.1, ∀ name ∈ p.2, ∃ n ∈ s.nodes, n.name = name ∧ n.gang = none) ∧
     (∀ p ∈ s.grant.1, ∀ m ∈ s.grant.2.nodes, m.name ∈ p.2 → m.gang = some p.1) ∧
-    s.grant.1.Pairwise (fun a b => ∀ name ∈ a.2, name ∉ b.2) ∧
-    ∀ (i : Nat) (n m : Node), s.nodes[i]? = some n → s.grant.2.nodes[i]? = some m →
-      n.gang.isSome → m = n :=
+    s.grant.1.Pairwise (fun a b => ∀ name ∈ a.2, name ∉ b.2) :=
   have h := grant_right s few unlike
-  ⟨h.unused, h.taken, h.apart, h.kept⟩
+  ⟨h.unused, h.taken, h.apart⟩
 
 /-- No two machines have one name: one that comes with a name that is there is refused, and the names stay as they are when machines are
 given, and given back. -/
@@ -813,9 +811,9 @@ theorem machines_have_names_of_their_own (s : State) (unlike : (s.nodes.map (·.
 one after the other: machines that come and go, actions that ask for machines and are done, and machines being given. So what the last
 theorem asks for is so at all times, and what is given then is given to one action each.
 
-Not proved: that an action has its machines until it is done, over many events. The number of an action is no other's, a machine that is
-somebody's stays so until `release`, and a machine that went and came back is not given again before the action that had it is done with:
-`impl.Pool` sees to the last, and that is tested. -/
+An action has its machines until it is done: `prop_an_action_has_its_machine_until_it_is_done_after_any_history` in `spec.claims.Machines`.
+Not proved: that a machine which went and came back is not given again before the action that had it is done with: `impl.Pool` sees to
+that, and it is tested. -/
 theorem machines_stay_apart (events : List Nodes.Event) :
     ((Nodes.after events).nodes.map (·.name)).Nodup ∧
       (Nodes.after events).nodes.length ≤ maxNodes ∧

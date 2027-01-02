@@ -99,8 +99,7 @@ What is not proved of the files that are proved in part:
   and that the windows are kept to. None of it needs threads or files.
 - `impl/Messages.lean`. A debt: all but reading a hash from its 64 digits, so decoding and encoding every message, and writing a
   hash as digits. None of it needs threads or files.
-- `impl/Nodes.lean`. A debt, as it needs no threads or files: that an action has its machines until it is done, over many
-  events. Has to be so: what `impl/Pool.lean` does with it on threads, and with which number it has a machine come.
+- `impl/Nodes.lean`. Has to be so: what `impl/Pool.lean` does with it on threads, and with which number it has a machine come.
 - `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting
   for a turn, which are about sockets, locks and threads.
 - `impl/Shared.lean`. Has to be so: that the files are as it knows them, and that those are removed that it says, which are about

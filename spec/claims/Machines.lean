@@ -5,9 +5,9 @@ public import impl.Nodes
 public import spec.claims.Platform
 public import spec.claims.Waiting
 
-/-! What is proved of how the machines of a platform are taken for the devices of one large worker, and of what is asked of them for
-an action that runs on several: `Nodes.shapeOf` and `Nodes.requestOf` in `impl.Nodes`. A machine says where it is, the largest place
-first:
+/-! What is proved of which machines an action has that runs on several, and until when. And of how the machines of a platform are taken for
+the devices of one large worker, and of what is asked of them for such an action: `Nodes.shapeOf` and `Nodes.requestOf` in `impl.Nodes`. A
+machine says where it is, the largest place first:
 
     spine1/leaf3/ultra2
 
@@ -80,6 +80,12 @@ def machines_request (said : locations_said) (count : UInt32) (within : place_ty
 /-- Where the machines say they are that are there after a history, and after them those that went and are remembered. -/
 def locations_after (h : machines_history) : locations_said :=
   ((Nodes.after h).nodes ++ (Nodes.after h).gone.map (·.1)).map (·.location)
+
+/-- Whether a machine is some action's, and whether that action is done in some events, or no longer wanted. -/
+def is_somebodys (whose : machine_owner) : Bool := whose.isSome
+def is_done_in (events : machines_history) (whose : machine_owner) : Bool := events.any fun e => match e with
+  | .release id => some id == whose
+  | _ => false
 
 /-- Whether no type is named, and whether this one is. -/
 def says_no_type (within : place_type) : Bool := within.isNone
@@ -194,6 +200,18 @@ bool prop_a_request_for_machines_asks_for_a_place_of_the_type_told(locations_sai
 -- properties above are about them.
 bool prop_machines_can_be_counted_after_any_history(machines_history h) {
   return can_be_counted(locations_after(h));
+}
+
+-- Whatever happened, and whatever happens then, an action has its machine until it is done, or the machine goes. So no other is given it
+-- meanwhile. `later` is any events after those of `h`, such as others that come, are given machines and are done.
+--
+-- Why: our choice. The README tells users that an action has each of its machines to itself.
+bool prop_an_action_has_its_machine_until_it_is_done_after_any_history(
+    machines_history h, machine_name name, machine_places location, machine_owner whose, machines_history later) {
+  machines_state s = Waiting.after_history(h);
+  if (!Waiting.is_there_as(s, name, location, whose) || !is_somebodys(whose)) return true;
+  if (is_done_in(later, whose) || Waiting.goes_in(later, name)) return true;
+  return Waiting.is_there_as(Waiting.after_events(s, later), name, location, whose);
 }
 
 /-! ## Example -/

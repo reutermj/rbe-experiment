@@ -145,7 +145,10 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
-    deps = ["//impl/proofs/Placement:Model"],
+    deps = [
+        ":Waiting",
+        "//impl/proofs/Placement:Model",
+    ],
 )
 
 lean_module(
