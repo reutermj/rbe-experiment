@@ -63,12 +63,15 @@ def send (s : Socket) (kind : UInt8) (data : ByteArray) (first : ByteArray := .e
   s.send (header ++ first)
   if !data.isEmpty then s.send data
 
-/-- The next `n` bytes. The memory for them grows as they come, not as the other end says. -/
+/-- The next `n` bytes. The memory for them grows as they come, not as the other end says: it is for twice as many each time that it is
+full, as what is there is copied then. `recv` asks for no more than fits, and so uses it again. -/
 def exactly (s : Socket) (n : Nat) : IO ByteArray := do
   let mut data := ByteArray.empty
+  let mut fits := min n 65536
   while data.size < n do
     let had := data.size
-    data ← s.recv data 0 (min (n - had) (max 65536 had)).toUSize
+    if had == fits then fits := min n (2 * fits)
+    data ← s.recv data 0 (fits - had).toUSize
     if data.size == had then throw <| .userError "the connection ended"
   return data
 
