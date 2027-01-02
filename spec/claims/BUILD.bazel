@@ -7,8 +7,6 @@ lean_module(
     module = "spec.claims.Claims",
     public_deps = [
         "//impl/proofs/asm:Sha256",
-        "//impl/proofs:Pool",
-        "//impl/proofs:Schedule",
         "//impl/proofs:Store",
         "@rules_lean//lean/stdlib:Init",
     ],
@@ -427,6 +425,19 @@ lean_module(
     module = "spec.claims.Lines",
     public_deps = [
         ":Actions",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Admitted",
+    src = "Admitted.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Admitted",
+    public_deps = [
+        ":Lines",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

@@ -1,8 +1,6 @@
 module
 
 public import impl.proofs.asm.Sha256
-public import impl.proofs.Pool
-public import impl.proofs.Schedule
 public import impl.proofs.Store
 
 /-! What is proved of the server's code, and so what there is to review of it: the statements here, and not their proofs. Most of those are
@@ -261,9 +259,7 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
 that waits holds, and that younger ones do not get them. They are properties in C, like those of `spec/requirements/`: each is a
 function that returns `true` for every argument.
 
-The actions and workers around it are in `spec.claims.Queued`, `spec.claims.Actions` and in the section "Actions and workers". -/
-
-open Schedule
+The files about the actions and workers around it are named in the section "Actions and workers". -/
 
 /-! ## Machines for an action that runs on several
 
@@ -287,195 +283,12 @@ When the queue is heard to say that an action waits is in `spec.claims.Actions`.
 
 /-! ## Actions and workers
 
-The actions and workers of one platform, as `impl.Pool` has them. `Pool.Steps.after steps` is what came of any steps, one after the other:
-actions that `arrive` and that nobody wants any more, lines of workers that `join`, that `look` for an action, and that `finish` it or
-`fail`, and `expire`, which looks whether the time is over for workers that went. Each step is taken with the platform's lock held, so
-whatever the server's threads do is some such steps, in the order in which they got the lock. The steps here may be any, also ones that
-`impl.Pool` never takes, at any times: `now` in a step is what the clock said, in milliseconds.
+What is proved of the actions and workers of one platform, as `impl.Pool` has them, is in four files, as properties in C:
 
-`state` is what the server has, `jobs` in it the actions without an answer, `went` what the workers had that went of late, each with the
-time that it went. A worker that comes back is another worker here, with another number, and what is remembered of the one that went stays
-until its time is over: that is a choice. So a worker may count twice for a while for whether an action may wait, which lets nothing in that
-it could not run. The rest of what comes of steps is written down for what is proved of them alone, here and in the files that are named
-below: `queued`, what happened to the queue, `arrived` and `joined`, all actions and workers that ever came, `answers`, `failed`, the action
-of each line that went away once it had begun, `left`, the actions that whoever asked for has left, and `lost`, what the workers that went
-away called themselves, the last one first.
-
-Not proved:
-
-- That `impl.Pool` takes the step `expire` every now and then while a worker that went is remembered, which it does with a thread for each
-  platform; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that `spec.claims.Listening` is
-  about, and tests give a shorter one); and that its clock does not go back. These are about threads and the clock, of which Lean proves
-  nothing. The time of a step is read just before its lock is taken: so the times of two steps may be the other way round than the steps,
-  by as long as one waited for the lock. No theorem here needs them in order. The thread ends when nothing is remembered:
-  `who_waits_could_run` says that nothing waits in vain then.
-
-`spec.claims.Queued` has what is proved of how these actions and workers are in the queue of the platform, as properties in C, and what is
-not proved of how the server takes the steps. `spec.claims.Actions` has what is proved of an action from when it comes to when it
-is answered, and `spec.claims.Lines` of the workers and their lines. -/
-
-section Pool
-
-open Pool.Steps
-
-variable {J W : Type}
-
-/-- An action that comes while its platform has no worker, and none that went of late is remembered, is refused, whatever it asks for,
-unless its names are too many, which is another refusal. `spec.claims.Statuses` says with which status. -/
-theorem refused_without_workers (s : Pool.Steps.State J W) (wanted : Platform.Wanted) (request : device_request)
-    (names : Platform.Names) (named : s.named wanted.asked.request maxAskedNames = .ok (request, names))
-    (none : s.queue.workers = []) (remembered : s.went = []) : s.admit wanted = .error noWorkers :=
-  admit_without_workers named none remembered
-
-/-- What `couldRun` says of an action: what it asks for makes sense, and some worker could run it with nothing else to do, of those that
-are there and those that went of late and are remembered. `spec.claims.Schedule` says what that is for one worker, in the section
-"Who is let in". -/
-theorem could_run_says_if_a_worker_could (s : Pool.Steps.State J W) (request : device_request) :
-    s.couldRun request = true ↔ request_valid request = true ∧
-      ((∃ w ∈ s.queue.workers, Schedule.couldRun w.shape request = true) ∨
-        ∃ g ∈ s.went, Schedule.couldRun g.1 request = true) :=
-  could_iff s request
-
-/-- An action that comes is let in to wait if a worker could run it that went of late and is remembered, as it may be back, unless
-`maxDifferent` lines wait already, each for another request or with another claim, or its names are too many. -/
-theorem let_in_for_a_worker_that_went (s : Pool.Steps.State J W) (wanted : Platform.Wanted) (request : device_request)
-    (names : Platform.Names) (named : s.named wanted.asked.request maxAskedNames = .ok (request, names))
-    (valid : request_valid request = true) (g : worker_shape × Nat) (remembered : g ∈ s.went)
-    (could : Schedule.couldRun g.1 request = true) (few : s.queue.lines.length < maxDifferent) :
-    s.admit wanted = .ok (request, names) :=
-  admit_could named ((could_iff s request).mpr ⟨valid, .inr ⟨g, remembered, could⟩⟩) few
-
-/-- A worker that goes is remembered from then on, with what it had and the time of the step in which it went. -/
-theorem workers_that_go_are_remembered (steps : List (Step J W)) (step : Step J W) (worker : Nat) (m : Member W)
-    (there : (Pool.Steps.after steps).state.members[worker]? = some m)
-    (gone : (Pool.Steps.after (steps ++ [step])).state.members[worker]? = none) :
-    ∃ w ∈ (Pool.Steps.after steps).state.queue.workers, w.id = worker ∧
-      ∃ now, (w.shape, now) ∈ (Pool.Steps.after (steps ++ [step])).state.went ∧
-        ((∃ line began, step = .fail line began now) ∨ ∃ line wake, step = .look line wake true now) :=
-  lost_remembered steps step there gone
-
-/-- Nothing is remembered at first, and only a worker that goes in a step is remembered after it, if it was not before: with what
-it had, and the time of that step. So what is remembered is of workers that went. -/
-theorem only_workers_that_went_are_remembered (steps : List (Step J W)) (step : Step J W) :
-    (Pool.Steps.after ([] : List (Step J W))).state.went = [] ∧
-    ∀ g ∈ (Pool.Steps.after (steps ++ [step])).state.went, g ∈ (Pool.Steps.after steps).state.went ∨
-      ∃ (worker : Nat) (m : Member W) (w : Schedule.Worker),
-        (Pool.Steps.after steps).state.members[worker]? = some m ∧
-        (Pool.Steps.after (steps ++ [step])).state.members[worker]? = none ∧
-        w ∈ (Pool.Steps.after steps).state.queue.workers ∧ w.id = worker ∧ g.1 = w.shape ∧
-        ((∃ line began, step = .fail line began g.2) ∨ ∃ line wake, step = .look line wake true g.2) :=
-  ⟨rfl, fun _ h => remembered_went steps step h⟩
-
-/-- And it stays remembered, whatever else happens, until it is looked whether the time is over for it, and it is. Unless `maxGone`
-are remembered already: then some may be forgotten early when one more goes. -/
-theorem workers_stay_remembered (steps : List (Step J W)) (step : Step J W) (g : worker_shape × Nat)
-    (remembered : g ∈ (Pool.Steps.after steps).state.went) :
-    g ∈ (Pool.Steps.after (steps ++ [step])).state.went ∨
-      (∃ now grace, step = .expire now grace ∧ g.2 + grace ≤ now) ∨
-      maxGone ≤ (Pool.Steps.after steps).state.went.length :=
-  stays_remembered steps step remembered
-
-/-- A thousand workers that went are remembered for a platform, which the README tells users. -/
-theorem a_thousand_workers_that_went_are_remembered : maxGone = 1000 := rfl
-
-/-- An action that comes and that no worker could run, of those that are there and those that are remembered, is refused: it does
-not wait, and is told that no worker is there, if none is there nor remembered, and else that no worker has what it asks for. -/
-theorem what_could_not_run_is_refused (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted) (left : Bool)
-    (request : device_request) (names : Platform.Names) :
-    let s := (Pool.Steps.after steps).state
-    let next := Pool.Steps.after (steps ++ [.arrive to wanted left])
-    s.named wanted.asked.request maxAskedNames = .ok (request, names) → s.couldRun request = false →
-    next.state.jobs[s.nextJob]? = none ∧ ∃ refusal, (refusal = noWorkers ∨ refusal = fitsNowhere) ∧
-      next.answers = (s.nextJob, to, refusal) :: (Pool.Steps.after steps).answers := by
-  intro s next named could
-  rcases admit_hopeless named could with h | h
-  · exact ⟨(refused_stays_out steps to wanted left h).1, _, .inl rfl, (refused_stays_out steps to wanted left h).2⟩
-  · exact ⟨(refused_stays_out steps to wanted left h).1, _, .inr rfl, (refused_stays_out steps to wanted left h).2⟩
-
-/-- An action that is let in is there after that step, without an answer, if whoever asked has not left: it waits, or a worker has
-it, as `spec.claims.Actions` says. And some worker could run it, of those that are there and those that are remembered. -/
-theorem who_is_let_in_stays (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted)
-    (request : device_request) (names : Platform.Names)
-    (h : (Pool.Steps.after steps).state.admit wanted = .ok (request, names)) :
-    (Pool.Steps.after steps).state.couldRun request = true ∧
-    ∃ job : Job J, (Pool.Steps.after (steps ++ [.arrive to wanted false])).state.jobs[
-      (Pool.Steps.after steps).state.nextJob]? = some job ∧ job.to = to ∧ job.wanted = wanted :=
-  ⟨admit_runs h, admitted_stays steps to h⟩
-
-/-- After any steps, each action that waits could run on a worker that is there or is remembered, with nothing else to do. So when
-no worker is remembered, each action that waits could run on one that is there, and none waits in vain: nobody has to look for
-such any more. That is so also when `maxGone` workers are remembered and one more goes, so that one is forgotten early: the
-actions that waited for that one alone give up in the same step (`prop_every_answer_has_a_reason` in `spec.claims.Actions`). -/
-theorem who_waits_could_run (steps : List (Step J W)) (id : Nat) (job : Job J)
-    (there : (Pool.Steps.after steps).state.jobs[id]? = some job) (waits : job.number ≠ none) :
-    (Pool.Steps.after steps).state.couldRun job.request = true :=
-  runnable steps id job there waits
-
-/-- When it is looked whether the time is over for workers that went, at the time `now`:
-- those that went `grace` or longer ago are forgotten, and the others are remembered still;
-- an action that waited is gone after it if no worker could run it, of those that are there and those that are remembered still, and no
-  other action is: so none gives up while others only have its worker's devices, or while its worker may still be back;
-- so no action waits after it that no such worker could run;
-- each that is gone is told that no worker is left, and nobody else is told anything.
-
-That it is told once is `prop_no_action_is_answered_twice` in `spec.claims.Actions`, and `spec.claims.Statuses` says with which status: it
-is another than that of an action which is refused when it comes. -/
-theorem who_waits_for_no_worker_gives_up (steps : List (Step J W)) (now grace : Nat) :
-    let s := (Pool.Steps.after steps).state
-    let next := Pool.Steps.after (steps ++ [.expire now grace])
-    (∀ g, g ∈ next.state.went ↔ g ∈ s.went ∧ now < g.2 + grace) ∧
-    (∀ (id : Nat) (job : Job J), s.jobs[id]? = some job →
-      (next.state.jobs[id]? = none ↔ job.number ≠ none ∧ next.state.couldRun job.request = false)) ∧
-    (∀ (id : Nat) (job : Job J), next.state.jobs[id]? = some job → job.number ≠ none →
-      next.state.couldRun job.request = true) ∧
-    ∀ a, a ∈ next.answers ↔ a ∈ (Pool.Steps.after steps).answers ∨
-      a.2.2 = workersWent ∧ ∃ job : Job J, s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧
-        next.state.jobs[a.1]? = none :=
-  expired steps now grace
-
-/-- Nothing else changes then: each line is there still, each worker too, and what a line or an inbox had it has. Those that wait
-and did not give up are there still, by the last theorem, and may start, as what gave up may have been in their way. -/
-theorem forgetting_workers_changes_nothing_else (steps : List (Step J W)) (now grace : Nat) :
-    let s := (Pool.Steps.after steps).state
-    let next := (Pool.Steps.after (steps ++ [.expire now grace])).state
-    (∀ (line : Nat) (l : Pool.Steps.Line), s.lines[line]? = some l → ∃ l', next.lines[line]? = some l') ∧
-    (∀ (worker : Nat) (m : Member W), s.members[worker]? = some m → ∃ m', next.members[worker]? = some m') ∧
-    ∀ (worker : Nat) (place : Place) (work : Work), s.Has worker place work → next.Has worker place work := by
-  refine ⟨fun line l h => ?_, fun worker m h => ?_, fun worker place work h => ?_⟩
-  · rcases line_there steps (.expire now grace) h with h | ⟨_, _, h⟩ | ⟨_, _, _, _, h, _⟩
-    · exact h
-    · cases h
-    · cases h
-  · rcases worker_stays steps (.expire now grace) h with ⟨m', h, _⟩ | ⟨_, _, _, _, ⟨_, _, h⟩ | ⟨_, _, h, _⟩⟩
-    · exact ⟨m', h⟩
-    · cases h
-    · cases h
-  · rcases work_stays steps (.expire now grace) h with h' | ⟨_, _, ⟨_, h'⟩ | ⟨_, _, h'⟩⟩ | ⟨rfl, ⟨_, _, _, _, h', _⟩ | hn⟩
-    · exact h'
-    · cases h'
-    · cases h'
-    · cases h'
-    · obtain ⟨m, hm, _⟩ := h
-      rcases worker_stays steps (.expire now grace) hm with ⟨m', h, _⟩ | ⟨_, _, _, _, ⟨_, _, h⟩ | ⟨_, _, h, _⟩⟩
-      · rw [hn] at h; cases h
-      · cases h
-      · cases h
-
-/-- An action that comes while as many lines wait as may is let in all the same if a line waits for what it asks, and it has no
-claim, or the line has its claim: the key that it says `exclusive` with. So at that limit one that says `preferred`, or has no
-key, is let in whenever some action waits for the same, whatever that one says of a key, as it was before there were keys, and
-keeps its key. One that says `exclusive` with a key of which none waits for the same is told that too many different ones wait.
-An action without a claim may so be the first of a line though `maxDifferent` wait: so at most twice as many lines are let in, and
-actions whose worker went wait again beside these. -/
-theorem let_in_to_its_line (s : Pool.Steps.State J W) (wanted : Platform.Wanted) (request : device_request)
-    (names : Platform.Names) (named : s.named wanted.asked.request maxAskedNames = .ok (request, names))
-    (could : s.couldRun request = true)
-    (line : ∃ l ∈ s.queue.lines, l.request = request ∧
-      (Affinity.claimOf wanted.said = none ∨ l.claim = Affinity.claimOf wanted.said)) :
-    s.admit wanted = .ok (request, names) :=
-  admit_to_line named could line
-
-end Pool
+- `spec.claims.Queued`: how they are in the queue of the platform, and what is not proved of how the server takes the steps.
+- `spec.claims.Actions`: an action from when it comes to when it is answered.
+- `spec.claims.Lines`: the workers and their lines.
+- `spec.claims.Admitted`: which actions are let in to wait, and for how long they wait for a worker that went. -/
 
 /-! ## Words that others wrote, where people read them
 

@@ -30,8 +30,8 @@ Not modelled yet:
   `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action. An
   action goes where one of its key last started, if it can start there now: `spec.claims.Schedule` says what is proved of that. No worker
   has any of these six. All others have to be the properties of the worker that runs it, and the call ends with `FAILED_PRECONDITION` until
-  there was one, or with `UNAVAILABLE` while the server is new, as above. Which action goes first, and who waits for a worker that went, is
-  in `spec.claims.Claims`.
+  there was one, or with `UNAVAILABLE` while the server is new, as above. Which action goes first is
+  in `spec.claims.Schedule`, and who waits for a worker that went in `spec.claims.Admitted`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
   on, and its result is cached, unless it fails or its worker is lost.
 - That a run ends with `INVALID_ARGUMENT` if its command writes more than is kept of its output, or leaves an output that is larger than

@@ -4188,7 +4188,7 @@ theorem Settled.calm (h : Settled s g) (step : Step J W) : Calm (step.ends s) (f
     obtain ⟨_, h1⟩ := (hg.forget now grace).giveUp_any
     exact .trans (.same (giveUp_same (s.forget now grace)).2 (giveUp_same (s.forget now grace)).1) h1.calm_start
 
-/-! ## What `spec.claims.Claims` says -/
+/-! ## What the files about a platform in `spec/claims/` say -/
 
 theorem good (steps : List (Step J W)) : ∃ events, let h := Schedule.after (events ++ [.start])
     Good (after steps).state ((after steps).past h) [] [] := by
@@ -5051,18 +5051,16 @@ theorem expired (steps : List (Step J W)) (now grace : Nat) :
       obtain rfl : x = j := Option.some.inj (hx.symm.trans hj)
       exact .inr ⟨x, hj, hn, hc, Prod.ext rfl (Prod.ext h2.symm h1)⟩
 
-/-- A worker that is lost is remembered, with what it had and the time. -/
+/-- A worker that is lost is remembered before all others, with what it had and the time. -/
 theorem lose_went {k now : Nat} {m : Member W} (hm : s.members[k]? = some m) {w : Schedule.Worker}
     (hw : w ∈ s.queue.workers) (hid : w.id = k) :
-    ∃ w' ∈ s.queue.workers, w'.id = k ∧ (w'.shape, now) ∈ (s.lose k now).2.went := by
+    ∃ w' ∈ s.queue.workers, w'.id = k ∧ (s.lose k now).2.went = ((w'.shape, now) :: s.went).take maxGone := by
   unfold State.lose
   simp only [hm]
   cases hf : s.queue.workers.find? (·.id == k) with
   | none => exact absurd (List.find?_eq_none.mp hf w hw) (by simp [hid])
   | some w' =>
-    refine ⟨w', List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, ?_⟩
-    show (w'.shape, now) ∈ List.take (999 + 1) ((w'.shape, now) :: s.went)
-    rw [List.take_succ_cons]; exact .head _
+    exact ⟨w', List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, by simp only [hf]⟩
 
 /-- What `lose` remembers: nothing new, or the worker that it lost, which was there. -/
 theorem lose_gains (s : State J W) (k now : Nat) : (s.lose k now).2.went = s.went ∨
@@ -5117,11 +5115,12 @@ theorem fail_gains {line : Nat} {l : Line} (hl : s.lines[line]? = some l) (began
 
 theorem fail_went {line : Nat} {l : Line} (hl : s.lines[line]? = some l) {m : Member W} (hm : s.members[l.worker]? = some m)
     (began : Bool) (now : Nat) {w : Schedule.Worker} (hw : w ∈ s.queue.workers) (hid : w.id = l.worker) :
-    ∃ w' ∈ s.queue.workers, w'.id = l.worker ∧ (w'.shape, now) ∈ (s.drop line began now).went := by
-  have key (own : List Nat) (t : State J W) (hm' : t.members = s.members)
+    ∃ w' ∈ s.queue.workers, w'.id = l.worker ∧ (s.drop line began now).went = ((w'.shape, now) :: s.went).take maxGone := by
+  have key (own : List Nat) (t : State J W) (hm' : t.members = s.members) (hg : t.went = s.went)
       (hq : t.queue.workers.map (fun w => (w.id, w.shape)) = s.queue.workers.map (fun w => (w.id, w.shape))) :
-      ∃ w' ∈ s.queue.workers, w'.id = l.worker ∧ (w'.shape, now) ∈ (((t.lose l.worker now).1 ++ own).foldl State.reenter
-        { (t.lose l.worker now).2 with lines := (t.lose l.worker now).2.lines.erase line }).start.went := by
+      ∃ w' ∈ s.queue.workers, w'.id = l.worker ∧ (((t.lose l.worker now).1 ++ own).foldl State.reenter
+        { (t.lose l.worker now).2 with lines := (t.lose l.worker now).2.lines.erase line }).start.went =
+          ((w'.shape, now) :: s.went).take maxGone := by
     rw [(start_same _).2, enters_went]
     have m1 : (w.id, w.shape) ∈ t.queue.workers.map (fun w => (w.id, w.shape)) := by rw [hq]; exact List.mem_map_of_mem hw
     obtain ⟨w1, h1, e1⟩ := List.mem_map.mp m1
@@ -5129,17 +5128,23 @@ theorem fail_went {line : Nat} {l : Line} (hl : s.lines[line]? = some l) {m : Me
     have m2 : (w2.id, w2.shape) ∈ s.queue.workers.map (fun w => (w.id, w.shape)) := by rw [← hq]; exact List.mem_map_of_mem h2
     obtain ⟨w3, h5, e3⟩ := List.mem_map.mp m2
     refine ⟨w3, h5, (congrArg Prod.fst e3).trans h3, ?_⟩
-    rw [show w3.shape = w2.shape from congrArg Prod.snd e3]; exact h4
+    rw [show w3.shape = w2.shape from congrArg Prod.snd e3, ← hg]; exact h4
   unfold State.drop State.takeBack
   simp only [hl]
   cases hw' : l.work with
-  | none => exact key [] s rfl rfl
-  | some work => exact key [work.job] _ rfl (Schedule.leave_same _ _)
+  | none => exact key [] s rfl rfl rfl
+  | some work => exact key [work.job] _ rfl rfl (Schedule.leave_same _ _)
 
-/-- A worker that goes in a step is remembered after it, with what it had and the time of the step. -/
+/-- No two workers in the queue have one number. -/
+theorem workers_once (steps : List (Step J W)) : (after steps).state.queue.workers.Pairwise (·.id ≠ ·.id) := by
+  obtain ⟨_, events, e, hg⟩ := settled steps
+  rw [hg.queue, e.1]; exact (Schedule.after_good _).workers.ids
+
+/-- A worker that goes in a step is remembered after it, before all others, with what it had and the time of the step. -/
 theorem lost_remembered (steps : List (Step J W)) (step : Step J W) {k : Nat} {m : Member W}
     (h : (after steps).state.members[k]? = some m) (hn : (after (steps ++ [step])).state.members[k]? = none) :
-    ∃ w ∈ (after steps).state.queue.workers, w.id = k ∧ ∃ now, (w.shape, now) ∈ (after (steps ++ [step])).state.went ∧
+    ∃ w ∈ (after steps).state.queue.workers, w.id = k ∧ ∃ now,
+      (after (steps ++ [step])).state.went = ((w.shape, now) :: (after steps).state.went).take maxGone ∧
       ((∃ line began, step = .fail line began now) ∨ ∃ line wake, step = .look line wake true now) := by
   obtain ⟨line, l, hl, rfl, h2⟩ := (worker_stays steps step h).resolve_left fun ⟨_, h1, _⟩ => by rw [hn] at h1; cases h1
   obtain ⟨_, events, e, hg⟩ := settled steps
@@ -5148,10 +5153,10 @@ theorem lost_remembered (steps : List (Step J W)) (step : Step J W) {k : Nat} {m
   rw [after_step]
   rcases h2 with ⟨began, now, rfl⟩ | ⟨wake, now, rfl, hwork⟩
   · obtain ⟨w', h1, h2, h3⟩ := fail_went hl h began now hw hid
-    exact ⟨w', h1, h2, now, (fail_went_eq _ line began now).symm ▸ h3, .inl ⟨line, began, rfl⟩⟩
+    exact ⟨w', h1, h2, now, (fail_went_eq _ line began now).trans h3, .inl ⟨line, began, rfl⟩⟩
   · obtain ⟨w', h1, h2, h3⟩ := fail_went hl h false now hw hid
     refine ⟨w', h1, h2, now, ?_, .inr ⟨line, wake, rfl⟩⟩
-    show (w'.shape, now) ∈ ((after steps).state.look line wake true now).2.went
+    show ((after steps).state.look line wake true now).2.went = _
     simp only [State.look, hl, hwork, h, if_true]; rw [fail_went_eq]; exact h3
 
 /-- What is remembered of workers that went after a step that does not look whether their time is over: the same, or one more,
@@ -5352,6 +5357,24 @@ theorem fail_could (hu : ∀ p ∈ s.queue.workers.map (fun w => (w.id, w.shape)
     rw [e, start_could, (reenters_kept _ _).1]
     show (t.lose l.worker now).2.couldRun r = true
     exact lose_could (by rw [hq]; exact hu) (by rw [hg]; exact hcap) _ _ r ((could_same hq hg r).trans hr)
+
+/-- An action for which no line waits is refused where as many lines wait as may. -/
+theorem admit_too_many {s : State J W} {wanted : Platform.Wanted} {request : device_request} {names : Platform.Names}
+    (hn : s.named wanted.asked.request maxAskedNames = .ok (request, names)) (hc : s.couldRun request = true)
+    (hl : ¬ ∃ l ∈ s.queue.lines, l.request = request ∧
+      (Affinity.claimOf wanted.said = none ∨ l.claim = Affinity.claimOf wanted.said))
+    (hm : maxDifferent ≤ s.queue.lines.length) : s.admit wanted = .error tooManyDifferent := by
+  have h1 : ¬ (s.queue.workers.isEmpty && s.went.isEmpty) = true := fun h => by
+    obtain ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h
+    obtain ⟨-, ⟨w, hw, -⟩ | ⟨g, hg, -⟩⟩ := (could_iff s request).mp hc
+    · rw [List.isEmpty_iff.mp h1] at hw; cases hw
+    · rw [List.isEmpty_iff.mp h2] at hg; cases hg
+  have h2 : s.queue.lines.any (joins request (Affinity.claimOf wanted.said)) = false := by
+    rw [← Bool.not_eq_true, List.any_eq_true]
+    rintro ⟨l, h3, h4⟩
+    exact hl ⟨l, h3, by simpa [joins, Option.isNone_iff_eq_none] using h4⟩
+  simp only [State.admit, hn]
+  rw [if_neg h1, if_neg (by simp [hc]), if_neg (by simp [h2]), if_pos hm]
 
 /-- An action that a worker could run is let in where a line of its request and claim waits, however many lines wait. -/
 theorem admit_to_line {wanted : Platform.Wanted} {request : device_request} {names : Platform.Names}

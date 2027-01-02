@@ -2633,7 +2633,7 @@ theorem after_tied (events : List Event) : Tied (after events) := by
     | cons e events ih => exact fun h hg ht => ih _ (hg.next e) (ht.next hg e)
   refine go events {} (after_good []) ⟨?_, ?_, rfl, ?_, ?_⟩ <;> intro _ h <;> cases h
 
-/-! ## What `spec.claims.Claims` says -/
+/-! ## What `spec.claims.Schedule` says -/
 
 theorem left_do_not_wait (events : List Event) {action : Nat} {request : device_request}
     (h : (after events).waits action request) : action ∉ (after events).left := by

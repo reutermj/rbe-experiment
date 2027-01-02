@@ -10,7 +10,7 @@ one answer, which goes to whoever asked for it, and there is a reason for each a
 are that this is about, and what is not proved of how the server takes them.
 
 What an answer says is not here: `spec.claims.Refused`, `spec.claims.Statuses` and `spec.claims.Lost` have the status of each, and
-`spec.claims.WhyNoWorker` the words in which a client reads some. Who may wait is in `spec.claims.Claims`, and when names are too many in
+`spec.claims.WhyNoWorker` the words in which a client reads some. Who may wait is in `spec.claims.Admitted`, and when names are too many in
 `spec.claims.Lines`. What whoever asked is told before the answer is in `spec.claims.Progress`, and here only that it hears that its action
 waits.
 

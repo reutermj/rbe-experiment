@@ -526,3 +526,26 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Admitted",
+    src = "Admitted.lean",
+    all_deps = [
+        ":Schedule",
+        "//spec/claims:Actions",
+        "//spec/claims:Admitted",
+        "//spec/claims:Lines",
+        "//spec/claims:Platform",
+        "//spec/claims:Queued",
+        "//spec/claims:Schedule",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Admitted",
+    public_deps = [
+        ":Lines",
+        "//impl/proofs:Pool",
+        "//spec/claims:Admitted",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

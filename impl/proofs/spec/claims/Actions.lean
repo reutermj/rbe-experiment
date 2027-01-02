@@ -94,7 +94,8 @@ theorem reasons (steps : pool_steps) (next : pool_step) (a c : Nat) (p : Executi
     rcases admit_error h1 with ⟨e, h2, rfl⟩ | ⟨request, names, h2, h3⟩
     · have g : request_that_comes steps (.arrive c wanted left) = .error e := h2
       refine ⟨?_, (named_error steps (Platform.takes_request wanted.asked) (Nat.div_le_self _ _) h2).1⟩
-      simp [is_refused_as_it_comes, CStyle.CCond.isTrue, f1, f2, g, Platform.is_no_request, Except.toOption, is_told_why_no_request, refused]
+      simp [is_refused_as_it_comes, CStyle.CCond.isTrue, f1, f2, g, Platform.is_no_request, Except.toOption,
+        is_told_why_no_request, refused]
     · have g : request_that_comes steps (.arrive c wanted left) = .ok (request, names) := h2
       rcases h3 with ⟨rfl, h3, h4⟩ | ⟨rfl, h3⟩ | ⟨rfl, h3⟩
       · have : has_no_worker steps = true := by simp [has_no_worker, state_after, h3, h4]

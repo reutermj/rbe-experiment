@@ -27,8 +27,8 @@ these files say of steps for any type of them.
 There is no example here that is run, as the build cannot run one: Lean's kernel runs neither a round of the queue nor the table of names.
 `//impl:pool_test` has stories in which actions wait, start, and lose their worker, `//impl:pool_fuzz_test` takes many steps at random, and
 `//impl:schedule_test` has the queue alone. A server that lets no action in, or forgets those that come, would follow these rules: that none
-is lost is `prop_every_action_is_answered_or_waits_or_is_at_a_worker` in `spec.claims.Actions`, and that who is let in stays is
-`who_is_let_in_stays` in `spec.claims.Claims`.
+is lost is `prop_every_action_is_answered_or_waits_or_is_at_a_worker` in `spec.claims.Actions`, and who is let in, and is there then, in
+`spec.claims.Admitted`.
 
 Proved elsewhere: what `Platform.Asked.request` and `Platform.shapeOf` make of what was asked for and of what a worker has, which are used
 here as they are, and that `Platform.deviceNames` has the names in the order of the devices of the shape, is in `spec.claims.Platform`.

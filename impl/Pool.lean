@@ -8,7 +8,7 @@ public import Std.Data.HashMap
 public import Std.Sync.Mutex
 
 /-! Actions that wait, and workers that take them. Each platform has a lock of its own, so what happens on one does not hold up another.
-What is decided is in `impl.Pool.Steps`, and `spec.claims.Queued`, `spec.claims.Actions`, `spec.claims.Lines` and `spec.claims.Claims` say
+What is decided is in `impl.Pool.Steps`, and `spec.claims.Queued`, `spec.claims.Actions`, `spec.claims.Lines` and `spec.claims.Admitted` say
 what is proved of that. What is here gives it to threads, and is tested alone: that each step is taken with the lock and followed by what
 it says is to be done, that whoever waits hears of it, and that a line that has nothing to do looks again once it is woken.
 
@@ -205,12 +205,12 @@ private def Site.watching (s : Site) (g : Gangs) : BaseIO Gangs := do
   discard <| BaseIO.asTask (prio := .dedicated) s.keepForgetting
   return { g with forgetting := true }
 
-/-- Sees to it that a thread is there which forgets, if anything is remembered. Whoever has a worker go calls this after that
-step, with a later lock. That does no harm for workers: no action waits in vain for a worker when none is remembered, at any
-time (`who_waits_could_run` in `spec.claims.Claims`), so it does not matter if the thread ended in between. For machines that is
-so right after a look, and not at any time, as a machine that comes back in another place is remembered no more: so the thread
-asks with the lock of its look (`Nodes.State.quiet`, and `prop_nobody_waits_in_vain_once_a_look_leaves_no_machine_remembered`
-in `spec.claims.Waiting`), and whoever has a machine go starts it with the lock of that step (`watching`). -/
+/-- Sees to it that a thread is there which forgets, if anything is remembered. Whoever has a worker go calls this after that step, with a
+later lock. That does no harm for workers: no action waits in vain for a worker when none is remembered, at any time
+(`prop_an_action_that_waits_could_run` in `spec.claims.Admitted`), so it does not matter if the thread ended in between. For machines that
+is so right after a look, and not at any time, as a machine that comes back in another place is remembered no more: so the thread asks with
+the lock of its look (`Nodes.State.quiet`, and `prop_nobody_waits_in_vain_once_a_look_leaves_no_machine_remembered` in
+`spec.claims.Waiting`), and whoever has a machine go starts it with the lock of that step (`watching`). -/
 private def Site.watch (s : Site) : BaseIO Unit :=
   s.gangs.atomically do
     let g ← get
