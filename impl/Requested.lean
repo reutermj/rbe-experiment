@@ -2,11 +2,13 @@ module
 
 public import impl.ExecutionMessages
 
-/-! Two of the messages that `Execute` reads whole from the storage before an action runs: the action that a client names, and the command
-that the action names. A client may store a blob of 1 GiB and name it as either. So each has a limit, and whether a message is within it is
-told by the size in its digest, before anything is read. The storage sees to it that a blob has that size.
+/-! The messages that `Execute` reads whole from the storage before an action runs: the action that a client names, the command that the
+action names, and the directories of its inputs, which `impl.Inputs` reads. A client may store a blob of 1 GiB and name it as any of them.
+So each has a limit, and whether a message is within it is told by the size in its digest, before anything is read. The storage sees to it
+that a blob has that size.
 
-`m` is what reading a blob takes, `IO` in the server. `spec.claims.Requested` says what is proved of this. -/
+`m` is what reading a blob takes, `IO` in the server. `spec.claims.Requested` says what is proved of this, and
+`spec.claims.Inputs` what is proved of directories. -/
 
 @[expose] public section
 
@@ -18,6 +20,13 @@ def maxAction : Int64 := 16384
 /-- The most bytes of an encoded `Command`, which has the arguments, the environment and the paths of all outputs. -/
 def maxCommand : Int64 := 16777216
 
+/-- The most bytes of an encoded `Directory` among the inputs. In this much fit a million files, which is the most inputs that an action may
+have (`maxInputs`), all in one directory and with names of 50 bytes: Bazel sends some 80 bytes for each besides its name. -/
+def maxDirectory : Int64 := 134217728
+
+/-- Whether a message may be read, by the size in its digest, if it has at most `most` bytes. -/
+def isWithin (most : Int64) (d : Digest) : Bool := 0 ≤ d.size_bytes && d.size_bytes ≤ most
+
 /-- The answer to an action that cannot run without these blobs. -/
 def missing (digests : Array Digest) : Messages.Executed :=
   { status := RPC_FAILED_PRECONDITION, message := "blobs are missing", missing := digests }
@@ -26,7 +35,7 @@ def missing (digests : Array Digest) : Messages.Executed :=
 and `most` bytes. -/
 @[specialize] def readMessage {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (most : Int64) (why : String)
     (d : Digest) : m (Except Messages.Executed ByteArray) := do
-  if d.size_bytes < 0 || d.size_bytes > most then return .error { status := RPC_INVALID_ARGUMENT, message := why }
+  if !isWithin most d then return .error { status := RPC_INVALID_ARGUMENT, message := why }
   match ← blob? d with
   | some data => return .ok data
   | none => return .error (missing #[d])

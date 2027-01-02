@@ -111,11 +111,13 @@ def errno : IO.Error → Option UInt32
 
 /-- All inputs below a root, or the blobs that are missing. -/
 def inputsOrMissing (blobs : Blobs) (root : Digest) : Try (Except (Array Digest) (Array Input)) := do
-  let found ← (inputs blobs.get Size.fits root : IO Found)
+  let found ← (inputs blobs.get blobs.get Size.fits root : IO Found)
   if !found.missing.isEmpty then return .error found.missing
   match found.refused with
   | none => return .ok found.inputs
   | some .malformed => throw (RPC_INVALID_ARGUMENT, "an input directory is malformed")
+  | some .largeDirectory =>
+    throw (RPC_INVALID_ARGUMENT, s!"the size of an input directory, by its digest, is not between 0 and {maxDirectory} bytes")
   | some .tooMany => throw (RPC_INVALID_ARGUMENT, s!"more than {MAX_INPUT_DIRECTORIES} input directories")
   | some .tooLarge => throw (RPC_INVALID_ARGUMENT, "too many or too large inputs")
 

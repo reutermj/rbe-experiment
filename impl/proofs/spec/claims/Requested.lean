@@ -11,14 +11,17 @@ open CStyle.Ext.Api Requested
 
 public section
 
+theorem not_within (most : Int64) (d : Digest) : (!Execution.isWithin most d) = true ↔ d.size_bytes < 0 ∨ d.size_bytes > most := by
+  simp [Execution.isWithin, Int64.not_le, Classical.or_iff_not_imp_left]
+
 /-- What reading one message comes to: by the size, and then by what is stored. -/
 theorem readMessage_eq (s : stored_messages) (most : Int64) (why : String) (d : Digest) :
     (Execution.readMessage (m := StateM (List Digest)) (look s) most why d) [] =
       if d.size_bytes < 0 ∨ d.size_bytes > most then (.error { status := RPC_INVALID_ARGUMENT, message := why }, [])
       else (match s d with | some data => .ok data | none => .error (Execution.missing #[d]), [d]) := by
   by_cases h : d.size_bytes < 0 ∨ d.size_bytes > most
-  · simp only [Execution.readMessage, h, Bool.or_eq_true, decide_eq_true_eq, ite_true]; rfl
-  · simp only [Execution.readMessage, h, Bool.or_eq_true, decide_eq_true_eq, ite_false]
+  · simp only [Execution.readMessage, not_within, h, ite_true]; rfl
+  · simp only [Execution.readMessage, not_within, h, ite_false]
     change (match s d with
       | some data => (pure (Except.ok data) : StateM (List Digest) (Except Messages.Executed ByteArray))
       | none => pure (.error (Execution.missing #[d]))) [d] = _

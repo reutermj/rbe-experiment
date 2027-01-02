@@ -391,6 +391,7 @@ lean_module(
         "//spec/claims/Inputs:Rules",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashSet",
+        ":Requested",
     ],
     visibility = ["//:__subpackages__"],
 )

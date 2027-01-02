@@ -26,9 +26,9 @@ send 64 KiB in each call and do not go on. What does not count:
 - Up to 1 MiB of an upload, and then some, that is copied to be hashed. And up to 4 MiB of it for a moment, when a message becomes part
   of its blob.
 - What running actions takes: the `Action`, which `Execute` reads before it looks for a cached result, and which has 16 KiB at most
-  (`spec.claims.Requested`), the command, the inputs, what workers send, and the answer of an action that ran. `impl.Execution` has a limit
-  for how many actions there are at once, 5000, and none for the memory of all that they take. A cached result that is the
-  answer does count, as for `GetActionResult`.
+  (`spec.claims.Requested`), the command, the inputs, what workers send, and the answer of an action that ran. The command and each input
+  directory have a limit too, 16 MiB and 128 MiB as they are encoded. `impl.Execution` has a limit for how many actions there are at once,
+  5000, and none for the memory of all that they take. A cached result that is the answer does count, as for `GetActionResult`.
 - Calls that the client gave up on and that still run. Each connection has at most 1000, as `impl.Grpc` has it, and they have their
   room until they end.
 

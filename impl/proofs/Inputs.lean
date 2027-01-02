@@ -5,6 +5,7 @@ public import impl.proofs.Store
 public import impl.proofs.spec.model.service.Execution
 import all impl.ExecutionMessages
 import all spec.claims.Inputs
+import all spec.claims.Requested
 
 /-! Proof that the walk over an action's inputs answers as the model's `Inputs.check`, and finds all inputs. -/
 
@@ -120,7 +121,7 @@ theorem files_cons (path name : String) (digest : Digest) (executable : Bool) (l
     cases blob? digest <;> rfl
 
 /-- The same for `walk`. -/
-def walked (left : Nat) (stack : List (String × Digest)) (f : Found) : Found := walk (m := Id) blob? fits left stack f
+def walked (left : Nat) (stack : List (String × Digest)) (f : Found) : Found := walk (m := Id) blob? blob? fits left stack f
 
 /-- What a walk has after the files of a directory, with the rest of what is in it. -/
 def others (path : String) (directory : Messages.Directory) (f : Found) : Found :=
@@ -135,7 +136,8 @@ theorem walked_nil (left : Nat) (f : Found) : walked blob? fits left [] f = f :=
   simp [walked, walk]; rfl
 
 theorem walked_cons (left : Nat) (path : String) (digest : Digest) (stack : List (String × Digest)) (f : Found) :
-    walked blob? fits left ((path, digest) :: stack) f = match blob? digest with
+    walked blob? fits left ((path, digest) :: stack) f = if !isWithin maxDirectory digest then f.refuse .largeDirectory else
+      match blob? digest with
       | none => walked blob? fits left stack (f.miss digest)
       | some data => match Messages.decodeDirectory data with
         | none => f.refuse .malformed
@@ -146,8 +148,10 @@ theorem walked_cons (left : Nat) (path : String) (digest : Digest) (stack : List
           else if (others fits path directory g).refused.isSome then others fits path directory g
           else walked blob? fits (left - directory.directories.size) (inside path directory ++ stack)
             (others fits path directory g) := by
-  show walk (m := Id) blob? fits left _ f = _
+  show walk (m := Id) blob? blob? fits left _ f = _
   rw [walk]
+  split
+  · rfl
   show (match blob? digest with | none => _ | some data => _ : Found) = _
   cases blob? digest with
   | none => rfl
@@ -217,6 +221,8 @@ theorem walked_keeps (hrefuse : ∀ f why, why ≠ .tooLarge → P f → P (f.re
       obtain ⟨path, digest⟩ := a
       rw [walked_cons]
       simp only [List.length_cons] at hk
+      split
+      · exact hrefuse _ _ (by simp) h
       split
       · rename_i hb; exact ih _ (by omega) (hmiss _ _ hb h) rfl
       · split
@@ -344,7 +350,7 @@ def Answers (cas : blob_map) (stack : List (String × Digest)) (bound : Nat) (r 
     | none => ∃ n ≤ bound, Run cas (stack.map (·.2)) (INPUTS_COMPLETE, none) n
     | some .malformed => ∃ n ≤ bound, Run cas (stack.map (·.2)) (INPUTS_INVALID, none) n
     | some .tooMany => ∀ o n, Run cas (stack.map (·.2)) o n → bound < n
-    | some .tooLarge => True)
+    | some .largeDirectory | some .tooLarge => True)
 
 theorem walked_answers (fits : Size → Bool) (left : Nat) (stack : List (String × Digest)) (f : Found)
     (hr : f.refused = none) (hm : f.missing = #[]) :
@@ -358,6 +364,8 @@ theorem walked_answers (fits : Size → Bool) (left : Nat) (stack : List (String
       obtain ⟨path, digest⟩ := a
       rw [walked_cons]
       simp only [List.length_cons] at hk
+      split
+      · exact .inr ⟨hm, trivial⟩
       cases hb : blob? digest with
       | none =>
         refine .inl ⟨digest, walked_first _ _ (by simp [f.miss_missing digest hm]), stack.length + 1, by omega, ?_⟩
@@ -414,6 +422,7 @@ theorem walked_answers (fits : Size → Bool) (left : Nat) (stack : List (String
                     have := h6 _ _ hrest
                     omega
                   · trivial
+                  · trivial
               · rw [ite_eq_left (by simp [h4])]
                 exact .inr ⟨by simpa [others] using h2, by rw [h4]; trivial⟩
           · have hmissing : Answers cas ((path, digest) :: stack) k (files blob? fits path directory.files.toList f) := by
@@ -462,12 +471,17 @@ theorem walked_complete {left : Nat} {path : String} {digest : Digest} {stack : 
     (hr : f.refused = none) (hm : f.missing = #[])
     (h1 : (walked blob? fits left ((path, digest) :: stack) f).refused = none)
     (h2 : (walked blob? fits left ((path, digest) :: stack) f).missing = #[]) :
-    ∃ data directory left' g, blob? digest = some data ∧ Messages.decodeDirectory data = some directory ∧
+    isWithin maxDirectory digest = true ∧ ∃ data directory left' g, blob? digest = some data ∧
+      Messages.decodeDirectory data = some directory ∧
       g.refused = none ∧ g.missing = #[] ∧ left' + directory.directories.size = left ∧
       walked blob? fits left ((path, digest) :: stack) f = walked blob? fits left' (inside path directory ++ stack) g ∧
       (∀ file ∈ directory.files.toList, (blob? file.2.1).isSome) ∧
       g.inputs.toList = f.inputs.toList ++ contents blob? path directory := by
   rw [walked_cons] at h1 h2 ⊢
+  split at h1
+  · simp [Found.refuse] at h1
+  rename_i hsmall
+  rw [ite_eq_right hsmall] at h2 ⊢
   cases hb : blob? digest with
   | none =>
     rw [hb] at h2
@@ -507,7 +521,7 @@ theorem walked_complete {left : Nat} {path : String} {digest : Digest} {stack : 
             have hi := others_inputs fits path directory _ h5
             rcases files_cases blob? fits path directory.files.toList f hr hm with
               ⟨-, -, h8, h7⟩ | ⟨j, hj, h7, -⟩ | ⟨h7, -⟩
-            · exact ⟨data, directory, left - directory.directories.size, _, rfl, hx, h5, by simpa [others] using h6,
+            · exact ⟨by simpa using hsmall, data, directory, left - directory.directories.size, _, rfl, hx, h5, by simpa [others] using h6,
                 by omega, rfl, h8, by rw [hi, h7]; simp [contents]⟩
             · simp [h6] at h7
             · simp [h7] at h3
@@ -592,17 +606,17 @@ section
 variable (blob? : Digest → Option ByteArray) (fits : Size → Bool) (root : Digest)
 
 theorem inputs_answer {cas : blob_map} (h : Ties cas blob?) (before : Digest) (old : uint32_t) :
-    let r := inputs (m := Id) blob? fits root
+    let r := inputs (m := Id) blob? blob? fits root
     let m := Inputs.check cas root before old
     match r.missing[0]? with
     | some d => m.1 = INPUTS_MISSING ∧ m.2.1 = d
     | none => match r.refused with
       | none => m.1 = INPUTS_COMPLETE
       | some .malformed | some .tooMany => m.1 = INPUTS_INVALID
-      | some .tooLarge => True := by
+      | some .largeDirectory | some .tooLarge => True := by
   have ha := walked_answers h fits 99999 [("", root)] {} rfl rfl
   have hl := inputs_check_limited cas root before old
-  rw [show inputs (m := Id) blob? fits root = walked blob? fits 99999 [("", root)] {} from rfl]
+  rw [show inputs (m := Id) blob? blob? fits root = walked blob? fits 99999 [("", root)] {} from rfl]
   generalize walked blob? fits 99999 [("", root)] {} = r at ha
   generalize Inputs.check cas root before old = m at hl
   have use {o : Outcome} (hr : ∃ n ≤ 99999 + 1, Run cas [root] o n) : m.1 = o.1 ∧ m.2.1 = o.2.getD before := by
@@ -622,6 +636,7 @@ theorem inputs_answer {cas : blob_map} (h : Ties cas blob?) (before : Digest) (o
     · rcases hl with ⟨o', h3, h4, -⟩ | ⟨h3, -⟩
       · have := h2 _ _ h3; simp at this; omega
       · rw [h3]
+    · trivial
     · trivial
 
 /-! ### How much there may be -/
@@ -648,7 +663,7 @@ structure Limits (f : Found) : Prop where
   fits : f.refused = none → f.size.fits = true
   last : (sizeOf f.inputs.pop.toList).fits = true
 
-theorem inputs_limits : Limits (inputs (m := Id) blob? Size.fits root) := by
+theorem inputs_limits : Limits (inputs (m := Id) blob? blob? Size.fits root) := by
   refine walked_keeps blob? Size.fits (P := Limits) (fun f i hr h => ?_) (fun f d _ hr h => ?_) (fun f d _ h => ?_)
     (fun f why _ h => ⟨h.counted, h.exact, fun hn => by simp [Found.refuse] at hn, h.last⟩)
       (left := 99999) (stack := [("", root)]) (f := {})
@@ -794,7 +809,7 @@ theorem files_all_named (path : String) (l : List (String × Digest × Bool)) {f
 
 /-- What is missing in the end is. -/
 theorem inputs_missing (root : Digest) :
-    let r := inputs (m := Id) blob? fits root
+    let r := inputs (m := Id) blob? blob? fits root
     (∀ d ∈ r.missing, blob? d = none) ∧ r.missing.toList.Nodup ∧ r.missing.size ≤ maxMissing := by
   have h1 := walked_named blob? fits (left := 99999) (stack := [("", root)]) Named.start
   refine ⟨fun d hd => ?_, h1.once, h1.few⟩
@@ -859,7 +874,7 @@ theorem walked_has_all {left : Nat} {F : List (Nat × String × Digest)} (hF : �
     (hr : f.refused = none) (hm : f.missing = #[]) (h1 : (walked (Inputs.blob? s) fits left (F.map (·.2)) f).refused = none)
     (h2 : (walked (Inputs.blob? s) fits left (F.map (·.2)) f).missing = #[]) :
     (walked (Inputs.blob? s) fits left (F.map (·.2)) f).inputs.toList = f.inputs.toList ++ (under s F).flatMap (Inputs.inputs_in s) ∧
-      ∀ a ∈ under s F, (Inputs.directory? s a.2).isSome := by
+      ∀ a ∈ under s F, (Inputs.directory? s a.2).isSome ∧ isWithin maxDirectory a.2 = true := by
   generalize hk : left + F.length = k
   induction k using Nat.strongRecOn generalizing left F f with
   | _ k ih =>
@@ -870,7 +885,7 @@ theorem walked_has_all {left : Nat} {F : List (Nat × String × Digest)} (hF : �
       have hn := hF _ List.mem_cons_self
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp only at hn; omega⟩
       simp only [List.map_cons] at h1 h2 ⊢
-      obtain ⟨data, directory, left', g, hb, hx, h3, h4, h5, h6, -, h8⟩ := walked_complete _ fits hr hm h1 h2
+      obtain ⟨hsmall, data, directory, left', g, hb, hx, h3, h4, h5, h6, -, h8⟩ := walked_complete _ fits hr hm h1 h2
       have hd : Inputs.directory? s digest = some directory := by simp [Inputs.directory?, hb, hx]
       simp only [List.length_cons] at hk
       rw [h6, ← deeper_stack n] at h1 h2 ⊢
@@ -880,7 +895,7 @@ theorem walked_has_all {left : Nat} {F : List (Nat × String × Digest)} (hF : �
       rw [under_cons, hd]
       refine ⟨by rw [h9, h8, List.flatMap_cons, inputs_in_some s hd, List.append_assoc], fun a ha => ?_⟩
       rcases List.mem_cons.mp ha with rfl | ha
-      · simp [hd]
+      · simp [hd, hsmall]
       · exact h10 a ha
 
 /-- Whether each of some inputs is in a directory of `all` that is the input root, or comes before it. -/
@@ -914,7 +929,7 @@ theorem walked_inOrder {left : Nat} {F : List (Nat × String × Digest)} (hF : �
       have hn := hF _ List.mem_cons_self
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp only at hn; omega⟩
       simp only [List.map_cons] at h1 h2 ⊢
-      obtain ⟨data, directory, left', g, hb, hx, h3, h4, h5, h6, -, h8⟩ := walked_complete _ fits hr hm h1 h2
+      obtain ⟨-, data, directory, left', g, hb, hx, h3, h4, h5, h6, -, h8⟩ := walked_complete _ fits hr hm h1 h2
       have hd : Inputs.directory? s digest = some directory := by simp [Inputs.directory?, hb, hx]
       simp only [List.length_cons] at hk
       rw [h6, ← deeper_stack n] at h1 h2 ⊢
@@ -993,6 +1008,8 @@ theorem walked_size {left : Nat} {F : List (Nat × String × Digest)} (hF : ∀ 
       have hF' : ∀ x ∈ F, left < x.1 := fun x hx => hF x (List.mem_cons_of_mem _ hx)
       simp only [List.length_cons] at hk
       rw [List.map_cons, walked_cons, under_cons]
+      split
+      · exact le_foldl (Size.le_refl _) _
       cases hb : Inputs.blob? s digest with
       | none =>
         have hd : Inputs.directory? s digest = none := by simp [Inputs.directory?, hb]
@@ -1050,10 +1067,12 @@ theorem under_length : ∀ {F : List (Nat × String × Digest)}, (∀ x ∈ F, 0
     simp only [under, List.flatMap_cons, List.length_append, Inputs.directories_from, List.length_cons] at this ⊢
     omega
 
-/-- A walk that is refused, and not as too large, has come to a directory that does not decode, or there are more than it may read. -/
+/-- A walk that is refused, and not as too large, has come to a directory that is too large to be read, or to one that does not decode, or
+there are more than it may read. -/
 theorem walked_refused {left : Nat} {F : List (Nat × String × Digest)} (hF : ∀ x ∈ F, left + 1 < x.1) {f : Found} (hf : f.refused = none)
     {why : Refusal} (hr : (walked (Inputs.blob? s) fits left (F.map (·.2)) f).refused = some why) (hw : why ≠ .tooLarge) :
-    (∃ a ∈ under s F, (Inputs.blob? s a.2).isSome ∧ Inputs.directory? s a.2 = none) ∨ left + F.length < (under s F).length := by
+    (why = .largeDirectory ∧ ∃ a ∈ under s F, isWithin maxDirectory a.2 = false) ∨ (why ≠ .largeDirectory ∧
+      ((∃ a ∈ under s F, (Inputs.blob? s a.2).isSome ∧ Inputs.directory? s a.2 = none) ∨ left + F.length < (under s F).length)) := by
   generalize hk : left + F.length = k
   induction k using Nat.strongRecOn generalizing left F f with
   | _ k ih =>
@@ -1068,17 +1087,23 @@ theorem walked_refused {left : Nat} {F : List (Nat × String × Digest)} (hF : �
       simp only at hn
       rw [List.map_cons, walked_cons] at hr
       rw [under_cons]
+      split at hr
+      · rename_i hl
+        exact .inl ⟨(Option.some.inj hr).symm, _, List.mem_cons_self, by simpa using hl⟩
       cases hb : Inputs.blob? s digest with
       | none =>
         have hd : Inputs.directory? s digest = none := by simp [Inputs.directory?, hb]
         simp only [hb] at hr
         simp only [hd]
-        rcases ih _ (by omega) hF' (by simpa using hf) hr rfl with ⟨a, ha, h⟩ | h
-        · exact .inl ⟨a, List.mem_cons_of_mem _ ha, h⟩
-        · exact .inr (by simp only [List.length_cons]; omega)
+        rcases ih _ (by omega) hF' (by simpa using hf) hr rfl with ⟨hl, a, ha, h⟩ | ⟨hl, ⟨a, ha, h⟩ | h⟩
+        · exact .inl ⟨hl, a, List.mem_cons_of_mem _ ha, h⟩
+        · exact .inr ⟨hl, .inl ⟨a, List.mem_cons_of_mem _ ha, h⟩⟩
+        · exact .inr ⟨hl, .inr (by simp only [List.length_cons]; omega)⟩
       | some data =>
         cases hx : Messages.decodeDirectory data with
-        | none => exact .inl ⟨_, List.mem_cons_self, by simp [hb], by simp [Inputs.directory?, hb, hx]⟩
+        | none =>
+          simp only [hb, hx] at hr
+          exact .inr ⟨by rw [← Option.some.inj hr]; simp, .inl ⟨_, List.mem_cons_self, by simp [hb], by simp [Inputs.directory?, hb, hx]⟩⟩
         | some directory =>
           have hd : Inputs.directory? s digest = some directory := by simp [Inputs.directory?, hb, hx]
           simp only [hb, hx] at hr
@@ -1098,7 +1123,7 @@ theorem walked_refused {left : Nat} {F : List (Nat × String × Digest)} (hF : �
                 · obtain ⟨a, -, rfl⟩ := List.mem_map.mp hx
                   show 0 < n; omega
                 · exact Nat.lt_of_le_of_lt (Nat.zero_le _) (hF' x hx)
-              refine .inr ?_
+              refine .inr ⟨by rw [← Option.some.inj hr]; simp, .inr ?_⟩
               simp only [deeper, inside, List.length_cons, List.length_append, List.length_map, Array.length_toList] at this ⊢
               omega
             · rename_i hs
@@ -1118,9 +1143,10 @@ theorem walked_refused {left : Nat} {F : List (Nat × String × Digest)} (hF : �
                     omega
                   · have := hF' x hx; omega
                 have size : (deeper n path directory F).length = directory.directories.size + F.length := by simp [deeper, inside]
-                rcases ih _ (by omega) enough (by simpa using hc) hr rfl with ⟨a, ha, h⟩ | h
-                · exact .inl ⟨a, List.mem_cons_of_mem _ ha, h⟩
-                · exact .inr (by simp only [List.length_cons]; omega)
+                rcases ih _ (by omega) enough (by simpa using hc) hr rfl with ⟨hl, a, ha, h⟩ | ⟨hl, ⟨a, ha, h⟩ | h⟩
+                · exact .inl ⟨hl, a, List.mem_cons_of_mem _ ha, h⟩
+                · exact .inr ⟨hl, .inl ⟨a, List.mem_cons_of_mem _ ha, h⟩⟩
+                · exact .inr ⟨hl, .inr (by simp only [List.length_cons]; omega)⟩
 
 /-! ### What a walk names as missing -/
 
@@ -1132,8 +1158,20 @@ theorem Needed.cons {a : String × Digest} {all : List (String × Digest)} {x : 
     Needed s (a :: all) x ↔ Needed s [a] x ∨ Needed s all x := by
   simp [Needed]
 
-theorem walked_needed {left : Nat} {F : List (Nat × String × Digest)} (hF : ∀ x ∈ F, left < x.1) (f : Found) :
-    ∀ x ∈ (walked (Inputs.blob? s) fits left (F.map (·.2)) f).missing, x ∈ f.missing ∨ Needed s (under s F) x := by
+/-- The same, where a directory is not too large to be read. -/
+def Met (all : List (String × Digest)) (x : Digest) : Prop :=
+  ∃ a ∈ all, (a.2 = x ∧ isWithin maxDirectory a.2 = true) ∨
+    ∃ directory, Inputs.directory? s a.2 = some directory ∧ ∃ file ∈ directory.files, file.2.1 = x
+
+theorem Met.cons {a : String × Digest} {all : List (String × Digest)} {x : Digest} : Met s (a :: all) x ↔ Met s [a] x ∨ Met s all x := by
+  simp [Met]
+
+theorem Met.needed {all : List (String × Digest)} {x : Digest} (h : Met s all x) : Needed s all x :=
+  let ⟨a, ha, h⟩ := h; ⟨a, ha, h.imp And.left id⟩
+
+/-- What a walk names as missing is a directory that may be read, or a file. -/
+theorem walked_met {left : Nat} {F : List (Nat × String × Digest)} (hF : ∀ x ∈ F, left < x.1) (f : Found) :
+    ∀ x ∈ (walked (Inputs.blob? s) fits left (F.map (·.2)) f).missing, x ∈ f.missing ∨ Met s (under s F) x := by
   generalize hk : left + F.length = k
   induction k using Nat.strongRecOn generalizing left F f with
   | _ k ih =>
@@ -1146,14 +1184,17 @@ theorem walked_needed {left : Nat} {F : List (Nat × String × Digest)} (hF : �
       have hF' : ∀ x ∈ F, left < x.1 := fun x hx => hF x (List.mem_cons_of_mem _ hx)
       simp only [List.length_cons] at hk
       intro x
-      rw [List.map_cons, walked_cons, under_cons, Needed.cons]
+      rw [List.map_cons, walked_cons, under_cons, Met.cons]
+      split
+      · exact .inl
+      rename_i hl
       cases hb : Inputs.blob? s digest with
       | none =>
         have hd : Inputs.directory? s digest = none := by simp [Inputs.directory?, hb]
         simp only [hd]
         intro hx
         rcases ih _ (by omega) hF' (f.miss digest) rfl x hx with h | h
-        · exact (f.miss_mem digest h).imp id fun h => .inl ⟨_, List.mem_cons_self, .inl h.symm⟩
+        · exact (f.miss_mem digest h).imp id fun h => .inl ⟨_, List.mem_cons_self, .inl ⟨h.symm, by simpa using hl⟩⟩
         · exact .inr (.inr h)
       | some data =>
         cases hx : Messages.decodeDirectory data with
@@ -1162,10 +1203,10 @@ theorem walked_needed {left : Nat} {F : List (Nat × String × Digest)} (hF : �
           have hd : Inputs.directory? s digest = some directory := by simp [Inputs.directory?, hb, hx]
           simp only [hx, hd]
           have h1 : x ∈ (files (Inputs.blob? s) fits path directory.files.toList f).missing →
-              x ∈ f.missing ∨ Needed s [(path, digest)] x := fun h =>
+              x ∈ f.missing ∨ Met s [(path, digest)] x := fun h =>
             (files_needed _ fits path _ f x h).imp id fun ⟨a, ha, h⟩ =>
               ⟨_, List.mem_cons_self, .inr ⟨directory, hd, a, by simpa using ha, h⟩⟩
-          have h1 := fun h => (h1 h).imp id (Or.inl (b := Needed s (under s (deeper n path directory F)) x))
+          have h1 := fun h => (h1 h).imp id (Or.inl (b := Met s (under s (deeper n path directory F)) x))
           split
           · exact h1
           · split
@@ -1196,6 +1237,10 @@ theorem walked_all_named {left : Nat} {F : List (Nat × String × Digest)} (hF :
       simp only [List.length_cons] at hk
       intro x
       rw [List.map_cons, walked_cons] at hr hs ⊢
+      split at hr
+      · simp [Found.refuse] at hr
+      rename_i hl
+      rw [ite_eq_right hl] at hs ⊢
       rw [under_cons, Needed.cons]
       intro hn' hx
       cases hb : Inputs.blob? s digest with
@@ -1247,6 +1292,118 @@ theorem walked_all_named {left : Nat} {F : List (Nat × String × Digest)} (hF :
                     exact files_all_named (Inputs.blob? s) fits path _ h (by simpa using h1) hsize a (by simpa using ha) hx
                 · rw [← deeper_stack n] at hr hs ⊢
                   exact ih _ (by simp [deeper, inside]; omega) (deeper_enough hn hF' h2) ho hr hs rfl x hn' hx
+
+/-! ### What a walk looks up as a directory, and what it names, if that is too large for one -/
+
+/-- Whether a blob is a file in one of some directories. -/
+def FileIn (all : List (String × Digest)) (x : Digest) : Prop :=
+  ∃ a ∈ all, ∃ directory, Inputs.directory? s a.2 = some directory ∧ ∃ file ∈ directory.files, file.2.1 = x
+
+/-- `walk`, when each digest that is looked up as a directory is written down. -/
+def walkNoting (left : Nat) (stack : List (String × Digest)) (f : Found) (noted : List Digest) : Found × List Digest :=
+  walk (m := StateM (List Digest)) (Requested.look (Inputs.blob? s)) (fun d => pure (Inputs.blob? s d)) fits left stack f noted
+
+/-- Reading files writes nothing down. -/
+theorem files_noted (path : String) (l : List (String × Digest × Bool)) (f : Found) (noted : List Digest) :
+    readFiles (m := StateM (List Digest)) (fun d => pure (Inputs.blob? s d)) fits path l f noted =
+      (files (Inputs.blob? s) fits path l f, noted) := by
+  induction l generalizing f with
+  | nil => rfl
+  | cons a l ih =>
+    obtain ⟨name, digest, executable⟩ := a
+    rw [readFiles, files_cons]
+    split
+    · rfl
+    · show (match Inputs.blob? s digest with | none => _ | some data => _ : StateM (List Digest) Found) noted = _
+      cases Inputs.blob? s digest <;> exact ih _
+
+theorem walkNoting_cons (left : Nat) (path : String) (digest : Digest) (stack : List (String × Digest)) (f : Found) (noted : List Digest) :
+    walkNoting s fits left ((path, digest) :: stack) f noted =
+      if !isWithin maxDirectory digest then (f.refuse .largeDirectory, noted) else match Inputs.blob? s digest with
+      | none => walkNoting s fits left stack (f.miss digest) (noted ++ [digest])
+      | some data => match Messages.decodeDirectory data with
+        | none => (f.refuse .malformed, noted ++ [digest])
+        | some directory =>
+          let noted := noted ++ [digest]
+          let g := files (Inputs.blob? s) fits path directory.files.toList f
+          if g.refused.isSome then (g, noted)
+          else if directory.directories.size > left then (g.refuse .tooMany, noted)
+          else if (others fits path directory g).refused.isSome then (others fits path directory g, noted)
+          else walkNoting s fits (left - directory.directories.size) (inside path directory ++ stack)
+            (others fits path directory g) noted := by
+  unfold walkNoting
+  rw [walk]
+  split
+  · rfl
+  show (match Inputs.blob? s digest with | none => _ | some data => _ : StateM (List Digest) Found) (noted ++ [digest]) = _
+  cases Inputs.blob? s digest with
+  | none => rfl
+  | some data =>
+    simp only
+    cases Messages.decodeDirectory data with
+    | none => rfl
+    | some directory =>
+      show (fun r : Found × List Digest => (if r.1.refused.isSome = true then _ else _ : StateM (List Digest) Found) r.2)
+        (readFiles (m := StateM (List Digest)) (fun d => pure (Inputs.blob? s d)) fits path directory.files.toList f
+          (noted ++ [digest])) = _
+      rw [files_noted]
+      let r := (files (Inputs.blob? s) fits path directory.files.toList f, noted ++ [digest])
+      show (if r.1.refused.isSome = true then _ else _ : StateM (List Digest) Found) r.2 = if r.1.refused.isSome = true then r
+        else if directory.directories.size > left then (r.1.refuse .tooMany, r.2)
+        else if (others fits path directory r.1).refused.isSome = true then (others fits path directory r.1, r.2) else _
+      by_cases h1 : r.1.refused.isSome = true
+      · rw [ite_eq_left h1, ite_eq_left h1]; rfl
+      rw [ite_eq_right h1, ite_eq_right h1]
+      by_cases h2 : directory.directories.size > left
+      · rw [dite_eq_left h2, ite_eq_left h2]; rfl
+      rw [dite_eq_right h2, ite_eq_right h2]
+      show (if (others fits path directory r.1).refused.isSome = true then _ else _ : StateM (List Digest) Found) r.2 = _
+      by_cases h3 : (others fits path directory r.1).refused.isSome = true
+      · rw [ite_eq_left h3, ite_eq_left h3]; rfl
+      · rw [ite_eq_right h3, ite_eq_right h3]; rfl
+
+/-- A walk looks up nothing as a directory that is too large for one. -/
+theorem walkNoting_noted {left : Nat} {F : List (Nat × String × Digest)} (hF : ∀ x ∈ F, left < x.1) (f : Found) (noted : List Digest) :
+    ∀ x ∈ (walkNoting s fits left (F.map (·.2)) f noted).2, x ∈ noted ∨ isWithin maxDirectory x = true := by
+  generalize hk : left + F.length = k
+  induction k using Nat.strongRecOn generalizing left F f noted with
+  | _ k ih =>
+    cases F with
+    | nil =>
+      have : walkNoting s fits left [] f noted = (f, noted) := by unfold walkNoting; rw [walk]; rfl
+      intro x hx; rw [List.map_nil, this] at hx; exact .inl hx
+    | cons a F =>
+      obtain ⟨n, path, digest⟩ := a
+      have hn := hF _ List.mem_cons_self
+      obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp only at hn; omega⟩
+      have hF' : ∀ x ∈ F, left < x.1 := fun x hx => hF x (List.mem_cons_of_mem _ hx)
+      simp only [List.length_cons] at hk
+      intro x
+      rw [List.map_cons, walkNoting_cons]
+      split
+      · exact .inl
+      rename_i hl
+      have here (h : x ∈ noted ++ [digest]) : x ∈ noted ∨ isWithin maxDirectory x = true := by
+        rcases List.mem_append.mp h with h | h
+        · exact .inl h
+        · rw [List.mem_singleton.mp h]; exact .inr (by simpa using hl)
+      cases Inputs.blob? s digest with
+      | none => exact fun hx => (ih _ (by omega) hF' _ _ rfl x hx).elim here .inr
+      | some data =>
+        simp only
+        cases Messages.decodeDirectory data with
+        | none => exact here
+        | some directory =>
+          dsimp only
+          split
+          · exact here
+          · split
+            · exact here
+            · rename_i hk'
+              split
+              · exact here
+              · rw [← deeper_stack n]
+                exact fun hx => (ih _ (by simp [deeper, inside]; omega) (deeper_enough hn hF' hk') _ _ rfl x hx).elim here .inr
 
 end
 

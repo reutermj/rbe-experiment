@@ -264,7 +264,7 @@ def test : IO Unit := do
   let often ← store (encodeDirectory { empty with directories := (Array.range 100).map fun n => (s!"{n}", lost) })
   let lookups ← IO.mkRef 0
   let look (d : Digest) : IO (Option ByteArray) := do lookups.modify (· + 1); cache.blob? group d
-  let found ← inputs look (·.files ≤ 500) often
+  let found ← inputs look look (·.files ≤ 500) often
   check (found.missing == (Array.range 100).map absent && found.refused matches some .tooLarge) "missing inputs do not count"
   -- The root, six directories, and one file more than there may be.
   check ((← lookups.get) == 1 + 6 + 501) s!"looked for {← lookups.get} missing inputs"
@@ -280,16 +280,32 @@ def test : IO Unit := do
   let commanded (command : Digest) : IO ExecuteRequest := do
     let action := putBytes (putBytes .empty 1 (putDigest .empty command)) 2 (putDigest .empty (← store (encodeDirectory empty)))
     return { action_digest := ← store action, skip_cache_lookup := false }
+  let rooted (root : Digest) : IO ExecuteRequest := do
+    let action := putBytes (putBytes .empty 1 (putDigest .empty (← store (field .empty 1 "true")))) 2 (putDigest .empty root)
+    return { action_digest := ← store action, skip_cache_lookup := false }
+  let nested (directory : Digest) : IO ExecuteRequest := do
+    rooted (← store (encodeDirectory { empty with directories := #[("a", directory)] }))
   for (name, size, ask) in ([("action", 16384, fun d => return { action_digest := d, skip_cache_lookup := false }),
-      ("command", 16777216, commanded)] : List (String × Int64 × (Digest → IO ExecuteRequest))) do
+      ("command", 16777216, commanded), ("input directory", 134217728, rooted), ("input directory", 134217728, nested)]
+      : List (String × Int64 × (Digest → IO ExecuteRequest))) do
     let largest ← execute (← ask (ofSize size))
     check (largest.status == RPC_FAILED_PRECONDITION && largest.missing == #[ofSize size])
       s!"the largest {name} is not looked for: {largest.status} {largest.message}"
     let larger ← execute (← ask (ofSize (size + 1)))
     check (larger.status == RPC_INVALID_ARGUMENT && larger.missing.isEmpty
-        && larger.message.contains s!"the {name}, by its digest, is not between 0 and {size} bytes")
+        && larger.message.contains s!"{name}, by its digest, is not between 0 and {size} bytes")
       s!"a byte more than the largest {name}: {larger.status} {larger.message}"
-  -- One that is stored is refused, too.
+  -- Nor is a directory that is too large looked for if it is stored. This storage has an empty blob for every other digest.
+  let asked ← IO.mkRef (#[] : Array Digest)
+  let (large, within) := (ofSize 134217729, ofSize 134217728)
+  let parent := encodeDirectory { empty with directories := #[("a", within), ("b", large)] }
+  let has (d : Digest) : IO (Option ByteArray) := do
+    asked.modify (·.push d)
+    return some (if d == digestOf parent then parent else .empty)
+  let found ← inputs has has Size.fits (digestOf parent)
+  check (found.refused matches some .largeDirectory && found.missing.isEmpty && (← asked.get) == #[digestOf parent, within])
+    s!"{(← asked.get).size} directories were looked for"
+  -- An action that is stored is refused, too.
   let padded ← run { arguments := sh "true", platform := [("a", "".pushn 'x' 16384)] }
   check (padded.status == RPC_INVALID_ARGUMENT && padded.message.startsWith "the size of the action") s!"accepted: {padded.message}"
 

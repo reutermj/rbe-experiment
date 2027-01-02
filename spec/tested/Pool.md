@@ -74,11 +74,11 @@ commands and makes files:
 
 | Name | Statement |
 |---|---|
-| `given-up-for-good` | An action is `INVALID_ARGUMENT`, and has no result, if its program is not there, may not be run or is a directory, if two of its inputs have one name, if its command writes more than 64 MiB to its output, and if an output is larger than a blob may be, which is then not read. So it is if the action has more than 16 KiB or its command more than 16 MiB, by the size in the digest, also if that is not stored: with a byte less it is looked for. An action for a platform that no worker has is `UNAVAILABLE` here, where the server is new, names no blob and has no result. A file that may be run and is a text, and no program, is run by the shell. |
+| `given-up-for-good` | An action is `INVALID_ARGUMENT`, and has no result, if its program is not there, may not be run or is a directory, if two of its inputs have one name, if its command writes more than 64 MiB to its output, and if an output is larger than a blob may be, which is then not read. So it is if the action has more than 16 KiB or its command more than 16 MiB, or a directory of its inputs more than 128 MiB, by the size in the digest, also if that is not stored: with a byte less it is looked for. An action for a platform that no worker has is `UNAVAILABLE` here, where the server is new, names no blob and has no result. A file that may be run and is a text, and no program, is run by the shell. |
 | `given-up-for-now` | An action is `INTERNAL`, and has no result, if the operating system refuses to start its program or to make an input for another reason: the stories have arguments that are too long for any program, and a name that is too long for a file. One for whose output there is no room is `RESOURCE_EXHAUSTED`. |
 
 `given-up-for-good` fails if a command that writes too much is `RESOURCE_EXHAUSTED`, and if an output that is too large is. It
-also fails if an action or a command that is too large is looked for.
+also fails if an action, a command or an input directory that is too large is looked for.
 `nodes-wait` fails if a platform that never had a worker is answered without regard to how long the pool has been there, either
 way. `given-up-for-now` fails if a program that does not
 start, or an input that is not made, is `INVALID_ARGUMENT` whatever the operating system said. The output that is too large and

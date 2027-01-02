@@ -2,6 +2,7 @@ module
 
 public import Std.Data.HashSet
 public import impl.ExecutionMessages
+public import impl.Requested
 public import impl.Store
 public import spec.claims.Inputs.Rules
 
@@ -16,6 +17,8 @@ namespace Execution
 inductive Refusal where
   /-- A directory does not decode. -/
   | malformed
+  /-- A directory has more bytes than `maxDirectory`, by its digest. -/
+  | largeDirectory
   /-- More directories than `MAX_INPUT_DIRECTORIES`. -/
   | tooMany
   /-- They do not fit `maxInputs`. -/
@@ -58,44 +61,46 @@ def add (fits : Size → Bool) (f : Found) (input : Input) : Found :=
 end Found
 
 /-- Reads the files in the directory `path`, until they are too large. -/
-@[specialize] def readFiles {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (fits : Size → Bool)
+@[specialize] def readFiles {m : Type → Type} [Monad m] (file? : Digest → m (Option ByteArray)) (fits : Size → Bool)
     (path : String) : List (String × Digest × Bool) → Found → m Found
   | [], f => return f
   | (name, digest, executable) :: files, f => do
     if f.refused.isSome then return f
-    match ← blob? digest with
-    | none => readFiles blob? fits path files (f.missFile fits digest)
-    | some data => readFiles blob? fits path files (f.add fits (.file (below path name) digest data executable))
+    match ← file? digest with
+    | none => readFiles file? fits path files (f.missFile fits digest)
+    | some data => readFiles file? fits path files (f.add fits (.file (below path name) digest data executable))
 
 /-- Reads all that is below the directories in `stack`, the first one first and those in it right after it, so in the order of the model.
 `left` is how many more directories there may be. All blobs are read here, so that none can be evicted before it is used. After a missing
-one the walk goes on, to name others too. -/
-@[specialize] def walk {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (fits : Size → Bool)
-    (left : Nat) (stack : List (String × Digest)) (f : Found) : m Found :=
+one the walk goes on, to name others too. It ends at a directory that is too large, which is not read. Directories are read with
+`directory?` and files with `file?`, which are the same in the server: what is proved tells them apart. -/
+@[specialize] def walk {m : Type → Type} [Monad m] (directory? file? : Digest → m (Option ByteArray))
+    (fits : Size → Bool) (left : Nat) (stack : List (String × Digest)) (f : Found) : m Found :=
   match stack with
   | [] => return f
   | (path, digest) :: stack => do
-    match ← blob? digest with
-    | none => walk blob? fits left stack (f.miss digest)
+    if !isWithin maxDirectory digest then return f.refuse .largeDirectory
+    match ← directory? digest with
+    | none => walk directory? file? fits left stack (f.miss digest)
     | some data =>
       match Messages.decodeDirectory data with
       | none => return f.refuse .malformed
       | some directory =>
-        let f ← readFiles blob? fits path directory.files.toList f
+        let f ← readFiles file? fits path directory.files.toList f
         if f.refused.isSome then return f
         if h : directory.directories.size > left then return f.refuse .tooMany
         else
           let f := f.addAll fits (fun (name, target) => .symlink (below path name) target) directory.symlinks.toList
           let f := f.addAll fits (fun (name, _) => .directory (below path name)) directory.directories.toList
           if f.refused.isSome then return f
-          walk blob? fits (left - directory.directories.size)
+          walk directory? file? fits (left - directory.directories.size)
             (directory.directories.toList.map (fun (name, digest) => (below path name, digest)) ++ stack) f
 termination_by left + stack.length
 decreasing_by all_goals simp; try omega
 
 /-- All that is below an input root. -/
-@[specialize] def inputs {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (fits : Size → Bool)
-    (root : Digest) : m Found :=
-  walk blob? fits (MAX_INPUT_DIRECTORIES.toNat - 1) [("", root)] {}
+@[specialize] def inputs {m : Type → Type} [Monad m] (directory? file? : Digest → m (Option ByteArray))
+    (fits : Size → Bool) (root : Digest) : m Found :=
+  walk directory? file? fits (MAX_INPUT_DIRECTORIES.toNat - 1) [("", root)] {}
 
 end Execution

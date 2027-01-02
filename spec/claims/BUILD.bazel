@@ -270,6 +270,7 @@ lean_module(
         "//spec/model/service:Execution",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+        ":Requested",
     ],
     visibility = ["//:__subpackages__"],
 )

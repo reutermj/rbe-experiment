@@ -2,6 +2,7 @@ module
 
 public import CStyle
 public import impl.Inputs
+public import spec.claims.Requested
 public import spec.model.service.Execution
 
 /-! What is proved of which inputs an action has. Its input root is a directory, a blob that names files, links, and other directories with
@@ -9,8 +10,8 @@ theirs. `Execution.inputs` in `impl.Inputs` walks over all that is below it, and
 
 - It is complete: it has all inputs, in an order in which they can be made, and the action runs.
 - It names blobs that are missing. Bazel uploads them, and asks again.
-- It is refused, as a directory cannot be decoded, or there are too many directories, or the inputs are too large. It may have named blobs
-  before. Then those are the answer, as the client can do something about them.
+- It is refused, as a directory is too large to be read or cannot be decoded, or there are too many directories, or the inputs are too
+  large. It may have named blobs before. Then those are the answer, as the client can do something about them.
 
 Here the storage has some blobs, and that does not change while the walk goes on. In the server it can, but each reference to a blob is
 looked up once, and what that finds is kept.
@@ -55,16 +56,25 @@ def is_stored (s : stored_blobs) (d : Digest) : Bool := (blob? s d).isSome
 def directory? (s : stored_blobs) (d : Digest) : Option Messages.Directory := (blob? s d).bind Messages.decodeDirectory
 
 /-- What the walk of the server finds, with its limits. -/
-def found (s : stored_blobs) (root : Digest) : Execution.Found := Execution.inputs (m := Id) (blob? s) Execution.Size.fits root
+def found (s : stored_blobs) (root : Digest) : Execution.Found := Execution.inputs (m := Id) (blob? s) (blob? s) Execution.Size.fits root
 
 /-- How the walk ends. Whether it names a blob as missing, or any. Whether it is refused, which it may be as well. Whether it is refused as
-the inputs are too large, and whether for another reason. It is complete if it names none and is not refused. -/
+the inputs are too large, as a directory is too large to be read, and whether for another reason. It is complete if it names none and is not
+refused. -/
 def names_as_missing (s : stored_blobs) (root d : Digest) : Bool := (found s root).missing.contains d
 def names_any_as_missing (s : stored_blobs) (root : Digest) : Bool := !(found s root).missing.isEmpty
 def is_refused (s : stored_blobs) (root : Digest) : Bool := (found s root).refused.isSome
 def is_refused_as_too_large (s : stored_blobs) (root : Digest) : Bool := (found s root).refused.any (· matches .tooLarge)
-def is_refused_otherwise (s : stored_blobs) (root : Digest) : Bool := is_refused s root && !is_refused_as_too_large s root
+def is_refused_for_a_large_directory (s : stored_blobs) (root : Digest) : Bool :=
+  (found s root).refused.any (· matches .largeDirectory)
+def is_refused_otherwise (s : stored_blobs) (root : Digest) : Bool :=
+  is_refused s root && !is_refused_as_too_large s root && !is_refused_for_a_large_directory s root
 def is_complete (s : stored_blobs) (root : Digest) : Bool := !names_any_as_missing s root && !is_refused s root
+
+/-- Whether a walk looks a digest up as a directory. It is the same function as in `found`, with each digest written down that it looks up
+with what it has to look up directories, and not with what it has for files. -/
+def was_looked_up_as_a_directory (s : stored_blobs) (root d : Digest) : Bool :=
+  ((Execution.inputs (Requested.look (blob? s)) (fun d => pure (blob? s d)) Execution.Size.fits root).run []).2.contains d
 
 /-- Whether fewer blobs are named as missing than one answer may name, whether no more are, and whether each is named once. -/
 def names_fewer_than_it_may (s : stored_blobs) (root : Digest) : Bool := (found s root).missing.size < Execution.maxMissing
@@ -115,6 +125,15 @@ def needs (s : stored_blobs) (root d : Digest) : Bool := (directories_below s ro
 def are_all_directories_readable (s : stored_blobs) (root : Digest) : Bool :=
   (directories_below s root).all fun (_, digest) => (directory? s digest).isSome
 
+/-- Whether a digest says that its blob is larger than a directory may be, which is 128 MiB. No blob has a size below 0. -/
+def is_too_large_for_a_directory (d : Digest) : Bool := d.size_bytes < 0 || d.size_bytes > 134217728
+
+/-- Whether one of the directories is that large, and whether a blob is a file in one of them. -/
+def has_directory_that_is_too_large (s : stored_blobs) (root : Digest) : Bool :=
+  (directories_below s root).any fun (_, digest) => is_too_large_for_a_directory digest
+def is_file_below (s : stored_blobs) (root d : Digest) : Bool := (directories_below s root).any fun (_, digest) =>
+  (directory? s digest).any fun directory => directory.files.any fun (_, file, _) => file == d
+
 /-- Whether one of them is stored, but cannot be decoded. And whether they are more than there may be. -/
 def has_directory_that_is_none (s : stored_blobs) (root : Digest) : Bool :=
   (directories_below s root).any fun (_, digest) => is_stored s digest && (directory? s digest).isNone
@@ -157,7 +176,7 @@ open Inputs
 
 -- The walk ends as `Inputs.check` does, which is how the model of `Execute` looks for the inputs: what is wrong first settles the answer.
 -- If a blob is missing, it names some. If a directory cannot be decoded, or there are too many, it is refused. Else it is complete. It may
--- also find the inputs too large, which the model does not know of.
+-- also find the inputs, or one directory, too large, which the model does not know of.
 --
 -- Why: what REAPI and Bazel require of `Execute` is proved of the model.
 --
@@ -167,7 +186,7 @@ bool prop_the_walk_over_inputs_ends_as_the_models(stored_blobs s, Digest root) {
   blob_map cas = blobs_in_the_model(s);
   enum inputs_status status = Inputs.status(&cas, root);
   if (names_any_as_missing(s, root)) return status == INPUTS_MISSING;
-  if (is_refused_as_too_large(s, root)) return true;
+  if (is_refused_as_too_large(s, root) || is_refused_for_a_large_directory(s, root)) return true;
   if (is_refused(s, root)) return status == INPUTS_INVALID;
   return status == INPUTS_COMPLETE;
 }
@@ -179,8 +198,8 @@ bool prop_only_inputs_that_do_not_fit_are_too_large(stored_blobs s, Digest root)
   return !is_refused_as_too_large(s, root) || !fits(inputs_below(s, root));
 }
 
--- They are refused for another reason only if a directory is stored that cannot be decoded, or if there are too many. This also holds if
--- blobs are named as missing.
+-- They are refused for another reason than that, or a directory that is too large to be read (below), only if a directory is stored that
+-- cannot be decoded, or if there are too many. This also holds if blobs are named as missing.
 --
 -- Why: a walk that is refused goes no further, and then names only some of what is missing. Without a reason, a client would be told of
 -- one blob with each attempt.
@@ -236,6 +255,47 @@ bool prop_the_inputs_of_a_complete_walk_fit(stored_blobs s, Digest root) {
 -- Why: what it has is in memory, also if it is refused in the end.
 bool prop_a_walk_ends_with_the_first_input_that_does_not_fit(stored_blobs s, Digest root) {
   return fits(all_but_the_last(inputs_found(s, root)));
+}
+
+/-! ## A directory that is too large
+
+Why there is such a limit: our choice. A directory is read and decoded whole, and its entries are counted only then, while a client may
+store any blob of 1 GiB and name it as one. The limit is exact, as the README tells users who is refused. In 128 MiB fit a million files,
+the most inputs that an action may have, in one directory and with names of 50 bytes. Buildbarn has one limit for all messages:
+`spec.requirements.Execution` has it.
+
+Decoded, a directory takes more memory. Measured in a compiled program, one of 128 MiB took, besides these, 0.3 GiB with files that have
+names of 50 bytes, 3.4 GiB with links of 5 bytes each, and 6.5 GiB with entries of 2 bytes, for which it is then refused. One of 32 MiB took
+a quarter of that.
+
+A digest may be a directory and a file of the same action. A file may be as large as any blob, and is read as such. -/
+
+-- A walk does not look up a directory that is too large, be it the input root or any below it. `d` is any digest.
+--
+-- Not covered: that the walk does not look up a directory with what it has to look up files.
+bool prop_no_directory_that_is_too_large_is_looked_up(stored_blobs s, Digest root, Digest d) {
+  return !is_too_large_for_a_directory(d) || !was_looked_up_as_a_directory(s, root, d);
+}
+
+-- Nor does it name one as missing.
+--
+-- Why: a client would upload it for nothing, and be refused then.
+bool prop_no_directory_that_is_too_large_is_named_as_missing(stored_blobs s, Digest root, Digest d) {
+  return !is_too_large_for_a_directory(d) || !names_as_missing(s, root, d) || is_file_below(s, root, d);
+}
+
+-- A walk that is complete has met no directory that is too large.
+--
+-- Why: an action must not run without what is in it.
+bool prop_a_complete_walk_has_no_directory_that_is_too_large(stored_blobs s, Digest root) {
+  return !is_complete(s, root) || !has_directory_that_is_too_large(s, root);
+}
+
+-- A walk is refused for a directory that is too large only if there is one.
+--
+-- Why: an action that could run must not be refused.
+bool prop_a_walk_is_refused_for_a_large_directory_only_if_there_is_one(stored_blobs s, Digest root) {
+  return !is_refused_for_a_large_directory(s, root) || has_directory_that_is_too_large(s, root);
 }
 
 /-! ## Blobs that are missing -/

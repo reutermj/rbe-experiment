@@ -326,6 +326,7 @@ lean_module(
         "//impl:ExecutionMessages",
         "//spec/claims:Inputs",
         "//spec/requirements:Inputs",
+        "//spec/claims:Requested",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.claims.Inputs",

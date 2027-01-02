@@ -124,7 +124,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     one that is too large is refused before it is read, and any other is read, or named as missing.
   - `Inputs.lean`, which inputs an action has: `spec/claims/Inputs.lean` says what is proved of it: that it ends as the model does, if
     a `Directory` says what we decode, which the model leaves open; that all inputs are found, each after the directory that it is in,
-    and within limits; and that what is named as missing is, and all of it.
+    and within limits; that no directory that is too large is read; and that what is named as missing is, and all of it.
   - `Outputs.lean`, what is stored of an action's outputs: `spec/claims/Outputs.lean` says what is proved of it: that the messages show
     what there was, that all they refer to is stored, and that outputs are refused only for a reason, on a disk that does not change
     meanwhile.

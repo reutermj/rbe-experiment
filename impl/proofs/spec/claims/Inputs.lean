@@ -3,6 +3,7 @@ module
 public import spec.claims.Inputs
 public import impl.proofs.Inputs
 import all spec.claims.Inputs
+import all spec.claims.Requested
 import all impl.ExecutionMessages
 import all spec.requirements.Inputs
 
@@ -49,16 +50,16 @@ theorem decoded_in_the_model (h : are_decoded_as_in_the_model s = true) : Ties (
 theorem ends_as (h : are_decoded_as_in_the_model s = true) :
     Inputs.status (blobs_in_the_model s) root =
       if names_any_as_missing s root then INPUTS_MISSING
-      else if is_refused_as_too_large s root then Inputs.status (blobs_in_the_model s) root
+      else if is_refused_as_too_large s root || is_refused_for_a_large_directory s root then Inputs.status (blobs_in_the_model s) root
       else if is_refused s root then INPUTS_INVALID else INPUTS_COMPLETE := by
   have a := inputs_answer (Inputs.blob? s) Size.fits root (decoded_in_the_model s h) default 0
   have hs : Inputs.status (blobs_in_the_model s) root = (Inputs.check (blobs_in_the_model s) root default 0).1 := by
     simp only [Inputs.status]; rfl
-  rw [show inputs (m := Id) (Inputs.blob? s) Size.fits root = found s root from rfl] at a
+  rw [show inputs (m := Id) (Inputs.blob? s) (Inputs.blob? s) Size.fits root = found s root from rfl] at a
   dsimp only at a
   rw [← hs] at a
   generalize Inputs.status (blobs_in_the_model s) root = status at a ⊢
-  simp only [names_any_as_missing, is_refused_as_too_large, is_refused]
+  simp only [names_any_as_missing, is_refused_as_too_large, is_refused_for_a_large_directory, is_refused]
   cases hm : (found s root).missing[0]? with
   | some d =>
     have : (found s root).missing.isEmpty = false := by
@@ -70,16 +71,17 @@ theorem ends_as (h : are_decoded_as_in_the_model s = true) :
   | none =>
     have : (found s root).missing.isEmpty = true := by simpa using hm
     simp only [hm] at a
-    have all : ∀ o : Option Refusal, o = none ∨ o = some .malformed ∨ o = some .tooMany ∨ o = some .tooLarge := by
-      rintro (_ | _ | _ | _) <;> simp
-    rcases all (found s root).refused with hr | hr | hr | hr <;> simp only [hr] at a <;> simp [this, hr, a]
+    have all : ∀ o : Option Refusal, o = none ∨ o = some .malformed ∨ o = some .tooMany ∨ o = some .tooLarge ∨
+        o = some .largeDirectory := by
+      rintro (_ | _ | _ | _ | _) <;> simp
+    rcases all (found s root).refused with hr | hr | hr | hr | hr <;> simp only [hr] at a <;> simp [this, hr, a]
 
 #property prop_the_walk_over_inputs_ends_as_the_models by
   intro s root
   simp only [prop_the_walk_over_inputs_ends_as_the_models]
   have key := ends_as s root
   cases h : are_decoded_as_in_the_model s <;> cases h1 : names_any_as_missing s root <;> cases h2 : is_refused_as_too_large s root <;>
-    cases h3 : is_refused s root <;> simp_all [CStyle.CCond.isTrue]
+    cases h3 : is_refused s root <;> cases h4 : is_refused_for_a_large_directory s root <;> simp_all [CStyle.CCond.isTrue]
 
 #property prop_only_inputs_that_do_not_fit_are_too_large by
   intro s root
@@ -96,11 +98,14 @@ theorem ends_as (h : are_decoded_as_in_the_model s = true) :
   intro s root
   have key (h : is_refused_otherwise s root = true) :
       has_directory_that_is_none s root = true ∨ has_too_many_directories s root = true := by
-    simp only [is_refused_otherwise, is_refused, is_refused_as_too_large, Bool.and_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨why, hw⟩ := Option.isSome_iff_exists.mp h.1
+    simp only [is_refused_otherwise, is_refused, is_refused_as_too_large, is_refused_for_a_large_directory,
+      Bool.and_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨why, hw⟩ := Option.isSome_iff_exists.mp h.1.1
     have hn : why ≠ .tooLarge := by rintro rfl; simp [hw] at h
+    have hl : why ≠ .largeDirectory := by rintro rfl; simp [hw] at h
     rcases walked_refused s Size.fits (left := 99999) (F := input_root root) (by simp [input_root]) (f := {}) rfl hw hn
-      with ⟨a, ha, h1, h2⟩ | h1
+      with ⟨h, -⟩ | ⟨-, ⟨a, ha, h1, h2⟩ | h1⟩
+    · exact absurd h hl
     · rw [← below_eq] at ha
       exact .inl (List.any_eq_true.mpr ⟨a, ha, by simp [is_stored, h1, h2]⟩)
     · rw [← below_eq] at h1
@@ -111,12 +116,17 @@ theorem ends_as (h : are_decoded_as_in_the_model s = true) :
 
 /-! ## The inputs of a walk that is complete -/
 
+theorem too_large_for_a_directory (d : Digest) : is_too_large_for_a_directory d = !isWithin maxDirectory d := by
+  simp only [is_too_large_for_a_directory, isWithin, Bool.not_and, ← Int64.not_lt, decide_not, Bool.not_not, maxDirectory]
+
 theorem complete_has_all (h : is_complete s root = true) :
-    inputs_found s root = inputs_below s root ∧ are_all_directories_readable s root = true := by
+    inputs_found s root = inputs_below s root ∧ are_all_directories_readable s root = true ∧
+      has_directory_that_is_too_large s root = false := by
   obtain ⟨h1, h2⟩ := (complete_iff s root).mp h
   obtain ⟨h3, h4⟩ := walked_has_all s Size.fits (root_enough root) (f := {}) rfl rfl h1 h2
   rw [← below_eq] at h3 h4
-  exact ⟨h3, List.all_eq_true.mpr fun a ha => h4 a ha⟩
+  refine ⟨h3, List.all_eq_true.mpr fun a ha => (h4 a ha).1, List.any_eq_false.mpr fun a ha => ?_⟩
+  simp [too_large_for_a_directory, (h4 a ha).2]
 
 #property prop_a_complete_walk_has_all_inputs_and_no_others by
   intro s root
@@ -126,7 +136,7 @@ theorem complete_has_all (h : is_complete s root = true) :
 
 #property prop_a_complete_walk_has_read_each_directory by
   intro s root
-  have key := fun h => (complete_has_all s root h).2
+  have key := fun h => (complete_has_all s root h).2.1
   cases h : is_complete s root <;> simp_all [prop_a_complete_walk_has_read_each_directory]
 
 #property prop_an_input_comes_after_its_directory by
@@ -184,13 +194,68 @@ theorem proper {name : String} (h : Messages.isName name = true) : is_proper_nam
   rw [Array.toList_pop] at h
   exact h
 
+/-! ## A directory that is too large -/
+
+theorem is_file_iff (d : Digest) : is_file_below s root d = true ↔ FileIn s (under s (input_root root)) d := by
+  simp only [is_file_below, below_eq, FileIn, List.any_eq_true, beq_iff_eq, Option.any_eq_true, Array.any_eq_true']
+
+theorem names_iff (d : Digest) : names_as_missing s root d = true ↔ d ∈ (found s root).missing := by
+  simp [names_as_missing]
+
+theorem most_left : MAX_INPUT_DIRECTORIES.toNat - 1 = 99999 := by simp [MAX_INPUT_DIRECTORIES]
+
+/-- The same walk, from any number of directories that there may be: with the number, Lean's kernel would count down from it. -/
+private theorem looked_up_from (n : Nat) :
+    (walk (m := StateM (List Digest)) (Requested.look (Inputs.blob? s)) (fun d => pure (Inputs.blob? s d)) Size.fits n
+        [("", root)] {}).run [] =
+      walkNoting s Size.fits n ((input_root root).map (·.2)) {} [] := rfl
+
+theorem looked_up_eq (d : Digest) :
+    was_looked_up_as_a_directory s root d = (walkNoting s Size.fits 99999 ((input_root root).map (·.2)) {} []).2.contains d := by
+  rw [← looked_up_from, ← most_left]
+  unfold was_looked_up_as_a_directory Execution.inputs
+  rfl
+
+#property prop_no_directory_that_is_too_large_is_looked_up by
+  intro s root d
+  have key (h : was_looked_up_as_a_directory s root d = true) : is_too_large_for_a_directory d = false := by
+    have := (walkNoting_noted s Size.fits (root_enough root) {} [] d (List.contains_iff_mem.mp (looked_up_eq s root d ▸ h))).resolve_left
+      (by simp)
+    simp [too_large_for_a_directory, this]
+  cases h : was_looked_up_as_a_directory s root d <;> simp_all [prop_no_directory_that_is_too_large_is_looked_up]
+
+#property prop_no_directory_that_is_too_large_is_named_as_missing by
+  intro s root d
+  have key (h1 : is_too_large_for_a_directory d = true) (h2 : names_as_missing s root d = true) : is_file_below s root d = true := by
+    refine (is_file_iff s root d).mpr ?_
+    rcases (walked_met s Size.fits (root_enough root) {} d ((names_iff s root d).mp h2)).resolve_left (by simp) with
+      ⟨a, ha, ⟨rfl, h⟩ | h⟩
+    · simp [too_large_for_a_directory, h] at h1
+    · exact ⟨a, ha, h⟩
+  cases h1 : is_too_large_for_a_directory d <;> cases h2 : names_as_missing s root d <;>
+    simp_all [prop_no_directory_that_is_too_large_is_named_as_missing]
+
+#property prop_a_complete_walk_has_no_directory_that_is_too_large by
+  intro s root
+  have key := fun h => (complete_has_all s root h).2.2
+  cases h : is_complete s root <;> simp_all [prop_a_complete_walk_has_no_directory_that_is_too_large]
+
+#property prop_a_walk_is_refused_for_a_large_directory_only_if_there_is_one by
+  intro s root
+  have key (h : is_refused_for_a_large_directory s root = true) : has_directory_that_is_too_large s root = true := by
+    obtain ⟨why, h1, h2⟩ := (Option.any_eq_true ..).mp h
+    have h2 : why = .largeDirectory := by cases why <;> simp_all
+    rcases walked_refused s Size.fits (left := 99999) (F := input_root root) (by simp [input_root]) (f := {}) rfl h1 (by simp [h2])
+      with ⟨-, a, ha, h3⟩ | ⟨h3, -⟩
+    · rw [← below_eq] at ha
+      exact List.any_eq_true.mpr ⟨a, ha, by simp [too_large_for_a_directory, h3]⟩
+    · exact absurd h2 h3
+  cases h : is_refused_for_a_large_directory s root <;> simp_all [prop_a_walk_is_refused_for_a_large_directory_only_if_there_is_one]
+
 /-! ## Blobs that are missing -/
 
 theorem needs_iff (d : Digest) : needs s root d = true ↔ Needed s (under s (input_root root)) d := by
   simp only [needs, below_eq, Needed, List.any_eq_true, Bool.or_eq_true, beq_iff_eq, Option.any_eq_true, Array.any_eq_true']
-
-theorem names_iff (d : Digest) : names_as_missing s root d = true ↔ d ∈ (found s root).missing := by
-  simp [names_as_missing]
 
 #property prop_an_input_named_as_missing_is_not_stored by
   intro s root d
@@ -202,7 +267,8 @@ theorem names_iff (d : Digest) : names_as_missing s root d = true ↔ d ∈ (fou
 #property prop_an_input_named_as_missing_is_needed by
   intro s root d
   have key (h : names_as_missing s root d = true) : needs s root d = true :=
-    (needs_iff s root d).mpr <| (walked_needed s Size.fits (root_enough root) {} d ((names_iff s root d).mp h)).resolve_left (by simp)
+    (needs_iff s root d).mpr <| Met.needed s <|
+      (walked_met s Size.fits (root_enough root) {} d ((names_iff s root d).mp h)).resolve_left (by simp)
   cases h : names_as_missing s root d <;> simp_all [prop_an_input_named_as_missing_is_needed]
 
 #property prop_all_missing_inputs_are_named by

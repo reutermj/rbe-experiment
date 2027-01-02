@@ -17,8 +17,7 @@ Not covered: the other messages that are read for an action.
 
 - A cached result and its `Tree`s have room, by `spec.claims.Room`.
 - The server reads the command once more, and some directories, for the key of a test's tools. `spec.claims.Affinity` has the limits.
-- A `Directory` among the inputs has no limit of its own. The worker reads one after the other, and each may be as large as a blob. What is
-  in them has a limit together, as `spec.claims.Inputs` says, but one counts only once it is read and decoded. -/
+- A `Directory` among the inputs has a limit of its own, and what is in all of them has one together: `spec.claims.Inputs`. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

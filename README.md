@@ -133,7 +133,7 @@ rest, all of it at once:
   evicted before its end, the client is told `NOT_FOUND`. Without `--shards`, an upload of a blob that is stored
   already needs none either, and ends at once.
 - `Execute` looks for a cached result first, which needs the same room as when it is asked for alone. If the call is refused that room,
-  the action runs. While it runs it has none of this room, and what it takes, such as its inputs, has no limit in bytes.
+  the action runs. While it runs it has none of this room, and all that it takes, such as its inputs, has no limit in bytes together.
 - If there is no room, the call waits for it, in the order in which calls came, for as long as its client does. Bazel gives up and tries
   again once a call took as long as `--remote_timeout` says, 60 seconds by default. It does so up to `--remote_retries` times, 5 by
   default, and then the call fails. `Execute` is the exception: Bazel sets no time limit for it, so it waits until there is room, and
@@ -352,7 +352,10 @@ this machine alone, for workers too, and refuses any other address.
   its output for a minute after it ended. If there is no room for its outputs now, it is `RESOURCE_EXHAUSTED`, after which Bazel
   asks again.
 - An action may have 16 KiB as it is encoded, and its command 16 MiB, which is its arguments, its environment and the paths of its
-  outputs. One that is larger, by the size in its digest, is refused with `INVALID_ARGUMENT` and not read.
+  outputs. Each directory of its inputs may have 128 MiB, without what is in its files and in the directories below it: that is enough
+  for a million files in one directory, with names of 50 bytes. An action with one of these that is larger, by the size in its digest, is
+  refused with `INVALID_ARGUMENT`, and that one is not read. If blobs were found missing before a directory that is too large, Bazel is
+  asked for those first.
 - A program that is not there or may not be run, which a directory may not, is `INVALID_ARGUMENT`, and so are two inputs of one
   name. A file that may be run and is no program is handed to `/bin/sh`, as `execvp` does: a text without a first line that names
   its interpreter runs as a shell script, and anything else fails with the shell's exit code. Whatever else keeps a worker from
