@@ -98,6 +98,21 @@ def waiting : IO Unit := do
   check (s.gone.isEmpty && s.nodes.length == 1) "a machine that came back counts twice"
   check (s.arrive 2 none).1.isNone "two machines where one came back"
 
+/-- A machine of a pair goes and comes back in another place: it is remembered no more, and the action for the pair cannot have
+its machines. The next look has it give up, and only after that look nobody has to look again. -/
+def elsewhere : IO Unit := do
+  let s ← IO.ofExcept ((({} : State).join "a" ["rack1"]).mapError IO.userError)
+  let s ← IO.ofExcept ((s.join "b" ["rack1"]).mapError IO.userError)
+  let (some pair, s) := s.arrive 2 (some "rack") | throw (.userError "two machines of a rack where there are two")
+  let (_, gaveUp, s) := s.leave "b" 0
+  check (gaveUp.isEmpty && !s.quiet) "one gave up at once, or nobody is to look for a machine that went"
+  let s ← IO.ofExcept ((s.join "b" ["rack2"]).mapError IO.userError)
+  check (s.quiet && s.waiting.map (·.id) == [pair]) "the machine that came back is remembered still, or nobody waits"
+  -- Nothing is remembered, and yet one waits in vain: so it is the look that says whether anybody has to look again.
+  let (gaveUp, s) := s.expire 1 1000
+  check (gaveUp == [pair]) "the one for the pair did not give up at the next look"
+  check (s.quiet && s.waiting.isEmpty) "somebody is to look again, or one waits in vain after the look"
+
 /-- No more machines that went are remembered than a platform may have. When one more goes, the one that went first is forgotten, and
 an action that waited for it gives up in that step: here one for two machines of a rack, of which one went first. -/
 def forgottenEarly : IO Unit := do
@@ -123,5 +138,6 @@ def forgottenEarly : IO Unit := do
 public def main : IO UInt32 := do
   topology.run' {}
   waiting
+  elsewhere
   forgottenEarly
   return 0

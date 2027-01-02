@@ -710,6 +710,32 @@ theorem there_are_iff (s : machines_state) (count : UInt32) (within : place_type
   rw [has_machines_for, ← find_cleared]
   exact congrArg Option.isSome (find_id _ _ { id, count := count.toNat, within } 0)
 
+#property prop_nobody_waits_in_vain_once_a_look_leaves_no_machine_remembered by
+  intro s now grace id count within
+  have key : needs_no_more_looks (after_forgetting s now grace) = true → asks_for (after_forgetting s now grace) id count within = true →
+      has_machines_for (after_forgetting s now grace) count within = true := by
+    intro quiet asks
+    simp only [after_forgetting, (expire_eq s _ _).2] at quiet asks ⊢
+    have hgone : (recent s now.toNat grace.toNat).gone = [] := by simpa [needs_no_more_looks, State.quiet] using quiet
+    cases hf : (s.waiting.filter ((recent s now.toNat grace.toNat).couldSoon ·)).find? (·.id == id.toNat) with
+    | none => simp [asks_for, hf] at asks
+    | some g =>
+      simp only [asks_for, hf, Option.any_some, Bool.and_eq_true, beq_iff_eq] at asks
+      have could : (recent s now.toNat grace.toNat).couldSoon g = true := (List.mem_filter.mp (List.mem_of_find?_eq_some hf)).2
+      have same : ({ id := g.id, count := count.toNat, within } : Gang) = g := by
+        cases g; simp only [Gang.mk.injEq, true_and]; exact ⟨asks.1.symm, asks.2.symm⟩
+      rw [there_are_iff _ _ _ g.id, same]
+      simpa [State.couldSoon, hgone] using could
+  simp only [prop_nobody_waits_in_vain_once_a_look_leaves_no_machine_remembered]
+  by_cases quiet : needs_no_more_looks (after_forgetting s now grace) = true <;>
+    by_cases asks : asks_for (after_forgetting s now grace) id count within = true
+  · simp [CStyle.CCond.isTrue, quiet, asks, key quiet asks]
+  all_goals simp [CStyle.CCond.isTrue, quiet, asks]
+
+#property prop_somebody_has_to_look_while_a_machine_is_remembered by
+  intro s
+  simp [prop_somebody_has_to_look_while_a_machine_is_remembered, CStyle.CCond.isTrue, needs_no_more_looks, State.quiet, remembers_nothing]
+
 #property prop_an_action_that_could_have_machines_is_let_in_after_any_history by
   intro h count within
   have key : has_machines_for (after_history h) count within = true → is_let_in (after_history h) count within = true := by

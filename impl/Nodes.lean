@@ -187,6 +187,13 @@ def State.leave (s : State) (name : String) (now : Nat) : Option Nat × List Nat
   let (gang, gone) := s.lose name now
   if s.gone.length < maxNodes then (gang, [], gone) else (gang, (gone.expire 0 1).1, (gone.expire 0 1).2)
 
+/-- Whether nobody has to look again whether the time is over for a machine: none is remembered as gone. Right after `expire`, each
+action that waits could have its machines with those that are remembered: so with none remembered, each could have them of those
+that are there, and none waits in vain. It has to be asked of the state that `expire` gives, with the lock of that look: giving
+machines in between does no harm, but a machine that comes back in another place is remembered no more, and what waited for it in
+the old place gives up only at the next `expire`. -/
+def State.quiet (s : State) : Bool := s.gone.isEmpty
+
 /-- A number that no action has. -/
 def State.fresh (s : State) : Nat × State := (s.next, { s with next := s.next + 1 })
 

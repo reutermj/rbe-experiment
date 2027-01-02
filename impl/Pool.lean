@@ -180,28 +180,37 @@ private def Gangs.forget (g : Gangs) (grace : Nat) : BaseIO Gangs := do
   let (gaveUp, state) := g.state.expire (← IO.monoMsNow) grace
   Gangs.grant (← { g with state }.gaveUp gaveUp)
 
-private def Site.forget (s : Site) : BaseIO Unit :=
-  s.gangs.atomically do set (← (← get).forget s.grace)
-
 /-- Has machines and workers forgotten when their time is over, for as long as any is remembered: it looks every now and then.
 `Nodes.State.expire` says for which machines it is time, and the step `expire` of `impl.Pool.Steps` for which workers, and who
 gives up then. One thread for the platform, which `watch` starts. -/
 private partial def Site.keepForgetting (s : Site) : BaseIO Unit := do
   IO.sleep (Nodes.forgetEvery s.grace).toUInt32
-  s.forget
   let now ← IO.monoMsNow
   s.step fun state => ((), state.expire now s.grace)
+  -- Whether it may end is asked of the machines as the look left them, with the lock that the look had: `Nodes.State.quiet`.
   let more ← s.gangs.atomically do
-    let g ← get
-    if g.state.gone.isEmpty && (← s.state.read (·.went.isEmpty)) then
+    let g ← (← get).forget s.grace
+    if g.state.quiet && (← s.state.read (·.went.isEmpty)) then
       set { g with forgetting := false }
       return false
+    set g
     return true
   if more then s.keepForgetting
 
-/-- Sees to it that a thread is there which forgets, if anything is remembered. Whoever has a machine or a worker go calls this
-after that step: so the thread is there, or it has not looked yet whether it may end, which it does with this lock too. It may
-end when nothing is remembered: `who_waits_could_run` in `spec.claims.Claims` says that no action waits in vain then. -/
+/-- Starts the thread that forgets, if there is none: for whoever has a machine go, in the critical section in which it goes. So
+no machine is remembered without a thread that looks, whatever comes between: the thread ends only with this lock, after a look
+that left none remembered (`keepForgetting`). -/
+private def Site.watching (s : Site) (g : Gangs) : BaseIO Gangs := do
+  if g.forgetting then return g
+  discard <| BaseIO.asTask (prio := .dedicated) s.keepForgetting
+  return { g with forgetting := true }
+
+/-- Sees to it that a thread is there which forgets, if anything is remembered. Whoever has a worker go calls this after that
+step, with a later lock. That does no harm for workers: no action waits in vain for a worker when none is remembered, at any
+time (`who_waits_could_run` in `spec.claims.Claims`), so it does not matter if the thread ended in between. For machines that is
+so right after a look, and not at any time, as a machine that comes back in another place is remembered no more: so the thread
+asks with the lock of its look (`Nodes.State.quiet`, and `prop_nobody_waits_in_vain_once_a_look_leaves_no_machine_remembered`
+in `spec.claims.Waiting`), and whoever has a machine go starts it with the lock of that step (`watching`). -/
 private def Site.watch (s : Site) : BaseIO Unit :=
   s.gangs.atomically do
     let g ← get
@@ -220,7 +229,7 @@ private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember :
     let (gang, gaveUp, state) := g.state.leave name (← IO.monoMsNow)
     let g ← { g with state }.gaveUp gaveUp
     -- One that is forgotten at once may have been waited for meanwhile: who cannot do without it is told so now.
-    let g ← if remember then Gangs.grant { g with state, machines := g.machines.erase name }
+    let g ← if remember then s.watching (← Gangs.grant { g with state, machines := g.machines.erase name })
       else Gangs.forget { g with state := state.forgotten name, machines := g.machines.erase name } s.grace
     set g
     return gang

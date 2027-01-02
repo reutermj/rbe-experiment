@@ -11,15 +11,16 @@ at all, there or remembered, and else with a status after which Bazel asks again
 of an hour unless the server is told otherwise, as it may be back: meanwhile actions may wait for it, and after that those give up that
 cannot do without it. That is how Buildbarn treats a platform whose workers went. No more than 400 that went are remembered, which is
 our choice: when one more goes, one of those is forgotten early, and those give up at once that cannot do without it.
-`Nodes.State.join`, `arrive`, `lose`, `leave` and `expire` in `impl.Nodes` decide it. Each property holds for every argument. In a
+`Nodes.State.join`, `arrive`, `lose`, `leave`, `expire` and `quiet` in `impl.Nodes` decide it. Each property holds for every argument. In a
 history, a machine that goes without room to remember it is two events: that it goes, and a look at the time.
 
-Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then
-while any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
+Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then while
+any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
 `spec.claims.Listening` is about, and tests give a shorter one); that it has a machine forgotten at once whose worker is refused, and then
-has those give up who cannot do without it; that it tells those who give up as a machine goes (`Nodes.State.leave` says who); and that
-its clock does not go back. Nor that no machine is held with the number that is taken
-for an action without machines to wait for: a machine comes with the number that `impl.Pool` says.
+has those give up who cannot do without it; that it tells those who give up as a machine goes (`Nodes.State.leave` says who); that the
+thread which looks asks whether it may end right after a look, with the lock of that look; and that its clock does not go back. Nor that
+no machine is held with the number that is taken for an action without machines to wait for: a machine comes with the number that
+`impl.Pool` says.
 
 Left unproved though it could be proved: that a machine which is there, and nobody's, is given to an action that asks for one, as
 one statement. The properties here say that it is among the machines, in its places, `spec.claims.Machines` that it is a device in
@@ -162,6 +163,9 @@ def remembers_at_most (n : UInt32) : Bool := Nodes.maxNodes == n.toNat
 /-- Whether an action gives up when the machines that went `grace` ago are forgotten, and what is so after that. -/
 def gives_up (s : machines_state) (now grace : UInt64) (id : UInt32) : Bool := (s.expire now.toNat grace.toNat).1.contains id.toNat
 def after_forgetting (s : machines_state) (now grace : UInt64) : machines_state := (s.expire now.toNat grace.toNat).2
+
+/-- Whether nobody has to look again whether the time is over for a machine, as the server says. -/
+def needs_no_more_looks (s : machines_state) : Bool := s.quiet
 
 /-- Whether no action that waits has the next number or a later one, and whether no two have one number. Both are so after any
 history, as a property says. -/
@@ -399,6 +403,24 @@ bool prop_forgetting_machines_leaves_the_others_as_they_were(machines_state s, u
   machines_state after = after_forgetting(s, now, grace);
   if (!has_same_machines(s, after) || !remembers_what_went_of_late(s, after, now, grace)) return false;
   return keeps_order_of_waiting(s, after) && has_same_next_number(s, after);
+}
+
+-- Once it was looked whether the time is over, and the server says that nobody has to look again, no action waits in vain: each that
+-- waits would be given its machines of those that are there, if no action had any. So whoever looks every now and then may stop
+-- after such a look, until a machine goes again. `id` is any action, and `count` and `within` what it asks for.
+--
+-- Not covered: any later time. A machine that comes back in another place is remembered no more, and what waited for it in the old
+-- place waits until the next look: `impl.Pool` asks right after a look, with the lock of it, which is not proved.
+bool prop_nobody_waits_in_vain_once_a_look_leaves_no_machine_remembered(
+    machines_state s, uint64_t now, uint64_t grace, uint32_t id, uint32_t count, place_type within) {
+  machines_state after = after_forgetting(s, now, grace);
+  if (!needs_no_more_looks(after) || !asks_for(after, id, count, within)) return true;
+  return has_machines_for(after, count, within);
+}
+
+-- While a machine is remembered as gone, somebody has to look again, or it would count for longer than it is to be remembered.
+bool prop_somebody_has_to_look_while_a_machine_is_remembered(machines_state s) {
+  return !needs_no_more_looks(s) || remembers_nothing(s);
 }
 
 -- A machine can be forgotten before its time, which happens if its worker is refused. Then it is remembered no more, and nothing else
