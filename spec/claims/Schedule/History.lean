@@ -51,14 +51,14 @@ def History.next (h : History) : Event → History
     { h with
       queue := h.queue.leave action
       running := h.running.filter (·.action != action)
-      left := if action < h.queue.nextAction then action :: h.left else h.left }
+      left := if h.arrived.any (·.1 == action) then action :: h.left else h.left }
   | .join shape =>
     { h with queue := h.queue.join shape, joined := h.joined ++ [(h.queue.nextWorker, shape)] }
   | .lose worker =>
     { h with
       queue := h.queue.lose worker
       running := h.running.filter (·.worker.id != worker)
-      lost := if worker < h.queue.nextWorker then worker :: h.lost else h.lost }
+      lost := if h.joined.any (·.1 == worker) then worker :: h.lost else h.lost }
   | .start =>
     let (queue, starts) := h.queue.start
     { h with queue, starts := starts ++ h.starts, running := starts ++ h.running }

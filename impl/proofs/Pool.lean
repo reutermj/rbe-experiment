@@ -164,10 +164,10 @@ theorem waits_leave (events : List Event) (a n : Nat) :
   simp only [History.next]
   constructor
   · rintro ⟨⟨q, h⟩, h1, h3⟩
-    have := arrived_before events _ h
+    have : (after events).arrived.any (·.1 == n) = true := List.any_eq_true.mpr ⟨_, h, by simp⟩
     refine ⟨⟨⟨q, h⟩, h1, fun hm => h3 (by split <;> simp [hm])⟩, ?_⟩
     rintro rfl
-    exact h3 (by simp [show n < _ from this])
+    exact h3 (by simp [this])
   · rintro ⟨⟨h, h1, h3⟩, h4⟩
     exact ⟨h, h1, by split <;> simp [h3, h4]⟩
 

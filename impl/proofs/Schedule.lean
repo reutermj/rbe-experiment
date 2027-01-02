@@ -1757,7 +1757,7 @@ theorem without_sub (h : LineOk workers arrived starts l) {a : Nat} (hm : l.with
   rwa [hm] at this
 
 theorem Good.leave (h : Good q arrived starts running left) (a : Nat) :
-    Good (q.leave a) arrived starts (running.filter (·.action != a)) (if a < q.nextAction then a :: left else left) := by
+    Good (q.leave a) arrived starts (running.filter (·.action != a)) (if arrived.any (·.1 == a) then a :: left else left) := by
   have able {l : Line} {w : List Worker} (e : ∀ p : Nat → worker_shape → Prop, (∃ x ∈ w, p x.id x.shape) ↔ ∃ x ∈ q.workers, p x.id x.shape)
       (h : LineOk q.workers arrived starts l) : LineOk w arrived starts l :=
     { h with
@@ -1788,7 +1788,7 @@ theorem Good.leave (h : Good q arrived starts running left) (a : Nat) :
     exact h.ids w hw'
   · intro p hp
     by_cases e : p.1 = a
-    · exact .inr (.inr (by rw [if_pos (e ▸ h.actions p hp), e]; exact .head _))
+    · exact .inr (.inr (by rw [if_pos (List.any_eq_true.mpr ⟨p, hp, by simpa using e⟩), e]; exact .head _))
     rcases h.kept p hp with ⟨l, hl, h1, h2⟩ | h1 | h1
     · have hb : p.1 ∈ l.waiting.filter (· != a) := List.mem_filter.mpr ⟨h1, by simpa using e⟩
       cases hm : l.without a with
@@ -1968,8 +1968,10 @@ theorem Tied.next {h : History} (ht : Tied h) (hg : Good h.queue h.arrived h.sta
       simp only [History.next]; split <;> simp [h2, h3]
     · simp only [History.next] at ha
       split at ha
-      · rcases List.mem_cons.mp ha with rfl | ha
-        · assumption
+      · next hany =>
+        rcases List.mem_cons.mp ha with rfl | ha
+        · obtain ⟨p, hp, e⟩ := List.any_eq_true.mp hany
+          exact (beq_iff_eq.mp e) ▸ hg.actions p hp
         · exact ht.left a ha
       · exact ht.left a ha
     · show (h.queue.workers.map (·.release action)).map _ = _
@@ -1995,16 +1997,18 @@ theorem Tied.next {h : History} (ht : Tied h) (hg : Good h.queue h.arrived h.sta
       show (h.queue.workers.filter (·.id != worker)).map _ = _
       rw [e, ht.here, List.filter_filter]
       refine List.filter_congr fun p hp => ?_
-      have hp := ht.joined p hp
       simp only [History.next]
       split
       · by_cases h1 : p.1 = worker <;> simp [h1]
-      · have h1 : p.1 ≠ worker := by omega
+      · next hany =>
+        have h1 : p.1 ≠ worker := fun e => hany (List.any_eq_true.mpr ⟨p, ‹p ∈ h.joined›, by simpa using e⟩)
         simp [h1]
     · simp only [History.next] at hw
       split at hw
-      · rcases List.mem_cons.mp hw with rfl | hw
-        · assumption
+      · next hany =>
+        rcases List.mem_cons.mp hw with rfl | hw
+        · obtain ⟨p, hp, e⟩ := List.any_eq_true.mp hany
+          exact (beq_iff_eq.mp e) ▸ ht.joined p hp
         · exact ht.lost w hw
       · exact ht.lost w hw
   | start =>

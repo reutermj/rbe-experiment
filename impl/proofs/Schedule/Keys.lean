@@ -213,7 +213,9 @@ theorem Keyed.next {h : History} (hk : Keyed h) (hg : Good h.queue h.arrived h.s
         rintro ⟨h1, h2, -⟩
         split at h2
         · exact h2 (.head _)
-        · exact absurd (hk.known _ h1) ‹_›
+        · next hany =>
+          obtain ⟨r, hr⟩ := hk.came _ h1
+          exact hany (List.any_eq_true.mpr ⟨_, hr, by simp⟩)
       · have : compare action a ≠ .eq := fun h => e (Nat.compare_eq_eq.mp h)
         simp only [this, if_false, hk.keys a k]
         refine and_congr_right fun _ => and_congr_left fun _ => ?_
