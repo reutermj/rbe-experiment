@@ -440,18 +440,19 @@ open Schedule.Means
   by_cases h1 : holds h a k = true <;> by_cases h2 : waits_for h a r = true <;> simp [CStyle.CCond.isTrue, h1, h2, key]
 
 #property prop_younger_ones_do_not_get_what_is_held by
-  intro h a r k s d
-  have key : holds (and_then h starting) a k = true → waits_for (and_then h starting) a r = true → was_overtaken_often h a r = true →
-      starts_next_as h s = true → is_older a (its_action s) = true → is_held_on_worker_of k s = true →
-      is_device_of (its_worker s) d = true → is_held k d = true → is_given s d = false := fun hh hw ho hs hy he hd hk => by
+  intro h later s earlier a r k d
+  have key : starts_next_in_order h later s earlier = true → holds (and_then h starting) a k = true →
+      waits_for (and_then h starting) a r = true → was_overtaken_often_with h earlier a r = true →
+      is_older a (its_action s) = true → is_held_on_worker_of k s = true →
+      is_device_of (its_worker s) d = true → is_held k d = true → is_given s d = false := fun hs hh hw ho hy he hd hk => by
     simp only [is_given, is_held, bne_iff_ne, ne_eq] at hk ⊢
-    simpa using held_is_not_given h ((holds_iff _ a k).mp hh) ((waits_for_iff _ a r).mp hw) (by simpa [was_overtaken_often] using ho)
-      (by simpa [starts_next_as] using hs) (of_decide_eq_true hy : a < s.action)
+    simpa using held_is_not_given h ((holds_iff _ a k).mp hh) ((waits_for_iff _ a r).mp hw)
+      (by simpa [starts_next_in_order] using hs) (by simpa [was_overtaken_often_with] using ho) (of_decide_eq_true hy : a < s.action)
       (show k.worker = s.worker.id by simpa [is_held_on_worker_of] using he).symm d.toNat
       (device_lt.mp (of_decide_eq_true hd : d < s.worker.shape.n_devices)) hk
   simp only [prop_younger_ones_do_not_get_what_is_held]
-  by_cases h1 : holds (and_then h starting) a k = true <;> by_cases h2 : waits_for (and_then h starting) a r = true <;>
-    by_cases h3 : was_overtaken_often h a r = true <;> by_cases h4 : starts_next_as h s = true <;>
+  by_cases h4 : starts_next_in_order h later s earlier = true <;> by_cases h1 : holds (and_then h starting) a k = true <;>
+    by_cases h2 : waits_for (and_then h starting) a r = true <;> by_cases h3 : was_overtaken_often_with h earlier a r = true <;>
     by_cases h5 : is_older a (its_action s) = true <;> by_cases h6 : is_held_on_worker_of k s = true <;>
     by_cases h7 : is_device_of (its_worker s) d = true <;> by_cases h8 : is_held k d = true <;>
     simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5, h6, h7, h8, key]

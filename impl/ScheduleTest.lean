@@ -81,6 +81,21 @@ def overtaking : Story Unit := do
   check ((← leave first) == [both]) "the large one did not get its turn"
   check ((← leave both) == [late]) "the last one was forgotten"
 
+/-- Many small ones that can all start at the same moment: as many overtake the large one as may, and the others wait, as what the large
+one holds from then on is all of the worker. -/
+def overtakingAtOnce : Story Unit := do
+  join "64 cpu"
+  let (first, _) ← arrive "24 cpu"
+  let (all, now) ← arrive "64 cpu"
+  check now.isEmpty "some were taken"
+  -- Forty come before anybody looks who can start.
+  let small ← request "1 cpu"
+  for _ in [0:40] do modify fun s => { s with queue := s.queue.arrive small none }
+  let now ← start
+  check (now.length == MAX_OVERTAKEN) s!"{now.length} small ones overtook the large one at once"
+  for a in now do check (← leave a).isEmpty "a small one started on what is held"
+  check ((← leave first) == [all]) "the large one did not get its turn"
+
 /-- What one waits for is held on one quad, and the others go on with the rest, however many there are. -/
 def holding : Story Unit := do
   join "4 cpu, 2 quad(4 gpu)"
@@ -317,6 +332,7 @@ public def main (args : List String) : IO UInt32 := do
   let many := (args.head?.bind (·.toNat?)).getD 10
   topology.run' {}
   overtaking.run' {}
+  overtakingAtOnce.run' {}
   holding.run' {}
   changing.run' {}
   lastMachine.run' {}

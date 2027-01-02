@@ -1252,11 +1252,12 @@ def Held (lines : List Line) (workers : List Worker) : Prop :=
   ∀ b ∈ lines, b.keeps = true → b.hold = none →
     (∀ w ∈ workers, w.id ∉ b.able) ∨ MAX_HOLDS ≤ (b.rivals (holdsOf lines b.first)).length
 
-/-- What started in a round got nothing that is held for an older one, if that was overtaken too often before. `starts` is what started
-before the round. -/
+/-- What started in a round got nothing that is held for an older one, if that was overtaken too often before: by what started before the
+round, which is `starts`, and `earlier` in it. -/
 def Clear (now starts : List Start) (lines : List Line) : Prop :=
-  ∀ b ∈ lines, MAX_OVERTAKEN ≤ starts.countP (fun s => b.first < s.action && couldRun s.worker.shape b.request) →
-    ∀ h, b.hold = some h → ∀ s ∈ now, b.first < s.action → s.worker.id = h.worker →
+  ∀ b ∈ lines, ∀ h, b.hold = some h → ∀ later s earlier, now = later ++ s :: earlier →
+    MAX_OVERTAKEN ≤ (earlier ++ starts).countP (fun s => b.first < s.action && couldRun s.worker.shape b.request) →
+    b.first < s.action → s.worker.id = h.worker →
       ∀ d < s.worker.shape.n_devices.toNat, h.gets[d]! ≠ 0 → s.gets[d]! = 0
 
 theorem LineOk.keeps_iff (h : LineOk workers arrived starts l) : l.keeps = true ↔
@@ -1293,13 +1294,20 @@ theorem Clear.start {now old : List Start} {stuck : List Line} (h : Clear now ol
     (hok : ∀ m ∈ stuck, LineOk workers arrived (now ++ old) m) (hf : ∀ m ∈ stuck, m.first < s.action)
     (hd : stuck.Pairwise (·.first > ·.first)) :
     Clear (s :: now) old (overtake stuck (started workers s) s) := by
-  intro b hb hc k hk t ht hlt e d hd' h0
+  intro b hb k hk later t earlier hsplit hc hlt e d hd' h0
   obtain ⟨b, hb', older, rfl, -, hle⟩ := overtake_from hb
   replace hle := hle hd
   obtain ⟨-, e1, e2, e3, -, e5⟩ := passed_same older b (started workers s) s
   rw [e1, e2] at hc
   rw [e1] at hlt
-  have hkeeps := (hok b hb').keeps_iff.mpr (Nat.le_trans hc (by rw [List.countP_append]; exact Nat.le_add_left ..))
+  -- What started before `t` is among what started before `s`.
+  have hsub : (earlier ++ old).Sublist (now ++ old) := by
+    cases later with
+    | nil => obtain ⟨-, rfl⟩ := List.cons.inj hsplit; exact .refl _
+    | cons _ later =>
+      obtain ⟨-, rfl⟩ := List.cons.inj hsplit
+      exact (((List.sublist_cons_self t earlier).trans (List.sublist_append_right later _)).append_right old)
+  have hkeeps := (hok b hb').keeps_iff.mpr (Nat.le_trans hc hsub.countP_le)
   cases hh0 : b.hold with
   | none =>
     have h1 := ((hok b hb').passed hz hw (hf b hb') older).2
@@ -1317,9 +1325,11 @@ theorem Clear.start {now old : List Start} {stuck : List Line} (h : Clear now ol
   | some k' =>
     have := e5 k' hh0
     rw [hk] at this; obtain rfl := Option.some.inj this
-    rcases List.mem_cons.mp ht with rfl | ht
-    · exact not_held (hz.size _ hw) hp (mem_holdsOf.mpr ⟨b, hb', hf b hb', hh0⟩) e hd' h0
-    · exact h b hb' hc k hh0 t ht hlt e d hd' h0
+    cases later with
+    | nil =>
+      obtain ⟨rfl, -⟩ := List.cons.inj hsplit
+      exact not_held (hz.size _ hw) hp (mem_holdsOf.mpr ⟨b, hb', hf b hb', hh0⟩) e hd' h0
+    | cons _ later => exact h b hb' k hh0 later t earlier (List.cons.inj hsplit).2 hc hlt e d hd' h0
 
 theorem WorkersOk.free {workers : List Worker} {running : List Start} (h : WorkersOk workers running) {w : Worker}
     (hw : w ∈ workers) {d : Nat} (hd : d < w.shape.n_devices.toNat) :
@@ -1456,10 +1466,10 @@ theorem round_good (freed : List Nat) (home : Nat → Option Nat) (stuck : List 
         exact (ha.sure (e4 ▸ hk) hn).imp_right fun h => Nat.le_trans (by rw [rivals_length] at h; exact h) (holdsOf_cons ..)
       · exact fun hk hn => (hh b hb hk hn).imp_right fun h => by
           rw [rivals_length] at h ⊢; exact Nat.le_trans h (holdsOf_cons ..)
-    · intro b hb' hc' k hk s hs hlt
+    · intro b hb' k hk later s earlier hsplit hc' hlt
       rcases List.mem_cons.mp hb' with rfl | hb'
-      · have := hb s hs l (.head _); rw [e1] at hlt; omega
-      · exact hc b hb' hc' k hk s hs hlt
+      · have := hb s (hsplit ▸ List.mem_append_right _ (.head _)) l (.head _); rw [e1] at hlt; omega
+      · exact hc b hb' k hk later s earlier hsplit hc' hlt
   | case3 stuck workers now l todo holds w gets hf s hn' ih =>
     rw [round]
     simp only [show choose l.request l.able (holdsOf stuck l.first) (home l.first) workers = some (w, gets) from hf]
@@ -2161,13 +2171,14 @@ theorem holds_fit (events : List Event) {action : Nat} {hold : Hold} (h : (after
 
 theorem held_is_not_given (events : List Event) {action : Nat} {request : device_request} {hold : Hold}
     (h : (after (events ++ [.start])).holds action hold) (hw : (after (events ++ [.start])).waits action request)
-    (often : MAX_OVERTAKEN ≤ (after events).starts.countP fun s => action < s.action && couldRun s.worker.shape request)
-    {s : Start} (hs : s ∈ (after events).queue.start.2) (hlt : action < s.action) (e : s.worker.id = hold.worker) :
+    {later earlier : List Start} {s : Start} (hs : (after events).queue.start.2 = later ++ s :: earlier)
+    (often : MAX_OVERTAKEN ≤ (earlier ++ (after events).starts).countP fun s => action < s.action && couldRun s.worker.shape request)
+    (hlt : action < s.action) (e : s.worker.id = hold.worker) :
     ∀ d < s.worker.shape.n_devices.toNat, hold.gets[d]! ≠ 0 → s.gets[d]! = 0 := by
   obtain ⟨l, hl, rfl, hk⟩ := h
   obtain ⟨m, hm, ha, rfl⟩ := hw
   obtain rfl := apart_eq (after_good _) hl hm (first_mem l) ha
-  exact (after_rounded events).clear l hl often hold hk s hs hlt e
+  exact (after_rounded events).clear l hl hold hk later s earlier hs often hlt e
 
 /-! ## What is held becomes free -/
 

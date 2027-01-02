@@ -232,6 +232,10 @@ def most_older_holders : how_many := MAX_HOLDS
 def was_overtaken_often (h : queue_history) (a : action_number) (r : device_request) : Bool :=
   MAX_OVERTAKEN ≤ (after h).starts.countP fun s => a < s.action && couldRun s.worker.shape r
 
+/-- The same, counted with some starts that the history does not have yet: those that come earlier in the next `start`. -/
+def was_overtaken_often_with (h : queue_history) (earlier : queue_starts) (a : action_number) (r : device_request) : Bool :=
+  MAX_OVERTAKEN ≤ (earlier ++ (after h).starts).countP fun s => a < s.action && couldRun s.worker.shape r
+
 /-- Whether an action that asks for the same and is not younger holds devices: the oldest of those, which goes first. -/
 def oldest_of_its_request_holds (h : queue_history) (a : action_number) (r : device_request) : Bool :=
   (after h).queue.lines.any fun l => l.request == r && l.first ≤ a && l.hold.isSome
@@ -548,13 +552,15 @@ bool prop_what_is_held_would_do_if_it_were_free(queue_history h, action_number a
   return held_would_do(h, k, r);
 }
 
--- No younger action gets a device that is held. This is for one that was overtaken often enough before this `start`: if it is so only
--- during it, then younger ones may have started just before. `d` is any device.
-bool prop_younger_ones_do_not_get_what_is_held(
-    queue_history h, action_number a, device_request r, devices_held k, queue_start s, uint32_t d) {
+-- No younger action gets a device that is held, once the action that holds it was overtaken often enough: by those that started before
+-- this `start`, and by those that start earlier in it. So the 16 are counted within one `start` too: of many small actions that start
+-- in one, those after the sixteenth get nothing of what the large one holds after it. What starts last comes first: `earlier` are those
+-- before `s`. `d` is any device.
+bool prop_younger_ones_do_not_get_what_is_held(queue_history h, queue_starts later, queue_start s, queue_starts earlier,
+    action_number a, device_request r, devices_held k, uint32_t d) {
   queue_history now = and_then(h, starting);
-  if (!holds(now, a, k) || !waits_for(now, a, r) || !was_overtaken_often(h, a, r)) return true;
-  if (!starts_next_as(h, s) || !is_older(a, its_action(s)) || !is_held_on_worker_of(k, s)) return true;
+  if (!starts_next_in_order(h, later, s, earlier) || !holds(now, a, k) || !waits_for(now, a, r)) return true;
+  if (!was_overtaken_often_with(h, earlier, a, r) || !is_older(a, its_action(s)) || !is_held_on_worker_of(k, s)) return true;
   if (!is_device_of(its_worker(s), d) || !is_held(k, d)) return true;
   return !is_given(s, d);
 }
