@@ -4,7 +4,8 @@ import impl.Execution
 import impl.ShardServer
 
 /-! Three shards on this machine, and a cache that asks them: what it stores is found again, in the right order, a result is gone once a
-blob of it is, calls have room for what they fetch, `Execute` too, and shards may end and come back empty. -/
+blob of it is, calls have room for what they fetch, `Execute` too, and shards may end and come back empty. Results with trees are asked for
+without shards too. -/
 
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
@@ -32,6 +33,43 @@ def answerOf (service : Grpc.Service) (path : String) (request : ByteArray) : IO
 
 def call (cache : Cache) (room : Room) (path : String) (request : ByteArray) : IO Grpc.Reply :=
   answerOf (cache.service room false) path request
+
+/-- The messages of an answer, one after the other. -/
+def bytes (r : Grpc.Reply) : ByteArray := r.messages.foldl (fun out m => out ++ m.toByteArray) .empty
+
+def getResult : String := "/build.bazel.remote.execution.v2.ActionCache/GetActionResult"
+
+/-- A result with an output directory is given once the `Tree` of that is stored, with every file in it. Until then there is none. A client
+stores the result and asks for it. -/
+def resultsWithTrees (cache : Cache) (storage : String) : IO Unit := do
+  let room ← Room.new 100000000
+  let directory (files : List ByteArray) (children : List ByteArray) := Messages.encodeDirectory
+    { files := (files.map fun data => ("file", digestOf data, false)).toArray
+      directories := (children.map fun child => ("child", digestOf child)).toArray, symlinks := #[] }
+  let there := "a file that is there".toUTF8
+  let atRoot := "a file at the root".toUTF8
+  let below := "a file below the root".toUTF8
+  let child := directory [below] []
+  let middle := directory [] [child]
+  let flat := Messages.encodeTree (directory [atRoot] []) #[]
+  let deep := Messages.encodeTree (directory [there] [middle]) #[middle, child]
+  let unstored := Messages.encodeTree (directory [there] []) #[]
+  -- What is missing, the tree, what is stored before the result, and what is stored after the first question.
+  for (missing, tree, before, after) in [("a file at the root", flat, [flat], atRoot),
+      ("a file two directories below the root", deep, [there, deep], below), ("the tree", unstored, [there], unstored)] do
+    for data in before do check (← cache.put (blobKey (digestOf data)) data) "no room for a blob"
+    let action := Messages.putDigest .empty (digestOf missing.toUTF8)
+    let result := Messages.putBytes .empty 3
+      (Messages.putBytes (Messages.putBytes .empty 1 "out".toUTF8) 3 (Messages.putDigest .empty (digestOf tree)))
+    let stored ← call cache room "/build.bazel.remote.execution.v2.ActionCache/UpdateActionResult"
+      (Messages.putBytes (Messages.putBytes .empty 2 action) 3 result)
+    check (stored.status.code == RPC_OK) s!"{storage}: a result without {missing} is not stored: {stored.status.code}"
+    let ask := call cache room getResult (Messages.putBytes .empty 2 action)
+    check ((← ask).status.code == RPC_NOT_FOUND) s!"{storage}: a result is there without {missing}"
+    check (← cache.put (blobKey (digestOf after)) after) "no room for a blob"
+    let reply ← ask
+    check (reply.status.code == RPC_OK && bytes reply == bytes (.one result))
+      s!"{storage}: no result though {missing} is there: {reply.status.code}"
 
 /-- Waits until so many calls wait for room. -/
 def waiting (room : Room) (calls : Nat) : IO Unit := do
@@ -100,7 +138,6 @@ def test : IO Unit := do
     ⟨Array.replicate 200000 2⟩
   let asked := digestOf "large".toUTF8
   check (← cache.put (resultKey asked) result) "no room for a large result"
-  let getResult := "/build.bazel.remote.execution.v2.ActionCache/GetActionResult"
   let question := Messages.putBytes .empty 2 (Messages.putDigest .empty asked)
   let both := result.size + tree.size
   for (limit, fits) in [(both, true), (both - 1, false)] do
@@ -195,7 +232,6 @@ def test : IO Unit := do
   let reply ← call cache room find (digests.foldl (fun out d => Messages.putBytes out 2 (Messages.putDigest .empty d)) .empty)
   let odd := (digests.zipIdx.filter (·.2 % 2 == 1)).map (·.1)
   let want := Grpc.Reply.one (Messages.encodeDigests odd.toArray)
-  let bytes (r : Grpc.Reply) := r.messages.foldl (fun out m => out ++ m.toByteArray) ByteArray.empty
   check (reply.status.code == RPC_OK && bytes reply == bytes want) "FindMissingBlobs names others"
 
   -- A result is there as long as its blobs are, wherever those are.
@@ -212,6 +248,9 @@ def test : IO Unit := do
     | throw (.userError "all in one shard")
   check (← cache.put (resultKey action) (resultOf gone.1)) "no room for a result"
   check ((← ask).status.code == RPC_NOT_FOUND) "a result is there without its blob"
+
+  resultsWithTrees cache "with shards"
+  resultsWithTrees (← Cache.new 100000000) "without shards"
 
   -- A blob under another digest is not stored: the shard ends the connection.
   let wrong ← (cache.put (blobKey (digestOf "one".toUTF8)) "other".toUTF8).toBaseIO

@@ -37,8 +37,8 @@ Not proved:
   tests alone.
 
 There is no example here of a result with files. Each lookup compares a digest with that of the empty blob, and Lean's kernel would have to
-compute its SHA-256. The tests above have some, and `//impl:shards_test` also has one whose file is missing, and one whose tree misses a
-file. -/
+compute its SHA-256. The tests above have some. `//impl:shards_test` also has results that are not whole: with shards one whose file is
+missing, and with shards and without them one whose tree is missing, or a file in it. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
