@@ -419,3 +419,16 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Lines",
+    src = "Lines.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Lines",
+    public_deps = [
+        ":Actions",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

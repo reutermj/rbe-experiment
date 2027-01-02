@@ -27,9 +27,9 @@ Not proved, as it is about threads and sockets:
 - That the events are true. `impl.Pool` has whoever asked hear that their action waits when the step in which it arrived says that
   it was let in (`prop_an_action_is_heard_to_wait_unless_it_is_answered` in `spec.claims.Actions`), and one for several machines when
   it was let in to wait for them, which `impl.Pool` says with its lock held and no theorem is about; and that it runs when a line
-  is told to run it (`lines_run_what_they_were_given` in `spec.claims.Claims`, and `Progress.onTaken`), and one for several machines when
-  the machines are told to begin (`prop_an_action_on_machines_begins_with_the_last_that_is_ready` in `spec.claims.Group`). `answered` comes
-  when the answer is made, and `left` when the client gives the call up or its connection ends.
+  is told to run it (`prop_a_line_has_what_it_is_told_to_run` in `spec.claims.Lines`, and `Progress.onTaken`), and one for several machines
+  when the machines are told to begin (`prop_an_action_on_machines_begins_with_the_last_that_is_ready` in `spec.claims.Group`). `answered`
+  comes when the answer is made, and `left` when the client gives the call up or its connection ends.
 - That a client decodes the messages to what was encoded: `impl.ExecutionMessages` has tests alone.
 
 `spec/tested/Progress.md` says what tests check of these. -/

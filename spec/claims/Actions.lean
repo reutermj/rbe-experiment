@@ -10,18 +10,21 @@ one answer, which goes to whoever asked for it, and there is a reason for each a
 are that this is about, and what is not proved of how the server takes them.
 
 What an answer says is not here: `spec.claims.Refused`, `spec.claims.Statuses` and `spec.claims.Lost` have the status of each, and
-`spec.claims.WhyNoWorker` the words in which a client reads some. Who may wait is in `spec.claims.Claims`. What whoever asked is told before
-the answer is in `spec.claims.Progress`, and here only that it hears that its action waits.
+`spec.claims.WhyNoWorker` the words in which a client reads some. Who may wait is in `spec.claims.Claims`, and when names are too many in
+`spec.claims.Lines`. What whoever asked is told before the answer is in `spec.claims.Progress`, and here only that it hears that its action
+waits.
 
 An action on several machines is an action here on each of them: `spec.claims.Group` and `spec.claims.Combine` put these together.
 
 Not proved:
 
 - That an action is answered in the end. That takes more than these steps have: each action that runs ends, workers are not lost all the
-  time, a line that is woken looks again and a worker has as many lines as it can have actions, and `expire` is taken every now and then.
-  For one on several machines its machines have to come together too, and begin. The steps here may be any, also none of these for ever,
-  and say nothing of time. `spec.claims.Schedule` says for what an action waits, and argues in words that this comes to an end, which is no
-  property there either. -/
+  time, a line that is woken looks again and a worker has as many lines as it can have actions, and `expire` is taken every now and then,
+  with a clock that goes on. For one on several machines its machines have to come together too, and begin. The steps here may be any,
+  also none of these for ever, and say nothing of time. `spec.claims.Schedule` says for what an action waits, and argues in words that
+  this comes to an end, which is no property there either.
+
+There is no example here that is run, as the build cannot run one: `spec.claims.Queued` says why, and which tests have such states. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 

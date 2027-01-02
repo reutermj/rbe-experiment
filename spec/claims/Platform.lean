@@ -26,7 +26,7 @@ Not proved:
 - That `impl.Pool` asks for an action on each of its machines with what `whole_machine` gives: it does so on threads.
   `pool-alone` in `spec/tested/Pool.md` is about that.
 
-`spec.claims.Queued` says what the queue does with the numbers, and that no two names have one number there, and `spec.claims.Claims` when
+`spec.claims.Queued` says what the queue does with the numbers, and that no two names have one number there, and `spec.claims.Lines` when
 names are refused because they are too many.
 
 The witnesses run what reads a text in Lean's kernel. They have no request and no shape: the numbers of names are kept in a hash

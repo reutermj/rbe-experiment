@@ -505,3 +505,24 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Lines",
+    src = "Lines.lean",
+    all_deps = [
+        "//spec/claims:Actions",
+        "//spec/claims:Affinity",
+        "//spec/claims:Lines",
+        "//spec/claims:Platform",
+        "//spec/claims:Queued",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Lines",
+    public_deps = [
+        ":Actions",
+        "//impl/proofs:Pool",
+        "//spec/claims:Lines",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
