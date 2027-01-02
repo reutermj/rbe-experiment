@@ -2259,20 +2259,20 @@ theorem Good.reenter {id : Nat} (h : Good s g [] (id :: loose))
   · exact h.enter
 
 theorem Good.reenters : ∀ {ids : List Nat} {s : State J W} {g : Past J}, Good s g [] (ids ++ loose) →
-    (∀ (i : Nat) (j : Job J), s.jobs[i]? = some j → s.couldRun j.request = false → g.why (i, j.to, workersWent)) →
+    (∀ i ∈ ids, ∀ j : Job J, s.jobs[i]? = some j → s.couldRun j.request = false → g.why (i, j.to, workersWent)) →
     Grows (ids.foldl State.reenter s) g loose
   | [], _, _, h, _ => ⟨_, h⟩
   | id :: _, s, _, h, hw => by
-    obtain ⟨_, h1⟩ := h.reenter (hw id)
-    exact h1.reenters fun i j' hj hc => by
+    obtain ⟨_, h1⟩ := h.reenter (hw id (.head _))
+    exact h1.reenters fun i hi j' hj hc => by
       obtain ⟨j, hj0, e1, e2, -⟩ := (reenter_kept s id).2 i j' hj
       rw [(reenter_kept s id).1, e2] at hc
-      rw [e1]; exact hw i j hj0 hc
+      rw [e1]; exact hw i (.tail _ hi) j hj0 hc
 
 /-- The same, whatever the reasons of the step are. -/
 theorem Good.enters {ids : List Nat} (h : Good s g [] (ids ++ loose)) :
     ∃ g', Good (ids.foldl State.reenter s) g' [] loose :=
-  let ⟨_, h1⟩ := h.anyWhy.reenters fun _ _ _ _ => trivial
+  let ⟨_, h1⟩ := h.anyWhy.reenters fun _ _ _ _ _ => trivial
   ⟨_, h1⟩
 
 
@@ -2331,7 +2331,18 @@ theorem start_could (s : State J W) (r : device_request) : s.start.couldRun r = 
   refine could_same (s := s) (t := List.foldl State.give { s with queue := s.queue.start.1 } s.queue.start.2.reverse) ?_ (went _ _) r
   rw [queue]; exact (Schedule.start_same s.queue).2.1
 
-/-- A line that fails: what it and its worker had is nowhere for a moment, and enters again. -/
+/-- What comes back when a worker goes was in its inbox. -/
+theorem lose_ids (s : State J W) (worker now : Nat) :
+    ∀ i ∈ (s.lose worker now).1, ∃ work, s.Has worker .inbox work ∧ work.job = i := by
+  intro i hi
+  unfold State.lose at hi
+  split at hi
+  · cases hi
+  · rename_i member hm
+    obtain ⟨work, hw, rfl⟩ := List.mem_map.mp hi
+    exact ⟨work, ⟨member, hm, hw⟩, rfl⟩
+
+/-- A line that fails: what it and its worker had is nowhere for a moment, and enters again. All of that was the worker's. -/
 theorem Settled.failing (h : Settled s g) {line : Nat} {l : Line} (hl : s.lines[line]? = some l) (began : Bool) (now : Nat) :
     ∃ (ids : List Nat) (t : State J W) (hist : History), s.fail line began now = (ids.foldl State.reenter t).start ∧
       Good t { g with
@@ -2340,7 +2351,8 @@ theorem Settled.failing (h : Settled s g) {line : Nat} {l : Line} (hl : s.lines[
       (∀ i : Nat, t.jobs[i]?.map (·.number) = s.jobs[i]?.map (·.number)) ∧
       (∀ k : Nat, t.members[k]? = if k = l.worker then none else s.members[k]?) ∧
       (∀ n : Nat, t.lines[n]? = if n = line then none else s.lines[n]?) ∧
-      ∀ (i : Nat) (j : Job J), t.jobs[i]? = some j → ∃ j0 : Job J, s.jobs[i]? = some j0 ∧ j.to = j0.to ∧ j.request = j0.request := by
+      (∀ (i : Nat) (j : Job J), t.jobs[i]? = some j → ∃ j0 : Job J, s.jobs[i]? = some j0 ∧ j.to = j0.to ∧ j.request = j0.request) ∧
+      ∀ i ∈ ids, ∃ place work, s.Has l.worker place work ∧ work.job = i := by
   unfold State.fail
   simp only [hl]
   obtain ⟨_, -, h⟩ := h
@@ -2369,13 +2381,20 @@ theorem Settled.failing (h : Settled s g) {line : Nat} {l : Line} (hl : s.lines[
     have : (if began then s.jobOf line else []) = [] := by simp [State.jobOf, hl, hw]
     rw [this]
     obtain ⟨hist, h1, h2, h3, h4⟩ := go [] s l g h hl rfl hw
-    exact ⟨_, _, hist, rfl, h1, fun i => by rw [h2], h3, h4, fun i j hj => ⟨j, h2 ▸ hj, rfl, rfl⟩⟩
+    exact ⟨_, _, hist, rfl, h1, fun i => by rw [h2], h3, h4, fun i j hj => ⟨j, h2 ▸ hj, rfl, rfl⟩,
+      fun i hi => ⟨.inbox, lose_ids s l.worker now i (by simpa using hi)⟩⟩
   | some work =>
     have : (if began then s.jobOf line else []) = if began then [work.job] else [] := by simp [State.jobOf, hl, hw]
     rw [this]
     obtain ⟨h1, j, hj, hf⟩ := h.detach hl hw
     obtain ⟨hist, h1, h2, h3, h4⟩ := go [work.job] _ { l with work := none } _ (h1.blame hj hf began) (by simp) rfl rfl
-    refine ⟨_, _, hist, rfl, h1, fun i => ?_, h3, fun n => (h4 n).trans ?_, fun i x hx => ?_⟩
+    refine ⟨_, _, hist, rfl, h1, fun i => ?_, h3, fun n => (h4 n).trans ?_, fun i x hx => ?_, fun i hi => ?_⟩
+    rotate_right
+    · rcases List.mem_append.mp hi with hi | hi
+      · obtain ⟨w, hp, e⟩ := lose_ids _ l.worker now i hi
+        exact ⟨.inbox, w, hp, e⟩
+      · obtain rfl := List.mem_singleton.mp hi
+        exact ⟨.line line, work, ⟨l, hl, rfl, hw⟩, rfl⟩
     · rw [h2]
       simp only [Std.TreeMap.getElem?_modify, Std.LawfulEqCmp.compare_eq_iff_eq]
       split
@@ -2394,8 +2413,8 @@ theorem Settled.failing (h : Settled s g) {line : Nat} {l : Line} (hl : s.lines[
       · simp [e, Std.TreeMap.getElem?_insert, Ne.symm e]
 
 theorem Settled.fail (h : Settled s g) (line : Nat) (began : Bool) (now : Nat)
-    (hwhy : ∀ (i : Nat) (j : Job J), s.jobs[i]? = some j → (s.fail line began now).couldRun j.request = false →
-      g.why (i, j.to, workersWent)) :
+    (hwhy : ∀ (i : Nat) (j : Job J) (l : Line), s.jobs[i]? = some j → (s.fail line began now).couldRun j.request = false →
+      s.lines[line]? = some l → (∃ place work, s.Has l.worker place work ∧ work.job = i) → g.why (i, j.to, workersWent)) :
     Steady (s.fail line began now) { g with
       failed := (if began then s.jobOf line else []) ++ g.failed
       lost := (s.lostWith (s.fail line began now) line).toList ++ g.lost } := by
@@ -2408,17 +2427,18 @@ theorem Settled.fail (h : Settled s g) (line : Nat) (began : Bool) (now : Nat)
     have hlost : s.lostWith (s.fail line began now) line = s.members[l.worker]?.map (·.token) := by
       simp only [State.lostWith, hl, fail_member hl began]; cases s.members[l.worker]? <;> rfl
     rw [hlost]
-    obtain ⟨ids, t, hist, e, h1, -, -, -, hjobs⟩ := h.failing hl began now
+    obtain ⟨ids, t, hist, e, h1, -, -, -, hjobs, hids⟩ := h.failing hl began now
     rw [← List.append_nil ids] at h1
-    obtain ⟨_, h⟩ := Good.reenters h1 fun i j hj hc => by
+    obtain ⟨_, h⟩ := Good.reenters h1 fun i hi j hj hc => by
       obtain ⟨j0, hj0, e1, e2⟩ := hjobs i j hj
-      rw [e1]; refine hwhy i j0 hj0 ?_
+      rw [e1]; refine hwhy i j0 l hj0 ?_ hl (hids i hi)
       rw [e, start_could, (reenters_kept ids t).1, ← e2]; exact hc
     rw [e]; exact h.settle
 
 theorem Settled.look (h : Settled s g) (line : Nat) (wake : W) (gone : Bool) (now : Nat)
-    (hwhy : ∀ (i : Nat) (j : Job J), s.jobs[i]? = some j → gone = true →
-      (s.look line wake gone now).2.couldRun j.request = false → g.why (i, j.to, workersWent)) :
+    (hwhy : ∀ (i : Nat) (j : Job J) (l : Line), s.jobs[i]? = some j → gone = true →
+      (s.look line wake gone now).2.couldRun j.request = false → s.lines[line]? = some l →
+      (∃ place work, s.Has l.worker place work ∧ work.job = i) → g.why (i, j.to, workersWent)) :
     Steady (s.look line wake gone now).2 { g with
       lost := (s.lostWith (s.look line wake gone now).2 line).toList ++ g.lost } := by
   have same {t : State J W} (ht : ∀ l : Line, s.lines[line]? = some l → s.members[l.worker]? = none ∨
@@ -2451,7 +2471,7 @@ theorem Settled.look (h : Settled s g) (line : Nat) (wake : W) (gone : Bool) (no
   rename_i member hm
   split
   · rename_i hgo
-    refine h.fail line false now fun i j hj hc => hwhy i j hj hgo ?_
+    refine h.fail line false now fun i j l' hj hc hl' hhas => hwhy i j l' hj hgo ?_ hl' hhas
     rw [show (s.look line wake gone now).2 = s.fail line false now by simp only [State.look, hl, hw, hm, hgo, if_true]]
     exact hc
   obtain ⟨events, e, h⟩ := h
@@ -2708,9 +2728,11 @@ def World.past (w : World J W) (h : History) : Past J :=
   | expire now grace, e => e.2.2 = workersWent ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧ job.number ≠ none ∧
     (s.forget now grace).couldRun job.request = false
   | fail line began now, e => e.2.2 = workersWent ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧
-    (s.fail line began now).couldRun job.request = false
+    (s.fail line began now).couldRun job.request = false ∧
+    ∃ (l : Line) (place : Place) (work : Work), s.lines[line]? = some l ∧ s.Has l.worker place work ∧ work.job = e.1
   | look line wake gone now, e => e.2.2 = workersWent ∧ gone = true ∧ ∃ job : Job J, s.jobs[e.1]? = some job ∧ job.to = e.2.1 ∧
-    (s.look line wake gone now).2.couldRun job.request = false
+    (s.look line wake gone now).2.couldRun job.request = false ∧
+    ∃ (l : Line) (place : Place) (work : Work), s.lines[line]? = some l ∧ s.Has l.worker place work ∧ work.job = e.1
   | _, _ => False
 
 structure World.Good (w : World J W) (events : List Schedule.Event) : Prop where
@@ -2735,10 +2757,13 @@ theorem World.Good.run {w : World J W} {events : List Schedule.Event} (h : w.Goo
     have := (h1 ((Step.join token items).why w.state)).join token items
     rw [← joined_new (h1 _)] at this
     exact this
-  | look line wake gone now => exact (h1 _).look line wake gone now fun i j hj hg hc => ⟨rfl, hg, j, hj, rfl, hc⟩
+  | look line wake gone now =>
+    exact (h1 _).look line wake gone now fun i j l hj hg hc hl hhas => by
+      obtain ⟨place, work, h1, h2⟩ := hhas; exact ⟨rfl, hg, j, hj, rfl, hc, l, place, work, hl, h1, h2⟩
   | finish line performed => exact (h1 _).finish line performed fun l work _ hl hw => ⟨l, work, hl, hw, rfl, rfl⟩
   | fail line began now =>
-    have := (h1 ((Step.fail line began now).why w.state)).fail line began now fun i j hj hc => ⟨rfl, j, hj, rfl, hc⟩
+    have := (h1 ((Step.fail line began now).why w.state)).fail line began now fun i j l hj hc hl hhas =>
+      by obtain ⟨place, work, h1, h2⟩ := hhas; exact ⟨rfl, j, hj, rfl, hc, l, place, work, hl, h1, h2⟩
     cases began <;> exact this
   | expire now grace => exact (h1 _).expire now grace fun id j hj hn hc => ⟨rfl, j, hj, rfl, hn, hc⟩
 
@@ -4939,7 +4964,7 @@ theorem Settled.ready (h : Settled s g) (step : Step J W) (he : ∀ now grace, s
     cases hl : s.lines[line]? with
     | none => simp only [State.fail, hl]; exact .eq rfl rfl rfl
     | some l =>
-      obtain ⟨ids, t, _, e, -, hnum, -, -, hjobs⟩ := hs.failing hl began now
+      obtain ⟨ids, t, _, e, -, hnum, -, -, hjobs, -⟩ := hs.failing hl began now
       have hc (r : device_request) : (s.fail line began now).couldRun r = t.couldRun r := by
         rw [e, start_could, (reenters_kept ids t).1]
       refine ⟨fun r hr => fail_could (fun p hp q hq => hg.one_shape hp hq) hcap line began now r hr, fun i j'' hj hn => ?_⟩

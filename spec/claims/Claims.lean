@@ -907,9 +907,7 @@ Left unproved though it could be proved, each for less work and not because it h
   action that waited for it waits in vain until the next `expire`, which the thread takes some seconds later. To close it, a step
   that forgets early would have those give up at once, as `expire` does.
 - Nothing limits how many actions wait, so the part of `expire` that goes through them with the lock takes as long as there are
-  many. To close it, it would go through the different requests that wait, of which there are at most `maxDifferent`.
-- `answers_have_a_reason` says of an action that is told `workersWent` when a worker goes only that no worker could run it
-  afterwards, and not that the worker which went had it. -/
+  many. To close it, it would go through the different requests that wait, of which there are at most `maxDifferent`. -/
 
 section Pool
 
@@ -1373,7 +1371,8 @@ theorem let_in_to_its_line (s : Pool.Steps.State J W) (wanted : Platform.Wanted)
   makes no sense or none of these workers could ever run it, or too many lines wait already, each for another request or with
   another claim, or
 - no worker could run it after that step, of those that are there and those that are remembered: and either it waited, and the
-  step looked whether the time is over for workers that went, or a worker went in that step. -/
+  step looked whether the time is over for workers that went, or a worker went in that step which had the action, on one of its
+  lines or in its inbox. So no action that waits, or that another worker has, is told so when a worker goes. -/
 theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
     let s := (Pool.Steps.after steps).state
     let next := Pool.Steps.after (steps ++ [step])
@@ -1393,8 +1392,9 @@ theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
       ∃ job : Job J, a.2.2 = workersWent ∧ s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧
         next.state.couldRun job.request = false ∧
         ((∃ now grace, step = .expire now grace ∧ job.number ≠ none) ∨
-          (∃ line began now, step = .fail line began now) ∨
-          ∃ line wake now, step = .look line wake true now) := by
+          ∃ (line : Nat) (l : Pool.Steps.Line) (place : Place) (work : Work),
+            ((∃ began now, step = .fail line began now) ∨ ∃ wake now, step = .look line wake true now) ∧
+            s.lines[line]? = some l ∧ s.Has l.worker place work ∧ work.job = a.1) := by
   intro s next a ha
   refine (why_answered steps step a ha).imp_right <| .imp_right <| .imp_right fun h => ?_
   cases step with
@@ -1407,11 +1407,13 @@ theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
     exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans ((expire_could _ _ _ _).trans h5),
       .inl ⟨now, grace, rfl, h4⟩⟩)
   | fail line began now =>
-    obtain ⟨h1, job, h2, h3, h4⟩ := h
-    exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans h4, .inr (.inl ⟨line, began, now, rfl⟩)⟩)
+    obtain ⟨h1, job, h2, h3, h4, l, place, work, h5, h6, h7⟩ := h
+    exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans h4,
+      .inr ⟨line, l, place, work, .inl ⟨began, now, rfl⟩, h5, h6, h7⟩⟩)
   | look line wake gone now =>
-    obtain ⟨h1, rfl, job, h2, h3, h4⟩ := h
-    exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans h4, .inr (.inr ⟨line, wake, now, rfl⟩)⟩)
+    obtain ⟨h1, rfl, job, h2, h3, h4, l, place, work, h5, h6, h7⟩ := h
+    exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans h4,
+      .inr ⟨line, l, place, work, .inr ⟨wake, now, rfl⟩, h5, h6, h7⟩⟩)
   | _ => exact h.elim
 
 /-- However often workers go away, an action takes at most `MAX_LOST_WORKERS` with it. -/
