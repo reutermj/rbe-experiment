@@ -462,3 +462,23 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Queued",
+    src = "Queued.lean",
+    all_deps = [
+        "//impl:Schedule",
+        "//spec/claims/Schedule:History",
+        "//spec/claims:Platform",
+        "//spec/claims:Queued",
+        "//spec/claims:Schedule",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Queued",
+    public_deps = [
+        "//impl/proofs:Pool",
+        "//spec/claims:Queued",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

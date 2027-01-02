@@ -8,8 +8,8 @@ public section
 
 namespace Schedule
 
--- Two workers, two starts and two holds can be told apart, so that a statement can ask whether one is among some.
-deriving instance DecidableEq for Worker, Hold, Start
+-- Two workers, two starts, two holds and two lines can be told apart, so that a statement can ask whether one is among some.
+deriving instance DecidableEq for Worker, Hold, Start, Line
 
 /-- A worker of a shape with nothing to do. -/
 def allFree (shape : worker_shape) : Array Bool := Array.replicate shape.n_devices.toNat true
@@ -23,6 +23,7 @@ inductive Event where
   | lose (worker : Nat)
   /-- What can start does. -/
   | start
+deriving DecidableEq
 
 structure History where
   queue : Queue := {}

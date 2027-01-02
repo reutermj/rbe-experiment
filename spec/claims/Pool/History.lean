@@ -11,6 +11,9 @@ namespace Pool.Steps
 
 variable {J W : Type}
 
+-- Two actions that workers have can be told apart, so that a statement can ask whether one is among some.
+deriving instance DecidableEq for Work
+
 /-- A step that a thread may take. The numbers may be any, also of lines and jobs that are not there, and the times too: `now` is what the
 clock said, in milliseconds, and nothing here needs it to go on. -/
 inductive Step (J W : Type) where
@@ -69,8 +72,63 @@ def State.Uses (s : State J W) (name : String) : Prop :=
         s.jobs[id]? = some job ∧ number ∈ Platform.numbersOfRequest job.request) ∨
       ∃ g ∈ s.went, number ∈ Platform.numbersOfShape g.1)
 
+/-! ## What steps do to the queue
+
+`World.queued` has what happened to the queue of the platform, as events of `Schedule.Event`, so that what `spec.claims.Schedule` says of
+any events is said of it. Nobody has to trust what is here: whatever it names, it is a history, and `spec.claims.Queued` says that the
+server's queue, its workers, and what waits and runs are those after it.
+
+It follows our server in what no client sees: that `start` comes once after all else that a step does, and once more when a line fails while
+as many workers are remembered as may be; that whatever a lost worker had waits again in the order in which `takeBack` gives it; and that
+those who give up leave line by line. A server that does it otherwise needs another list of events, of which the same properties are to
+hold. Which actions these are, and which worker came, is read from the states. -/
+
+/-- The actions that wait again, one after the other. One that the queue gives no number does not. -/
+def State.enters (s : State J W) : List Nat → List Schedule.Event
+  | [] => []
+  | id :: ids =>
+    let next := s.reenter id
+    let came := if next.queue.nextAction == s.queue.nextAction then none else s.jobs[id]?
+    came.toList.map (fun job => .arrive job.request job.wanted.said) ++ next.enters ids
+
+/-- The actions that wait and that no worker could run leave, and then all start that can. -/
+def State.givesUp (s : State J W) : List Schedule.Event :=
+  ((s.queue.lines.filter fun l => !s.couldRun l.request).flatMap (·.waiting)).map .leave ++ [.start]
+
+/-- A line fails: its action leaves, and its worker is lost, if it has them. What the worker had waits again, and all start that can. -/
+def State.fails (s : State J W) (line : Nat) (began : Bool) (now : Nat) : List Schedule.Event :=
+  (match s.lines[line]? with
+    | none => []
+    | some l =>
+      let (ids, next) := s.takeBack line l began now
+      l.work.toList.map (.leave ·.start.action) ++ (if s.members.contains l.worker then [.lose l.worker] else []) ++
+        next.enters ids ++ [.start]) ++
+    if s.went.length < maxGone then [] else (s.drop line began now).givesUp
+
+/-- What a step does to the queue. -/
+def Step.queued (s : State J W) : Step J W → List Schedule.Event
+  | arrive _ wanted left => match s.admit wanted with
+    | .error _ => []
+    | .ok (request, _) => (if left then [] else [.arrive request wanted.said]) ++ [.start]
+  | withdraw job => match s.jobs[job]?.bind (·.number) with
+    | none => []
+    | some number => [.leave number, .start]
+  | join token items => match (s.join token items).2.queue.workers.find? (·.id == s.queue.nextWorker) with
+    | none => []
+    | some worker => [.join worker.shape, .start]
+  | look line _ gone now => match s.lines[line]? with
+    | none => []
+    | some l => if gone && l.work.isNone && s.members.contains l.worker then s.fails line false now else []
+  | finish line _ => match s.lines[line]?.bind (·.work) with
+    | none => []
+    | some work => [.leave work.start.action, .start]
+  | fail line began now => s.fails line began now
+  | expire now grace => (s.forget now grace).givesUp
+
 structure World (J W : Type) where
   state : State J W := {}
+  /-- What happened to the queue. -/
+  queued : List Schedule.Event := [.start]
   /-- All actions that ever came. -/
   arrived : List (Nat × J × Platform.Wanted) := []
   /-- All answers that were given, the latest first. -/
@@ -88,6 +146,7 @@ structure World (J W : Type) where
 def World.next (w : World J W) (step : Step J W) : World J W :=
   let (effects, state) := (step.run w.state).flush
   { state
+    queued := w.queued ++ step.queued w.state
     arrived := match step with
       | .arrive to wanted _ => (w.state.nextJob, to, wanted) :: w.arrived
       | _ => w.arrived

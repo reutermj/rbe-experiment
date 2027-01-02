@@ -261,7 +261,7 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
 that waits holds, and that younger ones do not get them. They are properties in C, like those of `spec/requirements/`: each is a
 function that returns `true` for every argument.
 
-The actions and workers around it are in the section "Actions and workers". -/
+The actions and workers around it are in `spec.claims.Queued` and in the section "Actions and workers". -/
 
 open Schedule
 
@@ -297,9 +297,10 @@ whatever the server's threads do is some such steps, in the order in which they 
 time that it went. A worker that comes back is another worker here, with another number, and what is remembered of the one that went
 stays until its time is over: that is a choice. So a worker may count twice for a while for whether an action may wait, which lets
 nothing in that it could not run. And `Has worker place work` says that a line of a worker has an action, or its inbox. The rest of what
-comes of steps is written down for these theorems alone: `arrived` and `joined`, all actions and workers that ever came, `answers`,
-`failed`, the action of each line that went away once it had begun, `left`, the actions that whoever asked for has left, and `lost`,
-what the workers that went away called themselves, the last one first.
+comes of steps is written down for what is proved of them alone, here and in the files that are named below: `queued`, what happened to the
+queue, `arrived` and `joined`, all actions and workers that ever came, `answers`, `failed`, the action of each line that went away once it
+had begun, `left`, the actions that whoever asked for has left, and `lost`, what the workers that went away called themselves, the last one
+first.
 
 Not proved:
 
@@ -309,83 +310,17 @@ Not proved:
   nothing. The time of a step is read just before its lock is taken: so the times of two steps may be the other way round than the steps,
   by as long as one waited for the lock. No theorem here needs them in order. The thread ends when nothing is remembered:
   `who_waits_could_run` says that nothing waits in vain then.
-- That `Pool.Site.step` takes each step with the lock, does what is in `out`, and has let nobody in before that is done. And that the lock,
-  promises and wakers do what Lean and `socket.c` say.
 - That a line that is woken looks again, that it says that it is done, and that a worker has as many lines as it can have actions. An inbox
   is for the next line that looks, and there has to be one.
 
-`spec.claims.Platform` says what `Asked.request` and `Platform.shapeOf` make of what was asked for and of what a worker has, which are
-used here as they are, and that `Platform.deviceNames` has the names in the order of the devices of the shape. -/
+`spec.claims.Queued` has what is proved of how these actions and workers are in the queue of the platform, as properties in C, and what is
+not proved of how the server takes the steps. -/
 
 section Pool
 
 open Pool.Steps
 
 variable {J W : Type}
-
-/-- The queue is one of the section "Which action runs next", with a `start` after all else that happened. So all that is said there holds
-of it, and an action that waits has a reason to. One more step only adds to what happened: so what is said there of all that ever started,
-as how many overtook an action, is said of all steps together. What waits there are the actions that say so, by their numbers and with their
-requests, its workers are those that are there, and what runs is what they have: so a device is free again once its action is done, and
-not before. What a worker that was lost still has did start, on that worker. -/
-theorem pool_follows_the_queue : ∃ events : List (Step J W) → List Schedule.Event,
-    (∀ steps step, ∃ more, events (steps ++ [step]) = events steps ++ more) ∧ ∀ steps,
-    let s := (Pool.Steps.after steps).state
-    let h := Schedule.after (events steps)
-    (∃ before, events steps = before ++ [.start]) ∧ s.queue = h.queue ∧
-    (∀ number request, h.waits number request ↔ ∃ (id : Nat) (job : Job J),
-      s.jobs[id]? = some job ∧ job.number = some number ∧ job.request = request) ∧
-    (∀ worker, (∃ w ∈ h.queue.workers, w.id = worker) ↔ ∃ m, s.members[worker]? = some m) ∧
-    (∀ start ∈ h.running, ∃ place work, s.Has start.worker.id place work ∧ work.start = start) ∧
-    (∀ worker place work, s.Has worker place work →
-      work.start ∈ h.starts ∧ work.start.worker.id = worker ∧
-      ((∃ m, s.members[worker]? = some m) → work.start ∈ h.running)) :=
-  the_queue
-
-/-- The queue has for each action that waits the key that is wanted of it, and none if none is wanted: also when it waits again after
-its worker went, as it is a job with a number then like any that waits. `Pool.Steps.keyOf` says which key that is: the one that the
-action said, whichever way it wants it used. So what `spec.claims.Schedule` says of an action's key is said of that one. -/
-theorem the_queue_has_the_key_that_is_wanted (steps : List (Step J W)) :
-    let s := (Pool.Steps.after steps).state
-    ∀ (id : Nat) (job : Job J), s.jobs[id]? = some job → ∀ number, job.number = some number →
-      s.queue.keys[number]? = keyOf job.wanted :=
-  keys_mean steps
-
-/-- The queue has each action that waits in a line with the claim that is wanted of it: its key if it says `exclusive`, and none if
-it says `preferred` or has no key. So what `spec.claims.Schedule` says of an action that says `exclusive` is said of those that
-do, and of no others. -/
-theorem the_queue_has_the_claim_that_is_wanted (steps : List (Step J W)) :
-    let s := (Pool.Steps.after steps).state
-    ∀ (id : Nat) (job : Job J), s.jobs[id]? = some job → ∀ number, job.number = some number →
-      ∃ l ∈ s.queue.lines, number ∈ l.waiting ∧ l.claim = Affinity.claimOf job.wanted.said :=
-  claims_mean steps
-
-/-- What the queue has of actions and workers is what they said. An action's request is what it asked for, and so is the one that it started
-with, and a worker's shape is what it joined with, also that of a worker that went and is remembered. All have the same numbers for the
-same names, now, however many came and went: no two names share one, and none has that of a whole worker. -/
-theorem the_queue_has_what_they_said (steps : List (Step J W)) :
-    let s := (Pool.Steps.after steps).state
-    (∀ (id : Nat) (job : Job J), s.jobs[id]? = some job →
-      job.wanted.asked.request s.names = .ok (job.request, s.names)) ∧
-    (∀ worker place work (job : Job J), s.Has worker place work → s.jobs[work.job]? = some job →
-      work.start.request = job.request) ∧
-    (∀ w ∈ s.queue.workers, ∃ items, (w.id, items) ∈ (Pool.Steps.after steps).joined ∧
-      Platform.shapeOf items s.names = .ok (w.shape, s.names)) ∧
-    (∀ g ∈ s.went, ∃ (worker : Nat) (items : List Platform.Item),
-      (worker, items) ∈ (Pool.Steps.after steps).joined ∧
-      Platform.shapeOf items s.names = .ok (g.1, s.names)) ∧
-    (∀ (a b : String) (number : UInt32), s.names.numbers[a]? = some number →
-      s.names.numbers[b]? = some number → a = b) ∧
-    ∀ (a : String) (number : UInt32), s.names.numbers[a]? = some number → number ≠ WHOLE_WORKER :=
-  names_mean steps
-
-/-- An action keeps its place in the queue: whatever happens, its number is the same until it waits no more. -/
-theorem who_waits_keeps_its_place (steps : List (Step J W)) (step : Step J W) (id number : Nat)
-    (job next : Job J) (hj : (Pool.Steps.after steps).state.jobs[id]? = some job)
-    (hn : job.number = some number)
-    (hj' : (Pool.Steps.after (steps ++ [step])).state.jobs[id]? = some next) :
-    next.number = some number ∨ next.number = none :=
-  numbers_stay steps step hj hn hj'
 
 /-- The number that `arrive` gives is the one that the action has from then on. -/
 theorem arrive_gives_its_number (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted)
@@ -508,15 +443,6 @@ theorem lost_workers_stay_away (steps : List (Step J W)) (token : ByteArray)
     ∃ e, (Pool.Steps.after steps).state.join token items =
       (.error e, (Pool.Steps.after steps).state) :=
   join_refuses steps items h
-
-/-- No two actions that a worker has share a device, while the worker is there. -/
-theorem actions_of_a_worker_share_no_device (steps : List (Step J W)) (worker : Nat)
-    (here : ∃ w ∈ (Pool.Steps.after steps).state.queue.workers, w.id = worker)
-    (place other : Place) (a b : Work) (ha : (Pool.Steps.after steps).state.Has worker place a)
-    (hb : (Pool.Steps.after steps).state.Has worker other b)
-    (d : Nat) (hd : d < a.start.worker.shape.n_devices.toNat)
-    (h1 : a.start.gets[d]! ≠ 0) (h2 : b.start.gets[d]! ≠ 0) : place = other ∧ a = b :=
-  devices_apart steps here ha hb hd h1 h2
 
 /-- No action gets two answers, no two actions have one number, and an answer goes to whoever asked for that action. -/
 theorem nothing_is_answered_twice (steps : List (Step J W)) :

@@ -8,8 +8,8 @@ public import impl.Schedule
 public import spec.model.cluster.Execution
 
 /-! What the actions and workers of one platform do, as steps from one `State` to the next. `impl.Pool` takes each with a lock held, and
-does what is in `out` before it lets go: so whatever its threads do is some steps, one after the other, and `spec.claims.Claims` says what
-is proved of any such.
+does what is in `out` before it lets go: so whatever its threads do is some steps, one after the other, and `spec.claims.Queued` and
+`spec.claims.Claims` say what is proved of any such.
 
 A worker takes one action at a time on each of its lines. Actions are given to lines that have nothing to do, or wait in the worker's inbox
 for one: a worker has to have as many lines as devices for all of its actions to run at once.
@@ -426,20 +426,26 @@ def State.join (s : State J W) (token : ByteArray) (items : List Platform.Item) 
                                 members := s.members.insert worker { token, devices } }.newLine worker devices
       (.ok line, s.start)
 
+/-- The first part of `drop`, for a line that is there: it is gone, and the worker with it. Gives the actions that are to run elsewhere:
+what nobody had begun with, and the line's own. -/
+def State.takeBack (s : State J W) (line : Nat) (l : Line) (began : Bool) (now : Nat) : List Nat × State J W :=
+  let (own, s) := match l.work with
+    | none => ([], s)
+    | some work => ([work.job], { s with
+        queue := s.queue.leave work.start.action
+        lines := s.lines.insert line { l with work := none }
+        jobs := s.jobs.modify work.job fun job => { job with lost := job.lost + if began then 1 else 0 } })
+  let (jobs, s) := s.lose l.worker now
+  (jobs ++ own, { s with lines := s.lines.erase line })
+
 /-- A line is gone, and with it the worker, at the time `now`. If it had an action, then that is to run elsewhere. `began` is whether it
 may have begun here: it may then be why the worker went. -/
 def State.drop (s : State J W) (line : Nat) (began : Bool) (now : Nat) : State J W :=
   match s.lines[line]? with
   | none => s
   | some l =>
-    let (own, s) := match l.work with
-      | none => ([], s)
-      | some work => ([work.job], { s with
-          queue := s.queue.leave work.start.action
-          lines := s.lines.insert line { l with work := none }
-          jobs := s.jobs.modify work.job fun job => { job with lost := job.lost + if began then 1 else 0 } })
-    let (jobs, s) := s.lose l.worker now
-    ((jobs ++ own).foldl State.reenter { s with lines := s.lines.erase line }).start
+    let (jobs, s) := s.takeBack line l began now
+    (jobs.foldl State.reenter s).start
 
 /-- A line is gone, and with it the worker, as `drop` says. If as many workers were remembered as may be, then one of them is forgotten
 early for this one, and an action may have waited for that one alone: so each that waits and that no worker could run any more, of

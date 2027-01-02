@@ -8,8 +8,9 @@ public import spec.requirements.Placement
 /-! What is proved of which action runs next, and where: the queue of one platform, `impl.Schedule`. A history is what happened to the queue
 so far, one event after the other: actions that arrive or leave, workers that join or are lost, and `start`, which has all actions start
 that can. The server calls the same functions with a lock held, and `start` after each of the others. Only where whole lines give up does it
-have all of their actions leave in one pass: the queue is then that of a history in which each left by itself (`pool_follows_the_queue` in
-`spec.claims.Claims`). Actions have numbers, in the order they came: so of two actions, the one with the smaller number is the older.
+have all of their actions leave in one pass: the queue is then that of a history in which each left by itself
+(`prop_the_queue_is_that_after_what_happened_to_it` in `spec.claims.Queued`). Actions have numbers, in the order they came: so of two
+actions, the one with the smaller number is the older.
 `spec.claims.Schedule.History` says what is remembered of a history: what came, what started, what runs, what left, and the workers that
 joined and were lost.
 
@@ -50,9 +51,8 @@ that it asks for, on workers that could run it, whatever they wait for and thoug
 of another board: it is overtaken without a limit meanwhile, and waits for as long as they do. It does not wait for ever, as each of
 them is the oldest some time, if each that runs ends.
 
-Proved in `spec.claims.Claims`, and not here: that `impl.Pool.Steps` calls these functions as a history does
-(`pool_follows_the_queue`), that an action waits with the key that is wanted of it (`the_queue_has_the_key_that_is_wanted`), and
-in a line of those that say `exclusive` with that key just if that is wanted of it (`the_queue_has_the_claim_that_is_wanted`).
+Proved in `spec.claims.Queued`, and not here: that `impl.Pool.Steps` calls these functions as a history does, that an action waits with
+the key that it said, and that it is in a line of those that say `exclusive` with that key if it says so itself, and else is not.
 
 Not proved: that `impl.Pool` hands on what was read of an action's key, which it does on threads: `impl.PoolTest` has that. That what
 is held has the fewest busy devices that there could be, which it often has not, as we look at few workers: that has tests. Two

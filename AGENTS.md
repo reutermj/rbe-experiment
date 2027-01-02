@@ -43,12 +43,13 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
-  `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`, `Shards.lean`, `Storage.lean`, `WhyNoWorker.lean`),
-  and beside them the definitions that only these statements need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`,
-  `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and `Assembly/Steps.lean`, which says what
-  one step of the assembly may write), and the small functions that decide something and are read like a model (`Pool/Group.lean`,
-  `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`,
-  `Inputs/Rules.lean`, `Outputs/Rules.lean`, `Shared/Rules.lean`). The server in `impl/` imports these.
+  `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`, `Shards.lean`, `Storage.lean`, `WhyNoWorker.lean`,
+  `Queued.lean`), and beside them the definitions that only these statements need (`ActionCache/Model.lean`, the `History.lean` of
+  `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
+  `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small functions that decide something and are read
+  like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`, `Platform/Layout.lean`,
+  `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`, `Shared/Rules.lean`). The server in `impl/` imports
+  these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `LeanObject.lean` says where compiled Lean has the parts of a `ByteArray`.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -93,8 +94,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     and `Placement/Model.lean` ties it to the spec.
   - `Schedule.lean`, which action runs next: `spec/claims/Schedule.lean` says what is proved of it, over any history of
     `spec/claims/Schedule/History.lean`.
-  - `Pool/Steps.lean`, what happens to actions and workers: `Claims.lean` says what is proved of it, over any
-    steps of `spec/claims/Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.
+  - `Pool/Steps.lean`, what happens to actions and workers: `spec/claims/Queued.lean` and `Claims.lean` say what is proved of it, over
+    any steps of `spec/claims/Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.
     `Pool.lean` takes the steps, with a lock for each platform, and does what they say is to be done before it
     lets go. That layer is only tested: decide nothing in it.
   - `Nodes.lean`, which machines an action has that runs on several, and whether it may wait for them: `spec/claims/Machines.lean` and
