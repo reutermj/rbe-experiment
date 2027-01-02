@@ -13,6 +13,29 @@ gives. -/
 
 namespace ActionCache
 
+/-- What ties the blobs that the server finds, by `blob?`, to a store of the model's. -/
+structure Ties (cas : blob_map) (blob? : Digest → Option ByteArray) : Prop where
+  /-- It finds what `cas` has, and the empty blob. -/
+  same : ∀ d, (if d = Digest.of Blob.empty then some Blob.empty else cas.find d) =
+    (blob? d).map toBlob
+  /-- `tree_of`, of which the model says nothing, is what the server decodes. -/
+  tree : ∀ d data, blob? d = some data → tree_of (toBlob data) = toTree data
+  /-- No blob is too large to count its bytes, and no tree its files. -/
+  size : ∀ d data, blob? d = some data → data.size < 2 ^ 63
+  files : ∀ d data files, blob? d = some data → Messages.treeFiles data = some files →
+    files.size < 2 ^ 32
+
+/-- `x` gives `b`, and looks up at least `all` if that is true. -/
+def Looks (x : StateM (List Digest) Bool) (b : Bool) (all : Digest → Prop) : Prop :=
+  ∀ log, ∃ log', x.run log = (b, log') ∧ (∀ d ∈ log, d ∈ log') ∧ (b = true → ∀ d, all d → d ∈ log')
+
+/-- `hasAll` says whether all of some blobs are there, and has looked all of them up if so, but for the empty one: that is always there, and
+need not be stored. -/
+def AsksAll (blob? : Digest → Option ByteArray)
+    (hasAll : Array Digest → StateM (List Digest) Bool) : Prop :=
+  ∀ digests, Looks (hasAll digests) (digests.all fun d => (blob? d).isSome) fun d =>
+    d ∈ digests ∧ d ≠ Store.emptyDigest
+
 theorem Looks.weaken {x b p q} (h : Looks x b p) (hq : ∀ d, q d → p d) : Looks x b q := fun log => by
   obtain ⟨l, h1, h2, h3⟩ := h log
   exact ⟨l, h1, h2, fun hb d hd => h3 hb d (hq d hd)⟩

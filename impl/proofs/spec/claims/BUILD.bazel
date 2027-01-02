@@ -376,3 +376,24 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    all_deps = [
+        "//impl:Messages",
+        "//impl:Shards",
+        "//spec/claims:ActionCache",
+        "//spec/claims:Fetched",
+        "//spec/claims:Inputs",
+        "//spec/model/wire:Protobuf",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.ActionCache",
+    public_deps = [
+        "//impl/proofs:ActionCache",
+        "//spec/claims:ActionCache",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -29,7 +29,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 
 | File | Rests on | Where |
 |---|---|---|
-| impl/ActionCache.lean | proved | spec/claims/Claims.lean, spec/claims/Fetched.lean |
+| impl/ActionCache.lean | proved | spec/claims/ActionCache.lean, spec/claims/Fetched.lean |
 | impl/Affinity.lean | in part | spec/claims/Affinity.lean, //impl:affinity_test |
 | impl/Affinity/Key.lean | proved | spec/claims/Affinity.lean, spec/claims/Schedule.lean |
 | impl/AffinityTest.lean | test | |

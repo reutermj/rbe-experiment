@@ -125,6 +125,8 @@ import all impl.proofs.Store
 import all impl.ActionCache
 import all spec.claims.ActionCache.Model
 import all impl.proofs.ActionCache
+import all spec.claims.ActionCache
+import all impl.proofs.spec.claims.ActionCache
 import all impl.Storage
 import all impl.proofs.Storage
 import all spec.claims.Storage.Threads
@@ -300,7 +302,7 @@ open CStyle.Ext.Api
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain,
   spec.claims.Metadata.Rules, spec.claims.Metadata, impl.proofs.spec.claims.Metadata, spec.claims.Progress.Rules,
   spec.claims.Progress, impl.proofs.spec.claims.Progress.Rules, impl.proofs.spec.claims.Progress,
-  spec.claims.Fetched, impl.proofs.spec.claims.Fetched,
+  spec.claims.Fetched, impl.proofs.spec.claims.Fetched, spec.claims.ActionCache, impl.proofs.spec.claims.ActionCache,
   spec.claims.Room.Rules, spec.claims.Room, impl.proofs.spec.claims.Room.Rules, impl.proofs.spec.claims.Room, impl.Room, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.Rules, spec.claims.Shared.History, spec.claims.Shared, impl.proofs.Shared,
   impl.proofs.spec.claims.Shared, impl.Inputs, spec.claims.Inputs.Rules, spec.claims.Inputs, impl.proofs.Inputs,

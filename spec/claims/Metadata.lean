@@ -35,7 +35,7 @@ Not proved, each for what is between the rules and the result. `spec/tested/Meta
   result, and results that say something of a run by themselves.
 - That a cached result has what was stored with it. The model has all of a result but its digests as bytes, `rest`, and
   `prop_Execute_answers_with_what_was_cached` in `spec.external.reapi.Execution` says that they are the ones stored. That the
-  server's action cache does as the model is in `spec.claims.Claims`. The tests with Bazel see the time of the first run in what
+  server's action cache does as the model is in `spec.claims.ActionCache`. The tests with Bazel see the time of the first run in what
   Bazel gets from the cache.
 
 Left unproved though it could be proved, for less work and not because it has to be so, as for every message of `Execute`, which

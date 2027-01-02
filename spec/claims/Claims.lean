@@ -1,13 +1,13 @@
 module
 
 public import impl.proofs.asm.Sha256
-public import impl.proofs.ActionCache
 public import impl.proofs.Plain
 public import impl.proofs.Pool
 public import impl.proofs.Schedule
 public import impl.proofs.Shards
 public import impl.proofs.Storage.Groups
 public import impl.proofs.Store
+public import spec.model.storage.Server
 
 /-! What is proved of the server's code, and so what there is to review of it: the statements here, and not their proofs. Most of those are
 below `impl/proofs/`, and the few lines that follow a statement here are proof as well. For each, ask whether it says what we want of the
@@ -240,65 +240,7 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
 
 /-! ## Answers of the action cache
 
-Its results are stored encoded, as they came. `ActionCache.toModel` is what one is in the model, as far as the server decodes it. -/
-
-/-- `GetActionResult`: the same status, and the same result on success. If there is one, all blobs that it refers to were looked up, which
-uses them, but for the empty one, which is always there. `found` is what the server has for the action, encoded, and `r.2` what it looked
-up. `blob?` is what the storage has, which does not change meanwhile here: in the server, a blob can go after it was looked up. `hcas` also
-assumes that a tree refers to what we decode, as `tree_of` leaves that open. `hasAll` is any way to look up several blobs: the next two
-theorems have the server's own, without shards and with them. -/
-theorem GetActionResult_is_the_models (ac : action_map) (cas : blob_map)
-    (q : GetActionResultRequest) (out : ActionResult) (found : Option ByteArray)
-    (blob? : Digest → Option ByteArray) (hcas : ActionCache.Ties cas blob?)
-    (hasAll : Array Digest → StateM (List Digest) Bool) (hall : ActionCache.AsksAll blob? hasAll)
-    (hac : ac.find q.action_digest = found.bind ActionCache.toModel)
-    (hn : ∀ data r, found = some data → Messages.actionResultBlobs data = some r →
-      r.files.size < 2 ^ 32 ∧ r.trees.size < 2 ^ 32) :
-    let r := (ActionCache.get (ActionCache.recorded blob?) hasAll (ActionCache.find found)).run []
-    ∃ result, ActionCache.GetActionResult ac cas q out = (r.1.1, result) ∧
-      if r.1.1 = RPC_OK then
-        ActionCache.toModel r.1.2 = some result ∧
-          ∀ d, ActionResult.refers_to cas result d = true → d = Store.emptyDigest ∨ d ∈ r.2
-      else result = out :=
-  ActionCache.get_is_the_models hcas hall ac q out found hac hn
-
-/-- Looking them up one by one is such a way. -/
-theorem one_by_one_asks_all (blob? : Digest → Option ByteArray) :
-    ActionCache.AsksAll blob? (ActionCache.oneByOne blob?) :=
-  ActionCache.oneByOne_asks
-
-/-- So is asking shards, for many at once, if they answer (`ActionCache.found`) and the empty blob is there, as it is for every `blob?` that
-has the `Ties` above. -/
-theorem shards_ask_all (blob? : Digest → Option ByteArray)
-    (he : (blob? Store.emptyDigest).isSome) :
-    ActionCache.AsksAll blob? fun digests =>
-      Shards.hasAll (ActionCache.found blob?) digests.toList :=
-  ActionCache.shards_ask he
-
-/-- `UpdateActionResult`: the server refuses what does not decode, which the model cannot have, and stores nothing then. Else it stores what
-it was sent, once and as it is, and answers as the model does, or `RESOURCE_EXHAUSTED` if `put` finds no room. The list is what it gave to
-`put`.
-
-On success the server sends `data` back, which is the result that the model returns. The model then has it for `d`, as `hac` of
-`GetActionResult_is_the_models` asks, and for all others what it had. -/
-theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : ByteArray)
-    (out : ActionResult) (put : ByteArray → Bool) :
-    (ActionCache.update (ActionCache.recordedPut put) data).run [] =
-      (match ActionCache.toModel data with
-      | none => (RPC_INVALID_ARGUMENT, [])
-      | some result =>
-        if put data then
-          ((ActionCache.UpdateActionResult ac { action_digest := d, action_result := result } out).1, [data])
-        else (RPC_RESOURCE_EXHAUSTED, [data])) ∧
-    ∀ result, ActionCache.toModel data = some result →
-      let r := ActionCache.UpdateActionResult ac { action_digest := d, action_result := result } out
-      r.2.2 = result ∧ r.2.1.find d = (some data).bind ActionCache.toModel ∧
-        ∀ other, other ≠ d → r.2.1.find other = ac.find other := by
-  constructor
-  · rw [ActionCache.update_eq]
-    cases ActionCache.toModel data <;> cases put data <;> simp [UpdateActionResult_eq]
-  · intro result h
-    simp +contextual [UpdateActionResult_eq, action_map_put, h]
+`spec.claims.ActionCache` has what is proved of them, as properties in C. -/
 
 /-! ## Shards
 

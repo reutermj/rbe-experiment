@@ -131,14 +131,9 @@ def is_the_end (t : turn_of_a_call) : Bool := t matches .answer _ | .refused | .
 def is_answered (s : on_shards) : Bool := turn s 5 matches .answer _
 def times_asked (s : on_shards) : UInt64 := ((List.range 6).countP fun n => turn s n matches .ask _).toUInt64
 
-/-- Whether the answer is what `ActionCache.get` says with no limit, which `GetActionResult_is_the_models` in `spec.claims.Claims` is
-about. -/
-def is_usual_answer (s : on_shards) (room : UInt64) : Bool := match (call s room.toNat).1 with
-  | .ok said => said == ((ActionCache.get (blob? s) (hasAll s) (ActionCache.find s.result)).run {}).1
-  | .error _ => false
-
-/-- What `GetActionResult` gives for the action, if it gives a result. Whether `Execute` answers with that once its turns are over, or has
-the action run if it is none. Whether the action runs after such a turn, if that is the last. -/
+/-- What `GetActionResult` gives for the action with no limit, if it gives a result: `spec.claims.ActionCache` is about that. Whether
+`Execute` answers with that once its turns are over, or has the action run if it is none. Whether the action runs after such a turn, if
+that is the last. -/
 def given (s : OnShards) : Option ByteArray := match (ActionCache.get (blob? s) (hasAll s) (ActionCache.find s.result)).run {} with
   | ((code, result), _) => if code = RPC_OK then some result else none
 def is_answered_as_given (s : on_shards) : Bool := ActionCache.cached (turn s 5) == given s
@@ -221,11 +216,6 @@ bool prop_a_call_whose_client_has_left_ends(uint64_t size) {
 -- Why: each time it waits behind all others.
 bool prop_a_call_for_a_result_asks_for_room_twice_at_most(on_shards s) {
   return is_answered(s) && times_asked(s) <= 2;
-}
-
--- A call that does not give up is answered as it would be without any limit.
-bool prop_the_answer_does_not_depend_on_the_room(on_shards s, uint64_t room) {
-  return asks_for_room(s, room) || is_usual_answer(s, room);
 }
 
 /-! ## `Execute` -/

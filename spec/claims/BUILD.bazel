@@ -8,13 +8,13 @@ lean_module(
     public_deps = [
         "//impl/proofs/Storage:Groups",
         "//impl/proofs/asm:Sha256",
-        "//impl/proofs:ActionCache",
         "//impl/proofs:Pool",
         "//impl/proofs:Schedule",
         "//impl/proofs:Shards",
         "//impl/proofs:Store",
         "@rules_lean//lean/stdlib:Init",
         "//impl/proofs:Plain",
+        "//spec/model/storage:Server",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -316,6 +316,23 @@ lean_module(
         "//spec/requirements:Placement",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "ActionCache",
+    src = "ActionCache.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.ActionCache",
+    public_deps = [
+        "//impl:Shards",
+        "//spec/claims/ActionCache:Model",
+        "//spec/requirements:Uses",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+        ":Fetched",
+        ":Inputs",
     ],
     visibility = ["//:__subpackages__"],
 )

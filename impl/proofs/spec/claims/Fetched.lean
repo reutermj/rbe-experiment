@@ -479,13 +479,6 @@ theorem work_was_asked_for (s : OnShards) (n size : Nat) (h : turn s n = .work s
             Room.firstWindow = (.work Room.firstWindow : Room.Turn (rpc_code × ByteArray)) from h0]
   simpa [prop_a_call_for_a_result_asks_for_room_twice_at_most] using key
 
-#property prop_the_answer_does_not_depend_on_the_room by
-  intro s room
-  simp only [prop_the_answer_does_not_depend_on_the_room, asks_for_room, is_usual_answer]
-  cases h : (call s room.toNat).1 with
-  | error need => simp [Except.toBool]
-  | ok r => simp [Except.toBool, usual_answer s room.toNat r h]
-
 /-- If a call is answered, then as it would be without any limit. -/
 theorem answer_is_usual (s : OnShards) (n : Nat) (a : rpc_code × ByteArray) (h : turn s n = .answer a) :
     a = ((ActionCache.get (blob? s) (hasAll s) (ActionCache.find s.result)).run {}).1 := by
