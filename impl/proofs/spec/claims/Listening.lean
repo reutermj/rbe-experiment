@@ -2,6 +2,7 @@ module
 
 public import spec.claims.Listening
 import all spec.claims.Listening
+import all impl.Nodes
 import all impl.Setup
 import all impl.Shards
 import all spec.claims.Platform
@@ -324,11 +325,60 @@ theorem mapM_toBool {α β : Type} (g : α → Except String β) (o : Option α)
   | none => rfl
   | some a => cases hg : g a <;> simp [Option.mapM, hg, Except.toBool, Functor.map, Except.map]
 
+/-- Just which time is taken: the usual without the flag, and else the seconds that it says if those are no more than a day. -/
+theorem graceOf_iff {f : program_flags} {ms : Nat} : graceOf f = .ok ms ↔ match f.lookup "--grace" with
+    | none => ms = 900000
+    | some text => ∃ seconds, Platform.number text = some seconds ∧ seconds ≤ maxGrace ∧ ms = seconds * 1000 := by
+  simp only [graceOf, number]
+  cases f.lookup "--grace" with
+  | none =>
+    change Except.ok 900000 = Except.ok ms ↔ ms = 900000
+    constructor
+    · intro h; cases h; rfl
+    · intro h; rw [h]
+  | some text =>
+    cases ht : Platform.number text with
+    | none => simp [ht, Option.filter, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+    | some seconds =>
+      by_cases hg : seconds ≤ maxGrace
+      · simp only [ht, Option.filter, Nat.zero_le, decide_true, ↓reduceIte, bind, Except.bind, pure, Except.pure, Nat.not_lt.mpr hg,
+          gt_iff_lt, Except.ok.injEq, Option.some.injEq]
+        constructor
+        · intro h; exact ⟨seconds, rfl, hg, h.symm⟩
+        · rintro ⟨g, rfl, -, h⟩; exact h.symm
+      · simp only [ht, Option.filter, Nat.zero_le, decide_true, ↓reduceIte, bind, Except.bind, pure, Except.pure, Nat.not_le.mp hg,
+          gt_iff_lt, throw, throwThe, MonadExceptOf.throw, Option.some.injEq]
+        constructor
+        · intro h; cases h
+        · rintro ⟨g, rfl, h, -⟩; exact absurd h hg
+
+theorem graceOf_toBool (f : program_flags) : (graceOf f).toBool = has_good_grace f := by
+  have hs := fun ms => graceOf_iff (f := f) (ms := ms)
+  rw [Bool.eq_iff_iff]
+  cases hl : f.lookup "--grace" with
+  | none =>
+    simp only [hl] at hs
+    simp [toBool_ok ((hs _).mpr rfl), has_good_grace, GRACE, hl]
+  | some text =>
+    simp only [hl] at hs
+    have e : has_good_grace f = true ↔ ∃ seconds, Platform.number text = some seconds ∧ seconds ≤ maxGrace := by
+      simp only [has_good_grace, GRACE, hl, Option.all_some, Platform.number_of, Option.any_eq_true, decide_eq_true_eq]
+      rfl
+    rw [e]
+    constructor
+    · intro h
+      obtain ⟨ms, h⟩ := ok_of_toBool h
+      obtain ⟨seconds, h1, h2, -⟩ := (hs ms).mp h
+      exact ⟨seconds, h1, h2⟩
+    · rintro ⟨seconds, h1, h2⟩
+      exact toBool_ok ((hs _).mpr ⟨seconds, h1, h2, rfl⟩)
+
 /-- Whether the flags of a server make sense together. -/
 def sense (f : program_flags) : Bool :=
   !((f.lookup "--execute").isSome && (f.lookup "--workers").isSome) && !(f.lookup "--execute" == some "")
     && !((f.lookup "--execute").isNone && ["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any
       (fun name => (f.lookup name).isSome))
+    && !((f.lookup "--grace").isSome && (f.lookup "--execute").isNone && (f.lookup "--workers").isNone)
 
 /-- Exactly when a server is taken, and what it is then. -/
 theorem server_iff {f : program_flags} {s : Server} : server f = .ok s ↔ sense f = true
@@ -336,8 +386,8 @@ theorem server_iff {f : program_flags} {s : Server} : server f = .ok s ↔ sense
       = .ok s.clients
     ∧ (f.lookup "--workers").mapM (placeOf "--workers" · true) = .ok s.workers ∧ memoryOf f = .ok s.memory
     ∧ (f.lookup "--shards").mapM shardsOf = .ok s.shards ∧ s.execute = f.lookup "--execute"
-    ∧ s.inProgress = inProgressOf s.memory s.shards.isSome := by
-  obtain ⟨execute, workers, clients, shards, memory, inProgress⟩ := s
+    ∧ s.inProgress = inProgressOf s.memory s.shards.isSome ∧ graceOf f = .ok s.grace := by
+  obtain ⟨execute, workers, clients, shards, memory, inProgress, grace⟩ := s
   simp only [server, sense, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
   split
   · next c =>
@@ -350,13 +400,18 @@ theorem server_iff {f : program_flags} {s : Server} : server f = .ok s ↔ sense
   split
   · next c =>
     refine ⟨fun h => (by cases h), fun h => ?_⟩
+    simp only [c, Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, false_and] at h
+  split
+  · next c =>
+    refine ⟨fun h => (by cases h), fun h => ?_⟩
     simp only [c, Bool.not_true, Bool.and_false, Bool.false_eq_true, false_and] at h
-  next c1 c2 c3 =>
+  next c1 c2 c3 c4 =>
   have hs : (!((f.lookup "--execute").isSome && (f.lookup "--workers").isSome) && !(f.lookup "--execute" == some "")
       && !((f.lookup "--execute").isNone && ["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any
-        (fun name => (f.lookup name).isSome))) = true := by
+        (fun name => (f.lookup name).isSome))
+      && !((f.lookup "--grace").isSome && (f.lookup "--execute").isNone && (f.lookup "--workers").isNone)) = true := by
     simp only [Bool.and_eq_true, Bool.not_eq_true']
-    exact ⟨⟨Bool.eq_false_iff.mpr c1, Bool.eq_false_iff.mpr c2⟩, Bool.eq_false_iff.mpr c3⟩
+    exact ⟨⟨⟨Bool.eq_false_iff.mpr c1, Bool.eq_false_iff.mpr c2⟩, Bool.eq_false_iff.mpr c3⟩, Bool.eq_false_iff.mpr (by simpa using c4)⟩
   rw [hs]
   cases placeOf "--listen" ((f.lookup "--listen").getD defaultListen) ((f.lookup "--execute").isSome || (f.lookup "--workers").isSome) with
   | error e => simp
@@ -370,10 +425,13 @@ theorem server_iff {f : program_flags} {s : Server} : server f = .ok s ↔ sense
         cases (f.lookup "--shards").mapM shardsOf with
         | error e => simp
         | ok d =>
-          simp only [Except.ok.injEq, Server.mk.injEq, true_and]
-          constructor
-          · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-          · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+          cases graceOf f with
+          | error e => simp
+          | ok g =>
+            simp only [Except.ok.injEq, Server.mk.injEq, true_and]
+            constructor
+            · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- What a server that is not refused has of its flags. -/
 theorem server_ok {f : program_flags} {s : Server} (h : server f = .ok s) :
@@ -500,24 +558,25 @@ theorem server_toBool (f : program_flags) : (server f).toBool = (sense f
     && (placeOf "--listen" ((f.lookup "--listen").getD defaultListen)
       ((f.lookup "--execute").isSome || (f.lookup "--workers").isSome)).toBool
     && ((f.lookup "--workers").mapM (placeOf "--workers" · true)).toBool && (memoryOf f).toBool
-    && ((f.lookup "--shards").mapM shardsOf).toBool) := by
+    && ((f.lookup "--shards").mapM shardsOf).toBool && (graceOf f).toBool) := by
   rw [Bool.eq_iff_iff]
   constructor
   · intro h
     obtain ⟨s, hs⟩ := ok_of_toBool h
-    obtain ⟨h0, h1, h2, h3, h4, -⟩ := server_iff.mp hs
-    rw [h0, toBool_ok h1, toBool_ok h2, toBool_ok h3, toBool_ok h4]
+    obtain ⟨h0, h1, h2, h3, h4, -, -, h5⟩ := server_iff.mp hs
+    rw [h0, toBool_ok h1, toBool_ok h2, toBool_ok h3, toBool_ok h4, toBool_ok h5]
     rfl
   · intro h
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩ := h
+    obtain ⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩ := h
+    obtain ⟨grace, h5⟩ := ok_of_toBool h5
     obtain ⟨clients, h1⟩ := ok_of_toBool h1
     obtain ⟨workers, h2⟩ := ok_of_toBool h2
     obtain ⟨memory, h3⟩ := ok_of_toBool h3
     obtain ⟨shards, h4⟩ := ok_of_toBool h4
     let s : Server :=
-      { execute := f.lookup "--execute", workers, clients, shards, memory, inProgress := inProgressOf memory shards.isSome }
-    exact toBool_ok (server_iff (s := s) |>.mpr ⟨h0, h1, h2, h3, h4, rfl, rfl⟩)
+      { execute := f.lookup "--execute", workers, clients, shards, memory, inProgress := inProgressOf memory shards.isSome, grace }
+    exact toBool_ok (server_iff (s := s) |>.mpr ⟨h0, h1, h2, h3, h4, rfl, rfl, h5⟩)
 
 /-- Whether a flag is an address of this machine, by whether that is taken. -/
 theorem here_iff (f : program_flags) (name flag : String) :
@@ -578,14 +637,16 @@ end Setup
   intro f
   have h : refuses_server (server_for f) = !(server f).toBool := rfl
   simp only [prop_a_server_is_taken_if_its_flags_are_good, h, server_toBool, listen_toBool, here_toBool, memoryOf_toBool,
-    shards_toBool]
+    shards_toBool, graceOf_toBool]
   have e1 : (f.lookup "--execute").isSome = has_flag f EXECUTE := rfl
   have e2 : (f.lookup "--workers").isSome = has_flag f WORKERS := rfl
   have e3 : (f.lookup "--execute" == some "") = has_no_value f EXECUTE := rfl
   have e4 : (["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any fun name => (f.lookup name).isSome)
       = names_machine f := rfl
   have e5 : (f.lookup "--execute").isNone = !has_flag f EXECUTE := by simp [has_flag, EXECUTE]
-  simp only [make_sense_for_server, have_good_places_for_server, sense, e1, e2, e3, e4, e5]
+  have e8 : (f.lookup "--workers").isNone = !has_flag f WORKERS := by simp [has_flag, WORKERS]
+  have e9 : (f.lookup "--grace").isSome = has_flag f GRACE := rfl
+  simp only [make_sense_for_server, have_good_places_for_server, sense, e1, e2, e3, e4, e5, e8, e9]
   have e6 : has_flag f "--workers" = has_flag f WORKERS := rfl
   have e7 : names_address_here f "--workers" = names_address_here f WORKERS := rfl
   rw [e6, e7]
@@ -596,8 +657,8 @@ end Setup
   generalize has_good_place_to_listen f (has_flag f EXECUTE || has_flag f WORKERS) = c
   generalize has_flag f EXECUTE = a, has_flag f WORKERS = b
   generalize has_no_value f EXECUTE = d, names_machine f = e, has_good_memory f = m,
-    names_address_here f WORKERS = w, has_flag f SHARDS = x, names_addresses_here f SHARDS = y
-  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases m <;> cases w <;> cases x <;> cases y <;> simp
+    names_address_here f WORKERS = w, has_flag f SHARDS = x, names_addresses_here f SHARDS = y, has_flag f GRACE = g, has_good_grace f = t
+  cases g <;> cases t <;> cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases m <;> cases w <;> cases x <;> cases y <;> simp
 
 #property prop_a_server_is_as_its_flags_say by
   intro f
@@ -669,6 +730,27 @@ end Setup
     | some shards =>
       have := h5 shards hh
       simpa [CStyle.CCond.isTrue, server_for, hs, shards_are_at, are_of_this_machine, hh] using fun a b hp => this (a, b) hp
+
+#property prop_a_server_waits_for_workers_as_long_as_told by
+  intro f
+  simp only [prop_a_server_waits_for_workers_as_long_as_told]
+  cases hs : server f with
+  | error e =>
+    have : is_grace_told f (server_for f) = true := by rw [server_for, hs]; rfl
+    simp [this, CStyle.CCond.isTrue]
+  | ok s =>
+    have h := graceOf_iff.mp (server_iff.mp hs).2.2.2.2.2.2.2
+    cases hl : f.lookup "--grace" with
+    | none =>
+      simp only [hl] at h
+      have : is_grace_told f (server_for f) = true := by
+        simp only [server_for, hs, is_grace_told, Except.toOption, GRACE, hl, Option.all_some, decide_eq_true_eq]
+        rw [h]; rfl
+      simp [this, CStyle.CCond.isTrue]
+    | some text =>
+      simp only [hl] at h
+      obtain ⟨seconds, h1, -, h2⟩ := h
+      simp [server_for, hs, is_grace_told, Except.toOption, GRACE, hl, h2, Platform.number_of, h1]
 
 /-! ## A shard and a worker -/
 
@@ -764,7 +846,7 @@ end Setup
   cases hs : server f with
   | error e => simp [server_for, hs, memory_for_calls, is_memory_for_calls_told, Except.toOption, fits_largest_blob]
   | ok s =>
-    obtain ⟨-, -, -, -, h4, -, h2⟩ := server_iff.mp hs
+    obtain ⟨-, -, -, -, h4, -, h2, -⟩ := server_iff.mp hs
     have h5 : (f.lookup SHARDS).isSome = s.shards.isSome := by
       rcases mapM_ok h4 with ⟨e1, e2⟩ | ⟨a, b, e1, _, e2⟩ <;> simp [SHARDS, e1, e2]
     have h3 : MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat = 1073741824 := rfl
@@ -1155,6 +1237,7 @@ end Setup
 
 #witness witness_a_server_without_flags_is_a_cache
 #witness witness_a_server_runs_actions_on_this_machine_alone
+#witness witness_a_server_waits_for_workers
 #witness witness_a_shard_and_a_worker_are_taken
 #witness witness_a_shard_has_the_memory_that_it_is_told
 #witness witness_a_machine_of_a_worker_is_taken

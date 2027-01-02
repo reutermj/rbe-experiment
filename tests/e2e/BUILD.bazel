@@ -192,6 +192,44 @@ lean_test(
 )
 
 lean_test(
+    name = "bazel_9_grace_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_9_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_9_linux_x86_64//file",
+    ],
+    main = ":GraceTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
+    name = "bazel_10_grace_test",
+    size = "medium",
+    args = [
+        "$(rootpath //impl:rbe)",
+        "$(rootpath @bazel_10_linux_x86_64//file)",
+    ],
+    data = [
+        "//impl:rbe",
+        "@bazel_10_linux_x86_64//file",
+    ],
+    main = ":GraceTest",
+    tags = ["requires-network"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+lean_test(
     name = "bazel_9_statuses_test",
     size = "medium",
     args = [
@@ -578,6 +616,16 @@ lean_module(
     src = "ExclusiveTest.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.e2e.ExclusiveTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Bazel"],
+)
+
+lean_module(
+    name = "GraceTest",
+    src = "GraceTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "tests.e2e.GraceTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Bazel"],

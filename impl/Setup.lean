@@ -1,6 +1,7 @@
 module
 
 public import impl.Affinity
+public import impl.Nodes
 public import impl.Platform
 public import impl.Shards
 
@@ -46,6 +47,16 @@ def addressOf (name value : String) (thisMachine : Bool) : Parse (UInt32 × UInt
 def memoryOf (args : List (String × String)) : Parse Nat :=
   return (← number args "--memory" minMemory defaultMemory " of GiB") * 1073741824
 
+/-- The longest that a server may be told to wait for a worker that went, in seconds: a day. Whoever says more probably has milliseconds in
+mind. -/
+def maxGrace : Nat := 86400
+
+/-- For how long a server remembers a machine or a worker that went, in milliseconds. The flag says it in seconds, and 0 is not at all. -/
+def graceOf (args : List (String × String)) : Parse Nat := do
+  let seconds ← number args "--grace" 0 (Nodes.grace / 1000) " of seconds"
+  if seconds > maxGrace then throw s!"--grace is a number of seconds, and at most {maxGrace}, which is a day"
+  return seconds * 1000
+
 /-- Where to listen: the flag's value as it was written, and the address and port that it names. -/
 structure Place where
   said : String
@@ -80,6 +91,8 @@ structure Server where
   memory : Nat
   /-- The memory for calls in progress, in bytes. -/
   inProgress : Nat
+  /-- For how long it remembers a worker that went, and is new itself, in milliseconds. -/
+  grace : Nat
 deriving DecidableEq
 
 /-- Whether it answers `Execute`: only if it runs actions itself, or has workers that do. -/
@@ -109,12 +122,14 @@ def server (args : List (String × String)) : Parse Server := do
   if execute.isNone && ["--jobs", "--devices", "--platform", "--node", "--address", "--location"].any
       (fun name => (args.lookup name).isSome) then
     throw "--jobs, --devices, --platform and --node go with --execute"
+  if (args.lookup "--grace").isSome && execute.isNone && workers.isNone then throw "--grace goes with --execute or --workers"
   let listen := (args.lookup "--listen").getD defaultListen
   let clients ← placeOf "--listen" listen (execute.isSome || workers.isSome)
   let forWorkers ← workers.mapM (placeOf "--workers" · true)
   let memory ← memoryOf args
   let shards ← (args.lookup "--shards").mapM shardsOf
-  return { execute, workers := forWorkers, clients, shards, memory, inProgress := inProgressOf memory shards.isSome }
+  let grace ← graceOf args
+  return { execute, workers := forWorkers, clients, shards, memory, inProgress := inProgressOf memory shards.isSome, grace }
 
 /-- What the flags of a shard say. -/
 def shard (args : List (String × String)) : Parse Shard := do
@@ -224,20 +239,22 @@ def logOf (args : List (String × String)) : Log :=
 /-- The flags that each role has. -/
 def serverFlags : List String :=
   ["--listen", "--memory", "--execute", "--jobs", "--devices", "--platform", "--workers", "--shards", "--log", "--node", "--address",
-    "--location"]
+    "--location", "--grace"]
 def shardFlags : List String := ["--listen", "--memory"]
 def workerFlags : List String :=
   ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory", "--node", "--address", "--location"]
 
 def usage : String :=
   s!"usage: rbe server [--listen=ADDRESS:PORT] [--memory=GIB] [--shards=ADDRESS:PORT,...] [--log[=FILE]] \
-    [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT]
+    [--execute=DIRECTORY [MACHINE] | --workers=ADDRESS:PORT] [--grace=SECONDS]
        rbe shard --listen=ADDRESS:PORT [--memory=GIB]
        rbe worker --server=ADDRESS:PORT --directory=DIRECTORY [--memory=GIB] [MACHINE]
 MACHINE: [--jobs=N | --devices=DEVICES] [--platform=NAME=VALUE,...] [--node=NAME [--address=HOST] [--location=PLACES]]
 DEVICES: such as '8 cpu, 2 board(2 pair(2 gpu))'; --jobs=8 is '8 cpu'
 PLACES: such as 'spine1/leaf3/ultra2', for actions that run on several machines
-If left out: --listen={defaultListen} for a server, --memory={defaultMemory}, in GiB and at least {minMemory}, and --jobs={defaultJobs}. \
+If left out: --listen={defaultListen} for a server, --memory={defaultMemory}, in GiB and at least {minMemory}, --jobs={defaultJobs}, and \
+    --grace={Nodes.grace / 1000}, for how long a server waits for workers that went, and for how long after its start \
+    an action without workers is UNAVAILABLE, and not refused for good. \
     --log alone writes to standard error."
 
 /-- What the program is to be, with all that its flags say. -/

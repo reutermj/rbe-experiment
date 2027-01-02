@@ -10,13 +10,15 @@ authentication: whoever can connect to a server that runs actions, or to where i
 that they run as, and a shard believes who sends it a result. All that protects them is that they are at addresses of this
 machine alone. `Setup.read` in `impl.Setup` decides all of it, with `Setup.server`, `Setup.shard`, `Setup.worker` and
 `Setup.machine`: what they say is all that `impl.Main` has of what to be, of where to listen and connect at its start, of
-whether to run actions, and of its memory. Each property holds for every argument, so for any flags, also ones that no role has.
+whether to run actions, of its memory, and of how long it waits for workers. Each property holds for every argument, so for
+any flags, also ones that no role has.
 
 What text is an address, and which one, is said in `spec.claims.Addresses`: the properties here speak of what
 `Shards.readAddress` and `Shards.readNames` read, and those there say what that is.
 
 Not proved, as it is about sockets, threads, files or other programs:
 
+- That `impl.Main` gives the pool the time that a server is told: it has one line for it, and `tests/e2e/GraceTest.lean` sees it.
 - That a socket listens at the address that it is given, and at no other, and connects to that: `impl/socket.c` does that with
   the system's calls, and `impl.Socket` says what is trusted of it.
 - That the system gives nobody on another machine a connection to an address whose first number is 127: that is the system's doing.
@@ -90,6 +92,12 @@ def PLATFORM : flag_name := "--platform"
 /-- How many actions a machine runs at once if no flag says it. -/
 def USUAL_JOBS : how_many := 8
 
+/-- The flag for how long a server waits for workers that went, in seconds, how long that is if no flag says it, and the longest that it may
+be, which is a day. -/
+def GRACE : flag_name := "--grace"
+def USUAL_GRACE : Nat := 900
+def LONGEST_GRACE : Nat := 86400
+
 /-- The arguments of the program, and the names of the flags that a role has. -/
 abbrev arguments := List String
 abbrev flag_names := List String
@@ -97,7 +105,7 @@ abbrev flag_names := List String
 /-- The flags of each role. -/
 def SERVER_FLAGS : flag_names :=
   ["--listen", "--memory", "--execute", "--jobs", "--devices", "--platform", "--workers", "--shards", "--log", "--node", "--address",
-    "--location"]
+    "--location", "--grace"]
 def SHARD_FLAGS : flag_names := ["--listen", "--memory"]
 def WORKER_FLAGS : flag_names :=
   ["--server", "--directory", "--jobs", "--devices", "--platform", "--memory", "--node", "--address", "--location"]
@@ -126,6 +134,9 @@ def names_machine (f : program_flags) : Bool :=
 def has_good_memory (f : program_flags) : Bool := match f.lookup MEMORY with
   | none => true
   | some text => (Platform.number_of text).any fun gib => gib * 1073741824 > MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat
+
+/-- Whether the flag for how long a server waits for workers, if it is there, is a number of seconds that are at most a day. -/
+def has_good_grace (f : program_flags) : Bool := (f.lookup GRACE).all fun text => (Platform.number_of text).any (· ≤ LONGEST_GRACE)
 
 /-- Whether the memory of a role is at least the largest blob, and whether it is the GiB that the flag says, if the flag is there:
 both are so of none. -/
@@ -231,6 +242,12 @@ the storage has, a quarter of `--memory` but at least 2 GiB. -/
 def memory_for_calls (s : server_setup) : memory_setup := s.toOption.map (·.inProgress)
 def is_memory_for_calls_told (f : program_flags) (s : server_setup) : Bool := s.toOption.all fun s =>
   s.inProgress = if (f.lookup SHARDS).isSome then s.memory else max (2 * 1073741824) (s.memory / 4)
+/-- Whether a server remembers workers that went, and counts as new, for as long as the flag says, or else as is usual: it has that in
+milliseconds. It is so of flags that are refused, too. Whether a server waits for so many milliseconds. -/
+def is_grace_told (f : program_flags) (s : server_setup) : Bool := s.toOption.all fun s => match f.lookup GRACE with
+  | none => s.grace = USUAL_GRACE * 1000
+  | some text => (Platform.number_of text).any fun seconds => s.grace = seconds * 1000
+def waits_for_ms (s : server_setup) (ms : UInt64) : Bool := s.toOption.any (·.grace = ms.toNat)
 def shard_memory (s : shard_setup) : memory_setup := s.toOption.map (·.memory)
 def worker_memory (s : worker_setup) : memory_setup := s.toOption.map (·.memory)
 
@@ -317,13 +334,18 @@ def is_worker_with (r : program_setup) (devices : text) : Bool := match r with
   | .ok (.worker _ machine) => machine.devices == devices
   | _ => false
 
-/-- Flags for the examples: none, those of a server that runs actions at a place of this machine and at one of all machines, of
-a shard, of a worker, and of a shard with 2 GiB and with 1 GiB. -/
+/-- Flags for the examples: none, those of a server that runs actions at a place of this machine and at one of all machines, and of three
+that are told how long to wait for workers, of a shard, of a worker, for how long to wait alone, and of a shard with 2 GiB and with 1 GiB.
+-/
 def no_flags : program_flags := []
 def flags_to_run_here : program_flags := [("--execute", "d"), ("--listen", "127.0.0.1:1")]
 def flags_to_run_elsewhere : program_flags := [("--execute", "d"), ("--listen", "0.0.0.0:1")]
+def flags_without_grace : program_flags := [("--execute", "d"), ("--grace", "0")]
+def flags_with_longest_grace : program_flags := [("--execute", "d"), ("--grace", "86400")]
+def flags_with_too_much_grace : program_flags := [("--execute", "d"), ("--grace", "86401")]
 def flags_of_shard : program_flags := [("--listen", "127.0.0.1:9001")]
 def flags_of_worker : program_flags := [("--server", "127.0.0.1:8981"), ("--directory", "d")]
+def flags_of_grace_alone : program_flags := [("--grace", "5")]
 def flags_with_memory : program_flags := [("--listen", "127.0.0.1:9001"), ("--memory", "2")]
 def flags_with_little_memory : program_flags := [("--listen", "127.0.0.1:9001"), ("--memory", "1")]
 def flags_of_node : program_flags := [("--node", "a"), ("--location", "hall/row2")]
@@ -355,10 +377,12 @@ namespace Listening
 
 -- Whether the flags of a server make sense together:
 -- - it is not told both to run actions itself and to have workers that run them,
--- - if it runs them itself, it has a directory for them, and
--- - it is told of a machine, as with `--devices`, only if it runs them itself.
+-- - if it runs them itself, it has a directory for them,
+-- - it is told of a machine, as with `--devices`, only if it runs them itself, and
+-- - it is told how long to wait for workers only if it runs actions, itself or on workers.
 bool make_sense_for_server(program_flags f) {
   if (has_flag(f, EXECUTE)) return !has_flag(f, WORKERS) && !has_no_value(f, EXECUTE);
+  if (has_flag(f, GRACE) && !has_flag(f, WORKERS)) return false;
   return !names_machine(f);
 }
 
@@ -372,12 +396,13 @@ bool have_good_places_for_server(program_flags f) {
 
 end Listening
 
--- A server is taken if its flags make sense together, its places are good, and so is its memory. If not, it is refused.
+-- A server is taken if its flags make sense together, its places are good, its memory is, and for how long it waits for workers. If not, it
+-- is refused.
 --
 -- Why: our choice. Whoever starts it is told at once what is wrong. And no flag opens a server that runs actions to other machines, as
 -- there is no authentication.
 bool prop_a_server_is_taken_if_its_flags_are_good(program_flags f) {
-  bool good = make_sense_for_server(f) && have_good_places_for_server(f) && has_good_memory(f);
+  bool good = make_sense_for_server(f) && have_good_places_for_server(f) && has_good_memory(f) && has_good_grace(f);
   return refuses_server(server_for(f)) == !good;
 }
 
@@ -409,6 +434,16 @@ bool prop_a_server_that_runs_actions_listens_on_this_machine_alone(program_flags
 -- The shards of a server are on this machine, whether it runs actions or not.
 bool prop_a_server_has_its_shards_on_this_machine(program_flags f) {
   return are_of_this_machine(shards_are_at(server_for(f)));
+}
+
+-- A server waits for workers that went as long as its flag says, from 0 seconds to a day, or for 900 seconds if no flag says it.
+--
+-- Why: our choice, and Buildbarn's `platform_queue_with_no_workers_timeout`, of which it says "Recommended value: 900s". For as long
+-- after its start, the server tells an action for a platform without workers that it may ask again, as the workers may not have come yet.
+-- The usual time is exact, as the README tells users how long an action waits. What either comes to is in `spec.claims.Waiting` and
+-- `spec.claims.Statuses`, for any time.
+bool prop_a_server_waits_for_workers_as_long_as_told(program_flags f) {
+  return is_grace_told(f, server_for(f));
 }
 
 /-! ## A shard and a worker -/
@@ -543,6 +578,14 @@ bool witness_a_server_runs_actions_on_this_machine_alone(void) {
   server_setup s = server_for(flags_to_run_here);
   if (refuses_server(s) || !answers_Execute(s) || !runs_actions_itself(s)) return false;
   return refuses_server(server_for(flags_to_run_elsewhere));
+}
+
+-- A server waits for workers for as long as it is told, also not at all, or for a quarter of an hour. It is refused if it is told to wait
+-- for longer than a day, or is told how long and runs no actions.
+bool witness_a_server_waits_for_workers(void) {
+  if (!waits_for_ms(server_for(flags_to_run_here), 900000) || !waits_for_ms(server_for(flags_without_grace), 0)) return false;
+  if (!waits_for_ms(server_for(flags_with_longest_grace), 86400000)) return false;
+  return refuses_server(server_for(flags_with_too_much_grace)) && refuses_server(server_for(flags_of_grace_alone));
 }
 
 -- A shard and a worker are taken with places of this machine, and refused without flags.

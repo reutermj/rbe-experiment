@@ -5,18 +5,18 @@ public import spec.claims.Nodes.History
 public import impl.Pool.Steps
 public import spec.external.bazel.Execution
 
-/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not there.
-One for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no
-machine at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while,
-a quarter of an hour, as it may be back: meanwhile actions may wait for it, and after that those give up that cannot do without it. That
-is how Buildbarn treats a platform whose workers went. `Nodes.State.join`, `arrive`, `lose` and `expire` in `impl.Nodes` decide it. Each
-property holds for every argument.
+/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not there. One
+for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no machine
+at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while, a quarter
+of an hour unless the server is told otherwise, as it may be back: meanwhile actions may wait for it, and after that those give up that
+cannot do without it. That is how Buildbarn treats a platform whose workers went. `Nodes.State.join`, `arrive`, `lose` and `expire` in
+`impl.Nodes` decide it. Each property holds for every argument.
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then
-while any is remembered; that it remembers them for the time that a property here has (`Pool.new` is given `Nodes.grace`, and tests
-less); that it has a machine forgotten at once whose worker is refused, and then has those give up who cannot do without it; and
-that its clock does not go back. Nor that no machine is held with the number that is taken for an action without machines to wait
-for: a machine comes with the number that `impl.Pool` says.
+while any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
+`spec.claims.Listening` is about, and tests give a shorter one); that it has a machine forgotten at once whose worker is refused, and then
+has those give up who cannot do without it; and that its clock does not go back. Nor that no machine is held with the number that is taken
+for an action without machines to wait for: a machine comes with the number that `impl.Pool` says.
 
 Left unproved though it could be proved: that a machine which is there, and nobody's, is given to an action that asks for one, as
 one statement. The properties here say that it is among the machines, in its places, `spec.claims.Machines` that it is a device in
@@ -59,9 +59,6 @@ def is_refused_as_without_workers (s : Nodes.State) : Bool :=
   let p := Pool.Steps.withoutMachines s
   Pool.Steps.isRefusal Pool.Steps.noWorkers p && p.executed.result.isEmpty && !p.executed.cached && p.ran.isNone
     && p.executed.missing.isEmpty && !p.succeeded
-
-/-- For how long a machine that went is remembered, in milliseconds. -/
-def usual_grace : UInt64 := Nodes.grace.toUInt64
 
 /-- Whether a machine went less than `grace` before `now`. -/
 def went_of_late (went : Nat) (now grace : UInt64) : Bool := now.toNat < went + grace.toNat
@@ -317,16 +314,6 @@ bool prop_machines_that_went_are_remembered_when_another_goes(machines_state s, 
 bool prop_a_machine_that_comes_leaves_the_others_remembered(machines_state s, machines_event e, machine_name name) {
   if (!is_coming_of(e, name)) return true;
   return remembers_same_but(s, after_event(s, e), name);
-}
-
--- The server remembers a machine that went for a quarter of an hour.
---
--- Why: our choice. Buildbarn recommends it for a platform whose workers went (`PlatformQueueWithNoWorkersTimeout`, "Recommended value:
--- 900s"). It is exact, as the README tells users how long an action waits.
---
--- Not covered: that the server uses this number, as the top of the file says.
-bool prop_a_machine_that_went_is_remembered_for_a_quarter_of_an_hour() {
-  return usual_grace == 900000;
 }
 
 -- When the time is over for some machines, an action that waits gives up if the machines that it asks for are not among those that are

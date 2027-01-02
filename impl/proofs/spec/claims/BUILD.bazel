@@ -160,6 +160,7 @@ lean_module(
         "//spec/claims/Platform:Layout",
         "//spec/claims:Affinity",
         "//spec/claims:Platform",
+        "//impl:Nodes",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.spec.claims.Listening",

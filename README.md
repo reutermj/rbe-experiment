@@ -175,19 +175,25 @@ bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/one --job
 bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/two --jobs=4
 ```
 
-Workers can come and go. An action whose worker goes away is run by another, and fails once three have gone while they had it. A
-worker that went is waited for, for a quarter of an hour, as Buildbarn has it: actions that only it could run wait that long, also
-those that come meanwhile, whether other workers are there or not. If it is not back by then they are `UNAVAILABLE`, after which
-Bazel asks again. What comes after that is refused at once with `FAILED_PRECONDITION`, as is an action for a platform that never had
-a worker: Bazel does not ask again then, the action fails, and the rest of a build with `--keep_going` goes on. In the first quarter
-of an hour after the server started it is otherwise, as Buildbarn has it: the workers may not have come yet, so an action for a
-platform without workers is `UNAVAILABLE`. Bazel asks for it six times then, within about four seconds, and if no worker has come
-it ends the build with `Unavailable: no worker … is there that could run this`, also one with `--keep_going`. Whoever is refused
-reads which platform
-properties the action has, and what to do: `no worker with the platform properties "pool"="gpu" is there that could run this: start
-one with these in --platform that has the devices that the action asks for, and a --node if it asks for nodes, or change the
-exec_properties of the action`. All blobs are on the server or its shards, and
-a worker keeps what it fetched, up to its own `--memory`.
+Workers can come and go. An action whose worker goes away is run by another, and fails once three have gone while they had it. A worker that
+went is waited for, for a quarter of an hour, as Buildbarn has it: actions that only it could run wait that long, also those that come
+meanwhile, whether other workers are there or not. If it is back in time, they run on it, and the build only takes longer. If it is not back
+by then they are `UNAVAILABLE`, after which Bazel asks again. What comes after that is refused at once with `FAILED_PRECONDITION`, as is an
+action for a platform that never had a worker: Bazel does not ask again then, the action fails, and the rest of a build with `--keep_going`
+goes on. In the first quarter of an hour after the server started it is otherwise, as Buildbarn has it: the workers may not have come yet,
+so an action for a platform without workers is `UNAVAILABLE`. Bazel asks for it six times then, within about four seconds, and if no worker
+has come it ends the build with `Unavailable: no worker … is there that could run this`, also one with `--keep_going`. Whoever is refused
+reads which platform properties the action has, and what to do: `no worker with the platform properties "pool"="gpu" is there that could run
+this: start one with these in --platform that has the devices that the action asks for, and a --node if it asks for nodes, or change the
+exec_properties of the action`.
+
+`--grace=SECONDS`, for a server with `--execute` or `--workers`, sets both times: for how long a worker that went is waited for, and for
+how long the server counts as new. Without it that is a quarter of an hour, and it is a day at most. With a short one, a build fails
+sooner if its workers are gone for good, and with a long one it waits for a machine that takes long to start again. With `--grace=0` no
+worker is waited for: an action that none can run is refused at once, also right after the server has started, so start the workers
+before the first build.
+
+All blobs are on the server or its shards, and a worker keeps what it fetched, up to its own `--memory`.
 
 A worker that the server does not take, such as one of another version, or a second one with the same `--node`, writes why to
 standard error, as the server told it, and tries again every second: `no connection to the server: the server does not take this
@@ -300,8 +306,8 @@ These are for a test, as above: without `test.`, what builds the test would have
   machine at all, none there and none that went of late, it is answered like any action for a platform without workers:
   `UNAVAILABLE` in the server's first quarter of an hour, and `FAILED_PRECONDITION` after that. A machine that goes is
   remembered for a quarter of an hour, as it may be back: meanwhile actions wait for it, and after that those are `UNAVAILABLE` that
-  cannot do without it. That is how Buildbarn treats a platform whose workers went. An action that waits so counts among the 1000 that
-  may wait for machines on a platform.
+  cannot do without it. `--grace` sets that time. That is how Buildbarn treats a platform whose workers went. An action that waits so
+  counts among the 1000 that may wait for machines on a platform.
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
 
@@ -326,8 +332,9 @@ this machine alone, for workers too, and refuses any other address.
   know of them, and gives out all its devices.
 - An action that no worker could run, even with nothing else to do, is refused when it comes: with `INVALID_ARGUMENT`, or with
   `FAILED_PRECONDITION` if the platform has no worker at all, which is `UNAVAILABLE` in the server's first quarter of an hour.
-  Workers that went less than a quarter of an hour ago count for that as if they were there. An action that waits, or whose worker
-  goes, is `UNAVAILABLE` once no worker could run it of those that are there and those that went less than a quarter of an hour ago.
+  `--grace` sets that time. Workers that went less than a quarter of an hour ago count for that as if they were there. An
+  action that waits, or whose worker goes, is `UNAVAILABLE` once no worker could run it of those that are there and those
+  that went less than a quarter of an hour ago.
 - A command may write 64 MiB to its standard output, and as much to its standard error, and an output file may have 1 GiB. An
   action with more is `INVALID_ARGUMENT`, so Bazel runs it once, and so is one that left something running which goes on writing to
   its output for a minute after it ended. If there is no room for its outputs now, it is `RESOURCE_EXHAUSTED`, after which Bazel

@@ -279,9 +279,6 @@ theorem lose_facts (s : machines_state) (name : machine_name) (now : UInt64) :
   | grant => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.grant, remembers_same]
   | release id => simp [CStyle.CCond.isTrue, is_about_machines, after_event, State.then, State.release, remembers_same]
 
-#property prop_a_machine_that_went_is_remembered_for_a_quarter_of_an_hour by
-  simp [prop_a_machine_that_went_is_remembered_for_a_quarter_of_an_hour, CStyle.CCond.isTrue, usual_grace, grace]
-
 /-- The state once machines that went long ago are forgotten. -/
 def recent (s : machines_state) (now grace : Nat) : machines_state := { s with gone := s.gone.filter fun g => now < g.2 + grace }
 

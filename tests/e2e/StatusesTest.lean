@@ -9,7 +9,7 @@ A command that writes more to its output than the server keeps would do so each 
 Bazel asks for the action once. An action for a platform that has no worker is `UNAVAILABLE` while the server has been up for
 less than a quarter of an hour, as the workers may not have come yet: Bazel asks six times, within about four seconds, and then
 ends the build, also with `--keep_going`, so that another action of it, which takes half a minute, does not finish. After that
-quarter of an hour the answer is `FAILED_PRECONDITION`, which no test with Bazel has: the server has no option for the time.
+quarter of an hour the answer is `FAILED_PRECONDITION`, which `tests.e2e.GraceTest` has.
 
 The server's log, on standard error, has a line for each answer to `Execute`, with its status. The test prints what Bazel said.
 

@@ -140,7 +140,7 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     sent, without a sandbox, so it is allowed at an address of this machine alone. Keep that until there
     is a sandbox and authentication.
   - `Setup.lean`, what the arguments of the program say: whether it is a server, a shard or a worker, where each listens and
-    connects, whether a server runs actions, its memory, and which flags of a worker's machine go together.
+    connects, whether a server runs actions, its memory, how long it waits for workers, and which flags of a worker's machine go together.
     `spec/claims/Listening.lean` says what is proved of it: which arguments are taken, that each role is as its flags say, that
     whoever runs actions, and every shard, is at addresses of this machine alone, that the memory fits the largest blob, and
     that a machine is taken if its flags go together and `Platform.lean` reads its `--devices` and `--platform`, with a device among

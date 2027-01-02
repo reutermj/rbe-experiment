@@ -17,19 +17,19 @@ Not modelled yet:
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
 - That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many that ask for different devices.
 - Platform properties. `devices` and `within` are what an action needs, by `spec.requirements.Placement`: it is refused with
-  `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a quarter
-  of an hour ago. If no worker is there at all, nor was until then, it is refused with `FAILED_PRECONDITION`, which names no blob: Bazel
-  does not ask again, and that action alone fails. While the server has been up for less than that quarter of an hour, it is `UNAVAILABLE`
-  instead, as the workers may not have come yet. One that waits for a worker that went is `UNAVAILABLE`, after which Bazel asks again, if
-  that is not back a quarter of an hour after it went, and no other worker could run it. `spec.claims.Statuses` says what is proved of the
-  two. `nodes` and `nodes-within` say on how many machines an action runs at once, and where those are: `spec.claims.Claims` says what is
-  proved of which machines it has, and `spec.claims.Waiting` of whether it may wait for them. `affinity` and `persistentWorkerKey` say
+  `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a quarter of
+  an hour ago, or as long as `--grace` says. If no worker is there at all, nor was until then, it is refused with `FAILED_PRECONDITION`,
+  which names no blob: Bazel does not ask again, and that action alone fails. While the server has been up for less than that time, it is
+  `UNAVAILABLE` instead, as the workers may not have come yet. One that waits for a worker that went is `UNAVAILABLE`, after which Bazel
+  asks again, if that is not back when that time is over, and no other worker could run it. `spec.claims.Statuses` says what is proved of
+  the two. `nodes` and `nodes-within` say on how many machines an action runs at once, and where those are: `spec.claims.Claims` says what
+  is proved of which machines it has, and `spec.claims.Waiting` of whether it may wait for them. `affinity` and `persistentWorkerKey` say
   which actions share a setup, and no worker has to have them: `spec.claims.Affinity` says what is read of them and of the variable
-  `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action.
-  An action goes where one of its key last started, if it can start there now: `spec.claims.Schedule` says what is proved of that.
-  No worker has any of these six. All others have to be the properties of the worker that runs it, and the
-  call ends with `FAILED_PRECONDITION` until there was one, or with `UNAVAILABLE` while the server is new, as above. Which action goes
-  first, and who waits for a worker that went, is in `spec.claims.Claims`.
+  `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action. An
+  action goes where one of its key last started, if it can start there now: `spec.claims.Schedule` says what is proved of that. No worker
+  has any of these six. All others have to be the properties of the worker that runs it, and the call ends with `FAILED_PRECONDITION` until
+  there was one, or with `UNAVAILABLE` while the server is new, as above. Which action goes first, and who waits for a worker that went, is
+  in `spec.claims.Claims`.
 - Clients that give up on a call, or go away. An action that nobody waits for any more does not run if it has not begun. If it has, it goes
   on, and its result is cached, unless it fails or its worker is lost.
 - That a run ends with `INVALID_ARGUMENT` if its command writes more than is kept of its output, or leaves an output that is larger than
@@ -61,11 +61,11 @@ Not modelled yet:
 Where a run fails for a reason that REAPI gives no status for, the status is the one that Buildbarn and Buildfarm answer with, and
 Buildbarn's where the two differ. Four things were decided where that does not settle it:
 
-- A platform without workers is `UNAVAILABLE` while the server has been up for less than the time that it remembers a worker for,
-  a quarter of an hour, and `FAILED_PRECONDITION` from then on. That is Buildbarn's: its scheduler notes when it is made,
-  "platformQueueAbsenceHardFailureTime: clock.Now().Add(configuration.PlatformQueueWithNoWorkersTimeout)", and answers `UNAVAILABLE`
-  "if bq.now.Before(bq.platformQueueAbsenceHardFailureTime)", so while now is less than its start and that time together, and not
-  when the two are equal. `Pool.Steps.noWorkersAt` compares so.
+- A platform without workers is `UNAVAILABLE` while the server has been up for less than the time that it remembers a worker for, a quarter
+  of an hour unless `--grace` says otherwise, and `FAILED_PRECONDITION` from then on. That is Buildbarn's: its scheduler notes when it is
+  made, "platformQueueAbsenceHardFailureTime: clock.Now().Add(configuration.PlatformQueueWithNoWorkersTimeout)", and answers `UNAVAILABLE`
+  "if bq.now.Before(bq.platformQueueAbsenceHardFailureTime)", so while now is less than its start and that time together, and not when the
+  two are equal. `Pool.Steps.noWorkersAt` compares so.
 - A command that left something running whose output never ends is `INVALID_ARGUMENT`, like one that wrote too much: it would be
   the same each time, and the server waits a minute for the end. Neither Buildbarn nor Buildfarm has such an answer: Buildbarn's
   commands write to files, which nobody waits for. A storage without room stays `RESOURCE_EXHAUSTED`, which neither has either.

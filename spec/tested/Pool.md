@@ -89,11 +89,19 @@ for which the server waits a minute.
 too much is asked for once, by the server's log, and Bazel shows the server's words: it fails if the answer is one that Bazel
 asks again after. An action for a platform without workers, while the server is new, is asked for six times, and Bazel ends the
 build, which has `--keep_going`, before another action of it is done that takes half a minute: it fails if the answer is
-`FAILED_PRECONDITION` then. No test with Bazel has that answer, which comes a quarter of an hour after the server started.
+`FAILED_PRECONDITION` then.
 
-No test with Bazel has the wait: the time is a quarter of an hour in the server, which has no option to set it, and a test may
-not take that long. So none shows what Bazel makes of the `UNAVAILABLE` that an action has when the time is over, and the pool
-test sets the time itself.
+`//tests/e2e:bazel_9_grace_test`, and its like for Bazel 10 ([tests/e2e/GraceTest.lean](../../tests/e2e/GraceTest.lean)), has servers
+that are told with `--grace` how long to wait:
+
+- For no time. An action for a platform without workers is asked for once, right after the server started, and is
+  `FAILED_PRECONDITION`. The rest of the build, which has `--keep_going`, goes on to its end.
+- For 5 seconds. The only worker is killed while it runs an action, and none comes. The action is `UNAVAILABLE`, by the server's log
+  not before 5 seconds were over. Bazel asks again, is told `FAILED_PRECONDITION`, and the build fails with the server's words.
+- For an hour. The only worker is killed while it runs an action, another one comes, and the build succeeds: Bazel asked once.
+
+Nothing has to happen within the time that `--grace` says. Each wait of the test ends after a minute, so only a machine that is slower
+than that fails it.
 
 Not checked here: that a line that is woken looks again, other than by the answers coming; what the commands themselves do,
 which `//impl:execution_test` has; and workers over a connection, which `//impl:workers_test` has with threads of the test, and

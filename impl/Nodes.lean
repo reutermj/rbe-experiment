@@ -31,8 +31,9 @@ def maxDepth : Nat := 8
 /-- The most actions that wait for machines. -/
 def maxWaiting : Nat := 1000
 
-/-- For how long a machine that went still counts for whether an action may wait for it, in milliseconds: a quarter of an hour, as
-Buildbarn keeps a platform whose workers went (`PlatformQueueWithNoWorkersTimeout`, "Recommended value: 900s"). -/
+/-- For how long a machine that went still counts for whether an action may wait for it, in milliseconds, if the server is not told
+otherwise with `--grace`: a quarter of an hour, as Buildbarn keeps a platform whose workers went (`PlatformQueueWithNoWorkersTimeout`,
+"Recommended value: 900s"). -/
 def grace : Nat := 900000
 
 /-- How often it is looked whether the time is over for a machine that went, in milliseconds, while any is remembered: a tenth of

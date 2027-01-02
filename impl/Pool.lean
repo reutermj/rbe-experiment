@@ -112,7 +112,7 @@ structure _root_.Pool where
   private sites : Std.Mutex (Std.HashMap String Site)
   /-- One result of those of all machines of an action, in their order. -/
   private combine : Array Execution.Performed → IO Execution.Performed
-  /-- For how long a machine or a worker that went is remembered, in milliseconds: tests have less than `Nodes.grace`. -/
+  /-- For how long a machine or a worker that went is remembered, in milliseconds: `Nodes.grace` if nobody says otherwise. -/
   private grace : Nat
   /-- When it was made, by the clock that it asks for all else: the server makes it when it starts. -/
   private started : Nat

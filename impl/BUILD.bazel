@@ -817,6 +817,7 @@ lean_module(
         ":Shards",
         "@rules_lean//lean/stdlib:Init",
         ":Platform",
+        ":Nodes",
     ],
     visibility = ["//:__subpackages__"],
 )

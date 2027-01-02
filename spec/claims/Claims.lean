@@ -884,11 +884,11 @@ what the workers that went away called themselves, the last one first.
 
 Not proved:
 
-- That `impl.Pool` takes the step `expire` every now and then while a worker that went is remembered, which it does with a thread for
-  each platform; that it remembers them for a quarter of an hour (`Pool.new` is given `Nodes.grace`, which `spec.claims.Waiting` says
-  is that, and tests less); and that its clock does not go back. These are about threads and the clock, of which Lean proves
-  nothing. The time of a step is read just before its lock is taken: so the times of two steps may be the other way round than the
-  steps, by as long as one waited for the lock. No theorem here needs them in order. The thread ends when nothing is remembered:
+- That `impl.Pool` takes the step `expire` every now and then while a worker that went is remembered, which it does with a thread for each
+  platform; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that `spec.claims.Listening` is
+  about, and tests give a shorter one); and that its clock does not go back. These are about threads and the clock, of which Lean proves
+  nothing. The time of a step is read just before its lock is taken: so the times of two steps may be the other way round than the steps,
+  by as long as one waited for the lock. No theorem here needs them in order. The thread ends when nothing is remembered:
   `who_waits_could_run` says that nothing waits in vain then.
 - That `Pool.Site.step` takes each step with the lock, does what is in `out`, and has let nobody in before that is done. And that the lock,
   promises and wakers do what Lean and `socket.c` say.

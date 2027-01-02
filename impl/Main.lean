@@ -167,7 +167,7 @@ def run : Setup.Role → IO Unit
       | none => Cache.new setup.memory
       | some (names, addresses) => Cache.shards <$> Shards.new names addresses
     let room ← Room.new setup.inProgress
-    let pool ← Pool.new (Combine.results (return .ofCache cache (← cache.group)))
+    let pool ← Pool.new (Combine.results (return .ofCache cache (← cache.group))) setup.grace
     let log ← logTo log
     if let some directory := setup.execute then
       pool.work (← Execution.Worker.new directory (← workerName machine.node)) (return .ofCache cache (← cache.group)) machine.key
