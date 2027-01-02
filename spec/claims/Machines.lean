@@ -14,7 +14,8 @@ machine says where it is, the largest place first:
 Each machine is one device. The places that machines say are the groups. If a machine says a place, it is in the group of that place, and
 if it does not, it is not. An action for machines within a `leaf` asks for so many devices in one group of that type. So
 `spec.requirements.Placement` says which machines do for it, and `machines_do` and `machines_are_found` in `spec.claims.Claims` that
-those are found.
+those are found. The last property puts that together, without shapes: an action is given its machines if enough are free. The build
+cannot run an example of it, as finding machines does not evaluate in Lean's kernel: `impl.NodesTest` has some.
 
 A place is told from others by all that is said before it, with its own name: `spine1/leaf3` and `spine2/leaf3` are two places. The
 groups are in the order of `Nodes.places`, of which the second property says what is in it and not in which order. The numbers of
@@ -23,11 +24,12 @@ that a request has the number of its type. Which group is directly in which is l
 group, as nothing else is asked of groups.
 
 Each property holds for every argument: the first lines say when it is about them. Those about numbers are about machines and places
-that are fewer than a number of 32 bits can count. The last property says that this is so of the machines that are there after any
-history, with those that went: the server asks about these, or about some of them.
+that are fewer than a number of 32 bits can count. The first property after any history says that this is so of the
+machines that are there then, with those that went: the server asks about these, or about some of them.
 
-Not proved: that `impl.Pool` hands on the place that a worker says with `--location`, which it does on threads. The tests with
-Bazel have machines in places. -/
+Not proved: that `impl.Pool` hands on the place that a worker says with `--location`, which it does on threads. The tests with Bazel have
+machines in places. Nor that `impl.Pool` has machines given right after an action comes or is done, and after a machine comes or goes, which
+it does with a lock. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -80,6 +82,28 @@ def machines_request (said : locations_said) (count : UInt32) (within : place_ty
 /-- Where the machines say they are that are there after a history, and after them those that went and are remembered. -/
 def locations_after (h : machines_history) : locations_said :=
   ((Nodes.after h).nodes ++ (Nodes.after h).gone.map (·.1)).map (·.location)
+
+/-- The places that are to have all machines of an action: any of the type that it names which a machine says, or nowhere in particular,
+which every location begins with. Then the machines in a place that are nobody's. -/
+def places_asked_for (s : machines_state) (within : place_type) : List place_said := match within with
+  | none => [[]]
+  | some type => s.nodes.flatMap fun n =>
+    ((List.range n.location.length).map fun i => n.location.take (i + 1)).filter (type_of_place · == type)
+def free_machines_in (s : machines_state) (p : place_said) : List machine_name :=
+  (s.nodes.filter fun n => n.gang.isNone && says_place n.location p).map (·.name)
+
+/-- Whether as many machines are nobody's in one such place as an action asks for. -/
+def has_enough_free (s : machines_state) (count : UInt32) (within : place_type) : Bool :=
+  (places_asked_for s within).any fun p => count.toNat ≤ (free_machines_in s p).length
+
+/-- The machines that an action has which comes, once machines are given. Whether they are none, and whether they are as many as it asks
+for, each once, and were all nobody's in one such place. -/
+def given_to_next (s : machines_state) (count : UInt32) (within : place_type) : List machine_name :=
+  ((s.arrive count.toNat within).2.grant.1.filter (·.1 == s.next)).flatMap (·.2)
+def is_given_none (s : machines_state) (count : UInt32) (within : place_type) : Bool := (given_to_next s count within).isEmpty
+def is_given_what_it_asks_for (s : machines_state) (count : UInt32) (within : place_type) : Bool :=
+  let names := given_to_next s count within
+  names.length == count.toNat && names.Nodup && (places_asked_for s within).any fun p => names.all ((free_machines_in s p).contains ·)
 
 /-- Whether a machine is some action's, and whether that action is done in some events, or no longer wanted. -/
 def is_somebodys (whose : machine_owner) : Bool := whose.isSome
@@ -212,6 +236,22 @@ bool prop_an_action_has_its_machine_until_it_is_done_after_any_history(
   if (!Waiting.is_there_as(s, name, location, whose) || !is_somebodys(whose)) return true;
   if (is_done_in(later, whose) || Waiting.goes_in(later, name)) return true;
   return Waiting.is_there_as(Waiting.after_events(s, later), name, location, whose);
+}
+
+-- Whatever happened, an action that comes when nobody waits is given machines, once machines are given, if as many are nobody's as it asks
+-- for, in one place of the type that it names, or anywhere if it names none. Then it is given so many of them, all in one such place. If
+-- there are fewer, it is given none.
+--
+-- Why: our choice. Otherwise an action would wait, or run on too few machines, though there are enough.
+--
+-- Not covered: an action for no machines, which is refused, and which ones it is given if more would do. Nor one that comes while others
+-- wait, or that waits itself before it is given machines. Theorems in `spec.claims.Claims` are about those: `none_that_waits_is_forgotten`,
+-- `machines_given_are_those_found` and `machines_do` say what it is given, and `machines_go_to_the_oldest` when it has to wait.
+bool prop_an_action_is_given_machines_if_enough_are_free_after_any_history(machines_history h, uint32_t count, place_type within) {
+  machines_state s = Waiting.after_history(h);
+  if (!Waiting.has_nobody_waiting(s)) return true;
+  if (!has_enough_free(s, count, within)) return is_given_none(s, count, within);
+  return is_given_what_it_asks_for(s, count, within);
 }
 
 /-! ## Example -/

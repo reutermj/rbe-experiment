@@ -318,6 +318,84 @@ theorem has_still {s : machines_state} (hs : Sound s) {n : Node} {id : Nat} (hn 
   cases h1 : Waiting.is_there_as (Waiting.after_history h) name location whose <;> cases h2 : is_somebodys whose <;>
     cases h3 : is_done_in later whose <;> cases h4 : Waiting.goes_in later name <;> simp_all [CStyle.CCond.isTrue]
 
+/-- The places that an action asks for, in the words of the property. -/
+theorem asked_for_iff (s : machines_state) (within : place_type) (p : place_said) :
+    p ∈ places_asked_for s within ↔ Asked (s.nodes.map (·.location)) within p := by
+  cases within with
+  | none => simp [places_asked_for, Asked]
+  | some t =>
+    simp only [places_asked_for, Asked, List.mem_flatMap, List.mem_filter, List.mem_map, List.mem_range, mem_places_iff_prefix,
+      type_of_place, type_of_name, beq_iff_eq]
+    constructor
+    · rintro ⟨n, hn, ⟨i, hi, rfl⟩, ht⟩
+      refine ⟨⟨fun e => ?_, _, ⟨n, hn, rfl⟩, List.take_prefix _ _⟩, ht⟩
+      have := congrArg List.length e
+      simp only [List.length_take, List.length_nil] at this; omega
+    · rintro ⟨⟨ne, _, ⟨n, hn, rfl⟩, pre⟩, ht⟩
+      have h1 := pre.length_le
+      have h2 := List.length_pos_iff.mpr ne
+      exact ⟨n, hn, ⟨p.length - 1, by omega, by rw [Nat.sub_add_cancel h2]; exact (List.prefix_iff_eq_take.mp pre).symm⟩, ht⟩
+
+theorem free_in_iff (s : machines_state) (p : place_said) (name : machine_name) :
+    name ∈ free_machines_in s p ↔ ∃ n ∈ s.nodes, n.name = name ∧ n.gang.isNone = true ∧ p <+: n.location := by
+  simp only [free_machines_in, says_place, List.mem_map, List.mem_filter, Bool.and_eq_true, List.isPrefixOf_iff_prefix]
+  exact ⟨fun ⟨n, ⟨a, b⟩, c⟩ => ⟨n, a, c, b⟩, fun ⟨n, a, c, b⟩ => ⟨n, ⟨a, b⟩, c⟩⟩
+
+/-- An action that comes when nobody waits is given what is found for it among the machines that are nobody's. -/
+theorem given_is_found (h : machines_history) (count : UInt32) (within : place_type) (alone : (Nodes.after h).waiting = []) :
+    given_to_next (Nodes.after h) count within = ((find (Nodes.after h).nodes (·.gang.isNone)
+      { id := (Nodes.after h).next, count := count.toNat, within }).getD []) := by
+  cases hf : find (Nodes.after h).nodes (·.gang.isNone) { id := (Nodes.after h).next, count := count.toNat, within } with
+  | some names =>
+    have may : (Nodes.after h).mayWait count.toNat within = true := by
+      rw [State.mayWait, State.couldSoon, Bool.and_eq_true, alone]
+      exact ⟨found_with_gone h _ _ (List.Sublist.refl _) (by rw [hf]; rfl), by decide⟩
+    simp [given_to_next, State.arrive, may, State.grant, alone, grantAll, hf]
+  | none =>
+    by_cases may : (Nodes.after h).mayWait count.toNat within = true
+    · simp only [given_to_next, State.arrive, may, if_true, State.grant, alone, List.nil_append, grantAll, hf]
+      split <;> rfl
+    · simp [given_to_next, State.arrive, may, State.grant, alone, grantAll]
+
+#property prop_an_action_is_given_machines_if_enough_are_free_after_any_history by
+  intro h count within
+  have few := (after_sound h).few
+  have unlike := (after_sound h).unlike
+  have shallow := (after_shallow h).nodes
+  have key (alone : (Nodes.after h).waiting = []) :
+      if has_enough_free (Nodes.after h) count within = true then is_given_what_it_asks_for (Nodes.after h) count within = true
+      else is_given_none (Nodes.after h) count within = true := by
+    simp only [is_given_what_it_asks_for, is_given_none, given_is_found h count within alone]
+    cases hf : find (Nodes.after h).nodes (·.gang.isNone) { id := (Nodes.after h).next, count := count.toNat, within } with
+    | none =>
+      by_cases enough : has_enough_free (Nodes.after h) count within = true
+      · obtain ⟨p, hp, he⟩ := List.any_eq_true.mp enough
+        by_cases h0 : count.toNat = 0
+        · rw [if_pos enough]
+          simp only [Option.getD_none, Bool.and_eq_true]
+          exact ⟨⟨by simp [h0], by simp⟩, List.any_eq_true.mpr ⟨p, hp, rfl⟩⟩
+        · have := find_if_enough few shallow (g := { id := (Nodes.after h).next, count := count.toNat, within })
+            (free := (·.gang.isNone)) h0 ((asked_for_iff _ _ _).mp hp)
+            (by simpa [free_machines_in, says_place, List.countP_eq_length_filter] using he)
+          rw [hf] at this; cases this
+      · rw [if_neg enough]; rfl
+    | some names =>
+      obtain ⟨p, hp, all⟩ := find_in_place few shallow hf
+      have hp := (asked_for_iff _ _ _).mpr hp
+      have sub : ∀ name ∈ names, name ∈ free_machines_in (Nodes.after h) p := fun name hn => (free_in_iff _ _ _).mpr (all name hn)
+      have once := find_nodup unlike hf
+      have many := find_count (Nat.lt_of_le_of_lt few few_enough) hf
+      have enough : has_enough_free (Nodes.after h) count within = true :=
+        List.any_eq_true.mpr ⟨p, hp, decide_eq_true (Nat.le_trans (Nat.le_of_eq many.symm) (once.length_le_of_subset sub))⟩
+      rw [if_pos enough]
+      simp only [Option.getD_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+      exact ⟨⟨many, once⟩, List.any_eq_true.mpr ⟨p, hp, List.all_eq_true.mpr fun name hn => List.contains_iff_mem.mpr (sub name hn)⟩⟩
+  simp only [prop_an_action_is_given_machines_if_enough_are_free_after_any_history, Waiting.after_history, Waiting.has_nobody_waiting]
+  by_cases alone : (Nodes.after h).waiting = []
+  · have key := key alone
+    split at key <;> next e => simp [CStyle.CCond.isTrue, alone, e, key]
+  · simp [CStyle.CCond.isTrue, alone]
+
 /-! ## Example -/
 
 #witness witness_the_example_of_machines_is_in_its_places

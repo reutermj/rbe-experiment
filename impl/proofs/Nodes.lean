@@ -664,7 +664,7 @@ theorem ok_of_fewer (L E : List (List String)) (hb : ((L ++ E).map (·.length)).
 
 /-- If machines are found among some, then some are found among these and more. -/
 theorem find_of_fewer {extra : List Node} (hm : (nodes ++ extra).length ≤ 2 * maxNodes)
-    (hd : ∀ n ∈ nodes ++ extra, n.location.length ≤ maxDepth) (h : (find nodes (fun _ => true) g).isSome = true) :
+    (hd : ∀ n ∈ nodes ++ extra, n.location.length ≤ maxDepth) (h : (find nodes free g).isSome = true) :
     (find (nodes ++ extra) (fun _ => true) g).isSome = true := by
   have hs : UInt32.size = 4294967296 := rfl
   have h400 : maxNodes = 400 := rfl
@@ -689,6 +689,192 @@ theorem find_of_fewer {extra : List Node} (hm : (nodes ++ extra).length ≤ 2 * 
     have no := find_none hm hd hc.1 (by omega) hf gets'
     rw [List.map_append, ok'] at no
     cases no
+
+/-! ## Which machines do, in plain words -/
+
+/-- Of as many things as are enough, there are exactly so many. -/
+theorem pick (q : Nat → Bool) (n c : Nat) (h : c ≤ (List.range n).countP q) :
+    ∃ q' : Nat → Bool, (∀ d, q' d = true → q d = true) ∧ (List.range n).countP q' = c := by
+  induction n generalizing c with
+  | zero => exact ⟨fun _ => false, (fun _ h => nomatch h), by simp at h; simp [h]⟩
+  | succ n ih =>
+    rw [List.range_succ, List.countP_append, List.countP_singleton] at h
+    have only (q' : Nat → Bool) (b : Bool) : (List.range (n + 1)).countP (fun d => if d = n then b else q' d) =
+        (List.range n).countP q' + if b then 1 else 0 := by
+      rw [List.range_succ, List.countP_append, List.countP_singleton]
+      congr 1
+      · exact List.countP_congr fun d hd => by simp [Nat.ne_of_lt (List.mem_range.mp hd)]
+      · simp
+    by_cases hc : c ≤ (List.range n).countP q
+    · obtain ⟨q', h1, h2⟩ := ih c hc
+      refine ⟨fun d => if d = n then false else q' d, fun d hd => ?_, by rw [only, h2]; simp⟩
+      by_cases e : d = n <;> simp [e] at hd
+      exact h1 d hd
+    · have hq : q n = true := by by_cases hq : q n = true <;> simp_all
+      obtain ⟨q', h1, h2⟩ := ih (c - 1) (by simp [hq] at h; omega)
+      refine ⟨fun d => if d = n then true else q' d, fun d hd => ?_, by rw [only, h2]; simp; omega⟩
+      by_cases e : d = n
+      · rw [e]; exact hq
+      · simp [e] at hd; exact h1 d hd
+
+/-- How many of a list are such, by their places in it. -/
+theorem countP_places {α : Type} (l : List α) (q : α → Bool) : l.countP q = (List.range l.length).countP fun i => (l[i]?).any q := by
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    rw [List.length_cons, List.range_succ_eq_map, List.countP_cons, List.countP_cons, List.countP_map, ih]
+    simp [Function.comp_def]
+
+/-- Whether a place is one that an action asks for: any, which is no place, or one of a type that some machine says. -/
+@[expose] def Asked (locations : List (List String)) : Option String → List String → Prop
+  | none, p => p = []
+  | some t, p => p ∈ places locations ∧ typeOf (p.getLast?.getD "") = t
+
+/-- So many machines do if they are free and say one place that is asked for, and only then. -/
+theorem does_iff (L : List (List String)) (hb : (L.map (·.length)).sum + 1 < UInt32.size) (hl : L.length < UInt32.size)
+    (count : Nat) (within : Option String) (h0 : count ≠ 0) (hc : count < UInt32.size) (free : Array Bool) (gets : Array UInt32) :
+    Placement.is_good (shapeOf L) free (requestOf L count within) gets = true ↔
+      (∀ d < L.length, gets[d]! ≠ 0 → free[d]! = true ∧ gets[d]! = 1) ∧
+      (List.range L.length).countP (fun d => gets[d]! == 1) = count ∧
+      ∃ p, Asked L within p ∧ ∀ d (hd : d < L.length), gets[d]! ≠ 0 → p <+: L[d] := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have valid := shape_valid_nodes L hb hl
+  have dS := shape_devices L hl
+  have hP := places_length L
+  have hT := types_length (places L)
+  have groups : (shapeOf L).n_groups.toNat = (places L).length + 1 := by
+    rw [shape_groups]
+    simp only [Nat.toUInt32, UInt32.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (by omega)
+  have parts : (requestOf L count within).n_parts.toNat = 1 := by simp [requestOf]
+  have asks : (part_asks (requestOf L count within).parts[0]! 1).toNat = count := by
+    rw [part_asks_eq]
+    simp [requestOf, Nat.toUInt32, Nat.mod_eq_of_lt (show count < 4294967296 by omega)]
+  have zero (p : Problem) : p.climb 0 = fun _ => 0 := funext fun x => Nat.le_antisymm (climb_le 0 x) (Nat.zero_le _)
+  have whole : (shapeOf L).types[0]! = WHOLE_WORKER := by simp [shapeOf]
+  have no : (0 : Nat).toUInt32 ≠ (requestOf L count within).n_parts := by simp [requestOf]
+  have kind0 : (requestOf L count within).parts[0]!.demands[0]!.kind = 1 := by simp [requestOf]
+  have got : (Placement.part_gets (shapeOf L) gets (0 : Nat).toUInt32 1).toNat = (List.range L.length).countP fun d => gets[d]! == 1 := by
+    rw [part_gets_eq, dS]
+    refine List.countP_congr fun d hd => ?_
+    rw [shape_kind (List.mem_range.mp hd)]
+    simp
+  have first : Placement.takes_only_free_ones (shapeOf L) free (requestOf L count within) gets = true ↔
+      ∀ d < L.length, gets[d]! ≠ 0 → free[d]! = true ∧ gets[d]! = 1 := by
+    rw [takes_only_free_ones_iff, dS]
+    refine forall_congr' fun d => imp_congr_right fun hd => imp_congr_right fun hg => and_congr_right fun _ => ?_
+    rw [parts]
+    constructor
+    · intro h
+      have h3 : gets[d]!.toNat ≠ 0 := fun e => hg (UInt32.toNat_inj.mp e)
+      exact UInt32.toNat_inj.mp (show gets[d]!.toNat = 1 by omega)
+    · intro h
+      rw [h, shape_kind hd]
+      exact ⟨Nat.le_refl _, fun e => h0 (by rw [← asks]; exact congrArg UInt64.toNat e)⟩
+  have second : Placement.gives_what_was_asked_for (shapeOf L) (requestOf L count within) gets = true ↔
+      (List.range L.length).countP (fun d => gets[d]! == 1) = count := by
+    have one : (requestOf L count within).parts[0]!.n_demands.toNat = 1 := by simp [requestOf]
+    rw [gives_iff, parts, ← got]
+    constructor
+    · intro h
+      have := (part_gets_iff _ _ _ _).mp (h 0 Nat.one_pos) 0 (by omega)
+      rw [kind0] at this
+      rw [this, asks]
+    · intro h i hi
+      obtain rfl : i = 0 := by omega
+      refine (part_gets_iff _ _ _ _).mpr fun j hj => ?_
+      obtain rfl : j = 0 := by omega
+      rw [kind0]
+      exact UInt64.toNat_inj.mp (h.trans asks.symm)
+  rw [ok_iff, first, second]
+  refine and_congr_right fun h1 => and_congr_right fun _ => ?_
+  have all : Placement.is_together (shapeOf L) (requestOf L count within) gets (requestOf L count within).n_parts
+      (requestOf L count within).within = true :=
+    (together_iff (free := free) valid gets _ _).mpr ⟨0, by omega, by simp [shapeOf, requestOf], fun d _ _ => by rw [zero]⟩
+  rw [and_iff_left all]
+  have part : (∀ i < (requestOf L count within).n_parts.toNat, Placement.is_together (shapeOf L) (requestOf L count within) gets
+      i.toUInt32 (requestOf L count within).parts[i]!.type = true) ↔ Placement.is_together (shapeOf L) (requestOf L count within) gets
+      (0 : Nat).toUInt32 (requestOf L count within).parts[0]!.type = true :=
+    ⟨fun h => h 0 (by omega), fun h i hi => by obtain rfl : i = 0 := by omega
+                                               exact h⟩
+  rw [part, together_iff (free := free) valid, dS, groups]
+  have given {d : Nat} (hd : d < L.length) : gets[d]! ≠ 0 ↔ gets[d]! = (0 : Nat).toUInt32 + 1 :=
+    ⟨fun h => (h1 d hd h).2, fun h => by rw [h]; decide⟩
+  simp only [if_neg no]
+  cases within with
+  | none =>
+    exact ⟨fun _ => ⟨[], rfl, fun _ _ _ => List.nil_prefix⟩,
+      fun _ => ⟨0, by omega, by simp [shapeOf, requestOf], fun d _ _ => by rw [zero]⟩⟩
+  | some t =>
+    have type : (requestOf L count (some t)).parts[0]!.type = numberOf (types (places L)) t := by simp [requestOf]
+    rw [type]
+    constructor
+    · rintro ⟨g, hg, ht, hin⟩
+      have g0 : g ≠ 0 := fun e => numberOf_ne_whole (types (places L)) t (by omega) (by rw [← ht, e, whole])
+      obtain ⟨k, rfl⟩ : ∃ k, g = k + 1 := ⟨g - 1, by omega⟩
+      have hk : k < (places L).length := by omega
+      have ne := (mem_places_iff_prefix.mp (List.getElem_mem hk)).1
+      refine ⟨(places L)[k], ⟨List.getElem_mem hk, (numberOf_inj (type_mem (List.getElem_mem hk) ne) (by omega)).mp
+        ((shape_type hk).symm.trans ht)⟩, fun d hd h => ?_⟩
+      exact (climb_home_iff L hb hl _ (fun _ => rfl) hd hk).mp (hin d hd ((given hd).mp h))
+    · rintro ⟨p, ⟨hp, ht⟩, hin⟩
+      obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hp
+      refine ⟨k + 1, by omega, by rw [shape_type hk, ht], fun d hd h => ?_⟩
+      exact (climb_home_iff L hb hl _ (fun _ => rfl) hd hk).mpr (hin d hd ((given hd).mpr h))
+
+/-- An action that is given machines is given free ones, in one place that it asks for. -/
+theorem find_in_place (hm : nodes.length ≤ maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) (h : find nodes free g = some names) :
+    ∃ p, Asked (nodes.map (·.location)) g.within p ∧ ∀ name ∈ names, ∃ n ∈ nodes, n.name = name ∧ free n = true ∧ p <+: n.location := by
+  have h400 : maxNodes = 400 := rfl
+  have hs : UInt32.size = 4294967296 := rfl
+  obtain ⟨h1, h2⟩ := places_fit (by omega) hd
+  have hc : g.count ≠ 0 ∧ g.count ≤ nodes.length := by
+    simp only [find] at h
+    split at h
+    · cases h
+    · next hc => simp at hc; omega
+  obtain ⟨gets, ok, rfl⟩ := find_gives h
+  obtain ⟨o1, -, p, hp, o3⟩ := (does_iff _ h1 h2 _ _ hc.1 (by omega) _ _).mp ok
+  refine ⟨p, hp, fun name hn => ?_⟩
+  obtain ⟨i, n, hi, rfl, hg⟩ := mem_named hn
+  obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
+  have hlt' : i < (nodes.map (·.location)).length := by simpa using hlt
+  exact ⟨_, List.getElem_mem hlt, rfl, by simpa [hlt] using (o1 i hlt' hg).1, by simpa using o3 i hlt' hg⟩
+
+/-- If as many are free in such a place as it asks for, it is given some. -/
+theorem find_if_enough (hm : nodes.length ≤ maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) (h0 : g.count ≠ 0)
+    {p : List String} (hp : Asked (nodes.map (·.location)) g.within p)
+    (enough : g.count ≤ nodes.countP fun n => free n && p.isPrefixOf n.location) : (find nodes free g).isSome = true := by
+  have h400 : maxNodes = 400 := rfl
+  have hs : UInt32.size = 4294967296 := rfl
+  obtain ⟨h1, h2⟩ := places_fit (by omega) hd
+  have hc := Nat.le_trans enough List.countP_le_length
+  cases hf : find nodes free g with
+  | some _ => rfl
+  | none =>
+    rw [countP_places] at enough
+    obtain ⟨q, q1, q2⟩ := pick _ _ _ enough
+    let gets : Array UInt32 := ((List.range nodes.length).map fun d => if q d then 1 else 0).toArray
+    have get {d : Nat} (hd : d < nodes.length) : gets[d]! = if q d then 1 else 0 := by simp [gets, hd]
+    have picked {d : Nat} (hd : d < nodes.length) (h : gets[d]! ≠ 0) : q d = true ∧ free nodes[d] = true ∧ p <+: nodes[d].location := by
+      have hq : q d = true := by
+        by_cases hq : q d = true
+        · exact hq
+        · rw [get hd, if_neg hq] at h; exact absurd rfl h
+      have := q1 d hq
+      simp only [List.getElem?_eq_getElem hd, Option.any_some, Bool.and_eq_true, List.isPrefixOf_iff_prefix] at this
+      exact ⟨hq, this⟩
+    have no := find_none (by omega) hd h0 hc hf gets
+    refine absurd ((does_iff _ h1 h2 _ _ h0 (by omega) _ _).mpr ⟨fun d hd h => ?_, ?_, p, hp, fun d hd h => ?_⟩) (by rw [no]; decide)
+    · have hd : d < nodes.length := by simpa using hd
+      obtain ⟨a, b, -⟩ := picked hd h
+      exact ⟨by simpa [hd] using b, by rw [get hd, if_pos a]⟩
+    · rw [List.length_map, ← q2]
+      refine List.countP_congr fun d hd => ?_
+      rw [get (List.mem_range.mp hd)]
+      by_cases hq : q d = true <;> simp [hq]
+    · have hd : d < nodes.length := by simpa using hd
+      simpa using (picked hd h).2.2
 
 /-! ## Giving machines -/
 

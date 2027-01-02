@@ -23,11 +23,6 @@ any is remembered; that it remembers them for as long as the server is told (`im
 that its clock does not go back. Nor that no machine is held with the number that is taken for an action without machines to wait for: a
 machine comes with the number that `impl.Pool` says.
 
-Left unproved though it could be proved: that a machine which is there, and nobody's, is given to an action that asks for one, as
-one statement. The properties here say that it is among the machines, in its places, `spec.claims.Machines` that it is a device in
-the groups of those places, and `machines_do` and `machines_are_found` in `spec.claims.Claims` that machines which do for an action
-are found. No property puts these together.
-
 The witness about an action has no machines: the build cannot run one with machines, as finding them does not evaluate in Lean's
 kernel. So the properties that are about actions for which there are the machines have no example that is run. `impl.NodesTest` has
 them: an action that waits for a machine that went, and gives up when the time is over, one that gives up as its machine is forgotten

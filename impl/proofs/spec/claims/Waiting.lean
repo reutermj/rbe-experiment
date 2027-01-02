@@ -893,7 +893,7 @@ theorem filter_name {l : List (Node × Nat)} (once : (l.map (·.1.name)).Nodup) 
 
 /-- After any history, machines that are found among those that are there are found with some of those that went, too. -/
 theorem found_with_gone (h : machines_history) (g : Gang) (gone : List (Node × Nat)) (sub : gone.Sublist (Nodes.after h).gone)
-    (found : (find (Nodes.after h).nodes (fun _ => true) g).isSome = true) :
+    {free : Node → Bool} (found : (find (Nodes.after h).nodes free g).isSome = true) :
     (find ((Nodes.after h).nodes ++ gone.map (·.1)) (fun _ => true) g).isSome = true := by
   have few := (after_sound h).few
   have shallow := after_shallow h
