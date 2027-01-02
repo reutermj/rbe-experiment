@@ -54,13 +54,6 @@ def is_all_that_is_answered (s : pool_steps) (c : caller) (wanted : action_wante
   Actions.what_was_answered (Queued.and_then_step s (Actions.coming c wanted left)) ==
     Actions.with_answer (Actions.what_was_answered s) (Actions.next_id s) c p
 
-/-- Whether some worker that is there could run a request with nothing else to do, and whether some worker could that went and is
-remembered. -/
-def one_that_is_there_could_run (s : pool_steps) (r : device_request) : Bool :=
-  (Queued.queue_of s).workers.any fun w => Schedule.could_run w.shape r
-def one_that_went_could_run (s : pool_steps) (r : device_request) : Bool :=
-  (Queued.state_after s).went.any fun g => Schedule.could_run g.1 r
-
 /-- The key that an action says `exclusive` with, or none. Whether some line of the queue is of actions that wait for this request, and
 whether one is of those that wait for it and say `exclusive` with that key. -/
 def claim_of_wanted (wanted : action_wanted) : key_or_none := Affinity.claimOf wanted.said
@@ -78,13 +71,15 @@ def time_of_going (next : pool_step) : time_or_none := match next with
   | _ => none
 
 /-- The workers that went and are remembered. Whether one with that shape is, which went at that time, and whether that is the one that went
-first. Whether the one that went last has this shape and time, which may not be there. How many may be remembered, for a platform. -/
+first. Whether the one that went last has this shape and time, which may not be there. How many are remembered, and how many may be, for a
+platform. -/
 def remembered (s : pool_steps) : workers_that_went := (Queued.state_after s).went
 def remembers (s : pool_steps) (shape : worker_shape) (time : clock_time) : Bool := (remembered s).contains (shape, time)
 def is_first_that_went (s : pool_steps) (shape : worker_shape) (time : clock_time) : Bool := (remembered s).getLast? == some (shape, time)
 def is_last_that_went (s : pool_steps) (shape : shape_or_none) (time : time_or_none) : Bool := match remembered s, shape, time with
   | last :: _, some shape, some time => last == (shape, time)
   | _, _, _ => false
+def how_many_are_remembered (s : pool_steps) : how_many := (remembered s).length
 def most_workers_remembered : how_many := Pool.Steps.maxGone
 
 /-- No workers. Some without the one that went last. Whether some are among others, in the same order. -/
@@ -92,10 +87,13 @@ def no_workers : workers_that_went := []
 def without_the_last (went : workers_that_went) : workers_that_went := went.tail
 def are_among_in_order (some others : workers_that_went) : Bool := some.isSublist others
 
-/-- Whether a worker with that shape goes in a step, at that time: it is there before, and not after. -/
+/-- Whether a worker goes in a step: it is there before, and not after. Whether some worker does, and whether one with that shape does, at
+that time. -/
+def goes (s : pool_steps) (next : pool_step) (w : worker_number) : Bool :=
+  Queued.is_there s w && !Queued.is_there (Queued.and_then_step s next) w
+def a_worker_goes (s : pool_steps) (next : pool_step) : Bool := (Queued.queue_of s).workers.any fun w => goes s next w.id
 def one_goes_with (s : pool_steps) (next : pool_step) (shape : worker_shape) (time : clock_time) : Bool :=
-  time_of_going next == some time && (Queued.queue_of s).workers.any fun w =>
-    w.shape == shape && Queued.is_there s w.id && !Queued.is_there (Queued.and_then_step s next) w.id
+  time_of_going next == some time && (Queued.queue_of s).workers.any fun w => w.shape == shape && goes s next w.id
 
 /-- The step in which it is looked at the time `now` for which workers the time is over: those that went `grace` ago or longer. Whether a
 step is that, and the time is over for one that went at `time`. -/
@@ -112,13 +110,6 @@ open Queued Actions Lines Admitted
 /-! ## Who is let in
 
 An action whose names of kinds and types are too many has no request, and is refused: `spec.claims.Lines` says when they are. -/
-
--- Some worker could run what an action asks for, as is meant here, just if that makes sense and one of these could with nothing else to do:
--- a worker that is there, or one that went and is remembered.
-bool prop_some_worker_could_run_it_if_one_that_is_there_or_went_could(pool_steps steps, device_request r) {
-  return some_worker_could_run(steps, r)
-      == (request_valid(r) && (one_that_is_there_could_run(steps, r) || one_that_went_could_run(steps, r)));
-}
 
 -- An action that some worker could run is let in while fewer lines wait than may. A line is of actions that ask for the same with one
 -- claim.
@@ -158,13 +149,20 @@ bool prop_an_action_is_told_if_too_many_lines_wait(pool_steps steps, caller c, a
       || is_all_that_is_answered(steps, c, wanted, left, answer_if_too_many_wait);
 }
 
+-- Too many are 600 lines or more that wait on a platform.
+--
+-- Why: our choice. It is exact, as the README tells users.
+bool prop_600_lines_may_wait(void) {
+  return most_lines_that_wait() == 600;
+}
+
 -- An action that comes while no worker is there, and none that went is remembered, is told that none is there, whatever it asks for.
 bool prop_an_action_is_told_if_no_worker_is_there(pool_steps steps, caller c, action_wanted wanted, bool left) {
   if (Platform.is_no_request(request_if_it_comes(steps, wanted)) || !has_no_worker(steps)) return true;
   return is_all_that_is_answered(steps, c, wanted, left, answer_without_any_worker);
 }
 
--- An action that comes and that no worker could run is told so at once, if there are any.
+-- An action that comes and that no worker could run is told so at once, if any worker is there or remembered.
 --
 -- Why: else it would wait for a worker that nobody may ever start, and the build with it.
 bool prop_an_action_is_told_if_no_worker_could_run_it(pool_steps steps, caller c, action_wanted wanted, bool left) {
@@ -209,16 +207,24 @@ bool prop_only_workers_that_went_are_remembered(pool_steps steps, pool_step next
   return one_goes_with(steps, next, shape, time);
 }
 
--- A worker that went stays remembered, whatever else happens, until it is looked whether its time is over, and it is. Unless as many are
--- remembered as may be: then the one that went first may be forgotten early, when one more goes.
+-- A worker that went stays remembered, whatever else happens, until it is looked whether its time is over, and it is. Only when as many are
+-- remembered as may be and one more goes, the one that went first is forgotten early.
 bool prop_a_worker_stays_remembered_until_its_time_is_over(pool_steps steps, pool_step next, worker_shape shape, clock_time time) {
   if (!remembers(steps, shape, time) || remembers(and_then_step(steps, next), shape, time)) return true;
-  return has_its_time_over(next, time) || (remembers_as_many_as_may_be(steps) && is_first_that_went(steps, shape, time));
+  if (has_its_time_over(next, time)) return true;
+  return a_worker_goes(steps, next) && remembers_as_many_as_may_be(steps) && is_first_that_went(steps, shape, time);
 }
 
--- A thousand workers that went are remembered for a platform.
+-- No more workers that went are remembered than may be.
 --
--- Why: the README tells users.
+-- Why: else the memory that they take grows for as long as workers come and go.
+bool prop_no_more_are_remembered_than_may_be(pool_steps steps) {
+  return how_many_are_remembered(steps) <= most_workers_remembered();
+}
+
+-- As many as a thousand may be, for a platform.
+--
+-- Why: our choice. It is exact, as the README tells users.
 bool prop_a_thousand_workers_that_went_are_remembered(void) {
   return most_workers_remembered() == 1000;
 }
@@ -235,7 +241,8 @@ bool prop_workers_are_forgotten_when_their_time_is_over(pool_steps steps, clock_
       == (remembers(steps, shape, time) && !is_over(time, now, grace));
 }
 
--- An action gives up then just if it waited and no worker could run it, of those that are there and those that are remembered still.
+-- An action gives up then if it waited and no worker could run it, of those that are there and those that are remembered still, and not
+-- otherwise.
 --
 -- Why: none gives up while others only have its worker's devices, or while its worker may still be back.
 bool prop_an_action_gives_up_if_no_worker_is_left(pool_steps steps, clock_time now, milliseconds grace, action_id a) {

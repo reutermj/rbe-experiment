@@ -33,6 +33,12 @@ theorem is_for_iff (s : pool_steps) (a c : Nat) :
     is_for s a c = true ↔ ∃ job, (Pool.Steps.after s).state.jobs[a]? = some job ∧ job.to = c := by
   simp only [is_for, what_is_of, state_after, Option.any_eq_true, beq_iff_eq]
 
+theorem could_eq (s : pool_steps) (r : device_request) :
+    some_worker_could_run s r = (Pool.Steps.after s).state.couldRun r := by
+  rw [Bool.eq_iff_iff]
+  refine Iff.trans ?_ (could_iff _ r).symm
+  simp only [some_worker_could_run, Bool.and_eq_true, Bool.or_eq_true, queue_of, state_after, List.any_eq_true, Schedule.could_run]
+
 theorem at_worker {s : pool_steps} {w : Nat} {p : Place} {a : Work} (h : (Pool.Steps.after s).state.Has w p a) :
     is_at_a_worker s a.job = true := by
   rw [is_at_a_worker, Bool.or_eq_true]
@@ -63,7 +69,7 @@ theorem reasons (steps : pool_steps) (next : pool_step) (a c : Nat) (p : Executi
       (hw : (Pool.Steps.after steps).state.WentWith line a) : is_told_that_no_worker_is_left steps next a c p = true := by
     have h1 : is_for steps a c = true := (is_for_iff _ _ _).mpr ⟨job, hj, hc⟩
     have h2 : some_worker_could_run (and_then_step steps next) (request_of steps a) = false := by
-      rw [some_worker_could_run, request_of, what_is_of, state_after, state_after, hj]
+      rw [could_eq, request_of, what_is_of, state_after, hj]
       exact (next_could steps _ _).trans hn
     have h3 : is_at_worker_that_goes steps next a = true ∨ (remembers_as_many_as_may_be steps = true ∧ waits steps a = true) := by
       rcases hw with ⟨l, place, work, hl', hh, e⟩ | ⟨h6, x, hx, hn⟩
@@ -102,7 +108,7 @@ theorem reasons (steps : pool_steps) (next : pool_step) (a c : Nat) (p : Executi
         refine ⟨?_, by decide⟩
         simp [is_refused_as_it_comes, CStyle.CCond.isTrue, f1, f2, g, Platform.is_no_request, Except.toOption,
           answer_without_any_worker, this]
-      · have : some_worker_could_run steps request = false := h3
+      · have : some_worker_could_run steps request = false := (could_eq _ _).trans h3
         have n : (fitsNowhere == noWorkers) = false := by decide
         refine ⟨?_, by decide⟩
         simp [is_refused_as_it_comes, CStyle.CCond.isTrue, f1, f2, g, Platform.is_no_request, Platform.request_in, Except.toOption,
@@ -120,7 +126,7 @@ theorem reasons (steps : pool_steps) (next : pool_step) (a c : Nat) (p : Executi
     obtain ⟨h1, job, h2, h3, h4, h5⟩ := h
     have f1 : is_for steps a c = true := (is_for_iff _ _ _).mpr ⟨job, h2, h3⟩
     have f2 : some_worker_could_run (and_then_step steps (.expire now grace)) (request_of steps a) = false := by
-      rw [some_worker_could_run, request_of, what_is_of, state_after, state_after, show (Pool.Steps.after steps).state.jobs[a]? = _ from h2]
+      rw [could_eq, request_of, what_is_of, state_after, show (Pool.Steps.after steps).state.jobs[a]? = _ from h2]
       exact (next_could steps _ _).trans ((expire_could _ _ _ _).trans h5)
     have f3 : waits steps a = true := (waits_iff _ _).mpr ⟨job, h2, Option.ne_none_iff_exists'.mp h4⟩
     have f4 : is_look_at_the_time (.expire now grace) = true := rfl
@@ -184,13 +190,11 @@ end Actions
   cases h : has steps w p a
   · simp [prop_an_action_at_a_worker_neither_waits_nor_is_answered, CStyle.CCond.isTrue, h]
   · have h := (has_iff _ _ _ _).mp h
-    obtain ⟨-, -, -, job, hj, hn, ha⟩ := one_place steps h h rfl
+    obtain ⟨-, -, -, job, hj, hn⟩ := one_place steps h h rfl
     have h1 : is_unanswered steps (id_of a) = true := by
       rw [is_unanswered, what_is_of, state_after]; exact Option.isSome_iff_exists.mpr ⟨job, hj⟩
     have h2 : waits steps (id_of a) = false := waits_false hj hn
-    have h3 : is_answered steps (id_of a) = false := by
-      rw [← Bool.not_eq_true, is_answered_iff]; exact fun ⟨x, hx, e⟩ => ha x hx e
-    simp [prop_an_action_at_a_worker_neither_waits_nor_is_answered, CStyle.CCond.isTrue, h1, h2, h3]
+    simp [prop_an_action_at_a_worker_neither_waits_nor_is_answered, CStyle.CCond.isTrue, h1, h2]
 
 #property prop_no_action_is_at_two_workers by
   intro steps w p a v q b
@@ -202,6 +206,15 @@ end Actions
   · obtain ⟨rfl, rfl, rfl, -⟩ := one_place steps ((has_iff _ _ _ _).mp h1) ((has_iff _ _ _ _).mp h2) h3
     simp [prop_no_action_is_at_two_workers, CStyle.CCond.isTrue, is_same_place, is_same_at_worker]
   · simp [prop_no_action_is_at_two_workers, CStyle.CCond.isTrue, h3]
+
+#property prop_an_action_that_is_answered_is_forgotten by
+  intro steps a
+  cases h : is_answered steps a
+  · simp [prop_an_action_that_is_answered_is_forgotten, CStyle.CCond.isTrue, h]
+  · obtain ⟨x, hx, rfl⟩ := (is_answered_iff _ _).mp h
+    have : is_unanswered steps x.1 = false :=
+      Option.isSome_eq_false_iff.mpr (Option.isNone_iff_eq_none.mpr (answered_gone steps hx))
+    simp [prop_an_action_that_is_answered_is_forgotten, CStyle.CCond.isTrue, this]
 
 #property prop_no_action_is_answered_twice by
   intro steps a

@@ -4274,13 +4274,18 @@ theorem none_lost (steps : List (Step J W)) : ∀ a ∈ (after steps).arrived,
 
 theorem one_place (steps : List (Step J W)) {k k' : Nat} {p q : Place} {v w : Work}
     (hv : (after steps).state.Has k p v) (hw : (after steps).state.Has k' q w) (he : v.job = w.job) :
-    k = k' ∧ p = q ∧ v = w ∧ ∃ job : Job J, (after steps).state.jobs[v.job]? = some job ∧ job.number = none ∧
-      ∀ a ∈ (after steps).answers, a.1 ≠ v.job := by
+    k = k' ∧ p = q ∧ v = w ∧ ∃ job : Job J, (after steps).state.jobs[v.job]? = some job ∧ job.number = none := by
   obtain ⟨events, hg⟩ := good steps
   obtain ⟨h1, h2, h3⟩ := hg.apart _ _ _ _ _ _ hv hw (.inl he)
   obtain ⟨job, hj, hn⟩ := hg.works _ _ _ hv
-  exact ⟨h1, h2, h3, job, hj, hn, fun a ha e =>
-    (hg.still _ _ hj).1 (List.mem_append_right _ (e ▸ List.mem_map_of_mem ha))⟩
+  exact ⟨h1, h2, h3, job, hj, hn⟩
+
+/-- Nothing is left of an action that is answered. -/
+theorem answered_gone (steps : List (Step J W)) {a : Nat × J × Execution.Performed} (ha : a ∈ (after steps).answers) :
+    (after steps).state.jobs[a.1]? = none := by
+  obtain ⟨events, hg⟩ := good steps
+  exact Option.eq_none_iff_forall_ne_some.mpr fun job hj =>
+    (hg.still _ _ hj).1 (List.mem_append_right _ (List.mem_map_of_mem ha))
 
 theorem idle_lines (steps : List (Step J W)) {k : Nat} {m : Member W} (hm : (after steps).state.members[k]? = some m)
     {i : Nat × W} (hi : i ∈ m.idle) :
@@ -5215,53 +5220,25 @@ theorem run_gains (s : State J W) (step : Step J W) (h : ∀ now grace, step ≠
       exact (fail_gains hl began now).imp_right fun h => ⟨line, l, now, hl, .inl ⟨began, rfl⟩, h⟩
   | expire now grace => exact absurd rfl (h now grace)
 
-/-- A worker that went stays remembered, until its time is over or too many are. -/
-theorem stays_remembered (steps : List (Step J W)) (step : Step J W) {g : worker_shape × Nat}
-    (h : g ∈ (after steps).state.went) : g ∈ (after (steps ++ [step])).state.went ∨
-      (∃ now grace, step = .expire now grace ∧ g.2 + grace ≤ now) ∨ maxGone ≤ (after steps).state.went.length := by
-  rw [after_step]
-  show g ∈ (step.run (after steps).state).went ∨ _
-  by_cases he : ∃ now grace, step = .expire now grace
-  · obtain ⟨now, grace, rfl⟩ := he
-    by_cases ht : now < g.2 + grace
-    · refine .inl ?_
-      show g ∈ ((after steps).state.expire now grace).went
-      rw [expire_went]; exact List.mem_filter.mpr ⟨h, by simpa using ht⟩
-    · exact .inr (.inl ⟨now, grace, rfl, Nat.le_of_not_lt ht⟩)
-  · rcases run_gains (after steps).state step (fun now grace e => he ⟨now, grace, e⟩) with e | ⟨_, _, _, _, _, w, _, _, _, e⟩
-    · exact .inl (e ▸ h)
-    · by_cases hl : maxGone ≤ (after steps).state.went.length
-      · exact .inr (.inr hl)
-      · refine .inl ?_
-        rw [e, List.take_of_length_le (by rw [List.length_cons]; omega)]
-        exact .tail _ h
-
 /-! ## Who waits could run -/
 
 theorem next_could (steps : List (Step J W)) (step : Step J W) (r : device_request) :
     (after (steps ++ [step])).state.couldRun r = (step.run (after steps).state).couldRun r := by rw [after_step]; rfl
 
-/-- Only a worker that goes in a step is remembered after it, if it was not before. -/
-theorem remembered_went (steps : List (Step J W)) (step : Step J W) {x : worker_shape × Nat}
-    (h : x ∈ (after (steps ++ [step])).state.went) :
-    x ∈ (after steps).state.went ∨ ∃ (k : Nat) (m : Member W) (w : Schedule.Worker), (after steps).state.members[k]? = some m ∧
-      (after (steps ++ [step])).state.members[k]? = none ∧ w ∈ (after steps).state.queue.workers ∧ w.id = k ∧ x.1 = w.shape ∧
-      ((∃ line began, step = .fail line began x.2) ∨ ∃ line wake, step = .look line wake true x.2) := by
+/-- What a step that does not look at the time changes in what is remembered: nothing, or it adds a worker that goes in it. -/
+theorem one_went (steps : List (Step J W)) (step : Step J W) (h : ∀ now grace, step ≠ .expire now grace) :
+    (after (steps ++ [step])).state.went = (after steps).state.went ∨
+      ∃ (m : Member W) (w : Schedule.Worker) (now : Nat), w ∈ (after steps).state.queue.workers ∧
+        (after steps).state.members[w.id]? = some m ∧ (after (steps ++ [step])).state.members[w.id]? = none ∧
+        ((∃ line began, step = .fail line began now) ∨ ∃ line wake, step = .look line wake true now) ∧
+        (after (steps ++ [step])).state.went = ((w.shape, now) :: (after steps).state.went).take maxGone := by
   have hw : (after (steps ++ [step])).state.went = (step.run (after steps).state).went := by rw [after_step]; rfl
-  rw [hw] at h
-  by_cases he : ∃ now grace, step = .expire now grace
-  · obtain ⟨now, grace, rfl⟩ := he
-    have : x ∈ ((after steps).state.expire now grace).went := h
-    rw [expire_went] at this; exact .inl (List.mem_filter.mp this).1
-  · rcases run_gains (after steps).state step (fun now grace e => he ⟨now, grace, e⟩) with
-      e | ⟨line, l, now, hl, hs, w, hw, hid, ⟨m, hm⟩, e⟩
-    · exact .inl (e ▸ h)
-    · rw [e] at h
-      rcases List.mem_cons.mp (List.mem_of_mem_take h) with rfl | h
-      · refine .inr ⟨l.worker, m, w, hm, worker_goes steps step hl ?_, hw, hid, rfl, ?_⟩
-        · exact hs.imp (fun ⟨b, e⟩ => ⟨b, now, e⟩) fun ⟨wk, e, h⟩ => ⟨wk, now, e, h⟩
-        · exact hs.imp (fun ⟨b, e⟩ => ⟨line, b, e⟩) fun ⟨wk, e, _⟩ => ⟨line, wk, e⟩
-      · exact .inl h
+  rw [hw]
+  rcases run_gains (after steps).state step h with e | ⟨line, l, now, hl, hs, w, hw, hid, ⟨m, hm⟩, e⟩
+  · exact .inl e
+  · refine .inr ⟨m, w, now, hw, hid ▸ hm, hid ▸ worker_goes steps step hl ?_, ?_, e⟩
+    · exact hs.imp (fun ⟨b, e⟩ => ⟨b, now, e⟩) fun ⟨wk, e, h⟩ => ⟨wk, now, e, h⟩
+    · exact hs.imp (fun ⟨b, e⟩ => ⟨line, b, e⟩) fun ⟨wk, e, _⟩ => ⟨line, wk, e⟩
 
 /-- From one state to the next, what could run still could, and what waits did so before, for the same, or could run. -/
 def Ready (s t : State J W) : Prop :=
@@ -5638,71 +5615,17 @@ theorem arrived_hears (steps : List (Step J W)) (to : J) (wanted : Platform.Want
   refine Iff.trans ?_ (arrived_is_there_or_answered steps to wanted left)
   cases r.2.has r.1 <;> simp [Progress.onArrival]
 
-/-- An action that is refused when it comes does not wait, and is told why. -/
-theorem refused_stays_out (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted) (left : Bool)
+/-- An action that is refused when it comes is told why, and nobody else is told anything. -/
+theorem refused_is_told (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted) (left : Bool)
     {refusal : Execution.Performed} (h : (after steps).state.admit wanted = .error refusal) :
-    (after (steps ++ [.arrive to wanted left])).state.jobs[(after steps).state.nextJob]? = none ∧
-    (after (steps ++ [.arrive to wanted left])).answers =
-      ((after steps).state.nextJob, to, refusal) :: (after steps).answers := by
-  obtain ⟨_, _, _, hg⟩ := settled steps
+    (after (steps ++ [.arrive to wanted left])).answers = ((after steps).state.nextJob, to, refusal) :: (after steps).answers := by
   have ho : (after steps).state.out = [] := let ⟨_, h⟩ := after_good steps; h.out
   have hs : ((after steps).state.arrive to wanted left).2 = { (after steps).state with
       nextJob := (after steps).state.nextJob + 1
       out := .answer (after steps).state.nextJob to refusal :: (after steps).state.out } := by
     simp only [State.arrive, h]
   rw [after_step]
-  constructor
-  · show ((after steps).state.arrive to wanted left).2.jobs[(after steps).state.nextJob]? = none
-    rw [hs]
-    cases hx : (after steps).state.jobs[(after steps).state.nextJob]? with
-    | none => rfl
-    | some j => exact absurd ((hg.known _).mpr (.inl ⟨j, hx⟩)) (Nat.lt_irrefl _)
-  · simp [World.next, State.flush, Step.run, State.arriveAndHear, hs, ho, Effect.answered]
-
-/-- Which names each part of an action is told. -/
-theorem device_list (names : Array String) (start : Start) : ∃ parts : List (List Nat),
-    State.view.deviceList names start =
-      ";".intercalate (parts.map fun devices => " ".intercalate (devices.map (names[·]!))) ∧
-    parts.length = start.request.n_parts.toNat ∧
-    ∀ (p : Nat) (devices : List Nat), parts[p]? = some devices → devices.Pairwise (· < ·) ∧
-      ∀ d, d ∈ devices ↔ d < names.size ∧ start.gets[d]!.toNat = p + 1 := by
-  refine ⟨(List.range start.request.n_parts.toNat).map fun part =>
-    (List.range names.size).filter fun d => start.gets[d]! == (part + 1).toUInt32, ?_, by simp, fun p ds hp => ?_⟩
-  · unfold State.view.deviceList
-    rw [List.map_map]
-    refine congrArg _ (List.map_congr_left fun part _ => congrArg _ ?_)
-    have : ∀ l : List Nat, (∀ d ∈ l, d < names.size) →
-        l.filterMap (fun d => if start.gets[d]! == (part + 1).toUInt32 then names[d]? else none) =
-        (l.filter fun d => start.gets[d]! == (part + 1).toUInt32).map (names[·]!) := by
-      intro l; induction l with
-      | nil => exact fun _ => rfl
-      | cons d l ih =>
-        intro h
-        have hd := h d (.head _)
-        rw [List.filterMap_cons, List.filter_cons, ih fun d hd => h d (.tail _ hd)]
-        split
-        · rename_i hc; split at hc
-          · simp [hd] at hc
-          · rename_i hne; rw [if_neg hne]
-        · rename_i x hc; split at hc
-          · rename_i he
-            rw [if_pos he, List.map_cons]
-            simp only [hd, getElem?_pos, Option.some.injEq] at hc
-            simp [hd, hc]
-          · cases hc
-    exact this _ fun d hd => List.mem_range.mp hd
-  · obtain ⟨hlt, rfl⟩ : p < start.request.n_parts.toNat ∧
-        ((List.range names.size).filter fun d => start.gets[d]! == (p + 1).toUInt32) = ds := by
-      rw [List.getElem?_map, Option.map_eq_some_iff] at hp
-      obtain ⟨a, ha, h⟩ := hp
-      obtain ⟨h1, h2⟩ := List.getElem?_eq_some_iff.mp ha
-      rw [List.getElem_range] at h2; subst h2
-      exact ⟨by simpa using h1, h⟩
-    refine ⟨List.pairwise_lt_range.filter _, fun d => ?_⟩
-    have : (p + 1).toUInt32.toNat = p + 1 := by
-      have := start.request.n_parts.toNat_lt
-      simp only [Nat.toUInt32, UInt32.toNat_ofNat']; omega
-    rw [List.mem_filter, List.mem_range, beq_iff_eq, ← UInt32.toNat_inj, this]
+  simp [World.next, State.flush, Step.run, State.arriveAndHear, hs, ho, Effect.answered]
 
 /-! ## What a client is told -/
 

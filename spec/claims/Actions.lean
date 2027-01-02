@@ -127,9 +127,12 @@ def is_told_why_no_request (p : action_answer) (made : request_made) : Bool := m
   | .error why => p == { executed := { status := RPC_RESOURCE_EXHAUSTED, message := why } }
 
 /-- Whether no worker is there, and none that went is remembered. Whether some worker that is there, or that went and is remembered, could
-run a request with nothing else to do. How many lines wait, each of actions that ask for the same with one claim, and how many may. -/
+run a request that makes sense, with nothing else to do. How many lines wait, each of actions that ask for the same with one claim, and
+how many may. -/
 def has_no_worker (s : pool_steps) : Bool := (Queued.state_after s).queue.workers.isEmpty && (Queued.state_after s).went.isEmpty
-def some_worker_could_run (s : pool_steps) (r : device_request) : Bool := (Queued.state_after s).couldRun r
+def some_worker_could_run (s : pool_steps) (r : device_request) : Bool :=
+  request_valid r && ((Queued.queue_of s).workers.any (fun w => Schedule.could_run w.shape r) ||
+    (Queued.state_after s).went.any fun g => Schedule.could_run g.1 r)
 def lines_that_wait (s : pool_steps) : how_many := (Queued.state_after s).queue.lines.length
 def most_lines_that_wait : how_many := Pool.Steps.maxDifferent
 
@@ -197,7 +200,7 @@ bool prop_every_action_is_answered_or_waits_or_is_at_a_worker(pool_steps steps, 
 -- Why: else another worker would run it too, or nobody would want what comes of it.
 bool prop_an_action_at_a_worker_neither_waits_nor_is_answered(pool_steps steps, worker_number w, place_at_worker p, action_at_worker a) {
   if (!has(steps, w, p, a)) return true;
-  return is_unanswered(steps, id_of(a)) && !waits(steps, id_of(a)) && !is_answered(steps, id_of(a));
+  return is_unanswered(steps, id_of(a)) && !waits(steps, id_of(a));
 }
 
 -- No action is in two places: if two workers have it, they are one worker, which has it once, from one start.
@@ -208,6 +211,13 @@ bool prop_no_action_is_at_two_workers(pool_steps steps, worker_number w, place_a
 }
 
 /-! ## The answer -/
+
+-- Once an action is answered, be it done, refused or given up, the server no longer has who asked for it and what they wanted.
+--
+-- Why: else each would take memory for ever, and the names that it asked with would count as used for ever.
+bool prop_an_action_that_is_answered_is_forgotten(pool_steps steps, action_id a) {
+  return !is_answered(steps, a) || !is_unanswered(steps, a);
+}
 
 -- No action is answered twice.
 bool prop_no_action_is_answered_twice(pool_steps steps, action_id a) {

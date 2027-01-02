@@ -37,13 +37,6 @@ theorem let_in {s : pool_steps} {c : Nat} {wanted : Platform.Wanted} {request : 
   show ((Pool.Steps.after (s ++ [.arrive c wanted false])).state.jobs[(Pool.Steps.after s).state.nextJob]?).any (·.wanted == wanted) = true
   rw [h1]; exact beq_iff_eq.mpr h3
 
-theorem could_eq (s : pool_steps) (r : device_request) :
-    some_worker_could_run s r = (request_valid r && (one_that_is_there_could_run s r || one_that_went_could_run s r)) := by
-  rw [Bool.eq_iff_iff]
-  refine (could_iff _ r).trans ?_
-  simp only [Bool.and_eq_true, Bool.or_eq_true, one_that_is_there_could_run, one_that_went_could_run, queue_of, state_after,
-    List.any_eq_true, Schedule.could_run]
-
 theorem waited_for_iff (s : pool_steps) (r : device_request) (wanted : Platform.Wanted) :
     is_waited_for_already s r (claim_of_wanted wanted) = true ↔ ∃ l ∈ (Pool.Steps.after s).state.queue.lines, l.request = r ∧
       (Affinity.claimOf wanted.said = none ∨ l.claim = Affinity.claimOf wanted.said) := by
@@ -51,16 +44,24 @@ theorem waited_for_iff (s : pool_steps) (r : device_request) (wanted : Platform.
     simp [is_waited_for_already, CStyle.CCond.isTrue, says_exclusive, claim_of_wanted, h, a_line_waits_for, a_line_waits_with, queue_of,
       state_after]
 
-/-- What is remembered after a step that does not look at the time. -/
+theorem time_iff (next : pool_step) (now : Nat) : time_of_going next = some now ↔
+    (∃ line began, next = .fail line began now) ∨ ∃ line wake, next = .look line wake true now := by
+  cases next with
+  | fail line began n => simp [time_of_going]
+  | look line wake gone n => cases gone <;> simp [time_of_going]
+  | _ => simp [time_of_going]
+
+/-- What is remembered after a step that does not look at the time: one more only if a worker goes, at that time. -/
 theorem remembered_next (s : pool_steps) (next : pool_step) (h : ∀ now grace, next ≠ .expire now grace) :
-    remembered (and_then_step s next) = remembered s ∨
-      ∃ x, remembered (and_then_step s next) = (x :: remembered s).take maxGone := by
-  have e : remembered (and_then_step s next) = (next.run (Pool.Steps.after s).state).went := by
-    rw [remembered, state_after, and_then_step, after_step]; rfl
-  rw [e]
-  rcases run_gains (Pool.Steps.after s).state next h with h | ⟨_, _, now, _, _, w, _, _, _, h⟩
-  · exact .inl h
-  · exact .inr ⟨(w.shape, now), h⟩
+    remembered (and_then_step s next) = remembered s ∨ ∃ x, one_goes_with s next x.1 x.2 = true ∧ a_worker_goes s next = true ∧
+      remembered (and_then_step s next) = (x :: remembered s).take maxGone := by
+  rcases one_went s next h with e | ⟨m, w, now, hw, hm, hn, ht, e⟩
+  · exact .inl e
+  have f1 : is_there s w.id = true := (is_there_iff _ _).mpr ⟨m, hm⟩
+  have f2 : is_there (and_then_step s next) w.id = false := by
+    rw [← Bool.not_eq_true, is_there_iff]; rintro ⟨_, h⟩; cases hn.symm.trans h
+  refine .inr ⟨(w.shape, now), (Bool.and_eq_true _ _).mpr ⟨beq_iff_eq.mpr ((time_iff _ _).mpr ht), ?_⟩, ?_, e⟩ <;>
+    exact List.any_eq_true.mpr ⟨w, hw, by simp [goes, f1, f2]⟩
 
 theorem remembered_expire (s : pool_steps) (now grace : Nat) :
     remembered (and_then_step s (.expire now grace)) = (remembered s).filter fun g => now < g.2 + grace := by
@@ -78,7 +79,7 @@ theorem few_remembered (s : pool_steps) : (remembered s).length ≤ maxGone := b
     by_cases he : ∃ now grace, next = .expire now grace
     · obtain ⟨now, grace, rfl⟩ := he
       exact (remembered_expire s now grace).symm ▸ Nat.le_trans (List.length_filter_le _ _) ih
-    · rcases remembered_next s next fun now grace e => he ⟨now, grace, e⟩ with h | ⟨x, h⟩
+    · rcases remembered_next s next fun now grace e => he ⟨now, grace, e⟩ with h | ⟨x, -, -, h⟩
       · exact (show remembered (s ++ [next]) = _ from h) ▸ ih
       · rw [show remembered (s ++ [next]) = _ from h, List.length_take]; exact Nat.min_le_left _ _
 
@@ -99,20 +100,9 @@ theorem first_goes {α : Type} {l : List α} {x y : α} {n : Nat} (hn : l.length
     · exact absurd (.tail _ hy) h
     · simp at hy; subst hy; simp
 
-theorem time_iff (next : pool_step) (now : Nat) : time_of_going next = some now ↔
-    (∃ line began, next = .fail line began now) ∨ ∃ line wake, next = .look line wake true now := by
-  cases next with
-  | fail line began n => simp [time_of_going]
-  | look line wake gone n => cases gone <;> simp [time_of_going]
-  | _ => simp [time_of_going]
-
 end Admitted
 
 /-! ## The properties -/
-
-#property prop_some_worker_could_run_it_if_one_that_is_there_or_went_could by
-  intro steps r
-  simp [prop_some_worker_could_run_it_if_one_that_is_there_or_went_could, could_eq]
 
 #property prop_an_action_that_some_worker_could_run_is_let_in by
   intro steps c wanted
@@ -124,7 +114,7 @@ end Admitted
   cases h3 : some_worker_could_run steps request
   · simp [prop_an_action_that_some_worker_could_run_is_let_in, CStyle.CCond.isTrue, f0, h3]
   by_cases h4 : lines_that_wait steps < most_lines_that_wait
-  · have : is_let_in steps c wanted = true := let_in (admit_could h2 h3 h4)
+  · have : is_let_in steps c wanted = true := let_in (admit_could h2 (could_eq _ _ ▸ h3) h4)
     simp [prop_an_action_that_some_worker_could_run_is_let_in, CStyle.CCond.isTrue, this]
   · have := Nat.le_of_not_lt h4
     simp [prop_an_action_that_some_worker_could_run_is_let_in, CStyle.CCond.isTrue, this]
@@ -140,7 +130,7 @@ end Admitted
   · simp [prop_an_action_is_let_in_if_a_line_waits_for_the_same, CStyle.CCond.isTrue, f0, h3]
   cases h4 : is_waited_for_already steps request (claim_of_wanted wanted)
   · simp [prop_an_action_is_let_in_if_a_line_waits_for_the_same, CStyle.CCond.isTrue, f0, h4]
-  · have := let_in (c := c) (admit_to_line h2 h3 ((waited_for_iff _ _ _).mp h4))
+  · have := let_in (c := c) (admit_to_line h2 (could_eq _ _ ▸ h3) ((waited_for_iff _ _ _).mp h4))
     simp [prop_an_action_is_let_in_if_a_line_waits_for_the_same, CStyle.CCond.isTrue, this]
 
 #property prop_an_action_is_told_if_too_many_lines_wait by
@@ -158,11 +148,14 @@ end Admitted
   by_cases h5 : lines_that_wait steps < most_lines_that_wait
   · simp [prop_an_action_is_told_if_too_many_lines_wait, CStyle.CCond.isTrue, h5]
   have h6 : (Pool.Steps.after steps).state.admit wanted = .error tooManyDifferent := by
-    refine admit_too_many h2 h3 (fun hl => ?_) (Nat.le_of_not_lt h5)
+    refine admit_too_many h2 (could_eq _ _ ▸ h3) (fun hl => ?_) (Nat.le_of_not_lt h5)
     rw [(waited_for_iff _ _ _).mpr hl] at h4; cases h4
   have : is_all_that_is_answered steps c wanted left answer_if_too_many_wait = true :=
-    beq_iff_eq.mpr (refused_stays_out steps c wanted left h6).2
+    beq_iff_eq.mpr (refused_is_told steps c wanted left h6)
   simp [prop_an_action_is_told_if_too_many_lines_wait, CStyle.CCond.isTrue, this]
+
+#property prop_600_lines_may_wait by
+  decide
 
 #property prop_an_action_is_told_if_no_worker_is_there by
   intro steps c wanted left
@@ -175,7 +168,7 @@ end Admitted
   · have h4 : (Pool.Steps.after steps).state.queue.workers = [] ∧ (Pool.Steps.after steps).state.went = [] := by
       simpa [has_no_worker, state_after] using h3
     have : is_all_that_is_answered steps c wanted left answer_without_any_worker = true :=
-      beq_iff_eq.mpr (refused_stays_out steps c wanted left (admit_without_workers h2 h4.1 h4.2)).2
+      beq_iff_eq.mpr (refused_is_told steps c wanted left (admit_without_workers h2 h4.1 h4.2))
     simp [prop_an_action_is_told_if_no_worker_is_there, CStyle.CCond.isTrue, this]
 
 #property prop_an_action_is_told_if_no_worker_could_run_it by
@@ -192,14 +185,14 @@ end Admitted
   rotate_left
   · simp [prop_an_action_is_told_if_no_worker_could_run_it, CStyle.CCond.isTrue, h4]
   · have h5 : (Pool.Steps.after steps).state.admit wanted = .error fitsNowhere := by
-      refine (admit_hopeless h2 h3).resolve_left fun e => ?_
+      refine (admit_hopeless h2 (could_eq _ _ ▸ h3)).resolve_left fun e => ?_
       rcases admit_error e with ⟨e', h5, -⟩ | ⟨_, _, _, ⟨-, h5, h6⟩ | ⟨h5, -⟩ | ⟨h5, -⟩⟩
       · cases h2.symm.trans h5
       · simp [has_no_worker, state_after, h5, h6] at h4
       · exact absurd h5 (by decide)
       · exact absurd h5 (by decide)
     have : is_all_that_is_answered steps c wanted left answer_if_none_could_run_it = true :=
-      beq_iff_eq.mpr (refused_stays_out steps c wanted left h5).2
+      beq_iff_eq.mpr (refused_is_told steps c wanted left h5)
     simp [prop_an_action_is_told_if_no_worker_could_run_it, CStyle.CCond.isTrue, this]
 
 #property prop_an_action_that_waits_could_run by
@@ -208,7 +201,7 @@ end Admitted
   · simp [prop_an_action_that_waits_could_run, CStyle.CCond.isTrue, h]
   · obtain ⟨job, hj, n, hn⟩ := (waits_iff _ _).mp h
     have : some_worker_could_run steps (request_of steps a) = true := by
-      rw [request_of, what_is_of, state_after, hj]; exact runnable steps a job hj (by simp [hn])
+      rw [could_eq, request_of, what_is_of, state_after, hj]; exact runnable steps a job hj (by simp [hn])
     simp [prop_an_action_that_waits_could_run, CStyle.CCond.isTrue, this]
 
 #property prop_nothing_is_remembered_at_first by
@@ -247,7 +240,7 @@ end Admitted
     by_cases he : ∃ now grace, next = .expire now grace
     · obtain ⟨now, grace, rfl⟩ := he
       exact .inl (remembered_expire steps now grace ▸ List.filter_sublist)
-    · rcases remembered_next steps next fun now grace e => he ⟨now, grace, e⟩ with h | ⟨x, h⟩
+    · rcases remembered_next steps next fun now grace e => he ⟨now, grace, e⟩ with h | ⟨x, -, -, h⟩
       · exact .inl (h ▸ List.Sublist.refl _)
       · refine .inr ?_
         rw [h, without_the_last, show maxGone = 999 + 1 from rfl, List.take_succ_cons, List.tail_cons]
@@ -261,16 +254,18 @@ end Admitted
   cases h1 : remembers steps shape time
   rotate_left
   · simp [prop_only_workers_that_went_are_remembered, CStyle.CCond.isTrue, h1]
-  · have h1 : (shape, time) ∉ (Pool.Steps.after steps).state.went := by
-      rw [← List.contains_iff_mem]; exact fun e => Bool.noConfusion (h1.symm.trans e)
-    obtain ⟨k, m, w, hm, hn, hw, rfl, e, ht⟩ := (remembered_went steps next (List.contains_iff_mem.mp h)).resolve_left h1
-    have : one_goes_with steps next shape time = true := by
-      refine (Bool.and_eq_true _ _).mpr ⟨beq_iff_eq.mpr ((time_iff _ _).mpr ht), List.any_eq_true.mpr ⟨w, hw, ?_⟩⟩
-      have f1 : is_there steps w.id = true := (is_there_iff _ _).mpr ⟨m, hm⟩
-      have f2 : is_there (and_then_step steps next) w.id = false := by
-        rw [← Bool.not_eq_true, is_there_iff]; rintro ⟨_, h⟩; cases hn.symm.trans h
-      simp [f1, f2, show w.shape = shape from e.symm]
-    simp [prop_only_workers_that_went_are_remembered, CStyle.CCond.isTrue, this]
+  have h := List.contains_iff_mem.mp h
+  have h1 : (shape, time) ∉ remembered steps := by
+    rw [← List.contains_iff_mem]; exact fun e => Bool.noConfusion (h1.symm.trans e)
+  by_cases he : ∃ now grace, next = .expire now grace
+  · obtain ⟨now, grace, rfl⟩ := he
+    rw [remembered_expire, List.mem_filter] at h
+    exact absurd h.1 h1
+  · rcases remembered_next steps next fun now grace e => he ⟨now, grace, e⟩ with h2 | ⟨x, h3, -, h2⟩
+    · exact absurd (h2 ▸ h) h1
+    · obtain rfl := (List.mem_cons.mp (List.mem_of_mem_take (h2 ▸ h))).resolve_right h1
+      have : one_goes_with steps next shape time = true := h3
+      simp [prop_only_workers_that_went_are_remembered, CStyle.CCond.isTrue, this]
 
 #property prop_a_worker_stays_remembered_until_its_time_is_over by
   intro steps next shape time
@@ -287,12 +282,17 @@ end Admitted
     rw [remembered_expire, List.mem_filter] at h1
     have : has_its_time_over (.expire now grace) time = true := decide_eq_true (Nat.le_of_not_lt fun e => h1 ⟨h, decide_eq_true e⟩)
     simp [prop_a_worker_stays_remembered_until_its_time_is_over, CStyle.CCond.isTrue, this]
-  · rcases remembered_next steps next fun now grace e => he ⟨now, grace, e⟩ with h2 | ⟨x, h2⟩
+  · rcases remembered_next steps next fun now grace e => he ⟨now, grace, e⟩ with h2 | ⟨x, -, h5, h2⟩
     · exact absurd (h2 ▸ h) h1
     · obtain ⟨h3, h4⟩ := first_goes (few_remembered steps) h (h2 ▸ h1)
       have f1 : remembers_as_many_as_may_be steps = true := decide_eq_true h3
       have f2 : is_first_that_went steps shape time = true := beq_iff_eq.mpr h4
-      simp [prop_a_worker_stays_remembered_until_its_time_is_over, CStyle.CCond.isTrue, f1, f2]
+      simp [prop_a_worker_stays_remembered_until_its_time_is_over, CStyle.CCond.isTrue, f1, f2, h5]
+
+#property prop_no_more_are_remembered_than_may_be by
+  intro steps
+  have : how_many_are_remembered steps ≤ most_workers_remembered := few_remembered steps
+  simp [prop_no_more_are_remembered_than_may_be, this]
 
 #property prop_a_thousand_workers_that_went_are_remembered by
   decide
@@ -319,7 +319,8 @@ end Admitted
       (!waits steps a || some_worker_could_run (and_then_step steps (looking_at_the_time now grace)) (request_of steps a)) := by
     have h2 : is_unanswered (and_then_step steps (looking_at_the_time now grace)) a = false ↔
         job.number ≠ none ∧ some_worker_could_run (and_then_step steps (looking_at_the_time now grace)) job.request = false :=
-      (Option.isSome_eq_false_iff.trans Option.isNone_iff_eq_none).trans h1
+      by
+      rw [could_eq]; exact (Option.isSome_eq_false_iff.trans Option.isNone_iff_eq_none).trans h1
     rw [← hw] at h2
     rw [hr]
     generalize is_unanswered (and_then_step steps (looking_at_the_time now grace)) a = x at *

@@ -350,8 +350,8 @@ bool prop_a_line_keeps_its_action_until_it_is_done(pool_steps steps, pool_step n
 
 -- What is in the inbox of a worker stays there until a line of it looks and takes it, or the worker is lost.
 --
--- Why: a line is woken for it, and is to find it when it looks. If it could go back to the queue meanwhile, lines might be woken for ever
--- and never run anything.
+-- Why: no line was idle when it started, and the next one that looks is to find it. Its devices are taken meanwhile, and back in the queue
+-- it would be the youngest.
 bool prop_an_action_stays_in_the_inbox_until_a_line_takes_it(pool_steps steps, pool_step next, worker_number w, action_at_worker a) {
   pool_steps then = and_then_step(steps, next);
   if (!has(steps, w, in_the_inbox, a) || has(then, w, in_the_inbox, a)) return true;
