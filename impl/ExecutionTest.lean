@@ -48,6 +48,7 @@ def test : IO Unit := do
     given.set said
     pool.run caller action said
   let group ← cache.group
+  let room ← Room.new 1073741824
   let store (data : ByteArray) : IO Digest := do
     let d := digestOf data
     check (← (Blobs.ofCache cache group).put d data) "no room"
@@ -71,7 +72,7 @@ def test : IO Unit := do
       putBytes out 1 (field (field .empty 1 n) 2 v))
     return { action_digest := ← store action, skip_cache_lookup := false }
   let execute (r : ExecuteRequest) : IO Executed := do
-    executor.execute (← Caller.new) r
+    return (← executor.execute room (← Caller.new) r).1
   let run (j : Job) : IO Executed := do execute (← request j)
   let sh (script : String) : List String := ["/bin/sh", "-c", script]
   -- The standard output, or error if `n` is 8, of a result.
@@ -139,13 +140,13 @@ def test : IO Unit := do
   let asked ← request { arguments := sh "echo odd" }
   hands.set { executed := { result := withMetadata (plain first) told }, succeeded := true, ran := some told }
   for _ in [0:2] do
-    let refused ← odd.execute (← Caller.new) asked
+    let (refused, _) ← odd.execute room (← Caller.new) asked
     check (refused.status == RPC_INTERNAL && refused.result.isEmpty && !refused.cached) s!"own words were believed: {refused.status}"
   hands.set { executed := { status := RPC_UNAVAILABLE, message := "why" } }
-  let bare ← odd.execute (← Caller.new) asked
+  let (bare, _) ← odd.execute room (← Caller.new) asked
   check (bare.status == RPC_UNAVAILABLE && bare.result.isEmpty) "an error of which no run is told has a result"
   hands.set { executed := { result := plain first }, succeeded := true, ran := some told }
-  let believed ← odd.execute (← Caller.new) asked
+  let (believed, _) ← odd.execute room (← Caller.new) asked
   check (believed.status == RPC_OK && ((metadataOf believed.result).map (·.worker)) == some "odd") "a plain result is not believed"
   -- A command that was stopped and wrote nothing has a result all the same, which says when it ran and nothing else, and the
   -- response has it: Bazel reads how long a timeout took from there.
@@ -394,7 +395,7 @@ def test : IO Unit := do
   let gone ← Caller.new
   gone.leave
   let mark := (System.FilePath.mk tmp / "ran").toString
-  let unwanted ← executor.execute gone (← request { arguments := sh s!"echo > {mark}" })
+  let (unwanted, _) ← executor.execute room gone (← request { arguments := sh s!"echo > {mark}" })
   check (unwanted.status == RPC_INTERNAL && !(← System.FilePath.pathExists mark)) "ran for nobody"
 
   -- An action knows its devices if it asked for some, and is not run where nobody is as it wants.
@@ -426,7 +427,7 @@ def test : IO Unit := do
   -- For a caller who has left, nothing is read of the action: not its tools, which are there, nor Bazel's key.
   let gone ← Caller.new
   gone.leave
-  let left ← executor.execute gone (← request { shares with root := { empty with files := #[("tool", tool, false)] } })
+  let (left, _) ← executor.execute room gone (← request { shares with root := { empty with files := #[("tool", tool, false)] } })
   check (left.status == RPC_INTERNAL && (← given.get) == Option.none) s!"something was read for a caller who had left: {left.status}"
   -- One that says it wrongly is refused, and told why.
   let wrong ← run { arguments := sh "true", platform := [("affinity", "always")] }

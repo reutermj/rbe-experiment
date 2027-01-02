@@ -39,7 +39,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Combine.lean | tested | //impl:combine_test, //tests/e2e:bazel_9_nodes_test |
 | impl/CombineTest.lean | test | |
 | impl/Driver.lean | tested | //impl:pool_fuzz_test, spec/tested/Pool.md |
-| impl/Execution.lean | tested | //impl:execution_test, //impl:progress_test, spec/tested/Progress.md |
+| impl/Execution.lean | tested | //impl:execution_test, //impl:progress_test, //impl:shards_test, spec/tested/Progress.md |
 | impl/ExecutionMessages.lean | unproved | //impl:execution_test, //impl:progress_test |
 | impl/ExecutionTest.lean | test | |
 | impl/Files.lean | tested | //impl:execution_test |

@@ -18,6 +18,7 @@ on connections, whose frames it writes and reads, and says what time it is.
 | `room-stored` | An upload of a blob that is stored is answered once its client would need room, and what the client sent after that does no harm. | 64,000 bytes of a blob of 2 MB, and then 16,000 more. |
 | `room-read` | A `Read` of a large blob brings its bytes, each once and in order, from wherever it begins and with whatever windows. It takes no room. What the server keeps for clients that take nothing is 64 KiB for each call, whatever the blob's size, and if the blob is evicted meanwhile, the client is told `NOT_FOUND`. | A blob of 5 MB, read from six places, one of them its end, and with windows of odd sizes. 50 calls at once that take 1000 bytes each, and 20 that take all on a connection that takes 64 KiB and up to 1 MB more. |
 | `room-result` | A cached result with a large `Tree` waits for room, is then answered as it is stored, and gives its room back. A call whose client leaves while it waits does not wait any more, at whatever moment that is, also when it has to ask for more than at first. | A tree of 600 KB with half of 1 MB taken, asked for twice. Then 200 calls whose result is replaced by one with a tree of 900 KB while they wait, and whose clients leave a random moment later. |
+| `room-execute` | `Execute` has room for a cached result until its answer is sent. It waits for that room, gives up its place once its client leaves, and has no room when the action runs. | By `//impl:shards_test`: a result of 200 KB with trees of 300 KB and 600 KB, on shards. One call has all the room there is and two wait, of which one's client leaves. Then there is a byte too little, and then a file in a tree is missing. |
 
 `//impl:http2_test` has a client that sends one byte more than it may, whose connection ends with `FLOW_CONTROL_ERROR`, and
 `//impl:shards_test` has a server that reads from shards with little room, a result of 200 KB there with trees of 300 KB and 600 KB, and a
@@ -38,6 +39,8 @@ Shown to fail when the code is wrong:
 - If what was read of a blob is kept as it is stored and not as a copy of 64 KiB, or a piece is left out, `room-read` fails; also if
   each answer is offered all of the connection's window, without what others were given in the same round or had left from before, or if
   the answers are not offered it in the order in which they are sent.
+- If `Execute` keeps its room when the action runs, or after its answer is sent, or waits on once its client has left, `room-execute`
+  fails.
 - If a result asks for no room, `room-result` fails, and if a step is not kept, `room-threads`. If a connection goes on after a client
   sent more than it may, `//impl:http2_test` does.
 

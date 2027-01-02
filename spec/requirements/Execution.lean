@@ -16,6 +16,8 @@ Not modelled yet:
 - That a command which was stopped is answered with `DEADLINE_EXCEEDED`, which Bazel shows as a timeout.
 - How a missing blob is named, in a `Violation`: its `type` and `subject`.
 - That a call is refused with `RESOURCE_EXHAUSTED` if there are too many calls already, or too many that ask for different devices.
+- That an action runs although its result is cached, if the call gets no room for that result: the model has no limit on memory.
+  `spec.claims.Fetched` says what is proved of that.
 - Platform properties. `devices` and `within` are what an action needs, by `spec.requirements.Placement`: it is refused with
   `INVALID_ARGUMENT` if no worker has that, even with nothing else to do, of those that are there and those that went less than a quarter of
   an hour ago, or as long as `--grace` says. If no worker is there at all, nor was until then, it is refused with `FAILED_PRECONDITION`,

@@ -341,29 +341,67 @@ private def Cache.write (c : Cache) : IO Handler := do
         return .now (← answer upload.done)
       return .later (← IO.mapTask (answer <| upload.doneWith ·) upload.hash) }
 
-/-- The result of an action, still encoded, if there is one and all that it refers to can be read. -/
-def Cache.result? (c : Cache) (group : Group) (action : Digest) : IO (Option ByteArray) := do
-  let (code, result) ← ActionCache.get (c.blob? group) (c.hasAll group) (ActionCache.find (← c.get? group (resultKey action)))
-  return if code == RPC_OK then some result else none
+/-- What `GetActionResult` says of an action, for a call that has room for so many bytes, or how many it needs if those are more. -/
+private def Cache.resultWithin (c : Cache) (action : Digest) (most : Nat) : IO (Except Nat (rpc_code × ByteArray)) := do
+  let group ← c.group
+  let result? (most : Nat) : IO (Except Nat (Option ByteArray)) := match c with
+    | .here s => return .ok (← s.get? group (resultKey action))
+    | .shards s => s.getWithin (resultKey action) most
+  ActionCache.getWithin (c.blob? group) (c.hasAll group) result? most
+
+/-- Carries out the turns of a call for the result of an action, from this one on, to the last one, which it gives with the room that the
+call has then. That is `carryOut` for a call whose thread is there for it alone: it waits here, for room and for shards. -/
+private partial def Cache.lookUp (c : Cache) (room : Room) (leaving : Leaving) (action : Digest) (ticket : Option Room.Ticket) :
+    Room.Turn (rpc_code × ByteArray) → IO (Room.Turn (rpc_code × ByteArray) × Option Room.Ticket)
+  | .ask size => do
+    let ticket ← room.ask size
+    leaving.set ticket.left
+    let got ← IO.wait ticket.got
+    c.lookUp room leaving action (if got then some ticket else none) (Room.asked size got)
+  | .work size => do
+    let free : BaseIO Unit := if let some ticket := ticket then ticket.done else pure ()
+    let made ← try c.resultWithin action size catch e => free; throw e
+    let next := Room.worked (← leaving.hasLeft.get) made
+    if next matches .answer _ then return (next, ticket)
+    free
+    c.lookUp room leaving action none next
+  | last => return (last, ticket)
+
+/-- What `Execute` finds for its action. -/
+inductive CachedResult where
+  /-- The result to answer with, still encoded, and what to run once that answer is sent: until then the call has room for it. -/
+  | found (result : ByteArray) (sent : BaseIO Unit)
+  /-- There is none to answer with. The action is to run, and the call has no room. -/
+  | nothing
+  /-- So it is too, but there was no room to look. -/
+  | noRoom
+
+/-- Looks for the cached result that `Execute` answers with. Call it only on a thread that no others need, as it may wait for long.
+`onLeaving` is to run what it is given once the client has left. -/
+def Cache.cachedResult (c : Cache) (room : Room) (action : Digest) (onLeaving : BaseIO Unit → BaseIO Unit) :
+    IO CachedResult := do
+  let leaving : Leaving := { hasLeft := ← IO.mkRef false, act := ← IO.mkRef (pure ()) }
+  onLeaving leaving.leave
+  let (last, ticket) ← c.lookUp room leaving action none (Room.begin false Room.firstWindow)
+  let free : BaseIO Unit := if let some ticket := ticket then ticket.done else pure ()
+  if let some result := ActionCache.cached last then return .found result free
+  free
+  return if last matches .refused then .noRoom else .nothing
 
 private def Cache.getActionResult (c : Cache) (room : Room) (data : ByteArray) : IO Answer := do
   let some digest := Messages.decodeGetActionResult data | return .now malformed
   let reply : rpc_code × ByteArray → Reply := fun (code, result) => if code == RPC_OK then .one result else { status := { code } }
-  let within (group : Group) (have' : Nat) (result? : Nat → IO (Except Nat (Option ByteArray))) : IO (Except Nat Reply) :=
-    return (← ActionCache.getWithin (c.blob? group) (c.hasAll group) result? have').map reply
+  let within (most : Nat) : IO (Except Nat Reply) := return (← c.resultWithin digest most).map reply
   match c with
-  | .shards s =>
+  | .shards _ =>
     -- Its size is not known. Most are so small that they need no room: a shard that has a larger one says how large it is.
-    c.answeringWithin room Room.firstWindow fun have' => do
-      within (← c.group) have' (s.getWithin (resultKey digest))
+    c.answeringWithin room Room.firstWindow within
   | .here s =>
     let group ← s.group
     let found := ActionCache.find (← s.get? group (resultKey digest))
     let need := ActionCache.roomFor found
     -- While it waits for room it holds on to nothing that was found.
-    if need > 0 then return ← c.answeringWithin room need fun have' => do
-      let group ← s.group
-      within group have' fun _ => return .ok (← s.get? group (resultKey digest))
+    if need > 0 then return ← c.answeringWithin room need within
     let large := found.any fun (result, blobs) => result.size ≥ largeSize || !blobs.trees.isEmpty
     Grpc.answering large fun _ => return reply (← ActionCache.get (c.blob? group) (c.hasAll group) found)
 

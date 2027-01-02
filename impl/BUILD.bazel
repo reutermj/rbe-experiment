@@ -633,7 +633,10 @@ lean_module(
     module = "impl.ShardsTest",
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
-    deps = [":ShardServer"],
+    deps = [
+        ":Execution",
+        ":ShardServer",
+    ],
 )
 
 lean_module(

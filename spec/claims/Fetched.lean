@@ -13,6 +13,7 @@ fetches no more than it has room for.
 - `GetActionResult` does not know how large the result is, nor which trees it refers to, which are read to see whether all their files are
   there. So `ActionCache.getWithin` begins with the 64 KiB that each call has anyway. Where that is too little, it gives up what it has,
   and begins again with room for what it needs.
+- `Execute` looks for a cached result first, and takes the same turns for that. The action runs if there is no such result, or no room.
 
 Here a shard is anything that gives some bytes for a blob or a result, or none: also more bytes than the blob's name says. What it has does
 not change while a call is answered. In the server it may, and then the call may ask again, each time that it needs more than it has.
@@ -20,14 +21,15 @@ not change while a call is answered. In the server it may, and then the call may
 Not covered:
 
 - The memory of the connections to shards, and what the server makes of a result or a tree while it reads it, such as its digests. What
-  comes is put in memory that grows with it, which may be twice as much for a moment.
-- `Execute`, which looks for a cached result first, and reads that and its trees without asking for room. `spec.claims.Room` says so, too.
+  comes is put in memory that grows with it, which may be twice as much for a moment. Nor the copies that are made while an answer is
+  encoded: for `Execute` there may be three of the result for a moment.
+- What else `Execute` reads: the `Action`, which it has before it asks for room and keeps, and the inputs. `spec.claims.Room` says so, too.
 
 Not proved, and only tested, by `//impl:shards_test`: that `impl.Shards` reads how long an answer is before it takes any of it, and closes
 the connection if `Shards.fits` says that it is too long. That `impl.Cache` carries out the turns that `Room.begin`, `Room.asked` and
 `Room.worked` say, on threads, and gives `getWithin` the functions which ask shards. That it gives back the room that a call has before the
-call asks again, and once its answer is sent. And, by `//impl:room_test`, that a call which waits for room is told that it gets none once
-its client has left.
+call asks again, and once its answer is sent, and that `Execute` gives it back before the action runs. That a call which waits for room is
+told that it gets none once its client has left is tested, too, for `GetActionResult` by `//impl:room_test`.
 
 Neither proved nor tested: that a tree is free again before the next one is fetched. `ActionCache.hasTree` does not use it any more once it
 has the digests of its files. -/
@@ -135,6 +137,13 @@ def is_usual_answer (s : on_shards) (room : UInt64) : Bool := match (call s room
   | .ok said => said == ((ActionCache.get (blob? s) (hasAll s) (ActionCache.find s.result)).run {}).1
   | .error _ => false
 
+/-- What `GetActionResult` gives for the action, if it gives a result. Whether `Execute` answers with that once its turns are over, or has
+the action run if it is none. Whether the action runs after such a turn, if that is the last. -/
+def given (s : OnShards) : Option ByteArray := match (ActionCache.get (blob? s) (hasAll s) (ActionCache.find s.result)).run {} with
+  | ((code, result), _) => if code = RPC_OK then some result else none
+def is_answered_as_given (s : on_shards) : Bool := ActionCache.cached (turn s 5) == given s
+def is_run_after (t : turn_of_a_call) : Bool := (ActionCache.cached t).isNone
+
 /-- Whether these bytes are taken from a shard that sends them for a blob. Whether they are so many, or more. -/
 def is_taken (d : Digest) (sent : sent_bytes) : Bool := match answer (Shards.most (blobKey d)) (some sent) with
   | .ok (some data) => data == sent
@@ -217,4 +226,24 @@ bool prop_a_call_for_a_result_asks_for_room_twice_at_most(on_shards s) {
 -- A call that does not give up is answered as it would be without any limit.
 bool prop_the_answer_does_not_depend_on_the_room(on_shards s, uint64_t room) {
   return asks_for_room(s, room) || is_usual_answer(s, room);
+}
+
+/-! ## `Execute` -/
+
+-- With the room that it asks for, `Execute` answers with the cached result if `GetActionResult` would give one, and with the same one. If
+-- that would give none, the action runs.
+bool prop_Execute_answers_with_what_GetActionResult_gives(on_shards s) {
+  return is_answered_as_given(s);
+}
+
+-- The action runs if the call gets no room to look for a cached result.
+--
+-- Why: our choice. The client asked for a run, and a result for which there is never enough room would fail its build for good. Buildfarm
+-- does so when it cannot look (`checkCacheFutureCancellable` in
+-- src/main/java/build/buildfarm/shard/instance/ServerInstance.java, at 445bfb7). Buildbarn's `Execute` never looks for a cached result
+-- (`InMemoryBuildQueue.Execute` in pkg/scheduler/in_memory_build_queue.go).
+--
+-- `prop_Execute_uses_the_cache` forbids that an action runs whose result is cached, for a server that has no limit on memory.
+bool prop_Execute_runs_an_action_without_room_for_its_result(uint64_t size) {
+  return is_run_after(turn_without_room(size));
 }

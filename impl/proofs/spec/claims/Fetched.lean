@@ -485,3 +485,43 @@ theorem work_was_asked_for (s : OnShards) (n size : Nat) (h : turn s n = .work s
   cases h : (call s room.toNat).1 with
   | error need => simp [Except.toBool]
   | ok r => simp [Except.toBool, usual_answer s room.toNat r h]
+
+/-- If a call is answered, then as it would be without any limit. -/
+theorem answer_is_usual (s : OnShards) (n : Nat) (a : rpc_code × ByteArray) (h : turn s n = .answer a) :
+    a = ((ActionCache.get (blob? s) (hasAll s) (ActionCache.find s.result)).run {}).1 := by
+  have begun {left : Bool} {k : Nat} (h : (Room.begin left k : Room.Turn (rpc_code × ByteArray)) = .answer a) : False := by
+    unfold Room.begin at h
+    split at h
+    · cases h
+    · split at h <;> cases h
+  induction n with
+  | zero => exact (begun h).elim
+  | succ n ih =>
+    rw [turn] at h
+    cases ht : turn s n with
+    | ask k => rw [ht] at h; simp [Room.asked] at h
+    | work k =>
+      rw [ht] at h
+      cases hc : (call s k).1 with
+      | ok b => simp only [hc, Room.worked, Room.Turn.answer.injEq] at h; subst h; exact usual_answer s k _ hc
+      | error more => simp only [hc, Room.worked] at h; exact (begun h).elim
+    | answer b => rw [ht] at h; exact ih (ht.trans h)
+    | refused => rw [ht] at h; cases h
+    | left => rw [ht] at h; cases h
+
+#property prop_Execute_answers_with_what_GetActionResult_gives by
+  intro s
+  have h : is_answered s = true ∧ times_asked s ≤ 2 := by
+    simpa [prop_a_call_for_a_result_asks_for_room_twice_at_most] using prop_a_call_for_a_result_asks_for_room_twice_at_most.holds s
+  have h := h.1
+  unfold is_answered at h
+  split at h
+  · rename_i a ht
+    have ha := answer_is_usual s 5 a ht
+    have hc : ActionCache.cached (turn s 5) = given s := by rw [ht, given, ha]; rfl
+    simp [prop_Execute_answers_with_what_GetActionResult_gives, is_answered_as_given, hc]
+  · cases h
+
+#property prop_Execute_runs_an_action_without_room_for_its_result by
+  intro size
+  rfl

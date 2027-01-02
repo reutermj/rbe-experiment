@@ -428,36 +428,44 @@ def Executor.new (cache : Cache) (run : Caller → ByteArray → Option Affinity
   return { cache, run, note, count := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
 
 /-- `Execute`, but for encoding the answer. The steps are those of the model's `Execution.start` and `Execution.finish`, in the same order.
-The model has no keys of actions that share a setup: what an action says of that is read once nothing is cached for it. -/
-def Executor.execute (e : Executor) (caller : Caller) (request : ExecuteRequest) : IO Messages.Executed := do
+The model has no keys of actions that share a setup: what an action says of that is read once nothing is cached for it.
+
+A cached result has room in `room`. What is given beside the answer is to be run once that is sent, and frees it. An action that runs has
+no such room: it may run for hours. The thread may wait for room, and then for the action, so no others may need it. -/
+def Executor.execute (e : Executor) (room : Room) (caller : Caller) (request : ExecuteRequest) :
+    IO (Messages.Executed × BaseIO Unit) := do
+  let alone (done : Messages.Executed) : Messages.Executed × BaseIO Unit := (done, pure ())
   let c := e.cache
   let group ← c.group
-  let some data ← c.blob? group request.action_digest | return missing #[request.action_digest]
+  let some data ← c.blob? group request.action_digest | return alone (missing #[request.action_digest])
   let action ← match acceptedAction data with
     | .ok action => pure action
-    | .error (status, message) => return { status, message }
+    | .error (status, message) => return alone { status, message }
   if !request.skip_cache_lookup && !action.doNotCache then
-    if let some result ← c.result? group request.action_digest then return { result, cached := true }
+    match ← c.cachedResult room request.action_digest caller.onLeaving with
+    | .found result sent => return ({ result, cached := true }, sent)
+    | .nothing => pure ()
+    | .noRoom => e.note "no room for the cached result of an action: it runs"
   -- Which actions it shares a setup with, by the blobs that are there now: `Affinity.read` decides it, and who is refused.
   -- Nothing is read for a caller who has left, nor looked up: the pool does not run the action then.
   let read ← Affinity.read (c.blob? group) (monadLift caller.hasLeft) action
   e.note (Affinity.logged read)
   let said ← match read with
     | .ok said => pure said
-    | .error message => return { status := Affinity.refusedWith, message }
+    | .error message => return alone { status := Affinity.refusedWith, message }
   let queued ← clock
   let performed ← e.run caller data said
   -- What the result says of its run, and whether the worker is believed at all, is `Metadata.made`'s to say. It says it
   -- before the result is stored or answered: so what is cached says the same of this run to whoever gets it later.
   let result ← match Metadata.made queued performed.handed with
-    | .refused => return { status := RPC_INTERNAL, message := "a worker's result says something of its run by itself" }
+    | .refused => return alone { status := RPC_INTERNAL, message := "a worker's result says something of its run by itself" }
     | .bare => pure performed.executed.result
     | .stamped ran => pure (Messages.withMetadata performed.executed.result ran)
   -- If there is no memory to keep it, or no shard to have it, then the client still has it.
   if performed.succeeded && !action.doNotCache then
     if let .error e ← (c.put (resultKey request.action_digest) result).toBaseIO then
       IO.eprintln s!"a result is not cached: {e}"
-  return { performed.executed with result }
+  return alone { performed.executed with result }
 
 /-- What one call of `Execute` tells its client before the answer: how far the action is. `Progress` decides what is told, and each
 of its steps is taken with a lock (`impl.Driver`). Nothing is kept of what was heard but how far it is. -/
@@ -495,7 +503,7 @@ def Telling.take (t : Telling) : BaseIO (Array Bytes) := do
 def Telling.early (t : Telling) : Early := { take := t.take, listen := t.wake.set }
 
 /-- Answers a call, and hands `tell` what tells its client of the action meanwhile, if the action is looked at. -/
-private def Executor.answer (e : Executor) (tell : Telling → BaseIO Unit) (data : ByteArray) : IO Answer := do
+private def Executor.answer (e : Executor) (room : Room) (tell : Telling → BaseIO Unit) (data : ByteArray) : IO Answer := do
   let some request := Messages.decodeExecute data
     | return .now { status := invalidArgument Messages.notServed }
   if (← e.calls.modifyGet fun n => (n, n + 1)) ≥ maxCalls then
@@ -508,23 +516,23 @@ private def Executor.answer (e : Executor) (tell : Telling → BaseIO Unit) (dat
   -- On a thread of its own, as it mostly waits, and there are few others for calls that do not.
   let caller ← Caller.new telling.heard
   return .later (abandon := do telling.left; caller.leave) (← IO.asTask (prio := .dedicated) do
-    let done ← try e.execute caller request catch error => pure (failed error)
+    let (done, free) ← try e.execute room caller request catch error => pure (failed error, pure ())
     -- From here on the client is told nothing but the answer.
     telling.answered
     caller.leave
     e.calls.modify (· - 1)
     -- The call itself is `OK` whatever came of the action: the log has what the message says.
     return { Reply.one (Messages.encodeOperation name request.action_digest done) with
-      told := some { code := done.status, message := done.message } })
+      told := some { code := done.status, message := done.message }, done := some free })
 
 /-- A call of `Execute`: its client is told how far the action is while it waits for the answer. -/
-private def Executor.call (e : Executor) : IO Handler := do
+private def Executor.call (e : Executor) (room : Room) : IO Handler := do
   let telling : IO.Ref (Option Telling) ← IO.mkRef none
-  return { ← unary (e.answer fun made => telling.set (some made)) with early := return (← telling.get).map (·.early) }
+  return { ← unary (e.answer room fun made => telling.set (some made)) with early := return (← telling.get).map (·.early) }
 
 /-- The calls of a cache that runs actions, too, with the room for those that need much memory. -/
 def Executor.service (e : Executor) (room : Room) : Service
-  | "/build.bazel.remote.execution.v2.Execution/Execute" => some e.call
+  | "/build.bazel.remote.execution.v2.Execution/Execute" => some (e.call room)
   | "/build.bazel.remote.execution.v2.Execution/WaitExecution" =>
     some (unary fun _ => return .now { status := { code := WaitExecution, message := "no such operation" } })
   | path => e.cache.service room (execution := true) path

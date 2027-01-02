@@ -131,9 +131,12 @@ the rest, all of it at once:
   `--shards`, a download needs the size of its blob too. Without, it needs none, however slowly the client takes it: if the blob is
   evicted before its end, the client is told `NOT_FOUND`. Without `--shards`, an upload of a blob that is stored
   already needs none either, and ends at once.
+- `Execute` looks for a cached result first, which needs the same room as when it is asked for alone. If the call is refused that room,
+  the action runs. While it runs it has none of this room, and what it takes, such as its inputs, has no limit in bytes.
 - If there is no room, the call waits for it, in the order in which calls came, for as long as its client does. Bazel gives up and tries
   again once a call took as long as `--remote_timeout` says, 60 seconds by default. It does so up to `--remote_retries` times, 5 by
-  default, and then the call fails. If many large uploads share a slow line, set a larger `--remote_timeout`. A call
+  default, and then the call fails. `Execute` is the exception: Bazel sets no time limit for it, so it waits until there is room, and
+  Bazel shows the action as scheduling meanwhile. If many large uploads share a slow line, set a larger `--remote_timeout`. A call
   is refused with `RESOURCE_EXHAUSTED` only if it needs more than all the room there is, or if 10,000 calls wait already. Small uploads
   need no room, and are not held up.
 - A call is ended with `CANCELLED` if its client has something to send or to take for it and does nothing for 60 seconds, so that one that

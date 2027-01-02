@@ -23,9 +23,9 @@ send 64 KiB in each call and do not go on. What does not count:
   out, until the system has taken it. And what a connection has anyway, such as its table of headers.
 - Up to 1 MiB of an upload, and then some, that is copied to be hashed. And up to 4 MiB of it for a moment, when a message becomes part
   of its blob.
-- What running actions takes: their inputs, the answers of `Execute`, the trees that are read to see whether a cached result can be given
-  as such an answer, and what workers send. `impl.Execution` has a limit for how many actions there are at once, 5000, and none for
-  their memory.
+- What running actions takes: the `Action`, which `Execute` reads before it looks for a cached result, the inputs, what workers send, and
+  the answer of an action that ran. `impl.Execution` has a limit for how many actions there are at once, 5000, and none for their memory.
+  A cached result that is the answer does count, as for `GetActionResult`.
 - Calls that the client gave up on and that still run. Each connection has at most 1000, as `impl.Grpc` has it, and they have their
   room until they end.
 
@@ -423,7 +423,7 @@ bool prop_a_call_that_waits_is_not_forgotten(uint64_t limit, room_history h, roo
 -- A call that waits is refused once it is done, or whoever made it has left, and not otherwise.
 --
 -- Why: who waits for long may as well wait on. Its client gives it up when it has waited for as long as it wants to, as Bazel does after
--- `--remote_timeout`, while one that is refused has only few tries.
+-- `--remote_timeout` but for `Execute`, while one that is refused has only few tries.
 bool prop_a_call_waits_until_its_client_gives_it_up(uint64_t limit, room_history h, room_event e, uint64_t call) {
   if (e.kind > ROOM_LEFT || !waits(limit, h, call)) return true;
   return is_told_refused(limit, h, e, call) == (e.kind != ROOM_ASK && e.call == call);

@@ -61,4 +61,11 @@ given how many bytes it may fetch, and gives what is stored for the action, or h
     if roomFor found > room then return .error (roomFor found)
     return .ok (← get blob? hasAll found)
 
+/-- The cached result that `Execute` answers with, given how its turns with `getWithin` ended, or nothing if the action is to run. It runs
+too if the call gets no room: its client asked for a run, and may have been refused the cached result before. If the client has left,
+`impl.Pool` does not run it. -/
+def cached : Room.Turn (rpc_code × ByteArray) → Option ByteArray
+  | .answer (code, result) => if code = RPC_OK then some result else none
+  | _ => none
+
 end ActionCache

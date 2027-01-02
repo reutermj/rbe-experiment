@@ -1,9 +1,10 @@
 module
 
+import impl.Execution
 import impl.ShardServer
 
 /-! Three shards on this machine, and a cache that asks them: what it stores is found again, in the right order, a result is gone once a
-blob of it is, and shards may end and come back empty. -/
+blob of it is, calls have room for what they fetch, `Execute` too, and shards may end and come back empty. -/
 
 def check (ok : Bool) (message : String) : IO Unit := do
   if !ok then throw (.userError message)
@@ -21,13 +22,23 @@ def within {α : Type} (seconds : Nat) (late : String) (task : Task (Except IO.E
   IO.ofExcept task.get
 
 /-- What a call with one message answers. -/
-def call (cache : Cache) (room : Room) (path : String) (request : ByteArray) : IO Grpc.Reply := do
-  let some handler := cache.service room false path | throw (.userError s!"no {path}")
+def answerOf (service : Grpc.Service) (path : String) (request : ByteArray) : IO Grpc.Reply := do
+  let some handler := service path | throw (.userError s!"no {path}")
   let handler ← handler
   if let .error e ← handler.message (.ofByteArray request) then return { status := e }
   match ← handler.finish with
   | .now reply => return reply
   | .later reply _ => within 30 s!"no answer to {path}" reply
+
+def call (cache : Cache) (room : Room) (path : String) (request : ByteArray) : IO Grpc.Reply :=
+  answerOf (cache.service room false) path request
+
+/-- Waits until so many calls wait for room. -/
+def waiting (room : Room) (calls : Nat) : IO Unit := do
+  let stop := (← IO.monoMsNow) + 30000
+  while (← room.inUse).2 != calls do
+    check ((← IO.monoMsNow) < stop) s!"{(← room.inUse).2} calls wait for room, and not {calls}"
+    IO.sleep 1
 
 def test : IO Unit := do
   let stores ← (List.replicate 3 ()).mapM fun _ => Locked.new 100000000
@@ -102,6 +113,82 @@ def test : IO Unit := do
     reply.done.getD (pure ())
     check ((← narrow.inUse) == (0, 0)) s!"a result keeps its room: {← narrow.inUse}"
 
+  -- `Execute` takes the same room for a cached result, until its answer is sent. If there is none, it has no room when the action runs.
+  let referring (root : Digest) := Messages.putBytes (Messages.putBytes .empty 1 (Messages.putDigest .empty digests[0]!)) 2
+    (Messages.putDigest .empty root)
+  let action := referring digests[2]!
+  let request : ExecuteRequest := { action_digest := digestOf action, skip_cache_lookup := false }
+  check (← cache.put (blobKey (digestOf action)) action) "no room for an action"
+  check (← cache.put (resultKey (digestOf action)) result) "no room for its result"
+  -- How much room calls have when an action runs, for each that did.
+  let ran : IO.Ref (List (Nat × Nat)) ← IO.mkRef []
+  let noted : IO.Ref (List String) ← IO.mkRef []
+  let note (line : String) : IO Unit := noted.modify (line :: ·)
+  let executorIn (room : Room) (cache := cache) := Execution.Executor.new cache (note := note) fun _ _ _ => do
+    let now ← room.inUse
+    ran.modify (now :: ·)
+    return .gaveUp RPC_ABORTED "run"
+  let narrow ← Room.new both
+  let executor ← executorIn narrow
+  let executePath := "/build.bazel.remote.execution.v2.Execution/Execute"
+  let reply ← answerOf (executor.service narrow) executePath (Messages.putBytes .empty 6 (Messages.putDigest .empty (digestOf action)))
+  check (reply.told.map (·.code) == some RPC_OK && (← ran.get).isEmpty) "an action with a cached result ran"
+  check ((← narrow.inUse) == (both, 0)) s!"room for the result of an action: {← narrow.inUse}, not {both}"
+  -- While another call has the room, one waits. It gives up its place once its client leaves, and has the room once that is free.
+  let execute (caller : Execution.Caller) := IO.asTask (prio := .dedicated) (executor.execute narrow caller request)
+  let leaves ← Execution.Caller.new
+  let left ← execute leaves
+  waiting narrow 1
+  let stays ← execute (← Execution.Caller.new)
+  waiting narrow 2
+  check (!(← IO.hasFinished left) && !(← IO.hasFinished stays)) "it does not wait for room"
+  leaves.leave
+  let (done, _) ← within 30 "a call whose client has left still waits" left
+  check (!done.cached) "a cached result without room"
+  check ((← narrow.inUse) == (both, 1)) s!"after one has left: {← narrow.inUse}"
+  reply.done.getD (pure ())
+  let (done, free) ← within 30 "no room after the first was sent" stays
+  check (done.cached && done.result == result && (← narrow.inUse) == (both, 0)) s!"the cached result: {← narrow.inUse}"
+  free
+  check ((← narrow.inUse) == (0, 0)) s!"the result of an action keeps its room: {← narrow.inUse}"
+  -- Without enough room for the result, the action runs, and so it does if a file in a tree is missing, which is seen with room for both.
+  let holed := Messages.putBytes (Messages.putBytes .empty 1 (Messages.putBytes .empty 1 (file digests[1]!))) 99 ⟨Array.replicate 600000 1⟩
+  let broken := referring digests[4]!
+  for (key, data) in [(blobKey (digestOf holed), holed), (blobKey (digestOf broken), broken),
+      (resultKey (digestOf broken), Messages.putBytes .empty 3 (directory holed))] do
+    check (← cache.put key data) "no room for an action whose result is not whole"
+  for (limit, action, refused) in [(both - 1, action, true), (both, broken, false)] do
+    ran.set []
+    noted.set []
+    let narrow ← Room.new limit
+    let executor ← executorIn narrow
+    let caller ← Execution.Caller.new
+    let (done, free) ← within 30 "an action with too little room has no answer" <| ← IO.asTask (prio := .dedicated)
+      (executor.execute narrow caller { request with action_digest := digestOf action })
+    free
+    check ((← noted.get).any (·.startsWith "no room") == refused) s!"with room for {limit}, the log has {← noted.get}"
+    check (done.status == RPC_ABORTED && (← ran.get) == [(0, 0)]) s!"with room for {limit}, room when it ran: {← ran.get}"
+    check ((← narrow.inUse) == (0, 0)) s!"an action that ran keeps room: {← narrow.inUse}"
+
+  -- A shard that ends while `Execute` has room for a result: the client is told to try again, and the room is free.
+  let ending ← Socket.listen here 0
+  let shard ← IO.asTask (prio := .dedicated) do
+    let s ← ending.accept
+    for _ in [0:2] do discard <| Frames.receive s
+    Frames.send s Shards.Frame.data action
+    discard <| Frames.receive s
+    s.send ⟨#[Shards.Frame.data, 0, 0, 0, 0, 0, 1, 17, 112]⟩ -- 70000 bytes of a result, for which the call asks for room
+    let s ← ending.accept
+    for _ in [0:2] do discard <| Frames.receive s
+    s.close
+  let wide ← Room.new 100000
+  let executor ← executorIn wide (Cache.shards (← Shards.new "ending" [(here, ← ending.port)]))
+  let reply ← answerOf (executor.service wide) executePath (Messages.putBytes .empty 6 (Messages.putDigest .empty request.action_digest))
+  within 30 "the shard was not asked for the result twice" shard
+  reply.done.getD (pure ())
+  check (reply.told.map (·.code) == some RPC_UNAVAILABLE) s!"a shard that ended: {reply.told.map (·.code)}"
+  check ((← wide.inUse) == (0, 0)) s!"a call whose shard ended keeps its room: {← wide.inUse}"
+
   -- What `FindMissingBlobs` names is what is missing.
   let room ← Room.new 100000000
   let find := "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs"
@@ -119,11 +206,12 @@ def test : IO Unit := do
     | throw (.userError "all in one shard")
   let whole := resultOf elsewhere.1
   check (← cache.put (resultKey action) whole) "no room for a result"
-  check ((← cache.result? group action) == some whole) "the result is not there"
+  let ask := call cache room getResult (Messages.putBytes .empty 2 (Messages.putDigest .empty action))
+  check (bytes (← ask) == bytes (.one whole)) "the result is not there"
   let some gone := digests.zipIdx.find? fun (d, i) => i % 2 == 1 && Shards.shardOf 3 d != Shards.shardOf 3 action
     | throw (.userError "all in one shard")
   check (← cache.put (resultKey action) (resultOf gone.1)) "no room for a result"
-  check ((← cache.result? group action) == none) "a result is there without its blob"
+  check ((← ask).status.code == RPC_NOT_FOUND) "a result is there without its blob"
 
   -- A blob under another digest is not stored: the shard ends the connection.
   let wrong ← (cache.put (blobKey (digestOf "one".toUTF8)) "other".toUTF8).toBaseIO

@@ -45,6 +45,7 @@ def test : IO Unit := do
   let cache ← Cache.new 1073741824
   let pool ← Pool.new
   let executor ← Executor.new cache pool.run
+  let room ← Room.new 1073741824
   let listening ← Socket.listen here 0
   let port ← listening.port
   discard <| IO.asTask (prio := .dedicated) (Workers.serve pool cache listening (patience := 1))
@@ -62,7 +63,7 @@ def test : IO Unit := do
     return { action_digest := ← store action, skip_cache_lookup := false }
   let executeFor (caller : Caller) (script : String) (output : String := "") : IO (Task (Except IO.Error Executed)) := do
     let r ← request script output
-    IO.asTask (prio := .dedicated) (executor.execute caller r)
+    IO.asTask (prio := .dedicated) do return (← executor.execute room caller r).1
   let execute (script : String) (output : String := "") : IO (Task (Except IO.Error Executed)) := do
     executeFor (← Caller.new) script output
   -- Each is a worker of its own, with one core.
