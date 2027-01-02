@@ -530,7 +530,7 @@ theorem index_oldest_mem (ix : storage_index) (hw : ix.Wf) (hg : ∀ e ∈ ix.en
   · exact h3
 
 /-- What making room leaves: the entries of group `g` and newer. -/
-structure Room (ix now : storage_index) (g : Nat) : Prop where
+structure Freed (ix now : storage_index) (g : Nat) : Prop where
   ents : now.ents = ix.ents.filter fun e => decide (g ≤ e.group.toNat)
   wf : now.Wf
   newest : now.newest = ix.newest
@@ -541,12 +541,12 @@ def Least (es : List index_entry) (room : UInt64) (g : Nat) : Prop :=
   ∀ g' : Nat, (∃ e ∈ es, g' ≤ e.group.toNat ∧ e.group.toNat < g) →
     ¬ sizes (es.filter fun e => decide (g' ≤ e.group.toNat)) ≤ room
 
-theorem Room.start (ix : storage_index) (hw : ix.Wf) : Room ix ix 0 :=
+theorem Freed.start (ix : storage_index) (hw : ix.Wf) : Freed ix ix 0 :=
   ⟨by simpa using (List.filter_eq_self.2 fun _ _ => rfl).symm, hw, rfl, rfl⟩
 
-theorem Room.step {ix now g} (h : Room ix now g) (hg : ∀ e ∈ ix.ents, e.group ≤ ix.newest)
+theorem Freed.step {ix now g} (h : Freed ix now g) (hg : ∀ e ∈ ix.ents, e.group ≤ ix.newest)
     (hne : now.ents ≠ []) {room : UInt64} (hl : Least ix.ents room g) (hc : ¬ sizes now.ents ≤ room) :
-    ∃ g', Room ix (index_remove_group now (index_oldest now)).2 g' ∧ Least ix.ents room g' ∧
+    ∃ g', Freed ix (index_remove_group now (index_oldest now)).2 g' ∧ Least ix.ents room g' ∧
       (index_remove_group now (index_oldest now)).2.ents.length < now.ents.length := by
   obtain ⟨h1, h2, h3, h4⟩ := index_remove_group_ents now (index_oldest now) h.wf
   have hsub : ∀ e ∈ now.ents, e ∈ ix.ents ∧ g ≤ e.group.toNat := by
@@ -592,7 +592,7 @@ theorem Room.step {ix now g} (h : Room ix now g) (hg : ∀ e ∈ ix.ents, e.grou
 theorem index_make_room_spec (ix : storage_index) (size : uint64_t) (hw : ix.Wf)
     (hg : ∀ e ∈ ix.ents, e.group ≤ ix.newest) :
     let r := (index_make_room ix size).2
-    (∃ g, Room ix r g ∧ Least ix.ents (ix.limit - size) g) ∧ sizes r.ents ≤ ix.limit - size ∧
+    (∃ g, Freed ix r g ∧ Least ix.ents (ix.limit - size) g) ∧ sizes r.ents ≤ ix.limit - size ∧
       (sizes ix.ents ≤ ix.limit - size → r = ix) := by
   generalize h : index_make_room ix size = r
   apply Id.of_wp_run_eq h
@@ -600,9 +600,9 @@ theorem index_make_room_spec (ix : storage_index) (size : uint64_t) (hw : ix.Wf)
   invariants
   | inv1 => fun s => ULift.up (ix.n.toNat - s.2.2.toNat)
   | inv2 => ⇓ r => match r with
-    | .inl s => ⌜s.1 = none ∧ s.2.2 ≤ ix.n ∧ (∃ g, Room ix s.2.1 g ∧ Least ix.ents (ix.limit - size) g) ∧
+    | .inl s => ⌜s.1 = none ∧ s.2.2 ≤ ix.n ∧ (∃ g, Freed ix s.2.1 g ∧ Least ix.ents (ix.limit - size) g) ∧
         s.2.1.ents.length + s.2.2.toNat ≤ ix.n.toNat ∧ (sizes ix.ents ≤ ix.limit - size → s.2.1 = ix)⌝
-    | .inr s => ⌜(∀ r, s.1 = some r → r.2 = s.2.1) ∧ (∃ g, Room ix s.2.1 g ∧ Least ix.ents (ix.limit - size) g) ∧
+    | .inr s => ⌜(∀ r, s.1 = some r → r.2 = s.2.1) ∧ (∃ g, Freed ix s.2.1 g ∧ Least ix.ents (ix.limit - size) g) ∧
         sizes s.2.1.ents ≤ ix.limit - size ∧ (sizes ix.ents ≤ ix.limit - size → s.2.1 = ix)⌝
   all_goals (try simp only [WhileVariant.eval] at *)
   case vc1 =>

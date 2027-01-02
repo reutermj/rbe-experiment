@@ -263,6 +263,24 @@ lean_module(
 )
 
 lean_module(
+    name = "Room",
+    src = "Room.lean",
+    all_deps = [
+        "//impl/proofs/spec/claims/Room:Rules",
+        "//spec/claims/Room:Rules",
+        "//spec/claims:Room",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Room",
+    public_deps = [
+        "//impl/proofs/spec/claims/Room:Rules",
+        "//spec/claims:Room",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
     name = "Schedule",
     src = "Schedule.lean",
     all_deps = [

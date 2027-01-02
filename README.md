@@ -78,7 +78,7 @@ says what belongs where and how much to require, and
   once.
 - What a `Tree`, the listing of an output directory, refers to: the action cache's properties hold for
   any way of decoding it.
-- The memory that uploads in progress take, which has no limit yet.
+- The memory that calls take while they are in progress. It has a limit, which [spec/claims/Room.lean](spec/claims/Room.lean) is about.
 - The messages between the server and its workers.
 - Compression, instance names, and digest functions other than SHA-256.
 - How each message is encoded, and resource names, which the server has all the same.
@@ -109,14 +109,40 @@ bazel build //... --remote_cache=grpc://127.0.0.1:8980   # in another workspace
 
 It is a remote cache. It keeps everything in memory, loses it when it stops, and
 has no authentication. `--memory=GIB`, 4 by default, limits what it stores: once that is full, it evicts
-what was not used for longest. The process takes up to about a third more, and uploads in progress come on
-top. [spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) specifies what is evicted, and
+what was not used for longest. The process takes up to about a third more, and calls in progress come on top, as below.
+[spec/requirements/Eviction.lean](spec/requirements/Eviction.lean) specifies what is evicted, and
 [spec/requirements/Uses.lean](spec/requirements/Uses.lean) what counts as a use.
 
 Its store, its action cache, its eviction and its SHA-256 are proved to do what the models do, and
 what it stores to stay within the limit however its threads interleave. The network and message
 layers, and what puts the parts together, are only tested so far.
 `./bazel test //tests/e2e:all` has real Bazels, 9 and 10, fill the cache and build from it.
+
+### Memory for calls in progress
+
+What clients send, and what the server reads to answer them, has a limit of its own, beside what is stored: a quarter of `--memory`,
+but at least 2 GiB, so 2 GiB unless `--memory` is more than 8. With `--shards` it is all of `--memory`, as the server stores nothing
+then. The process was seen to take up to about a tenth more than that with large uploads. A call that needs no room of its own takes up
+to 64 KiB for what its client sends, and as much for its answer. One that needs more than 64 KiB has its room before its client may send
+the rest, all of it at once:
+
+- An upload needs the size of its blob. A cached result needs its own size and that of the largest `Tree` that it refers to. With
+  `--shards`, a download needs the size of its blob too. Without, it needs none, however slowly the client takes it: if the blob is
+  evicted before its end, the client is told `NOT_FOUND`. Without `--shards`, an upload of a blob that is stored
+  already needs none either, and ends at once.
+- If there is no room, the call waits for it, in the order in which calls came, for as long as its client does. Bazel gives up and tries
+  again once a call took as long as `--remote_timeout` says, 60 seconds by default. It does so up to `--remote_retries` times, 5 by
+  default, and then the call fails. If many large uploads share a slow line, set a larger `--remote_timeout`. A call
+  is refused with `RESOURCE_EXHAUSTED` only if it needs more than all the room there is, or if 10,000 calls wait already. Small uploads
+  need no room, and are not held up.
+- A call is ended with `CANCELLED` if its client has something to send or to take for it and does nothing for 60 seconds, so that one that
+  is stuck keeps no room. A call that waits for room, or for an action, is not.
+- A connection whose client is gone without a word, such as with its machine, is closed after about a minute. One that has nothing to ask
+  stays open.
+- There are 1000 connections of clients at most. The next one waits until one of them ends.
+
+[spec/claims/Room.lean](spec/claims/Room.lean) has what is proved of this, and what each connection takes besides;
+[spec/tested/Room.md](spec/tested/Room.md) has what is tested.
 
 ### Storage on several hosts
 
@@ -126,8 +152,9 @@ bazel-bin/impl/rbe shard --listen=127.0.0.1:9002 --memory=16
 bazel-bin/impl/rbe server --shards=127.0.0.1:9001,127.0.0.1:9002
 ```
 
-The server then stores nothing itself, and its own `--memory` is for blobs that clients are about to get. A digest decides which
-shard has a blob or a result, by its place in the list, so the list has to stay as it is. Workers ask the shards for blobs directly.
+The server then stores nothing itself, and its own `--memory` is for calls in progress: blobs that clients send or are about to get.
+A digest decides which shard has a blob or a result, by its place in the list, so the list has to stay as it is. Workers ask the shards
+for blobs directly.
 Each shard evicts on its own. A cached result is given out only if all its blobs are there, on whichever shards, when the server
 asks. A shard that comes back is empty, and what it had is made again. While one cannot be reached, calls that need it answer
 `UNAVAILABLE`. For now shards have to be on the machine of the server, as nothing checks who connects to them.

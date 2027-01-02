@@ -62,6 +62,10 @@ def placeOf (name said : String) (thisMachine : Bool) : Parse Place := do
 def shardsOf (names : String) : Parse (String × List (UInt32 × UInt16)) := do
   return (names, ← ((Shards.parts ',' names.toList).map String.ofList).mapM (addressOf "--shards" · true))
 
+/-- How much memory there is for calls in progress, in bytes, with so much memory. If shards have the storage, that is all of it. Else it
+comes on top of what the storage has: a quarter of that, but at least 2 GiB. -/
+def inProgressOf (memory : Nat) (elsewhere : Bool) : Nat := if elsewhere then memory else max 2147483648 (memory / 4)
+
 /-- What a server is to do. -/
 structure Server where
   /-- The directory in which it runs actions itself, if it does. -/
@@ -74,6 +78,8 @@ structure Server where
   shards : Option (String × List (UInt32 × UInt16))
   /-- In bytes. -/
   memory : Nat
+  /-- The memory for calls in progress, in bytes. -/
+  inProgress : Nat
 deriving DecidableEq
 
 /-- Whether it answers `Execute`: only if it runs actions itself, or has workers that do. -/
@@ -108,7 +114,7 @@ def server (args : List (String × String)) : Parse Server := do
   let forWorkers ← workers.mapM (placeOf "--workers" · true)
   let memory ← memoryOf args
   let shards ← (args.lookup "--shards").mapM shardsOf
-  return { execute, workers := forWorkers, clients, shards, memory }
+  return { execute, workers := forWorkers, clients, shards, memory, inProgress := inProgressOf memory shards.isSome }
 
 /-- What the flags of a shard say. -/
 def shard (args : List (String × String)) : Parse Shard := do

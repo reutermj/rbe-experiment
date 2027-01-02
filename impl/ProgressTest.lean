@@ -68,7 +68,7 @@ structure Client where
 
 def Client.new (service : Service) : IO Client := do
   let woken ← IO.mkRef 0
-  let conn : Grpc.Conn := { abandoned := ← IO.mkRef ∅, wake := woken.modify (· + 1) }
+  let conn : Grpc.Conn := { abandoned := ← IO.mkRef ∅, room := ← Room.new 1000000, wake := woken.modify (· + 1) }
   let client : Client := { conn := ← IO.mkRef conn, service, out := ← IO.mkRef .empty, woken }
   let (_, conn) ← conn.receive service ("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toUTF8 ++ frame 4 0 0 .empty)
   client.conn.set conn
@@ -184,7 +184,7 @@ def test : IO Unit := do
   let pool ← Pool.new
   let line ← pool.join "first".toUTF8 "" "1 cpu"
   let executor ← Executor.new cache pool.run
-  let client ← Client.new executor.service
+  let client ← Client.new (executor.service (← Room.new 1000000))
 
   -- An action that waits and then runs: the client is told that it waits, that it runs once a line has it and not before, and
   -- then the answer.
@@ -250,7 +250,7 @@ def test : IO Unit := do
 
   -- The same of the call itself, without a connection: once whoever asked has left, there is nothing to send, whatever the
   -- queue says then. And once the answer is there, there is nothing but the answer.
-  let some make := executor.service executePath | throw (.userError "no Execute")
+  let some make := executor.service (← Room.new 1000000) executePath | throw (.userError "no Execute")
   for leaves in [true, false] do
     let handler ← make
     discard <| handler.message (.ofByteArray (← request (if leaves then 4 else 5)))
@@ -310,7 +310,7 @@ def test : IO Unit := do
     caller.heard .queued
     next
     return succeeded
-  let client ← Client.new odd.service
+  let client ← Client.new (odd.service (← Room.new 1000000))
   client.send (call 1 (← request 7))
   let seen ← client.wait "a queue that says that it runs" 1 1
   check (stages seen == [3]) s!"it does not run: {repr seen.told}"

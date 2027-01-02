@@ -335,8 +335,9 @@ theorem server_iff {f : program_flags} {s : Server} : server f = .ok s ↔ sense
     ∧ placeOf "--listen" ((f.lookup "--listen").getD defaultListen) ((f.lookup "--execute").isSome || (f.lookup "--workers").isSome)
       = .ok s.clients
     ∧ (f.lookup "--workers").mapM (placeOf "--workers" · true) = .ok s.workers ∧ memoryOf f = .ok s.memory
-    ∧ (f.lookup "--shards").mapM shardsOf = .ok s.shards ∧ s.execute = f.lookup "--execute" := by
-  obtain ⟨execute, workers, clients, shards, memory⟩ := s
+    ∧ (f.lookup "--shards").mapM shardsOf = .ok s.shards ∧ s.execute = f.lookup "--execute"
+    ∧ s.inProgress = inProgressOf s.memory s.shards.isSome := by
+  obtain ⟨execute, workers, clients, shards, memory, inProgress⟩ := s
   simp only [server, sense, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
   split
   · next c =>
@@ -371,8 +372,8 @@ theorem server_iff {f : program_flags} {s : Server} : server f = .ok s ↔ sense
         | ok d =>
           simp only [Except.ok.injEq, Server.mk.injEq, true_and]
           constructor
-          · rintro ⟨rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-          · rintro ⟨rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+          · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+          · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- What a server that is not refused has of its flags. -/
 theorem server_ok {f : program_flags} {s : Server} (h : server f = .ok s) :
@@ -381,7 +382,7 @@ theorem server_ok {f : program_flags} {s : Server} (h : server f = .ok s) :
       = .ok (s.clients.address, s.clients.port)
     ∧ (∀ w, s.workers = some w → ∃ said, f.lookup "--workers" = some said ∧ addressOf "--workers" said true = .ok (w.address, w.port))
     ∧ (∀ shards, s.shards = some shards → ∀ place ∈ shards.2, (place.1 >>> 24 == 127) = true) := by
-  obtain ⟨-, h1, h2, -, h4, h5⟩ := server_iff.mp h
+  obtain ⟨-, h1, h2, -, h4, h5, -⟩ := server_iff.mp h
   refine ⟨h5, ?_, (placeOf_iff.mp h1).2, ?_, ?_⟩
   · rcases mapM_ok h2 with ⟨e1, e2⟩ | ⟨a, b, e1, _, e2⟩ <;> simp [e1, e2]
   · intro w hw
@@ -514,8 +515,9 @@ theorem server_toBool (f : program_flags) : (server f).toBool = (sense f
     obtain ⟨workers, h2⟩ := ok_of_toBool h2
     obtain ⟨memory, h3⟩ := ok_of_toBool h3
     obtain ⟨shards, h4⟩ := ok_of_toBool h4
-    exact toBool_ok (server_iff (s := { execute := f.lookup "--execute", workers, clients, shards, memory })|>.mpr
-      ⟨h0, h1, h2, h3, h4, rfl⟩)
+    let s : Server :=
+      { execute := f.lookup "--execute", workers, clients, shards, memory, inProgress := inProgressOf memory shards.isSome }
+    exact toBool_ok (server_iff (s := s) |>.mpr ⟨h0, h1, h2, h3, h4, rfl, rfl⟩)
 
 /-- Whether a flag is an address of this machine, by whether that is taken. -/
 theorem here_iff (f : program_flags) (name flag : String) :
@@ -754,6 +756,23 @@ end Setup
   intro f
   obtain ⟨a, b, c⟩ := memory_good f
   simp [prop_the_memory_of_a_server_shard_or_worker_fits_the_largest_blob, CStyle.CCond.isTrue, a.1, b.1, c.1]
+
+#property prop_a_server_has_memory_for_calls_in_progress by
+  intro f
+  have h1 := (memory_good f).1.1
+  simp only [prop_a_server_has_memory_for_calls_in_progress]
+  cases hs : server f with
+  | error e => simp [server_for, hs, memory_for_calls, is_memory_for_calls_told, Except.toOption, fits_largest_blob]
+  | ok s =>
+    obtain ⟨-, -, -, -, h4, -, h2⟩ := server_iff.mp hs
+    have h5 : (f.lookup SHARDS).isSome = s.shards.isSome := by
+      rcases mapM_ok h4 with ⟨e1, e2⟩ | ⟨a, b, e1, _, e2⟩ <;> simp [SHARDS, e1, e2]
+    have h3 : MAX_CAS_BLOB_SIZE_BYTES.toUInt64.toNat = 1073741824 := rfl
+    simp only [server_for, hs, server_memory, Except.toOption, fits_largest_blob, Option.map_some, Option.all_some, decide_eq_true_eq,
+      h3] at h1
+    simp only [server_for, hs, memory_for_calls, is_memory_for_calls_told, Except.toOption, fits_largest_blob, Option.map_some,
+      Option.all_some, h3, h2, h5, inProgressOf]
+    split <;> simp <;> omega
 
 #property prop_the_memory_of_a_server_shard_or_worker_is_as_told by
   intro f

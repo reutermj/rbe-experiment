@@ -13,8 +13,8 @@ def here : UInt32 := 0x7f000001
 def digestOf (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
 
 /-- What a call with one message answers. -/
-def call (cache : Cache) (path : String) (request : ByteArray) : IO Grpc.Reply := do
-  let some handler := cache.service (execution := false) path | throw (.userError s!"no {path}")
+def call (cache : Cache) (room : Room) (path : String) (request : ByteArray) : IO Grpc.Reply := do
+  let some handler := cache.service room false path | throw (.userError s!"no {path}")
   let handler ← handler
   if let .error e ← handler.message (.ofByteArray request) then return { status := e }
   match ← handler.finish with
@@ -58,12 +58,12 @@ def test : IO Unit := do
   check (← Shards.hasAll (fun ds => return ds.map fun _ => true) many) "not all of three million"
 
   -- What clients are to get has a limit: the next one waits until one before it is done.
-  let narrow := Cache.shards (← Shards.new "narrow" (← sockets.mapM fun s => return (here, ← s.port)) (memory := 30000000))
+  let narrow ← Room.new 30000000
   let hash := String.fromUTF8! (Messages.pushHash .empty (digestOf large).hash)
   let read := Messages.putBytes .empty 1 s!"blobs/{hash}/{large.size}".toUTF8
-  let one ← call narrow "/google.bytestream.ByteStream/Read" read
+  let one ← call cache narrow "/google.bytestream.ByteStream/Read" read
   let some done := one.done | throw (.userError "nothing to run once it is sent")
-  let two ← IO.asTask (prio := .dedicated) (call narrow "/google.bytestream.ByteStream/Read" read)
+  let two ← IO.asTask (prio := .dedicated) (call cache narrow "/google.bytestream.ByteStream/Read" read)
   IO.sleep 300
   check (!(← IO.hasFinished two)) "two large blobs at once"
   done
@@ -71,8 +71,9 @@ def test : IO Unit := do
   check (two.status.code == RPC_OK && two.done.isSome) s!"no room after the first was done: {two.status.code}"
 
   -- What `FindMissingBlobs` names is what is missing.
+  let room ← Room.new 100000000
   let find := "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs"
-  let reply ← call cache find (digests.foldl (fun out d => Messages.putBytes out 2 (Messages.putDigest .empty d)) .empty)
+  let reply ← call cache room find (digests.foldl (fun out d => Messages.putBytes out 2 (Messages.putDigest .empty d)) .empty)
   let odd := (digests.zipIdx.filter (·.2 % 2 == 1)).map (·.1)
   let want := Grpc.Reply.one (Messages.encodeDigests odd.toArray)
   let bytes (r : Grpc.Reply) := r.messages.foldl (fun out m => out ++ m.toByteArray) ByteArray.empty
@@ -102,7 +103,7 @@ def test : IO Unit := do
   let port ← closed.port
   closed.close
   let dead := Cache.shards (← Shards.new "dead" [(here, port)])
-  let reply ← call dead find (Messages.putBytes .empty 2 (Messages.putDigest .empty digests.head!))
+  let reply ← call dead room find (Messages.putBytes .empty 2 (Messages.putDigest .empty digests.head!))
   check (reply.status.code == RPC_UNAVAILABLE) s!"a shard that is not there: {reply.status.code}"
   IO.println s!"all as expected; blobs in each shard: {counts}"
 

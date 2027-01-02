@@ -100,6 +100,12 @@ lean_test(
 )
 
 lean_test(
+    name = "room_test",
+    size = "small",
+    main = ":RoomTest",
+)
+
+lean_test(
     name = "pool_fuzz_test",
     size = "medium",
     main = ":PoolFuzzTest",
@@ -164,6 +170,7 @@ lean_module(
         ":Storage",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Sync.Mutex",
+        ":Room",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -290,6 +297,7 @@ lean_module(
         ":Http2",
         "@rules_lean//lean/stdlib:Init",
         "//spec/external/grpc:Status",
+        ":Room",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -349,6 +357,7 @@ lean_module(
         ":Hpack",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.TreeMap",
+        "//spec/claims/Room:Rules",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -820,4 +829,28 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Pool"],
+)
+
+lean_module(
+    name = "Room",
+    src = "Room.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.Room",
+    public_deps = [
+        "//spec/claims/Room:Rules",
+        "@rules_lean//lean/stdlib:Init",
+        "@rules_lean//lean/stdlib:Std.Data.HashMap",
+        ":Driver",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "RoomTest",
+    src = "RoomTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.RoomTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Cache"],
 )

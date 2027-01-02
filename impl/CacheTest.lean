@@ -33,9 +33,10 @@ def pieceSize : Nat := 16000
 /-- How many ms an upload takes on a connection where a large `FindMissingBlobs` came first, or not. -/
 def upload (cache : Cache) (withLarge : Bool) (name : ByteArray) : IO Nat := do
   let woken ← IO.mkRef 0
-  let mut c : Grpc.Conn := { abandoned := ← IO.mkRef ∅, wake := woken.modify (· + 1) }
+  let room ← Room.new 4000000000
+  let mut c : Grpc.Conn := { abandoned := ← IO.mkRef ∅, room, wake := woken.modify (· + 1) }
   let give (c : Grpc.Conn) (bytes : ByteArray) : IO Grpc.Conn := do
-    let (_, c) ← c.receive cache.service bytes
+    let (_, c) ← c.receive (cache.service room) bytes
     let mut c := c
     repeat
       let (output, next) := c.takeOutput
@@ -68,7 +69,7 @@ def upload (cache : Cache) (withLarge : Bool) (name : ByteArray) : IO Nat := do
 
 /-- How the server answers the first message of an upload that says it has `size` bytes. -/
 def firstMessage (cache : Cache) (size : Nat) : IO (Except Status Unit) := do
-  let some write := cache.service false "/google.bytestream.ByteStream/Write" | throw (.userError "no Write")
+  let some write := cache.service (← Room.new 4000000000) false "/google.bytestream.ByteStream/Write" | throw (.userError "no Write")
   let hex := String.fromUTF8! (Messages.pushHash .empty (default : Digest).hash)
   let name := s!"uploads/x/blobs/{hex}/{size}".toUTF8
   (← write).message (.ofByteArray (Messages.putBytes (Messages.putBytes .empty 1 name) 10 ⟨#[7]⟩))
@@ -86,7 +87,7 @@ def abandoning : IO Unit := do
     replies.modify (·.push reply)
     return .later (reply.result?.map fun r => .ok (r.getD { status := unimplemented "" })) (left.modify (·.push n))
   let abandoned ← IO.mkRef ∅
-  let c : Grpc.Conn := { abandoned, wake := pure () }
+  let c : Grpc.Conn := { abandoned, room := ← Room.new 0, wake := pure () }
   let (_, c) ← c.receive service ("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toUTF8 ++ frame 4 0 0 .empty
     ++ headers 1 "/x" ++ message 1 true .empty ++ headers 3 "/x" ++ message 3 true .empty)
   check (c.pending.size == 2 && (← abandoned.get).size == 2) "the calls do not wait"

@@ -82,10 +82,6 @@ structure Shards where
   names : String
   private all : Array Shard
   private nonempty : 0 < all.size
-  /-- The most bytes of blobs that clients are to get and have not taken yet, and how many there are. Each has its own copy, as nothing here
-  keeps them. -/
-  private memory : Nat
-  private taken : IO.Ref Nat
   /-- How many calls wait for shards. -/
   private calls : IO.Ref Nat
 
@@ -150,9 +146,9 @@ def readAddress (s : String) : Option (UInt32 × UInt16) := addressIn s.toList
 /-- Addresses with commas between them. -/
 def readNames (names : String) : Option (List (UInt32 × UInt16)) := (parts ',' names.toList).mapM addressIn
 
-def new (names : String) (addresses : List (UInt32 × UInt16)) (memory : Nat := 4294967296) : IO Shards := do
+def new (names : String) (addresses : List (UInt32 × UInt16)) : IO Shards := do
   let all ← addresses.toArray.mapM fun (address, port) => return { address, port, idle := ← Std.Mutex.new [] }
-  if h : 0 < all.size then return { names, all, nonempty := h, memory, taken := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
+  if h : 0 < all.size then return { names, all, nonempty := h, calls := ← IO.mkRef 0 }
   else throw <| .userError "no shards"
 
 /-- Closes the connections that nobody uses. -/
@@ -169,18 +165,6 @@ def enter (s : Shards) : BaseIO Bool :=
 
 def leave (s : Shards) : BaseIO Unit := s.calls.modify (· - 1)
 
-/-- For how long to wait until clients took enough of what they are to get, in tenths of a second. -/
-private def maxTries : Nat := 100
-
-/-- Sets memory aside for a blob that a client is to get. Whether there was enough in time: if so, `release` gives it back. -/
-def reserve (s : Shards) (size : Nat) : IO Bool := do
-  for _ in [0:maxTries] do
-    if ← s.taken.modifyGet fun n => if n + size ≤ s.memory then (true, n + size) else (false, n) then return true
-    IO.sleep 100
-  return false
-
-def release (s : Shards) (size : Nat) : BaseIO Unit := s.taken.modify (· - size)
-
 /-- What calls to shards fail with if they cannot be reached, or do not answer as they should. -/
 private def unreachable (e : IO.Error) : IO.Error := .resourceVanished 0 s!"no answer from a shard: {e}"
 
@@ -190,13 +174,17 @@ def isUnreachable : IO.Error → Bool
   | _ => false
 
 /-- Asks a shard something, on a connection that nobody else uses meanwhile. All that is asked may be asked twice, so a connection that was
-idle may turn out to have ended. -/
-private def _root_.Shard.ask (s : Shard) (kind : UInt8) (data : ByteArray) (first : ByteArray := .empty) :
-    IO (UInt8 × ByteArray) := do
-  let on (c : Socket) : IO (UInt8 × ByteArray) := do
+idle may turn out to have ended. Gives what the answer is, and its bytes, or how many there are if that is more than `most`. -/
+private def _root_.Shard.ask (s : Shard) (kind : UInt8) (data : ByteArray) (first : ByteArray := .empty)
+    (most : Nat := Frames.maxFrame) : IO (UInt8 × Except Nat ByteArray) := do
+  let on (c : Socket) : IO (UInt8 × Except Nat ByteArray) := do
     try
       Frames.send c kind data first
-      let answer ← Frames.receive c
+      let (kind, n) ← Frames.receiveHeader c
+      if n > most then
+        c.close -- as nobody takes what comes now
+        return (kind, .error n)
+      let answer := (kind, .ok (← Frames.exactly c n))
       let kept ← s.idle.atomically do
         if (← get).length ≥ maxIdle then return false
         modify (c :: ·)
@@ -223,12 +211,18 @@ private def unexpected (kind : UInt8) : IO.Error := unreachable <| .userError s!
 private def shard (s : Shards) (d : Digest) : Shard :=
   s.all[shardOf s.all.size d]'(Nat.mod_lt _ s.nonempty)
 
-/-- What there is for a key. That uses it. -/
-def get? (s : Shards) (key : index_key) : IO (Option ByteArray) := do
-  let (kind, data) ← (s.shard key.digest).ask Frame.get (Frames.encodeKey key)
-  if kind == Frame.data then return some data
-  if kind == Frame.no then return none
+/-- What there is for a key, or how many bytes that has if it is more than `most`. That uses it. -/
+def getWithin (s : Shards) (key : index_key) (most : Nat) : IO (Except Nat (Option ByteArray)) := do
+  let (kind, data) ← (s.shard key.digest).ask Frame.get (Frames.encodeKey key) (most := most)
+  if kind == Frame.data then return data.map some
+  if kind == Frame.no then return .ok none
   throw (unexpected kind)
+
+/-- What there is for a key. That uses it. A shard gives no more for a blob than its digest says. -/
+def get? (s : Shards) (key : index_key) : IO (Option ByteArray) := do
+  match ← s.getWithin key (if key.is_result then Frames.maxFrame else key.digest.size_bytes.toNatClampNeg) with
+  | .ok data => return data
+  | .error _ => throw <| unreachable <| .userError "a shard answers with more than a blob has"
 
 /-- Stores something, or gives `false` if there is no room. -/
 def put (s : Shards) (key : index_key) (data : ByteArray) : IO Bool := do
@@ -241,6 +235,7 @@ def put (s : Shards) (key : index_key) (data : ByteArray) : IO Bool := do
 def find (s : Shards) (digests : List Digest) : IO (List Bool) := do
   let one (shard : Shard) (theirs : List Digest) : IO (List Bool) := do
     let (kind, data) ← shard.ask Frame.find (Frames.encodeDigests theirs)
+    let .ok data := data | throw (unexpected kind)
     if kind != Frame.data || data.size != theirs.length then throw (unexpected kind)
     return data.toList.map (· == 1)
   -- The first one is asked on this thread: often there is no other.

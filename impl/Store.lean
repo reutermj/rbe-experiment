@@ -103,6 +103,15 @@ def readFrom (blob : Option ByteArray) (request : ReadRequest) : rpc_code × Byt
     else if offset == 0 then (RPC_OK, data)
     else (RPC_OK, data.extract offset.toUInt64.toNat data.size)
 
+/-- What `readFrom` answers for a blob of that size, if there is one, and from where its bytes go: for whoever takes them step by step. -/
+def readStart (size : Option Nat) (request : ReadRequest) : rpc_code × Nat :=
+  if request.read_limit != 0 then (RPC_UNIMPLEMENTED, 0) else
+  match size with
+  | none => (RPC_NOT_FOUND, 0)
+  | some size =>
+    let offset := request.read_offset
+    if offset < 0 || size.toUInt64 < offset.toUInt64 then (RPC_OUT_OF_RANGE, 0) else (RPC_OK, offset.toUInt64.toNat)
+
 /-- An upload in progress. -/
 structure PartialUpload where
   started : Bool := false
@@ -129,11 +138,12 @@ def PartialUpload.accepts (u : PartialUpload) (resource : Digest) (r : WriteRequ
     && r.write_offset.toUInt64 == u.data.size.toUInt64 && (0 : Int64) ≤ resource.size_bytes
     && u.data.size + size ≤ resource.size_bytes.toUInt64.toNat
 
-/-- The most memory to set aside for an upload before its bytes come. -/
-def firstRoom : Nat := 16777216
+/-- What a call may hold before it has room: as much as its client may send without asking. -/
+def firstRoom : Nat := 65535
 
-/-- How much memory to set aside for `need` bytes of an upload that says it has `declared`. -/
-def roomFor (need declared : Nat) : Nat := max need (min declared (max (4 * need) firstRoom))
+/-- How much memory to set aside for `need` bytes of an upload that says it has `declared`: for all of them once there are more than
+`firstRoom`, as it has room for its whole blob then. So what came is not moved again, which would take memory for both for a moment. -/
+def roomFor (need declared : Nat) : Nat := if need ≤ firstRoom then min declared firstRoom else declared
 
 /-- `data`, in memory that has room for `room` bytes. -/
 @[inline] def withRoom (data : ByteArray) (room : Nat) : ByteArray :=

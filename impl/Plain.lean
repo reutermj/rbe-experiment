@@ -29,12 +29,15 @@ namespace Grpc
 /-- The most characters of a line of the log, but for three dots. -/
 def maxLogged : Nat := 1000
 
+/-- How many bytes a reply brings: in its messages, and of a blob that is sent step by step. -/
+def Reply.bytes (reply : Reply) : Nat := reply.messages.foldl (· + ·.size) ((reply.rest.map (·.size)).getD 0)
+
 /-- A line for the log about a call that was answered after so many milliseconds: its name, the number of the status that the client
-has, which is `told` if that is there, how many bytes the messages have, and the time. Then the words of that status, if it has
+has, which is `told` if that is there, how many bytes the reply brings, and the time. Then the words of that status, if it has
 any. All of it in one line of at most `maxLogged` characters, as `Plain.of` makes it: the words may be a client's. -/
 def Reply.logged (reply : Reply) (method : String) (ms : Nat) : String :=
   let status := reply.told.getD reply.status
   Plain.of maxLogged <| s!"{method} {status.code} " ++
-    s!"{reply.messages.foldl (· + ·.size) 0}B {ms}ms{if status.message.isEmpty then "" else ": " ++ status.message}"
+    s!"{reply.bytes}B {ms}ms{if status.message.isEmpty then "" else ": " ++ status.message}"
 
 end Grpc

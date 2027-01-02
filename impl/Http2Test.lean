@@ -108,10 +108,10 @@ def tests : StateT UInt32 IO Unit := do
     check "within the windows" (got.size == total) s!"{got.size}, not {total}"
   check "the whole body, then trailers" (got == body && ended && c.streams.isEmpty)
 
-  -- A long upload: we top the client's windows up long before they run out, but not at every frame.
-  let mut up := (give .new (opened ++ frame 1 0x4 1 block)).2
+  -- A long upload that may send all: we top the client's windows up long before they run out, but not at every frame.
+  let mut up := (give .new (opened ++ frame 1 0x4 1 block)).2.widen 1
   up := (drain up).2
-  let mut windows : Int × Int := (receiveWindow, receiveWindow)
+  let mut windows : Int × Int := (Room.fullWindow, Room.fullWindow)
   let mut updates := 0
   for _ in [0:300] do
     let size := 16384
@@ -124,9 +124,20 @@ def tests : StateT UInt32 IO Unit := do
       let n := p[1]!.toNat * 65536 + p[2]!.toNat * 256 + p[3]!.toNat
       windows := if id == 0 then (windows.1 + n, windows.2) else (windows.1, windows.2 + n)
       updates := updates + 1
-    check "the client's windows" (min windows.1 windows.2 > receiveWindow - windowStep
-      && max windows.1 windows.2 ≤ receiveWindow) (toString windows)
+    check "the client's windows" (min windows.1 windows.2 > Room.fullWindow - Room.windowStep
+      && max windows.1 windows.2 ≤ Room.fullWindow) (toString windows)
   check "few updates" (updates == 2 * (300 / 16)) (toString updates)
+
+  -- Without room, the window of a stream is not topped up, and who sends more than it ends the connection.
+  let mut narrow := (drain (give .new (opened ++ frame 1 0x4 1 block)).2).2
+  for _ in [0:3] do narrow := (give narrow (frame 0 0 1 ⟨Array.replicate 16384 7⟩)).2
+  narrow := (give narrow (frame 0 0 1 ⟨Array.replicate 16383 7⟩)).2
+  check "nothing is told to a stream without room" ((drain narrow).1.size == 0 && !narrow.closed)
+  let (output, after) := drain (give narrow (frame 0 0 1 (text "x"))).2
+  check "more than the window" (after.closed && goaway output == some 3) s!"{goaway output}"
+  let (output, wide) := drain (narrow.widen 1)
+  check "the window is opened" ((parse output).map (fun f => (f.1, f.2.2.1, f.2.2.2)) == #[(8, 1, u32 Room.fullWindow)])
+  check "and then the client may send" (!(give wide (frame 0 0 1 (text "x"))).2.closed)
 
   -- Errors of the connection.
   for (name, bytes, code) in [

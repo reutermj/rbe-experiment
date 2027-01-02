@@ -3,9 +3,11 @@ module
 public import Std.Data.TreeMap
 public import impl.Bytes
 public import impl.Hpack
+public import spec.claims.Room.Rules
 
 /-! The server side of an HTTP/2 connection (RFC 9113), without I/O: `receive` takes the bytes that came in and gives the events they amount
-to; `respond` queues a response; `takeOutput` gives bytes to send, until there are none. Tested, not proved. -/
+to; `respond` queues a response; `takeOutput` gives bytes to send, until there are none. Tested, not proved. What is decided
+of a client's windows is in `spec.claims.Room.Rules`, with properties: here it is only asked. -/
 
 public section
 
@@ -16,12 +18,12 @@ open Hpack (Header)
 /-- Error codes (section 7). -/
 inductive ErrorCode where
   | noError | protocolError | flowControlError | streamClosed | frameSizeError | refusedStream
-  | compressionError | enhanceYourCalm
+  | cancel | compressionError | enhanceYourCalm
 deriving BEq, Inhabited, Repr
 
 def ErrorCode.toUInt32 : ErrorCode → UInt32
   | noError => 0 | protocolError => 1 | flowControlError => 3 | streamClosed => 5
-  | frameSizeError => 6 | refusedStream => 7 | compressionError => 9 | enhanceYourCalm => 11
+  | frameSizeError => 6 | refusedStream => 7 | cancel => 8 | compressionError => 9 | enhanceYourCalm => 11
 
 /-- The largest frame we accept, HTTP/2's default for SETTINGS_MAX_FRAME_SIZE. -/
 def maxFrameSize : Nat := 16384
@@ -29,14 +31,6 @@ def maxFrameSize : Nat := 16384
 def maxStreams : Nat := 100
 /-- The most bytes of compressed headers a request may have. -/
 def maxHeaderBlock : Nat := 65536
-/-- The receive window of each stream and of the connection. `receive` hands data on at once, so the windows are topped up whenever
-`windowStep` bytes came in. -/
-def receiveWindow : Nat := 1048576
-/-- How much of a window the client uses before we top it up. Small enough that the client never waits for it, large enough that we do not
-answer every frame. -/
-def windowStep : Nat := 262144
-/-- The most bytes of a response's body to give out at once. The other responses then get a turn. -/
-def outputStep : Nat := 131072
 /-- The largest a window may get (section 6.9.1). -/
 def maxWindow : Int := 2147483647
 
@@ -52,8 +46,8 @@ deriving Inhabited
 structure Stream where
   /-- Whether the client can still send on it. -/
   receiving : Bool
-  /-- How many bytes came in since the last WINDOW_UPDATE. -/
-  received : Nat := 0
+  /-- What the client may still send on it. -/
+  window : Room.Window := {}
   sendWindow : Int
   /-- Whether the first headers of the response went out. -/
   started : Bool := false
@@ -65,6 +59,8 @@ structure Stream where
   /-- How many bytes are still to be sent. -/
   unsent : Nat := 0
   trailers : Option ByteArray := none
+  /-- How many bytes came on it and went out. -/
+  moved : Nat := 0
 deriving Inhabited
 
 structure Conn where
@@ -75,13 +71,15 @@ structure Conn where
   block : Option (UInt32 × Bool × ByteArray) := none
   streams : Std.TreeMap UInt32 Stream := ∅
   lastId : UInt32 := 0
-  /-- How many bytes came in since the last WINDOW_UPDATE, on all streams. -/
-  received : Nat := 0
+  /-- What the client may still send on all streams together. -/
+  window : Room.Window := (({} : Room.Window).widen).1
   sendWindow : Int := 65535
   peerInitialWindow : Int := 65535
   peerMaxFrame : Nat := 16384
   output : ByteArray := .empty
   events : Array Event := #[]
+  /-- How many bytes came on all streams and went out. -/
+  moved : Nat := 0
   /-- Set after a connection error; `takeOutput` then gives the last bytes to send. -/
   closed : Bool := false
 deriving Inhabited
@@ -119,9 +117,8 @@ private def write (f : ByteArray → ByteArray) (c : Conn) : Conn :=
 
 /-- A new connection, with our SETTINGS to send. -/
 def Conn.new : Conn :=
-  let settings := .empty |> setting 3 maxStreams |> setting 4 receiveWindow
-    |> setting 6 Hpack.maxHeaderListSize
-  write (fun out => out |> frame 4 0 0 settings |> windowUpdate 0 (receiveWindow - 65535)) {}
+  let settings := .empty |> setting 3 maxStreams |> setting 6 Hpack.maxHeaderListSize
+  write (fun out => out |> frame 4 0 0 settings |> windowUpdate 0 (({} : Room.Window).widen).2) {}
 
 private def emit (e : Event) : M Unit := modify fun c => { c with events := c.events.push e }
 
@@ -169,21 +166,18 @@ private def onData (flags : UInt8) (id : UInt32) (p : Bytes) : M Unit := do
   if id == 0 || id > (← get).lastId then throw .protocolError
   let endStream := flags &&& 0x1 != 0
   let data ← unpad flags p
-  let received := (← get).received + p.size
-  if received ≥ windowStep then
-    modify fun c => write (windowUpdate 0 received) { c with received := 0 }
-  else modify fun c => { c with received }
+  let some (window, more) := (← get).window.take p.size | throw .flowControlError
+  modify fun c => { c with window, moved := c.moved + p.size }
+  if more > 0 then modify (write (windowUpdate 0 more))
   match (← get).streams[id]? with
   | none => return -- a stream we answered or reset
   | some s =>
     if !s.receiving then
       resetStream id .streamClosed
       return
-    let received := s.received + p.size
-    let update := received ≥ windowStep && !endStream
-    modify fun c => { c with
-      streams := c.streams.insert id { s with received := if update then 0 else received } }
-    if update then modify (write (windowUpdate id received))
+    let some (window, more) := s.window.take p.size | throw .flowControlError
+    modify fun c => { c with streams := c.streams.insert id { s with window, moved := s.moved + p.size } }
+    if more > 0 && !endStream then modify (write (windowUpdate id more))
     if data.size > 0 then emit (.data id data)
     if endStream then finish id
 
@@ -303,6 +297,27 @@ def Conn.receive (c : Conn) (input : ByteArray) : Array Event × Nat × Conn :=
       (input.size, write (frame 7 0 0 payload) { c with closed := true })
   (c.events, used, { c with events := #[] })
 
+/-- Lets the client send as much on `id` as it wants from now on, as far as the window of the connection goes. -/
+def Conn.widen (c : Conn) (id : UInt32) : Conn :=
+  match c.streams[id]? with
+  | none => c
+  | some s =>
+    let (window, more) := s.window.widen
+    let c := { c with streams := c.streams.insert id { s with window } }
+    if more > 0 && s.receiving then write (windowUpdate id more) c else c
+
+/-- A response as the rules see it. -/
+def Stream.answer (s : Stream) : Room.Answer := { unsent := s.unsent, window := s.sendWindow.toNat }
+
+/-- How many more bytes of the response on `id` the client can take, as far as its stream goes. -/
+def Conn.takes (c : Conn) (id : UInt32) : Nat := (c.streams[id]?.map fun s => Room.takes s.answer).getD 0
+
+/-- What the client can still be sent on the connection, after what goes out next of the responses that are there. -/
+def Conn.round (c : Conn) : Room.Round := .begin c.sendWindow.toNat (c.streams.toList.map (·.2.answer))
+
+/-- Ends the request on `id` and its response, whatever there is of them. -/
+def Conn.cancel (c : Conn) (id : UInt32) : Conn := write (rstStream id .cancel) { c with streams := c.streams.erase id }
+
 /-- Sends some of the body of the response on `id` before the rest of it is there: after the first headers, which go out at once
 unless they have, and as the client's windows allow. `respond` ends the response. -/
 def Conn.push (c : Conn) (id : UInt32) (headers : Array Header) (body : Array Bytes) : Conn :=
@@ -328,12 +343,13 @@ def Conn.respond (c : Conn) (id : UInt32) (headers : Option (Array Header)) (bod
     let s : Stream := { s with started := s.started || headers.isSome, body := s.body ++ body, unsent := s.unsent + more }
     { c with streams := c.streams.insert id { s with trailers := some (Hpack.encode trailers) } }
 
-/-- Adds the next bytes of the response on `id` to the output, as many as the windows and `outputStep` allow. -/
+/-- Adds the next bytes of the response on `id` to the output, as many as `Room.sends` says. -/
 private def flushStream (c : Conn) (id : UInt32) (s : Stream) : Conn := Id.run do
   let maxFrame := min c.peerMaxFrame maxFrameSize
-  let mut out := c.output
+  let mut left := Room.sends c.sendWindow.toNat s.answer
+  -- Place for all of it at once, if it is the first: otherwise it is moved each time that it has doubled.
+  let mut out := if c.output.isEmpty && left > maxFrame then .emptyWithCapacity (left + left / 256 + 256) else c.output
   let mut c := { c with output := .empty }
-  let mut left := min (min s.unsent outputStep) (min s.sendWindow c.sendWindow).toNat
   let sent := left
   let mut part := s.sentParts
   let mut pos := s.sentBytes
@@ -350,15 +366,17 @@ private def flushStream (c : Conn) (id : UInt32) (s : Stream) : Conn := Id.run d
       if pos == bytes.size then
         part := part + 1
         pos := 0
-  c := { c with sendWindow := c.sendWindow - sent }
+  c := { c with sendWindow := c.sendWindow - sent, moved := c.moved + sent }
   if let some trailers := s.trailers then
     if sent == s.unsent then
       out := frame 1 0x5 id trailers out
       -- The client need not send the rest of its request.
       if s.receiving then out := rstStream id .noError out
       return { c with output := out, streams := c.streams.erase id }
+  -- Nothing holds on to what was sent: more may be pushed for long.
+  let (body, sentParts) := if sent == s.unsent then (#[], 0) else (s.body, part)
   let s := { s with
-    sentParts := part, sentBytes := pos, unsent := s.unsent - sent, sendWindow := s.sendWindow - sent }
+    body, sentParts, sentBytes := pos, unsent := s.unsent - sent, sendWindow := s.sendWindow - sent, moved := s.moved + sent }
   return { c with output := out, streams := c.streams.insert id s }
 
 /-- Some bytes to send now, or none if there are none. -/

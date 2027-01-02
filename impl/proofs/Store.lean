@@ -134,6 +134,28 @@ theorem emptyDigest_eq : emptyDigest = Digest.of Blob.empty := by
   rw [show Sha256.hash .empty = sha256 (toBlob .empty) from Sha256.hash_eq (toBlob .empty) rfl]
   rfl
 
+/-- `readStart` is where the bytes of `readFrom` begin. -/
+theorem readStart_spec (q : ReadRequest) (b : Option ByteArray) (hsize : ∀ data, b = some data → data.size < 2 ^ 63) :
+    (readStart (b.map (·.size)) q).1 = (readFrom b q).1 ∧
+      ∀ data, b = some data → (readFrom b q).1 = RPC_OK →
+        (readStart (some data.size) q).2 ≤ data.size ∧
+          (readFrom b q).2 = data.extract (readStart (some data.size) q).2 data.size := by
+  by_cases hl : q.read_limit = 0
+  · cases hb : b with
+    | none => simp [readStart, readFrom, hl]
+    | some data =>
+      have hs := hsize data hb
+      by_cases ho : q.read_offset < 0 ∨ data.size.toUInt64 < q.read_offset.toUInt64
+      · simp [readStart, readFrom, hl, ho, RPC_OUT_OF_RANGE, RPC_OK]
+      · have hle : q.read_offset.toUInt64.toNat ≤ data.size := by
+          have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp (not_or.mp ho).2)
+          simp [Nat.toUInt64] at this; omega
+        by_cases h0 : q.read_offset = 0
+        · have hz : Int64.toUInt64 0 = 0 := rfl
+          simp [readStart, readFrom, hl, h0, hz]
+        · simp [readStart, readFrom, hl, ho, h0, hle]
+  · simp [readStart, readFrom, hl, RPC_UNIMPLEMENTED, RPC_OK]
+
 /-- `readFrom` is the model's `Read`, given the blob. -/
 theorem readFrom_eq (cas : blob_map) (q : ReadRequest) (out : ReadResponse) (b : Option ByteArray)
     (hb : stored cas q.resource = b.map toBlob) (hsize : ∀ data, b = some data → data.size < 2 ^ 63) :

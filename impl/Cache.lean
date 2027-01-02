@@ -4,6 +4,7 @@ public import Std.Sync.Mutex
 public import impl.ActionCache
 public import impl.Grpc
 public import impl.Messages
+public import impl.Room
 public import impl.Shards
 public import impl.Storage
 
@@ -151,16 +152,64 @@ take more. -/
 private def largeSize : Nat := 4096
 private def largeHash : Nat := 32768
 
-/-- `answering`, but if the cache waits for others, then on a thread that is there for that alone. If they fail, the client may try again.
--/
-private def Cache.answering (c : Cache) (large : Bool) (reply : Unit → IO Reply) : IO Answer := do
-  let .shards s := c | Grpc.answering large reply
-  if !(← s.enter) then return .now { status := resourceExhausted "too many calls wait for the storage" }
-  return .later <| ← IO.asTask (prio := .dedicated) do
-    try reply () catch e =>
+/-- Runs something on another thread. If the cache waits for others, then on a thread that is there for that alone: if there are too many
+of those, or the others fail, it ends with `failed`, and the client may try again. -/
+private def Cache.onThread {α : Type} (c : Cache) (failed : Status → α) (act : Unit → IO α) : IO (Task (Except IO.Error α)) := do
+  let .shards s := c | IO.asTask (do act (← pure ()))
+  if !(← s.enter) then return .pure (.ok (failed (resourceExhausted "too many calls wait for the storage")))
+  IO.asTask (prio := .dedicated) do
+    try act () catch e =>
       IO.eprintln (toString e)
-      return { status := { code := RPC_UNAVAILABLE, message := "no answer from the storage" } }
+      return failed { code := RPC_UNAVAILABLE, message := "no answer from the storage" }
     finally s.leave
+
+/-- `Grpc.answering`, but on another thread too if the cache waits for others. -/
+private def Cache.answering (c : Cache) (large : Bool) (reply : Unit → IO Reply) : IO Answer := do
+  if c.waits then return .later (← c.onThread (fun status => { status }) reply) else Grpc.answering large reply
+
+/-- What to do if the client of a call leaves, which the connection's thread says, while other threads make the reply. -/
+private structure Leaving where
+  hasLeft : IO.Ref Bool
+  /-- Has the call not wait for room any more. -/
+  act : IO.Ref (BaseIO Unit)
+
+/-- The client has left. -/
+private def Leaving.leave (l : Leaving) : BaseIO Unit := do
+  l.hasLeft.set true
+  (← l.act.get)
+
+/-- From now on, `act` is what to do if the client leaves, also if it has left already: one of the two sees what the other did. -/
+private def Leaving.set (l : Leaving) (act : BaseIO Unit) : BaseIO Unit := do
+  l.act.set act
+  if ← l.hasLeft.get then act
+
+/-- A reply that is made with room for so many bytes, and holds that until it is sent. `reply` is given how much it has, and says how much
+it needs if that is more: then it is given up with what it has, and asks again, at the end of those that wait. So nobody who has room
+waits for more. Nothing is asked for if that is no more than each call has anyway. -/
+private partial def Cache.within (c : Cache) (room : Room) (leaving : Leaving) (size : Nat)
+    (reply : Nat → IO (Except Nat Reply)) : IO (Task (Except IO.Error Reply)) := do
+  if ← leaving.hasLeft.get then return .pure (.ok { status := { code := RPC_CANCELLED } })
+  let go (ticket : Option Room.Ticket) : IO (Task (Except IO.Error Reply)) := do
+    let done : BaseIO Unit := if let some ticket := ticket then ticket.done else pure ()
+    BaseIO.bindTask (← c.onThread (fun status => .ok { status }) fun _ => reply size) fun
+      | .ok (.ok reply) => return .pure (.ok { reply with done := some do (reply.done.getD (pure ())); done })
+      | .ok (.error more) => do
+        done
+        match ← (c.within room leaving more reply).toBaseIO with
+        | .ok made => return made
+        | .error e => return .pure (.error e)
+      | .error e => do
+        done
+        return .pure (.error e)
+  if Room.needs size == 0 then return ← go none
+  let ticket ← room.ask size
+  leaving.set ticket.left
+  let next (got : Bool) : IO (Task (Except IO.Error Reply)) := if got then go ticket else return .pure (.ok { status := noRoom })
+  if ← IO.hasFinished ticket.got then next ticket.got.get else IO.bindTask ticket.got next
+
+private def Cache.answeringWithin (c : Cache) (room : Room) (size : Nat) (reply : Nat → IO (Except Nat Reply)) : IO Answer := do
+  let leaving : Leaving := { hasLeft := ← IO.mkRef false, act := ← IO.mkRef (pure ()) }
+  return .later (← c.within room leaving size reply) leaving.leave
 
 private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := c.answering (data.size ≥ largeSize) fun _ => do
   if let .shards s := c then
@@ -173,41 +222,60 @@ private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer :=
   let some request := Messages.decodeAnyFindMissingBlobs data | return malformed
   return .one (Messages.encodeDigests (← request.filterM fun d => return !(← c.has group d)))
 
-/-- The bytes of a blob in each message of a `Read`. -/
-private def readPiece : Nat := 65536
-
-/-- The answer to a `Read`, given the blob if there is one. -/
-private def readReply (blob : Option ByteArray) (request : ReadRequest) : Reply := Id.run do
-  let (code, blob) := Store.readFrom blob request
-  if code != RPC_OK then
-    return { status := because code "a Read with a read_limit, which this server does not have, or from beyond the end of the blob" }
-  -- What comes before each piece, which stays where it is stored.
-  let header (n : Nat) : Bytes :=
+/-- The messages for some pieces of a blob, each with what comes before it. The pieces stay where the blob is. -/
+private def pieceMessages (blob : ByteArray) (pieces : List (Nat × Nat)) : Array Bytes :=
+  pieces.foldl (init := Array.emptyWithCapacity (2 * pieces.length)) fun out (start, stop) =>
+    let n := stop - start
     let field := Messages.putVarint (ByteArray.empty.push 82) n.toUInt64 -- `data`, field 10
-    .ofByteArray (messageHeader (field.size + n) ++ field)
-  let whole := header readPiece
-  let mut messages := Array.emptyWithCapacity (2 * (blob.size / readPiece + 1))
-  let mut pos := 0
-  while pos < blob.size do
-    let piece := (Bytes.ofByteArray blob).slice pos (pos + readPiece)
-    messages := messages.push (if piece.size == readPiece then whole else header piece.size)
-    messages := messages.push piece
-    pos := pos + readPiece
-  return { status := ok, messages }
+    (out.push (.ofByteArray (messageHeader (field.size + n) ++ field))).push ((Bytes.ofByteArray blob).slice start stop)
 
-private def Cache.read (c : Cache) (data : ByteArray) : IO Answer := c.answering false fun _ => do
-  let some request := Messages.decodeRead data | return malformed
+/-- Why a `Read` is refused. -/
+private def notRead (code : rpc_code) : Status :=
+  because code "a Read with a read_limit, which this server does not have, or from beyond the end of the blob"
+
+/-- The answer to a `Read` of a blob that is no one else's: all of it is in the reply. -/
+private def readWhole (blob : Option ByteArray) (request : ReadRequest) : Reply := Id.run do
+  let (code, start) := Store.readStart (blob.map (·.size)) request
+  let some blob := blob | return { status := notRead code }
+  if code != RPC_OK then return { status := notRead code }
+  return { status := ok, messages := pieceMessages blob (Room.pieces blob.size start (blob.size / Room.readPiece + 1)) }
+
+/-- The next messages of a `Read` from the storage here, from `pos` on. The blob is looked up each time, which uses it, and nothing keeps
+it meanwhile: what the client cannot take now is a copy. So it may be evicted before its end, and then that is the answer. -/
+private def readNext (s : Locked) (group : Group) (d : Digest) (pos : IO.Ref Nat) (most : Nat) : IO Next := do
+  let some blob ← s.blob? group d | return .last #[] { code := RPC_NOT_FOUND }
+  let pieces := Room.pieces blob.size (← pos.get) (Room.piecesFor most)
+  let messages := pieceMessages blob pieces
+  let messages := if !Room.isCopied most (messages.foldl (· + ·.size) 0) then messages
+    else messages.map fun part => .ofByteArray part.toByteArray
+  let stop := (pieces.getLast?.map (·.2)).getD blob.size
+  pos.set stop
+  return if stop < blob.size then .more messages else .last messages ok
+
+private def Cache.read (c : Cache) (room : Room) (data : ByteArray) : IO Answer := do
+  let some request := Messages.decodeRead data | return .now malformed
   -- No blob has a size that is not its own, so if this one is none, then there is no such blob.
   let size := request.resource.size_bytes
-  if size < 0 || size > MAX_CAS_BLOB_SIZE_BYTES then return { status := { code := (Store.readFrom none request).1 } }
-  let .shards s := c | return readReply (← c.blob? (← c.group) request.resource) request
-  let size := size.toUInt64.toNat
-  if !(← s.reserve size) then return { status := resourceExhausted "clients take their blobs too slowly" }
-  try
-    return { readReply (← c.blob? (← c.group) request.resource) request with done := some (s.release size) }
-  catch e => s.release size; throw e
+  if size < 0 || size > MAX_CAS_BLOB_SIZE_BYTES then return .now { status := { code := (Store.readStart none request).1 } }
+  match c with
+  | .shards _ =>
+    c.answeringWithin room size.toUInt64.toNat fun _ => return .ok (readWhole (← c.blob? (← c.group) request.resource) request)
+  | .here s =>
+    let group ← s.group
+    let blob ← s.blob? group request.resource
+    -- A small one is sent as it is: that is no more than each call has anyway.
+    if blob.all (·.size ≤ Room.readPiece) then return .now (readWhole blob request)
+    let (code, start) := Store.readStart (blob.map (·.size)) request
+    if code != RPC_OK then return .now { status := notRead code }
+    let pos ← IO.mkRef start
+    return .now { status := ok, rest := some {
+      size := (blob.map (·.size)).getD 0 - start
+      next := readNext s group request.resource pos } }
+
 /-- An upload waits when about twice this many of its bytes are still to be hashed. -/
 private def maxUnhashed : Nat := 1048576
+
+private def tooLarge : Status := invalidArgument "the blob is larger than max_cas_blob_size_bytes"
 
 private def Cache.write (c : Cache) : IO Handler := do
   let upload ← IO.mkRef ({} : Store.PartialUpload)
@@ -221,14 +289,38 @@ private def Cache.write (c : Cache) : IO Handler := do
     return .one (Messages.encodeWrite upload.resource.size_bytes)
   -- What was being hashed a while ago, and up to where. We wait for it before going much further.
   let earlier ← IO.mkRef (Task.pure Sha256.initial, 0)
+  -- The blob that the call has room for, or waits to have.
+  let asked ← IO.mkRef (none : Option Digest)
   return {
+    -- All of the blob, which the first message names: if that is not whole yet, its name comes first.
+    room := fun message _ => do
+      let mut named ← upload.modifyGet fun u => (if u.started then some u.resource else none, u)
+      if named.isNone then
+        match Room.nameAt message.size (message.get 0) (message.get 1) (message.get 2) with
+        | .later => return .later
+        | .nowhere => pure ()
+        | .at start stop => named := Messages.parseWriteName (message.slice start stop).toByteArray
+      let some resource := named
+        | return .answer { status := invalidArgument "a first message of a Write of more than 64 KiB that does not begin with its \
+            resource_name, or that names no blob" }
+      if resource.size_bytes > MAX_CAS_BLOB_SIZE_BYTES then return .answer { status := tooLarge }
+      -- If it is there already, the rest of it need not come.
+      if let .here s := c then
+        if ← s.has (← s.group) resource then return .answer (.one (Messages.encodeWrite resource.size_bytes))
+      asked.set resource
+      return .room resource.size_bytes.toNatClampNeg
+    holds := upload.modifyGet fun u => ((u.data.size, if u.whole then u.resource.size_bytes.toNatClampNeg - u.data.size else 0), u)
     message := fun data => do
       let some (request, bytes) := Messages.decodeWrite data | return .error malformed.status
+      -- A message may name two blobs, of which the last one counts: then there is no room for that.
+      if let some resource := ← asked.get then
+        if request.has_resource && request.resource ≠ resource then
+          return .error (invalidArgument "a Write that names more than one blob")
       upload.modify (·.add request bytes)
       -- What `Store.write` would answer in the end, but before the bytes fill our memory. The first message names the blob, and none this
       -- large is there already.
       if (← upload.modifyGet fun u => (u.resource.size_bytes, u)) > MAX_CAS_BLOB_SIZE_BYTES then
-        return .error (invalidArgument "the blob is larger than max_cas_blob_size_bytes")
+        return .error tooLarge
       let (hash, hashed) ← upload.modifyGet fun u => ((u.hash, u.hashed), u)
       let (task, upTo) ← earlier.get
       if hashed ≥ upTo + maxUnhashed then
@@ -247,18 +339,39 @@ def Cache.result? (c : Cache) (group : Group) (action : Digest) : IO (Option Byt
   let (code, result) ← ActionCache.get (c.blob? group) (c.hasAll group) (ActionCache.find (← c.get? group (resultKey action)))
   return if code == RPC_OK then some result else none
 
-private def Cache.getActionResult (c : Cache) (data : ByteArray) : IO Answer := do
+/-- How much room the answer to `GetActionResult` needs, with what was found. -/
+private def roomFor (found : Option (ByteArray × Messages.ResultBlobs)) : Nat :=
+  match found with
+  | none => 0
+  | some (result, blobs) =>
+    Room.forResult MAX_CAS_BLOB_SIZE_BYTES.toNatClampNeg result.size (blobs.trees.toList.map (·.size_bytes.toNatClampNeg))
+
+private def Cache.getActionResult (c : Cache) (room : Room) (data : ByteArray) : IO Answer := do
   let some digest := Messages.decodeGetActionResult data | return .now malformed
-  if c.waits then return ← c.answering true fun _ => do
-    match ← c.result? (← c.group) digest with
-    | some result => return .one result
-    | none => return { status := { code := RPC_NOT_FOUND } }
-  let group ← c.group
-  let found := ActionCache.find (← c.get? group (resultKey digest))
-  let large := found.any fun (result, blobs) => result.size ≥ largeSize || !blobs.trees.isEmpty
-  Grpc.answering large fun _ => do
+  let answer (group : Group) (found : Option (ByteArray × Messages.ResultBlobs)) : IO Reply := do
     let (code, result) ← ActionCache.get (c.blob? group) (c.hasAll group) found
     return if code == RPC_OK then .one result else { status := { code } }
+  let again (group : Group) (have' : Nat) (found : Option (ByteArray × Messages.ResultBlobs)) : IO (Except Nat Reply) := do
+    let need := roomFor found
+    if need > have' then return .error need else return .ok (← answer group found)
+  match c with
+  | .shards s =>
+    -- Its size is not known. Most are so small that they need no room: a shard that has a larger one says how large it is.
+    c.answeringWithin room Room.firstWindow fun have' => do
+      let group ← c.group
+      match ← s.getWithin (resultKey digest) have' with
+      | .error need => return .error need
+      | .ok result => again group have' (ActionCache.find result)
+  | .here s =>
+    let group ← s.group
+    let found := ActionCache.find (← s.get? group (resultKey digest))
+    let need := roomFor found
+    -- While it waits for room it holds on to nothing that was found.
+    if need > 0 then return ← c.answeringWithin room need fun have' => do
+      let group ← s.group
+      again group have' (ActionCache.find (← s.get? group (resultKey digest)))
+    let large := found.any fun (result, blobs) => result.size ≥ largeSize || !blobs.trees.isEmpty
+    Grpc.answering large fun _ => answer group found
 
 private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer := c.answering false fun _ => do
   let some (digest, result) := Messages.decodeUpdateActionResult data | return malformed
@@ -266,15 +379,16 @@ private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer 
   return if code == RPC_OK then .one result
     else if code == RPC_RESOURCE_EXHAUSTED then full else malformed
 
-/-- The calls of the cache. `execution` is whether there are more, for `GetCapabilities` to say. -/
-def Cache.service (c : Cache) (execution : Bool := false) : Service
+/-- The calls of the cache. `room` is for those that need much memory while they are in progress. `execution` is whether there are more
+calls, for `GetCapabilities` to say. -/
+def Cache.service (c : Cache) (room : Room) (execution : Bool := false) : Service
   | "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities" =>
     some (unary fun _ => return .now (.one (Messages.encodeCapabilities (Capabilities.GetCapabilities execution))))
   | "/build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs" =>
-    some (unary c.findMissingBlobs)
-  | "/build.bazel.remote.execution.v2.ActionCache/GetActionResult" => some (unary c.getActionResult)
+    some (unary c.findMissingBlobs (large := true))
+  | "/build.bazel.remote.execution.v2.ActionCache/GetActionResult" => some (unary (c.getActionResult room))
   | "/build.bazel.remote.execution.v2.ActionCache/UpdateActionResult" =>
-    some (unary c.updateActionResult)
-  | "/google.bytestream.ByteStream/Read" => some (unary c.read)
+    some (unary c.updateActionResult (large := true))
+  | "/google.bytestream.ByteStream/Read" => some (unary (c.read room))
   | "/google.bytestream.ByteStream/Write" => some c.write
   | _ => none -- answered with UNIMPLEMENTED

@@ -198,6 +198,15 @@ theorem Read_is_the_models (cas : blob_map) (q : ReadRequest) (out : ReadRespons
       if (Store.readFrom b q).1 = RPC_OK then { data := toBlob (Store.readFrom b q).2 } else out) :=
   Store.readFrom_eq cas q out b hb hsize
 
+/-- `Store.readStart`, for a `Read` that is answered step by step: the same status, and the bytes of the answer are those of the blob from
+where it says on, which is no further than the blob goes. -/
+theorem readStart_is_where_Read_begins (q : ReadRequest) (b : Option ByteArray) (hsize : ∀ data, b = some data → data.size < 2 ^ 63) :
+    (Store.readStart (b.map (·.size)) q).1 = (Store.readFrom b q).1 ∧
+      ∀ data, b = some data → (Store.readFrom b q).1 = RPC_OK →
+        (Store.readStart (some data.size) q).2 ≤ data.size ∧
+          (Store.readFrom b q).2 = data.extract (Store.readStart (some data.size) q).2 data.size :=
+  Store.readStart_spec q b hsize
+
 /-- A message as the model has it: the server decodes it apart from its data, which stays where it is. -/
 def message (r : WriteRequest × Bytes) : WriteRequest := { r.1 with data := toBlob r.2.toByteArray }
 
@@ -1547,7 +1556,7 @@ theorem a_line_of_the_log_has_the_status_that_the_client_has (reply : Grpc.Reply
     Grpc.maxLogged = 1000 ∧ ∃ between, reply.logged method ms =
       Plain.of Grpc.maxLogged (method ++ " " ++ toString status.code ++ " " ++ between
         ++ if status.message.isEmpty then "" else ": " ++ status.message) := by
-  refine ⟨rfl, toString (reply.messages.foldl (· + ·.size) 0) ++ "B " ++ toString ms ++ "ms", ?_⟩
+  refine ⟨rfl, toString reply.bytes ++ "B " ++ toString ms ++ "ms", ?_⟩
   cases h : reply.told <;> simp [Grpc.Reply.logged, h, toString, String.append_assoc]
 
 end Plain

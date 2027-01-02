@@ -42,12 +42,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   function there needs to end, and `spec/external/fips/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
-  `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`), and beside them the definitions that only
+  `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`), and beside them the definitions that only
   these statements need (`ActionCache/Model.lean`, `Inputs/Model.lean`, `Outputs/Model.lean`, the `History.lean` of `Schedule`,
   `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
   `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small
   functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
-  `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`). The server in `impl/` imports these.
+  `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `LeanObject.lean` says where compiled Lean has the parts of a `ByteArray`.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -153,10 +153,14 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     (`ActionCache.lean`), and what text is read as an address and a port (`spec/claims/Addresses.lean`). The rest is tested
     only. A shard believes who sends
     it a result, so it keeps to this machine too. The server has nothing in memory that a shard may evict:
-    it asks for all blobs of a cached result before it gives that out. The blobs that it reads for clients have a
-    limit (`Shards.reserve`), and so has how many calls wait for shards. Trees that it reads for
-    `GetActionResult`, and uploads, do not have one yet. A `Read` waits 10 s for room, also if other clients take
-    what they are to get all the time: one that reads much more at once than there is room for has some refused.
+    it asks for all blobs of a cached result before it gives that out. What it reads for clients
+    has its room (`Room.lean`), and how many calls wait for shards has a limit too.
+  - `Room.lean`, the memory for calls in progress, which all connections share: `spec/claims/Room/Rules.lean` decides who has room and
+    who waits, how much a client may send, when a call ends whose client does nothing, and what of a blob is sent next, and
+    `spec/claims/Room.lean` says what is proved of that.
+    `Grpc.lean` has a call ask once, for all that it needs, before its client may send more than 64 KiB, and gives its room back however
+    the call ends. Keep to these: whoever has room never asks for more, or two calls wait for each other; and whatever a client can make
+    large, in a request or an answer, has room before it is there, or is read step by step (`Reply.rest`).
   - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
     one can harm others that have it at that time, until there is a sandbox. Proved: that what is kept stays
     within its limits, and that all else is said to be removed (`Shared.lean`, over what

@@ -226,6 +226,11 @@ def is_worker_told (f : program_flags) (s : worker_setup) : Bool := s.toOption.a
   (f.lookup SERVER).bind Shards.readAddress = some (s.address, s.port) && f.lookup DIRECTORY = some s.directory
 
 def server_memory (s : server_setup) : memory_setup := s.toOption.map (·.memory)
+/-- The memory of a server for calls in progress. Whether it is all of `--memory` if shards have the storage, and else, on top of what
+the storage has, a quarter of `--memory` but at least 2 GiB. -/
+def memory_for_calls (s : server_setup) : memory_setup := s.toOption.map (·.inProgress)
+def is_memory_for_calls_told (f : program_flags) (s : server_setup) : Bool := s.toOption.all fun s =>
+  s.inProgress = if (f.lookup SHARDS).isSome then s.memory else max (2 * 1073741824) (s.memory / 4)
 def shard_memory (s : shard_setup) : memory_setup := s.toOption.map (·.memory)
 def worker_memory (s : worker_setup) : memory_setup := s.toOption.map (·.memory)
 
@@ -451,6 +456,14 @@ bool prop_a_worker_has_its_server_on_this_machine(program_flags f) {
 bool prop_the_memory_of_a_server_shard_or_worker_fits_the_largest_blob(program_flags f) {
   return fits_largest_blob(server_memory(server_for(f))) && fits_largest_blob(shard_memory(shard_for(f)))
       && fits_largest_blob(worker_memory(worker_for(f)));
+}
+
+-- A server has memory for calls in progress: all of its memory if shards have the storage, and else a quarter of it, but at least 2 GiB,
+-- which the storage does not have. It fits the largest blob, so that no upload waits for room that there never is.
+--
+-- Why: our choice. The README tells users how much the server takes besides what it stores.
+bool prop_a_server_has_memory_for_calls_in_progress(program_flags f) {
+  return is_memory_for_calls_told(f, server_for(f)) && fits_largest_blob(memory_for_calls(server_for(f)));
 }
 
 -- If a flag says how many GiB of memory they have, they have as many.

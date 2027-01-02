@@ -34,7 +34,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Affinity/Key.lean | proved | spec/claims/Affinity.lean, spec/claims/Schedule.lean |
 | impl/AffinityTest.lean | test | |
 | impl/Bytes.lean | unproved | //impl:messages_test |
-| impl/Cache.lean | tested | //impl:cache_test |
+| impl/Cache.lean | tested | //impl:cache_test, //impl:room_test, spec/tested/Room.md |
 | impl/CacheTest.lean | test | |
 | impl/Combine.lean | tested | //impl:combine_test, //tests/e2e:bazel_9_nodes_test |
 | impl/CombineTest.lean | test | |
@@ -44,12 +44,12 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/ExecutionTest.lean | test | |
 | impl/Files.lean | tested | //impl:execution_test |
 | impl/Frames.lean | tested | //impl:shards_test, //impl:workers_test |
-| impl/Grpc.lean | tested | //impl:cache_test, //impl:progress_test |
+| impl/Grpc.lean | in part | spec/claims/Room.lean, //impl:cache_test, //impl:progress_test, //impl:room_test |
 | impl/Hex.lean | proved | spec/claims/Hex.lean |
 | impl/Hpack.lean | unproved | //impl:hpack_test |
 | impl/HpackTables.lean | unproved | //impl:hpack_test |
 | impl/HpackTest.lean | test | |
-| impl/Http2.lean | unproved | //impl:http2_test, //impl:progress_test |
+| impl/Http2.lean | in part | spec/claims/Room.lean, //impl:http2_test, //impl:progress_test |
 | impl/Http2Test.lean | test | |
 | impl/Inputs.lean | proved | spec/claims/Claims.lean |
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
@@ -68,6 +68,8 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/PoolFuzzTest.lean | test | |
 | impl/PoolTest.lean | test | |
 | impl/ProgressTest.lean | test | |
+| impl/Room.lean | tested | //impl:room_test, spec/tested/Room.md |
+| impl/RoomTest.lean | test | |
 | impl/Schedule.lean | proved | spec/claims/Schedule.lean |
 | impl/ScheduleTest.lean | test | |
 | impl/Setup.lean | proved | spec/claims/Listening.lean |
@@ -89,11 +91,16 @@ What is not proved of the files that are proved in part:
 - `impl/Affinity.lean`. A debt: that each directory is read once for an action and no more than the limits say, and what is said
   to a caller who has left. Has to be so: that hashes do not collide, and what `impl/Execution.lean` and `impl/Pool.lean` do with
   what it says.
+- `impl/Grpc.lean`. A debt: cutting what comes in into messages, and what becomes of a call with each event, so also that it does what
+  `Room` in `spec/claims/Room/Rules.lean` decides. None of that needs threads.
+  Has to be so: that replies which other threads make are sent, and that what a call holds is free again.
+- `impl/Http2.lean`. A debt: all but what `Room` decides of a client's windows, so reading and writing frames, the state of each stream,
+  and that the windows are kept to. None of it needs threads or files.
 - `impl/Messages.lean`. A debt: all but reading a hash from its 64 digits, so decoding and encoding every message, and writing a
   hash as digits. None of it needs threads or files.
 - `impl/Nodes.lean`. A debt, as it needs no threads or files: that an action has its machines until it is done, over many
   events. Has to be so: what `impl/Pool.lean` does with it on threads, and with which number it has a machine come.
-- `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting for memory and
+- `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting
   for a turn, which are about sockets, locks and threads.
 - `impl/Shared.lean`. Has to be so: that the files are as it knows them, and that those are removed that it says, which are about
   files.

@@ -228,6 +228,19 @@ lean_module(
 )
 
 lean_module(
+    name = "Room",
+    src = "Room.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Room",
+    public_deps = [
+        "//spec/claims/Room:Rules",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
     name = "Schedule",
     src = "Schedule.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],

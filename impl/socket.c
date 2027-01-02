@@ -157,10 +157,10 @@ lean_object *rbe_waker_wake(uint32_t fd) {
   return lean_box(0);
 }
 
-lean_object *rbe_socket_wait(uint32_t fd, uint32_t wake) {
+lean_object *rbe_socket_wait(uint32_t fd, uint32_t wake, uint32_t seconds) {
   struct pollfd fds[2] = {{.fd = (int)fd, .events = POLLIN}, {.fd = (int)wake, .events = POLLIN}};
   int n;
-  do n = poll(fds, 2, -1);
+  do n = poll(fds, 2, seconds == 0 ? -1 : (int)seconds * 1000);
   while (n < 0 && errno == EINTR);
   if (n < 0) return failed();
   char bytes[256];

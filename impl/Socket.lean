@@ -27,7 +27,7 @@ private opaque recvRaw (fd : UInt32) (buffer : ByteArray) (start max : USize) : 
 
 @[extern "rbe_waker_new"] private opaque wakerNewRaw : IO UInt64
 @[extern "rbe_waker_wake"] private opaque wakeRaw (fd : UInt32) : BaseIO Unit
-@[extern "rbe_socket_wait"] private opaque waitRaw (fd wake : UInt32) : IO Bool
+@[extern "rbe_socket_wait"] private opaque waitRaw (fd wake seconds : UInt32) : IO Bool
 
 /-- Listens on an IPv4 address, its first byte highest, and a port; 0 lets the system choose one. -/
 def listen (address : UInt32) (port : UInt16) : IO Socket := return ⟨← listenRaw address port⟩
@@ -82,7 +82,8 @@ def Waker.close (w : Waker) : IO Unit := do
 
 namespace Socket
 
-/-- Waits until `recv` would not wait, or until `w` is woken. Returns whether `recv` would not. -/
-def wait (s : Socket) (w : Waker) : IO Bool := waitRaw s.fd w.read
+/-- Waits until `recv` would not wait, or until `w` is woken, or so many seconds have passed, at most 1000, or for ever for 0. Returns
+whether `recv` would not. -/
+def wait (s : Socket) (w : Waker) (seconds : UInt32 := 0) : IO Bool := waitRaw s.fd w.read seconds
 
 end Socket

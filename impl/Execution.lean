@@ -522,11 +522,11 @@ private def Executor.call (e : Executor) : IO Handler := do
   let telling : IO.Ref (Option Telling) ← IO.mkRef none
   return { ← unary (e.answer fun made => telling.set (some made)) with early := return (← telling.get).map (·.early) }
 
-/-- The calls of a cache that runs actions, too. -/
-def Executor.service (e : Executor) : Service
+/-- The calls of a cache that runs actions, too, with the room for those that need much memory. -/
+def Executor.service (e : Executor) (room : Room) : Service
   | "/build.bazel.remote.execution.v2.Execution/Execute" => some e.call
   | "/build.bazel.remote.execution.v2.Execution/WaitExecution" =>
     some (unary fun _ => return .now { status := { code := WaitExecution, message := "no such operation" } })
-  | path => e.cache.service (execution := true) path
+  | path => e.cache.service room (execution := true) path
 
 end Execution
