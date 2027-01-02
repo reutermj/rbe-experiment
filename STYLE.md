@@ -40,7 +40,12 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
   the files in `Cas/`. The name is singular, and that of the type if they are about one: `Digest.is_same` compares two `Digest`s. So two
   files may use the same word, and a reader sees where to look. These have no namespace: types, the calls of a header, such as `Write`,
   properties, and constants in capitals. A file opens its own namespace, and writes the words of other files with theirs.
-- Definitions are in files by topic, such as `Upload.lean`. Each says where it is from, or that it is our choice.
+- What is in which file, in this order:
+  1. Whose rule it is decides the folder, as in the table above.
+  2. A file is about one thing and named for it, such as `Upload.lean`. Each definition says where it is from, or that it is our choice.
+  3. What others need without the rules is in a file of its own: the messages of an API, which a model uses, its [header](#headers), and the
+     histories that the rules of more than one file are about, such as `spec/external/reapi/Cas/History.lean`. What only the rules of one
+     file need is in that file, above the first rule that uses it, such as `Cas.lists_as_missing` in `spec/external/reapi/Cas.lean`.
 - Where it can be done, say both halves: what happens if the definition holds, and what happens if it does not. Then a definition that
   is too narrow or too wide makes one of them false.
 
@@ -220,9 +225,6 @@ call, in the order a client makes them. A witness comes right after the property
   evicting.
 - Lean only where C cannot say it, such as a map without a layout. Such a definition needs a comment that
   says what it means and why it is not C, and the same review as a property.
-- Vocabulary for properties, such as `Cas.read_whole` and histories of events, is in a file of its own beside
-  the model. For the CAS it is about any server, and so it is with REAPI's rules, in `spec/external/reapi/Cas/`. What only
-  properties use, such as `Cas.lists_as_missing`, is above the first of them.
 
 ## C
 
