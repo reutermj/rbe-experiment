@@ -183,33 +183,39 @@ private def Leaving.set (l : Leaving) (act : BaseIO Unit) : BaseIO Unit := do
   l.act.set act
   if ← l.hasLeft.get then act
 
-/-- A reply that is made with room for so many bytes, and holds that until it is sent. `reply` is given how much it has, and says how much
-it needs if that is more: then it is given up with what it has, and asks again, at the end of those that wait. So nobody who has room
-waits for more. Nothing is asked for if that is no more than each call has anyway. -/
-private partial def Cache.within (c : Cache) (room : Room) (leaving : Leaving) (size : Nat)
-    (reply : Nat → IO (Except Nat Reply)) : IO (Task (Except IO.Error Reply)) := do
-  if ← leaving.hasLeft.get then return .pure (.ok { status := { code := RPC_CANCELLED } })
-  let go (ticket : Option Room.Ticket) : IO (Task (Except IO.Error Reply)) := do
-    let done : BaseIO Unit := if let some ticket := ticket then ticket.done else pure ()
-    BaseIO.bindTask (← c.onThread (fun status => .ok { status }) fun _ => reply size) fun
-      | .ok (.ok reply) => return .pure (.ok { reply with done := some do (reply.done.getD (pure ())); done })
-      | .ok (.error more) => do
-        done
-        match ← (c.within room leaving more reply).toBaseIO with
-        | .ok made => return made
-        | .error e => return .pure (.error e)
+/-- Carries out the turns of a call, from this one on. `ticket` is the room that it has, which it holds until its reply is sent, and gives
+back before it asks again: so nobody who has room waits for more. `reply` is given how many bytes it may have, and says how many it needs
+if those are more. -/
+private partial def Cache.carryOut (c : Cache) (room : Room) (leaving : Leaving) (reply : Nat → IO (Except Nat Reply))
+    (ticket : Option Room.Ticket) : Room.Turn Reply → BaseIO (Task (Except IO.Error Reply))
+  | .left => return .pure (.ok { status := { code := RPC_CANCELLED } })
+  | .refused => return .pure (.ok { status := noRoom })
+  | .answer reply =>
+    let free : BaseIO Unit := if let some ticket := ticket then ticket.done else pure ()
+    return .pure (.ok { reply with done := some do (reply.done.getD (pure ())); free })
+  | .ask size => do
+    let ticket ← room.ask size
+    leaving.set ticket.left
+    let next (got : Bool) := c.carryOut room leaving reply (if got then some ticket else none) (Room.asked size got)
+    if ← IO.hasFinished ticket.got then next ticket.got.get else BaseIO.bindTask ticket.got next
+  | .work size => do
+    let free : BaseIO Unit := if let some ticket := ticket then ticket.done else pure ()
+    let work ← (c.onThread (fun status => .ok { status }) fun _ => reply size).toBaseIO
+    BaseIO.bindTask (match work with | .ok made => made | .error e => .pure (.error e)) fun
+      | .ok made => do
+        let next := Room.worked (← leaving.hasLeft.get) made
+        if next matches .answer _ then c.carryOut room leaving reply ticket next
+        else
+          free
+          c.carryOut room leaving reply none next
       | .error e => do
-        done
+        free
         return .pure (.error e)
-  if Room.needs size == 0 then return ← go none
-  let ticket ← room.ask size
-  leaving.set ticket.left
-  let next (got : Bool) : IO (Task (Except IO.Error Reply)) := if got then go ticket else return .pure (.ok { status := noRoom })
-  if ← IO.hasFinished ticket.got then next ticket.got.get else IO.bindTask ticket.got next
 
+/-- A reply that is made with room for so many bytes at first. -/
 private def Cache.answeringWithin (c : Cache) (room : Room) (size : Nat) (reply : Nat → IO (Except Nat Reply)) : IO Answer := do
   let leaving : Leaving := { hasLeft := ← IO.mkRef false, act := ← IO.mkRef (pure ()) }
-  return .later (← c.within room leaving size reply) leaving.leave
+  return .later (← c.carryOut room leaving reply none (Room.begin false size)) leaving.leave
 
 private def Cache.findMissingBlobs (c : Cache) (data : ByteArray) : IO Answer := c.answering (data.size ≥ largeSize) fun _ => do
   if let .shards s := c then
@@ -259,7 +265,8 @@ private def Cache.read (c : Cache) (room : Room) (data : ByteArray) : IO Answer 
   if size < 0 || size > MAX_CAS_BLOB_SIZE_BYTES then return .now { status := { code := (Store.readStart none request).1 } }
   match c with
   | .shards _ =>
-    c.answeringWithin room size.toUInt64.toNat fun _ => return .ok (readWhole (← c.blob? (← c.group) request.resource) request)
+    c.answeringWithin room (Shards.most (blobKey request.resource)) fun _ =>
+      return .ok (readWhole (← c.blob? (← c.group) request.resource) request)
   | .here s =>
     let group ← s.group
     let blob ← s.blob? group request.resource
@@ -339,39 +346,26 @@ def Cache.result? (c : Cache) (group : Group) (action : Digest) : IO (Option Byt
   let (code, result) ← ActionCache.get (c.blob? group) (c.hasAll group) (ActionCache.find (← c.get? group (resultKey action)))
   return if code == RPC_OK then some result else none
 
-/-- How much room the answer to `GetActionResult` needs, with what was found. -/
-private def roomFor (found : Option (ByteArray × Messages.ResultBlobs)) : Nat :=
-  match found with
-  | none => 0
-  | some (result, blobs) =>
-    Room.forResult MAX_CAS_BLOB_SIZE_BYTES.toNatClampNeg result.size (blobs.trees.toList.map (·.size_bytes.toNatClampNeg))
-
 private def Cache.getActionResult (c : Cache) (room : Room) (data : ByteArray) : IO Answer := do
   let some digest := Messages.decodeGetActionResult data | return .now malformed
-  let answer (group : Group) (found : Option (ByteArray × Messages.ResultBlobs)) : IO Reply := do
-    let (code, result) ← ActionCache.get (c.blob? group) (c.hasAll group) found
-    return if code == RPC_OK then .one result else { status := { code } }
-  let again (group : Group) (have' : Nat) (found : Option (ByteArray × Messages.ResultBlobs)) : IO (Except Nat Reply) := do
-    let need := roomFor found
-    if need > have' then return .error need else return .ok (← answer group found)
+  let reply : rpc_code × ByteArray → Reply := fun (code, result) => if code == RPC_OK then .one result else { status := { code } }
+  let within (group : Group) (have' : Nat) (result? : Nat → IO (Except Nat (Option ByteArray))) : IO (Except Nat Reply) :=
+    return (← ActionCache.getWithin (c.blob? group) (c.hasAll group) result? have').map reply
   match c with
   | .shards s =>
     -- Its size is not known. Most are so small that they need no room: a shard that has a larger one says how large it is.
     c.answeringWithin room Room.firstWindow fun have' => do
-      let group ← c.group
-      match ← s.getWithin (resultKey digest) have' with
-      | .error need => return .error need
-      | .ok result => again group have' (ActionCache.find result)
+      within (← c.group) have' (s.getWithin (resultKey digest))
   | .here s =>
     let group ← s.group
     let found := ActionCache.find (← s.get? group (resultKey digest))
-    let need := roomFor found
+    let need := ActionCache.roomFor found
     -- While it waits for room it holds on to nothing that was found.
     if need > 0 then return ← c.answeringWithin room need fun have' => do
       let group ← s.group
-      again group have' (ActionCache.find (← s.get? group (resultKey digest)))
+      within group have' fun _ => return .ok (← s.get? group (resultKey digest))
     let large := found.any fun (result, blobs) => result.size ≥ largeSize || !blobs.trees.isEmpty
-    Grpc.answering large fun _ => answer group found
+    Grpc.answering large fun _ => return reply (← ActionCache.get (c.blob? group) (c.hasAll group) found)
 
 private def Cache.updateActionResult (c : Cache) (data : ByteArray) : IO Answer := c.answering false fun _ => do
   let some (digest, result) := Messages.decodeUpdateActionResult data | return malformed

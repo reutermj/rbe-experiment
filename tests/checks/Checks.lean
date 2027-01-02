@@ -200,6 +200,8 @@ import all spec.claims.Room.Rules
 import all spec.claims.Room
 import all impl.proofs.spec.claims.Room.Rules
 import all impl.proofs.spec.claims.Room
+import all spec.claims.Fetched
+import all impl.proofs.spec.claims.Fetched
 import all spec.claims.Progress.Rules
 import all spec.claims.Progress
 import all impl.proofs.spec.claims.Progress.Rules
@@ -288,6 +290,7 @@ open CStyle.Ext.Api
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain,
   spec.claims.Metadata.Rules, spec.claims.Metadata, impl.proofs.spec.claims.Metadata, spec.claims.Progress.Rules,
   spec.claims.Progress, impl.proofs.spec.claims.Progress.Rules, impl.proofs.spec.claims.Progress,
+  spec.claims.Fetched, impl.proofs.spec.claims.Fetched,
   spec.claims.Room.Rules, spec.claims.Room, impl.proofs.spec.claims.Room.Rules, impl.proofs.spec.claims.Room, impl.Room, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
   spec.claims.Inputs.Model, impl.proofs.Inputs, impl.Outputs, spec.claims.Outputs.Model,

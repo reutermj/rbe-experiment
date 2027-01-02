@@ -301,3 +301,16 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Fetched",
+    src = "Fetched.lean",
+    all_deps = ["//spec/claims:Fetched"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Fetched",
+    public_deps = [
+        "//spec/claims:Fetched",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

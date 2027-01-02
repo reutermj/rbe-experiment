@@ -122,7 +122,8 @@ layers, and what puts the parts together, are only tested so far.
 
 What clients send, and what the server reads to answer them, has a limit of its own, beside what is stored: a quarter of `--memory`,
 but at least 2 GiB, so 2 GiB unless `--memory` is more than 8. With `--shards` it is all of `--memory`, as the server stores nothing
-then. The process was seen to take up to about a tenth more than that with large uploads. A call that needs no room of its own takes up
+then. The process was seen to take up to about a tenth more than that with large uploads. With `--shards`, a blob or result that is on
+its way from a shard may take up to twice its size for a moment, which does not count. A call that needs no room of its own takes up
 to 64 KiB for what its client sends, and as much for its answer. One that needs more than 64 KiB has its room before its client may send
 the rest, all of it at once:
 
@@ -142,7 +143,8 @@ the rest, all of it at once:
 - There are 1000 connections of clients at most. The next one waits until one of them ends.
 
 [spec/claims/Room.lean](spec/claims/Room.lean) has what is proved of this, and what each connection takes besides;
-[spec/tested/Room.md](spec/tested/Room.md) has what is tested.
+[spec/claims/Fetched.lean](spec/claims/Fetched.lean) has what is proved of what comes from shards, and
+[spec/tested/Room.md](spec/tested/Room.md) what is tested.
 
 ### Storage on several hosts
 

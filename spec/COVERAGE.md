@@ -29,12 +29,12 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 
 | File | Rests on | Where |
 |---|---|---|
-| impl/ActionCache.lean | proved | spec/claims/Claims.lean |
+| impl/ActionCache.lean | proved | spec/claims/Claims.lean, spec/claims/Fetched.lean |
 | impl/Affinity.lean | in part | spec/claims/Affinity.lean, //impl:affinity_test |
 | impl/Affinity/Key.lean | proved | spec/claims/Affinity.lean, spec/claims/Schedule.lean |
 | impl/AffinityTest.lean | test | |
 | impl/Bytes.lean | unproved | //impl:messages_test |
-| impl/Cache.lean | tested | //impl:cache_test, //impl:room_test, spec/tested/Room.md |
+| impl/Cache.lean | tested | //impl:cache_test, //impl:room_test, //impl:shards_test, spec/tested/Room.md |
 | impl/CacheTest.lean | test | |
 | impl/Combine.lean | tested | //impl:combine_test, //tests/e2e:bazel_9_nodes_test |
 | impl/CombineTest.lean | test | |
@@ -77,7 +77,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Sha256/Blocks.lean | proved | spec/claims/Claims.lean |
 | impl/Sha256Test.lean | test | |
 | impl/ShardServer.lean | tested | //impl:shards_test |
-| impl/Shards.lean | in part | spec/claims/Claims.lean, spec/claims/Addresses.lean, //impl:shards_test |
+| impl/Shards.lean | in part | spec/claims/Claims.lean, spec/claims/Addresses.lean, spec/claims/Fetched.lean, //impl:shards_test |
 | impl/ShardsTest.lean | test | |
 | impl/Shared.lean | in part | spec/claims/Claims.lean, //impl:execution_test |
 | impl/Socket.lean | tested | //impl:cache_test |

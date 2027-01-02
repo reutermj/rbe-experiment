@@ -32,6 +32,17 @@ def merge (n : Nat) : List Digest → Array (List Bool) → List Bool
     | some (a :: rest) => a :: merge n digests (answers.setIfInBounds i rest)
     | _ => false :: merge n digests answers
 
+/-! ## How much to take -/
+
+/-- The most bytes to take from a shard for a key. For a blob that is what its digest says, or nothing if no blob has so many. -/
+def most (key : index_key) : Nat :=
+  if key.is_result then Frames.maxFrame
+  else if key.digest.size_bytes > MAX_CAS_BLOB_SIZE_BYTES then 0
+  else key.digest.size_bytes.toNatClampNeg
+
+/-- Whether to take an answer of `size` bytes, if it may have `most`. -/
+def fits (most size : Nat) : Bool := size ≤ most
+
 /-! ## Asking about many -/
 
 /-- Puts the empty blob, which is always there, back among answers for all others. -/
@@ -181,7 +192,7 @@ private def _root_.Shard.ask (s : Shard) (kind : UInt8) (data : ByteArray) (firs
     try
       Frames.send c kind data first
       let (kind, n) ← Frames.receiveHeader c
-      if n > most then
+      if !fits most n then
         c.close -- as nobody takes what comes now
         return (kind, .error n)
       let answer := (kind, .ok (← Frames.exactly c n))
@@ -220,7 +231,7 @@ def getWithin (s : Shards) (key : index_key) (most : Nat) : IO (Except Nat (Opti
 
 /-- What there is for a key. That uses it. A shard gives no more for a blob than its digest says. -/
 def get? (s : Shards) (key : index_key) : IO (Option ByteArray) := do
-  match ← s.getWithin key (if key.is_result then Frames.maxFrame else key.digest.size_bytes.toNatClampNeg) with
+  match ← s.getWithin key (most key) with
   | .ok data => return data
   | .error _ => throw <| unreachable <| .userError "a shard answers with more than a blob has"
 

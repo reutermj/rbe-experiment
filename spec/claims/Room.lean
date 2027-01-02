@@ -46,7 +46,7 @@ Not proved, and only tested, though no thread is in it: what carries these decis
 - `impl.Grpc`, which cuts messages out of what comes: that it tells `review` and `Look.of` what is so of a call, and does what they,
   `admit` and `feed` say.
 - `impl.Cache`: that a call asks for as much as it holds. It takes the size from the name of an upload, which `nameAt` finds, or of a blob
-  that a shard is to give, and that of a result from what was found.
+  that a shard is to give, and that of a result from what was found: `spec.claims.Fetched` has what is proved of that.
 
 `//impl:room_test` has clients for all of these: `spec/tested/Room.md`. -/
 

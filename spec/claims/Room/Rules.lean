@@ -6,9 +6,9 @@ public import Std.Data.TreeMap
 get and has not taken. Nothing here knows of threads or sockets: `impl.Room` takes each step with a lock, `impl.Http2` and `impl.Grpc`
 ask here how much a client may send, and `impl.Cache` how much of a blob to send next.
 
-- Each call may send 64 KiB without asking: the window that HTTP/2 gives a stream at first. One that needs more asks for room, once, for
-  all that it needs: an upload for the blob that it names. Until it has that, its window is not opened further, so the client keeps what
-  it has not sent.
+- Each call may send 64 KiB without asking: the window that HTTP/2 gives a stream at first. One that needs more asks for room for all
+  that it needs: an upload, once, for the blob that it names. Until it has that, its window is not opened further, so the client keeps
+  what it has not sent. A call for a cached result may ask again, and gives back what it has before that.
 - There is so much room and no more. A call for which there is none waits, behind those that came before it, until it has its own or its
   client gives it up. It is refused only if it asks for more than there is, or if very many wait already.
 - Who has room never waits for more, so none of those waits for another. And a client that is to send something for such a call, or to take
@@ -190,6 +190,35 @@ def forUnary (message : Nat) : Nat := 2 * message
 /-- How much room an action's result needs, for itself and for one at a time of the trees that it refers to, by their sizes. No blob has
 more than `most` bytes: so a tree that is said to have more is not there, and none is read for it. -/
 def forResult (most size : Nat) (trees : List Nat) : Nat := needs (size + (trees.filter (· ≤ most)).foldl max 0)
+
+/-! ## What a call does next that asks for room more than once
+
+A call that answers with something whose size is not known fetches what fits into what it has. If it needs more, it gives all of that up,
+also its room, and begins again with room for what it needs. -/
+
+/-- What a call does next. -/
+inductive Turn (α : Type) where
+  /-- It asks for room for so many bytes, and waits until it is told whether it gets that. -/
+  | ask (size : Nat)
+  /-- It makes its answer, with at most so many bytes. -/
+  | work (size : Nat)
+  | answer (a : α)
+  /-- It gets no room, and ends. -/
+  | refused
+  /-- Whoever made the call has left: it ends. -/
+  | left
+
+/-- How a call begins that needs so many bytes, as far as it knows: it asks for nothing if that is no more than each call has anyway. -/
+def begin {α : Type} (hasLeft : Bool) (size : Nat) : Turn α :=
+  if hasLeft then .left else if needs size = 0 then .work size else .ask size
+
+/-- What a call does that asked for so many bytes, and was told whether it gets them. -/
+def asked {α : Type} (size : Nat) (got : Bool) : Turn α := if got then .work size else .refused
+
+/-- What a call does once its work is done: that gave the answer, or how many bytes it needs. -/
+def worked {α : Type} (hasLeft : Bool) : Except Nat α → Turn α
+  | .ok a => .answer a
+  | .error more => begin hasLeft more
 
 /-- Where the name of an upload is in its first message, which has it as its field 1, and first, as encoders write it. -/
 inductive NameAt where

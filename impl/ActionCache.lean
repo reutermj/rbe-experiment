@@ -2,6 +2,7 @@ module
 
 public import impl.Messages
 public import impl.Store
+public import spec.claims.Room.Rules
 
 /-! What the action cache answers, apart from its storage: `m` is what looking up and storing take, `IO` in the server.
 `impl.proofs.ActionCache` proves that these are the model's answers. -/
@@ -22,6 +23,13 @@ def find (result : Option ByteArray) : Option (ByteArray × Messages.ResultBlobs
   let result ← result
   return (result, ← Messages.actionResultBlobs result)
 
+/-- How much room the answer to `GetActionResult` needs, with what was found. -/
+def roomFor (found : Option (ByteArray × Messages.ResultBlobs)) : Nat :=
+  match found with
+  | none => 0
+  | some (result, blobs) =>
+    Room.forResult MAX_CAS_BLOB_SIZE_BYTES.toNatClampNeg result.size (blobs.trees.toList.map (·.size_bytes.toNatClampNeg))
+
 variable {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (hasAll : Array Digest → m Bool)
 
 /-- Whether the tree can be read, with every file in it. -/
@@ -41,5 +49,16 @@ them. REAPI has a server check that when it returns a result, as Bazel does not.
     m (rpc_code × ByteArray) := do
   let some (result, blobs) := found | return (RPC_NOT_FOUND, .empty)
   if ← complete blob? hasAll blobs then return (RPC_OK, result) else return (RPC_NOT_FOUND, .empty)
+
+/-- `get` for a call that has room for so many bytes, or how many it needs if those are more: then it gives up what it has. `result?` is
+given how many bytes it may fetch, and gives what is stored for the action, or how many bytes that has if those are more. -/
+@[specialize] def getWithin (result? : Nat → m (Except Nat (Option ByteArray))) (room : Nat) :
+    m (Except Nat (rpc_code × ByteArray)) := do
+  match ← result? room with
+  | .error need => return .error need
+  | .ok result =>
+    let found := find result
+    if roomFor found > room then return .error (roomFor found)
+    return .ok (← get blob? hasAll found)
 
 end ActionCache

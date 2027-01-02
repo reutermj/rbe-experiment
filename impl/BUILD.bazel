@@ -144,6 +144,7 @@ lean_module(
         ":Messages",
         ":Store",
         "@rules_lean//lean/stdlib:Init",
+        "//spec/claims/Room:Rules",
     ],
     visibility = ["//:__subpackages__"],
 )

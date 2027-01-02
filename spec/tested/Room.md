@@ -20,7 +20,8 @@ on connections, whose frames it writes and reads, and says what time it is.
 | `room-result` | A cached result with a large `Tree` waits for room, is then answered as it is stored, and gives its room back. A call whose client leaves while it waits does not wait any more, at whatever moment that is, also when it has to ask for more than at first. | A tree of 600 KB with half of 1 MB taken, asked for twice. Then 200 calls whose result is replaced by one with a tree of 900 KB while they wait, and whose clients leave a random moment later. |
 
 `//impl:http2_test` has a client that sends one byte more than it may, whose connection ends with `FLOW_CONTROL_ERROR`, and
-`//impl:shards_test` has a server that reads from shards with little room.
+`//impl:shards_test` has a server that reads from shards with little room, a result of 200 KB there with trees of 300 KB and 600 KB, and a
+shard that announces a byte more than a blob has.
 
 Shown to fail when the code is wrong:
 

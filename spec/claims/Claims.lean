@@ -309,8 +309,8 @@ theorem UpdateActionResult_is_the_models (ac : action_map) (d : Digest) (data : 
 /-! ## Shards
 
 With `--shards`, the storage is spread over several hosts, each with a storage as below. Not proved: the messages between them
-(`impl.Frames`, the rest of `impl.Shards` and `impl.ShardServer`), that memory for blobs that clients are to get has a limit, and what
-clients see while a shard cannot be reached, which is `UNAVAILABLE`. -/
+(`impl.Frames`, the rest of `impl.Shards` and `impl.ShardServer`), and what clients see while a shard cannot be reached, which is
+`UNAVAILABLE`. `spec.claims.Fetched` is about the memory for what comes from them. -/
 
 /-- Asking each of `n` shards for the blobs that are in it, and putting together what they answer, gives for each digest what `has` says, in
 order. `has` is whether a digest's own shard has it, and so the answer is that of one store with all that the shards have. -/
