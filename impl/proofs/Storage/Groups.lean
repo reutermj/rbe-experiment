@@ -113,26 +113,16 @@ theorem ready (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (hs : 
     (hlen : 2 * ops.length + 2 < 2 ^ 64) :
     let w := ops.foldl (Op.run place limit.toNat) {}
     Home place w ∧ Says w.ledger w.items ∧ bytesOf w.items ≤ limit.toNat ∧ w.ledger.newest.toNat + 1 < 2 ^ 64 := by
-  obtain ⟨events, upTo, h0, h1, h⟩ := runs_throughout place limit ops hs hlen
-  obtain ⟨-, -, h⟩ := h ops.length (Nat.le_refl _)
-  rw [List.take_length] at h
+  obtain ⟨h1, h⟩ := runs_the_model place limit ops hs hlen
   refine ⟨h.home, h.ledger, h.within, ?_⟩
-  have := (inv_after limit events (upTo ops.length) (by omega)).newest
+  have := (inv_after limit (eventsOf place limit.toNat {} ops).toArray (eventsOf place limit.toNat {} ops).toArray.size (by omega)).newest
   rw [h.newest]; omega
-
-theorem append_induction {α : Type} {p : List α → Prop} (nil : p [])
-    (append_singleton : ∀ xs x, p xs → p (xs ++ [x])) (xs : List α) : p xs := by
-  have h (ys : List α) : p ys.reverse := by
-    induction ys with
-    | nil => exact nil
-    | cons y ys ih => rw [List.reverse_cons]; exact append_singleton _ _ ih
-  simpa using h xs.reverse
 
 theorem even_after (place : Digest → Fin n) (limit : UInt64) (ops : List Op) (hs : ∀ op ∈ ops, op.small)
     (hlen : 2 * ops.length + 2 < 2 ^ 64) :
     let w := ops.foldl (Op.run place limit.toNat) {}
     Even limit.toNat w.ledger w.items := by
-  induction ops using append_induction with
+  induction ops using snoc_induction with
   | nil =>
     have h0 : ({} : World n).items = [] := by simp [World.items]
     show Even _ _ ({} : World n).items

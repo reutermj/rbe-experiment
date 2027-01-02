@@ -3,9 +3,9 @@ module
 public import impl.Storage
 public import spec.model.storage.History
 
-/-! What the theorems about `impl.Storage` in `spec.claims.Claims` are stated in: threads that take their steps in any order, and calls that
-come one after another. The code that runs is `impl.Storage`; here its steps are written down in place of being taken under locks. The
-claim that memory stays within the limit is about what `Reachable` says can come about, so it is as true of the server as that is. -/
+/-! What the properties in `spec.claims.Storage` are about: threads that take their steps in any order, and calls that come one after
+another. The code that runs is `impl.Storage`; here its steps are written down in place of being taken under locks. That memory stays
+within the limit is claimed of what `Threads.after` says can come about, so it is as true of the server as that is. -/
 
 @[expose] public section
 
@@ -73,8 +73,8 @@ end Storage
 /-! ## The entries of a part -/
 
 /-- The entries of a table, each with its key as the model has it. A table has an `Entries.Key` for each, which is that key in one object.
-`spec.claims.Claims` says what pins this list: looking a key up finds an entry if the list has it, and only then, and no
-key is there twice. -/
+`spec.claims.Storage` says what pins this list: looking a key up finds an entry if the list has it, and only then, and no key is there
+twice. -/
 def Entries.toList (es : Entries) : List (index_key × Entry) := es.table.toList.map fun x => (x.1.key, x.2)
 
 namespace Storage
@@ -100,27 +100,41 @@ def World.bytes {n : Nat} (w : World n) : Nat :=
 /-- The threads that are at some call, and what each is still to do. -/
 abbrev Threads (n : Nat) := List ((α : Type) × Prog n α)
 
-/-- What a thread may call. -/
-inductive Call {n : Nat} (place : Digest → Fin n) (limit : Nat) :
-    ((α : Type) × Prog n α) → Prop where
-  | newest : Call place limit ⟨_, newestP place⟩
-  | use (group : UInt64) (key : index_key) : Call place limit ⟨_, useP place limit group key⟩
-  | put (key : index_key) (data : ByteArray) : Call place limit ⟨_, putP place limit key data⟩
+/-- What a thread may call: it asks for the newest group, looks a key up, or stores something. -/
+inductive ThreadCall where
+  | newest
+  | use (group : UInt64) (key : index_key)
+  | put (key : index_key) (data : ByteArray)
 
-/-- Whatever can happen: a thread makes a call, or any thread takes its next step. -/
-inductive Reachable {n : Nat} (place : Digest → Fin n) (limit : Nat) :
-    World n → Threads n → Prop where
-  | start : Reachable place limit {} []
-  | call {w ts t} (h : Reachable place limit w ts) (ht : Call place limit t) :
-      Reachable place limit w (t :: ts)
-  | ledger {w as bs} {α β : Type} {f : Ledger → β × Ledger} {next : β → Prog n α}
-      (h : Reachable place limit w (as ++ ⟨α, .ledger f next⟩ :: bs)) :
-      Reachable place limit { w with ledger := (f w.ledger).2 }
-        (as ++ ⟨α, next (f w.ledger).1⟩ :: bs)
-  | part {w as bs} {α β : Type} {i : Fin n} {f : Store → β × Store} {next : β → Prog n α}
-      (h : Reachable place limit w (as ++ ⟨α, .part i f next⟩ :: bs)) :
-      Reachable place limit { w with parts := set w.parts i (f (w.parts i)).2 }
-        (as ++ ⟨α, next (f (w.parts i)).1⟩ :: bs)
+/-- The steps of such a call. -/
+def ThreadCall.prog {n : Nat} (place : Digest → Fin n) (limit : Nat) : ThreadCall → (α : Type) × Prog n α
+  | newest => ⟨_, newestP place⟩
+  | use group key => ⟨_, useP place limit group key⟩
+  | put key data => ⟨_, putP place limit key data⟩
+
+/-- What can happen: a thread makes a call, or the thread at some place in the list takes its next step, if there is one. -/
+inductive ThreadEvent where
+  | call (c : ThreadCall)
+  | step (thread : Nat)
+
+/-- The storage, and the threads that are at some call, the latest first. One whose call is over stays in the list and does nothing. -/
+structure Running (n : Nat) where
+  world : World n := {}
+  threads : Threads n := []
+
+def Running.next {n : Nat} (place : Digest → Fin n) (limit : Nat) (r : Running n) : ThreadEvent → Running n
+  | .call c => { r with threads := c.prog place limit :: r.threads }
+  | .step i => match r.threads[i]? with
+    | some ⟨α, .ledger f next⟩ =>
+      { world := { r.world with ledger := (f r.world.ledger).2 }, threads := r.threads.set i ⟨α, next (f r.world.ledger).1⟩ }
+    | some ⟨α, .part p f next⟩ =>
+      { world := { r.world with parts := set r.world.parts p (f (r.world.parts p)).2 }
+        threads := r.threads.set i ⟨α, next (f (r.world.parts p)).1⟩ }
+    | _ => r
+
+/-- What came of some events, one after the other, from storage without entries. -/
+def Threads.after {n : Nat} (place : Digest → Fin n) (limit : Nat) (events : List ThreadEvent) : Running n :=
+  events.foldl (Running.next place limit) {}
 
 /-! ## Calls one after another -/
 
@@ -154,20 +168,44 @@ inductive Op where
   | use (key : index_key)
   | put (key : index_key) (data : ByteArray)
 
+/-- The key that it is about. -/
+def Op.key : Op → index_key
+  | use key => key
+  | put key _ => key
+
 /-- The event that the model has for it. -/
 def Op.event : Op → index_event
   | use key => { kind := INDEX_USE, key, size := 0 }
   | put key data => { kind := INDEX_PUT, key, size := (memoryOf data).toUInt64 }
 
 /-- That its size fits the model's 64 bits. -/
-def Op.small : Op → Prop
-  | use _ => True
+def Op.small : Op → Bool
+  | use _ => true
   | put _ data => memoryOf data < 2 ^ 64
 
 /-- Makes the call, on its own. -/
 def Op.run (place : Digest → Fin n) (limit : Nat) (w : World n) : Op → World n
   | use key => ((useP place limit w.ledger.newest key).run w).2
   | put key data => ((putP place limit key data).run w).2
+
+/-- So many groups start, one after the other. -/
+def startsOf (groups : Nat) : List index_event := List.replicate groups { kind := INDEX_START_GROUP, key := default, size := 0 }
+
+/-- The group that a call used its entry in, if there is one: between those that were the newest before and after the call. -/
+def groupOf (old new : Nat) : Option Entry → Nat
+  | some e => max old (min e.group.toNat new)
+  | none => old
+
+/-- What the model's index goes through for some calls on `w`: the event of each, and as many groups start as the storage started during the
+call. Those up to the group that the call's entry is in then start before its event, and the others after it. -/
+def eventsOf (place : Digest → Fin n) (limit : Nat) (w : World n) : List Op → List index_event
+  | [] => []
+  | op :: ops =>
+    let after := op.run place limit w
+    let old := w.ledger.newest.toNat
+    let new := after.ledger.newest.toNat
+    let used := groupOf old new (after.find place op.key)
+    startsOf (used - old) ++ op.event :: startsOf (new - used) ++ eventsOf place limit after ops
 
 /-- An entry as the model has it. -/
 def entryOf (x : Item) : index_entry := ⟨x.1, (memoryOf x.2.data).toUInt64, x.2.group⟩

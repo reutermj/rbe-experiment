@@ -82,7 +82,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/ShardsTest.lean | test | |
 | impl/Shared.lean | in part | spec/claims/Shared.lean, //impl:execution_test |
 | impl/Socket.lean | tested | //impl:cache_test |
-| impl/Storage.lean | proved | spec/claims/Claims.lean |
+| impl/Storage.lean | proved | spec/claims/Storage.lean |
 | impl/Store.lean | proved | spec/claims/Claims.lean |
 | impl/Workers.lean | tested | //impl:workers_test |
 | impl/WorkersTest.lean | test | |

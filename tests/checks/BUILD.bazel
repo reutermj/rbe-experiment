@@ -250,6 +250,8 @@ lean_module(
         "//spec/claims:Plain",
         "//impl/proofs/spec/claims:Shards",
         "//spec/claims:Shards",
+        "//impl/proofs/spec/claims:Storage",
+        "//spec/claims:Storage",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

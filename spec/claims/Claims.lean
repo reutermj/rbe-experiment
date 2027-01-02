@@ -3,9 +3,7 @@ module
 public import impl.proofs.asm.Sha256
 public import impl.proofs.Pool
 public import impl.proofs.Schedule
-public import impl.proofs.Storage.Groups
 public import impl.proofs.Store
-public import spec.model.storage.Server
 
 /-! What is proved of the server's code, and so what there is to review of it: the statements here, and not their proofs. Most of those are
 below `impl/proofs/`, and the few lines that follow a statement here are proof as well. For each, ask whether it says what we want of the
@@ -16,16 +14,9 @@ What is not proved is said here and at the top of the sections below.
 What is not proved:
 
 - How the parts are put together. `impl.Cache` calls these functions, decodes requests, encodes replies and cuts blobs into the pieces that
-  `Read` sends. That its `Locked` takes each step of `Storage` under a lock, as `Storage.Steps` says, is one such thing.
+  `Read` sends. `spec.claims.Storage` says what is not proved of its locks.
 - That what the storage has is some `cas` of the model's. The theorems about the CAS take one, and compare one call at a time. When calls
   overlap there may be none: `FindMissingBlobs` looks digests up one by one while others store and evict.
-- Anything about calls that overlap but the limit on memory: which entries go, whether storing succeeds, and what lookups give.
-- Memory for anything but what is stored: uploads in progress take up to the size of a blob each, and replies take some. And that an entry
-  takes about `Storage.overhead` bytes beside its data: `//impl:overhead_test` measures 180 to 195 for entries of 100 bytes, with pages of
-  4096 bytes, where the server counts 256, and fails at 16 more. Larger entries take more than is counted, as the allocator has blocks
-  of some sizes only: 657 to 698 for 2100 bytes, 732 to 773 for 2025, which is just above the size of a block, and 2.8 KB for
-  100,000. Where the system gives large pages, all of a large block counts: 17 KB for 100,000, on a quiet machine. So the server may
-  have more memory than its limit says, by up to about a fifth, just above a block size.
 - That the processor, the assembler and the linker do with the assembly what Kraken says of its program, and that compiled Lean calls it
   with objects as `spec.assumptions.LeanObject` has them. And that the processor has the instructions, which `impl.asm.Sha256.Call` asks
   the system for.
@@ -246,89 +237,7 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
 
 /-! ## Memory and eviction
 
-`limit` is the server's `--memory`, in bytes. `place` says which part of the storage a digest is in, and may be anything. The words these
-are written in are in `spec.claims.Storage.Threads`. -/
-
-/-- What an entry takes besides its data is the same number in the model. -/
-theorem overhead_is_the_models : Storage.overhead = ENTRY_OVERHEAD.toNat := rfl
-
-/-- The entries of a part are spoken of as a list, `Entries.toList`, with the keys of the model. A table has keys of its own inside, so
-that list is made from it. Looking a key up in the table finds an entry if the list has it, and only then. -/
-theorem entries_are_what_lookups_find (es : Entries) (key : index_key) (e : Entry) :
-    (key, e) ∈ es.toList ↔ es[key]? = some e :=
-  Entries.mem_toList_iff_getElem?_eq_some
-
-/-- And no key is in the list twice. -/
-theorem entries_have_each_key_once (es : Entries) : es.toList.Pairwise fun a b => a.1 ≠ b.1 :=
-  Entries.distinct_keys_toList.imp fun h he => by simp [he] at h
-
-/-- Whatever calls any number of threads make, and in whichever order they take their steps: what is stored never takes more memory than the
-limit. -/
-theorem memory_stays_within_the_limit {n : Nat} {place : Digest → Fin n} {limit : Nat}
-    {w : Storage.World n} {ts : Storage.Threads n} (h : Storage.Reachable place limit w ts) :
-    w.bytes ≤ limit :=
-  Storage.memory_within_the_limit h
-
-/-- For calls that come one after another, there is one history of the model's index, with groups started in between, that the storage
-follows: after the first `k` calls, for every `k`, it has the entries that the index has `upTo k` events into that history, and no others.
-So what `spec.requirements.Eviction` says of which entries are there, and of what one more call does to them, holds for it. -/
-theorem eviction_is_the_models {n : Nat} (place : Digest → Fin n) (limit : UInt64)
-    (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64) :
-    ∃ (events : Array index_event) (upTo : Nat → Nat), ∀ k ≤ ops.length,
-      upTo k ≤ 2 * ops.length ∧
-      (events.toList.take (upTo k)).filter (fun e => e.kind != INDEX_START_GROUP) =
-        (ops.take k).map Storage.Op.event ∧
-      let w := (ops.take k).foldl (Storage.Op.run place limit.toNat) {}
-      let ix := (index_run (index_new limit) events (upTo k).toUInt64).2
-      (w.items.map Storage.entryOf).Perm (ix.entries.toList.take ix.n.toNat) := by
-  obtain ⟨events, upTo, -, h1, h2⟩ := Storage.runs_throughout place limit ops hs hlen
-  refine ⟨events, upTo, fun k hk => ?_⟩
-  obtain ⟨h3, h4, h5⟩ := h2 k hk
-  rw [Storage.run_upTo _ _ (by omega)]
-  exact ⟨by omega, h4, h5.items⟩
-
-/-- How much stays, after any calls, one after another. If storing something evicts anything, then one of the entries that it evicts, `d`,
-is such that what is stored afterwards, half the limit and the size of `d` are together more than the limit. So if `d` is small, more than
-half the limit is stored still. If `d` is larger than half the limit, this says nothing. How much less than half goes at a time is tuning,
-which nothing here says.
-An entry may be as large as the limit, so its size has to be in the bound: what fills a group may be of any size, and a group goes as a
-whole. -/
-theorem eviction_leaves_most {n : Nat} (place : Digest → Fin n) (limit : UInt64)
-    (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64)
-    (key : index_key) (data : ByteArray) (hfit : Storage.memoryOf data ≤ limit.toNat) :
-    let w := ops.foldl (Storage.Op.run place limit.toNat) {}
-    let r := (Storage.putP place limit.toNat key data).run w
-    (∃ other, other ≠ key ∧ w.data place other ≠ none ∧ r.2.data place other = none) →
-    ∃ other d, other ≠ key ∧ w.data place other = some d ∧ r.2.data place other = none ∧
-      limit.toNat < r.2.bytes + limit.toNat / 2 + Storage.memoryOf d := by
-  obtain ⟨hh, hl, hw, -⟩ := Storage.ready place limit ops hs hlen
-  dsimp only
-  intro evicts
-  obtain ⟨other, d, h1, h2, h3, h4⟩ := Storage.put_leaves hfit hh hl hw (Storage.even_after place limit ops hs hlen) evicts
-  exact ⟨other, d, h1, h2, h3, by omega⟩
-
-/-- After any calls, one after another: looking up a key gives the data that is stored for it, if any, and changes no data. -/
-theorem lookups_give_what_is_stored {n : Nat} (place : Digest → Fin n) (limit : UInt64)
-    (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64)
-    (key other : index_key) :
-    let w := ops.foldl (Storage.Op.run place limit.toNat) {}
-    let r := (Storage.useP place limit.toNat w.ledger.newest key).run w
-    r.1.1 = w.data place key ∧ r.2.data place other = w.data place other := by
-  obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
-  exact Storage.use_data _ key other _ h.home h.ledger
-
-/-- After any calls, one after another: storing something that can fit succeeds, and it is there afterwards. What is stored for any other
-key stays the same, or is evicted. -/
-theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UInt64)
-    (ops : List Storage.Op) (hs : ∀ op ∈ ops, op.small) (hlen : 2 * ops.length + 2 < 2 ^ 64)
-    (key other : index_key) (data : ByteArray) (hfit : Storage.memoryOf data ≤ limit.toNat) :
-    let w := ops.foldl (Storage.Op.run place limit.toNat) {}
-    let r := (Storage.putP place limit.toNat key data).run w
-    r.1 = true ∧ r.2.data place key = some data ∧
-      (other ≠ key → r.2.data place other = w.data place other ∨ r.2.data place other = none) := by
-  obtain ⟨_, h⟩ := Storage.runs_the_model place limit ops hs hlen
-  exact ⟨(Storage.put_run _ key data hfit _ h.home h.ledger h.within).ok,
-    Storage.put_data _ key other data hfit _ h.home h.ledger h.within⟩
+`spec.claims.Storage` has what is proved of what the server keeps in memory, and evicts, as properties in C. -/
 
 /-! ## Inputs of an action
 

@@ -429,3 +429,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Storage",
+    src = "Storage.lean",
+    all_deps = ["//spec/claims:Storage"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Storage",
+    public_deps = [
+        "//impl/proofs/Storage:Groups",
+        "//spec/claims:Storage",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

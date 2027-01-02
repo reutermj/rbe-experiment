@@ -33,7 +33,7 @@ It is a measurement and no property:
 
 Two things are checked. The bounds say what was measured when they were written, with some room: the test fails if an entry of 100 bytes
 takes 16 bytes more than then, or less, which is one more step of the allocator for one of its objects, and the bounds and the numbers that
-`AGENTS.md` and `spec/claims/Claims.lean` quote are then to be measured again. And for each size it is said whether what the server
+`AGENTS.md` and `spec/claims/Storage.lean` quote are then to be measured again. And for each size it is said whether what the server
 counts, `Storage.overhead`, is enough: then an entry takes no more than that at any fill, and else more at every fill. So the test fails
 if the number is changed and what is said here of it is not.
 

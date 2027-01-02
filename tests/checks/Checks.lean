@@ -223,6 +223,8 @@ import all impl.proofs.spec.claims.Progress.Rules
 import all impl.proofs.spec.claims.Progress
 import all impl.proofs.Combine
 import all impl.proofs.Storage.Groups
+import all spec.claims.Storage
+import all impl.proofs.spec.claims.Storage
 import all spec.claims.Claims
 import all impl.Cache
 import all impl.Combine
@@ -313,7 +315,8 @@ open CStyle.Ext.Api
   spec.claims.Shared.History, spec.claims.Shared, impl.proofs.Shared,
   impl.proofs.spec.claims.Shared, impl.Inputs, spec.claims.Inputs.Rules, spec.claims.Inputs, impl.proofs.Inputs,
   impl.proofs.spec.claims.Inputs, impl.Outputs, spec.claims.Outputs.Rules, spec.claims.Outputs, impl.proofs.Outputs,
-  impl.proofs.spec.claims.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims
+  impl.proofs.spec.claims.Outputs, impl.proofs.Storage.Groups, spec.claims.Storage,
+  impl.proofs.spec.claims.Storage, spec.claims.Claims
 
 -- The rest of the server, which is tested: it has no properties, but proofs that its code relies on, such as that an index is within
 -- an array, which is not looked at again when it runs.

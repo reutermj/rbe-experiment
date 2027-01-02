@@ -423,6 +423,28 @@ theorem sum_set {n : Nat} (f : Fin n → Store) (i : Fin n) (s : Store) (is : Li
       simp only [show set f i s j = f j from ite_eq_right h]
       omega
 
+/-- What a thread may call. -/
+inductive Call {n : Nat} (place : Digest → Fin n) (limit : Nat) :
+    ((α : Type) × Prog n α) → Prop where
+  | newest : Call place limit ⟨_, newestP place⟩
+  | use (group : UInt64) (key : index_key) : Call place limit ⟨_, useP place limit group key⟩
+  | put (key : index_key) (data : ByteArray) : Call place limit ⟨_, putP place limit key data⟩
+
+/-- Whatever can happen: a thread makes a call, or any thread takes its next step. -/
+inductive Reachable {n : Nat} (place : Digest → Fin n) (limit : Nat) :
+    World n → Threads n → Prop where
+  | start : Reachable place limit {} []
+  | call {w ts t} (h : Reachable place limit w ts) (ht : Call place limit t) :
+      Reachable place limit w (t :: ts)
+  | ledger {w as bs} {α β : Type} {f : Ledger → β × Ledger} {next : β → Prog n α}
+      (h : Reachable place limit w (as ++ ⟨α, .ledger f next⟩ :: bs)) :
+      Reachable place limit { w with ledger := (f w.ledger).2 }
+        (as ++ ⟨α, next (f w.ledger).1⟩ :: bs)
+  | part {w as bs} {α β : Type} {i : Fin n} {f : Store → β × Store} {next : β → Prog n α}
+      (h : Reachable place limit w (as ++ ⟨α, .part i f next⟩ :: bs)) :
+      Reachable place limit { w with parts := set w.parts i (f (w.parts i)).2 }
+        (as ++ ⟨α, next (f (w.parts i)).1⟩ :: bs)
+
 /-- What the ledger says is what entries take and threads hold, and within the limit. -/
 theorem Reachable.counted {n : Nat} {place : Digest → Fin n} {limit : Nat} {w : World n} {ts : Threads n}
     (h : Reachable place limit w ts) :
@@ -485,5 +507,37 @@ theorem memory_within_the_limit {n : Nat} {place : Digest → Fin n} {limit : Na
     (h : Reachable place limit w ts) : w.bytes ≤ limit := by
   obtain ⟨held, -, -, h1, h2⟩ := h.counted
   omega
+
+theorem reachable_next {n : Nat} {place : Digest → Fin n} {limit : Nat} {r : Running n} (h : Reachable place limit r.world r.threads)
+    (e : ThreadEvent) : Reachable place limit (r.next place limit e).world (r.next place limit e).threads := by
+  cases e with
+  | call c => exact .call h (by cases c <;> constructor)
+  | step i =>
+    simp only [Running.next]
+    split
+    · next α β f next ht =>
+      obtain ⟨hi, ht⟩ := List.getElem?_eq_some_iff.mp ht
+      have hs : r.threads = r.threads.take i ++ ⟨α, .ledger f next⟩ :: r.threads.drop (i + 1) := by
+        rw [← ht, List.getElem_cons_drop, List.take_append_drop]
+      rw [hs] at h
+      rw [List.set_eq_take_append_cons_drop, if_pos hi]
+      exact .ledger h
+    · next α β p f next ht =>
+      obtain ⟨hi, ht⟩ := List.getElem?_eq_some_iff.mp ht
+      have hs : r.threads = r.threads.take i ++ ⟨α, .part p f next⟩ :: r.threads.drop (i + 1) := by
+        rw [← ht, List.getElem_cons_drop, List.take_append_drop]
+      rw [hs] at h
+      rw [List.set_eq_take_append_cons_drop, if_pos hi]
+      exact .part h
+    · exact h
+
+theorem reachable_after {n : Nat} (place : Digest → Fin n) (limit : Nat) (events : List ThreadEvent) :
+    Reachable place limit (Threads.after place limit events).world (Threads.after place limit events).threads := by
+  suffices h : ∀ r : Running n, Reachable place limit r.world r.threads →
+      let s := events.foldl (Running.next place limit) r
+      Reachable place limit s.world s.threads from h {} .start
+  induction events with
+  | nil => exact fun _ h => h
+  | cons e es ih => exact fun r h => ih _ (reachable_next h e)
 
 end Storage

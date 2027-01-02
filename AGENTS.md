@@ -43,12 +43,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
-  `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`, `Shards.lean`), and beside them the definitions that only
-  these statements need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`,
-  which says what threads can do to the storage, and `Assembly/Steps.lean`, which says what one step of the assembly may write), and the
-  small functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
-  `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`,
-  `Shared/Rules.lean`). The server in `impl/` imports these.
+  `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`, `Shards.lean`, `Storage.lean`), and beside them the
+  definitions that only these statements need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`,
+  `Storage/Threads.lean`, which says what threads can do to the storage, and `Assembly/Steps.lean`, which says what one step of the
+  assembly may write), and the small functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`,
+  `Metadata/Rules.lean`, `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`,
+  `Outputs/Rules.lean`, `Shared/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `LeanObject.lean` says where compiled Lean has the parts of a `ByteArray`.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -77,13 +77,13 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     (`Store.lean` there), and `Sha256.lean` computes the spec's hash (`Sha256.lean`). A table of the storage has each key as one
     object, `Entries.Key`, which is the model's key and no other: the two are proved to turn into each other without loss, and to
     be equal and hashed alike (`Store.lean`), and the proofs about the storage are about the model's keys throughout.
-    `Storage.lean`, the limit on memory and eviction: what is stored never exceeds the limit, for any
-    number of threads and any interleaving (`Storage.lean`), and for calls one after another it
+  - `Storage.lean`, the limit on memory and eviction: `spec/claims/Storage.lean` says what is proved of it. What is stored never
+    exceeds the limit, for any number of threads and any interleaving (`Storage.lean`), and for calls one after another it
     holds what `spec/model/storage/`'s index does, so what `spec/requirements/Eviction.lean` says holds
-    (`Storage/Model.lean`), and a full server stays nearly full (`Storage/Groups.lean`).
+    (`Storage/Model.lean`), and eviction leaves half the limit but for one entry (`Storage/Groups.lean`).
     Not proved: which entries go when calls overlap, and that an upload never fails then because others
     keep taking the room it made. A test with eight threads sees none fail.
-    `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
+  - `ActionCache.lean`, what the action cache answers with what its storage has, is the model's
     (`spec/claims/ActionCache.lean`), if a `Tree` refers to what we decode, which the model leaves open.
     Not proved: that `spec/requirements/Uses.lean` holds here. `Claims.lean` says how the uses differ.
   - `Hex.lean`, which decodes a hash's digits eight at a time, for `hashAt` in `Messages.lean`: `spec/claims/Hex.lean` says what
