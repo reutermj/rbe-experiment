@@ -11,3 +11,12 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Rules",
+    src = "Rules.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Shared.Rules",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+)

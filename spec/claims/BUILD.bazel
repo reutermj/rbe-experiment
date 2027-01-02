@@ -14,7 +14,6 @@ lean_module(
         "//impl/proofs:Pool",
         "//impl/proofs:Schedule",
         "//impl/proofs:Shards",
-        "//impl/proofs:Shared",
         "//impl/proofs:Store",
         "@rules_lean//lean/stdlib:Init",
         "//impl/proofs:Plain",
@@ -289,6 +288,20 @@ lean_module(
     module = "spec.claims.Outputs",
     public_deps = [
         "//impl:Outputs",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Shared",
+    src = "Shared.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Shared",
+    public_deps = [
+        "//spec/claims/Shared:History",
+        "//spec/claims/Shared:Rules",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

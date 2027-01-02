@@ -156,9 +156,12 @@ import all impl.Outputs
 import all spec.claims.Outputs
 import all impl.proofs.Outputs
 import all impl.proofs.spec.claims.Outputs
+import all spec.claims.Shared.Rules
 import all impl.Shared
 import all spec.claims.Shared.History
+import all spec.claims.Shared
 import all impl.proofs.Shared
+import all impl.proofs.spec.claims.Shared
 import all impl.Pool.Steps
 import all spec.claims.Pool.History
 import all impl.proofs.Pool
@@ -296,10 +299,10 @@ open CStyle.Ext.Api
   spec.claims.Progress, impl.proofs.spec.claims.Progress.Rules, impl.proofs.spec.claims.Progress,
   spec.claims.Fetched, impl.proofs.spec.claims.Fetched,
   spec.claims.Room.Rules, spec.claims.Room, impl.proofs.spec.claims.Room.Rules, impl.proofs.spec.claims.Room, impl.Room, impl.Shards,
-  impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
-  spec.claims.Inputs.Rules, spec.claims.Inputs, impl.proofs.Inputs, impl.proofs.spec.claims.Inputs, impl.Outputs, spec.claims.Outputs.Rules,
-  spec.claims.Outputs,
-  impl.proofs.Outputs, impl.proofs.spec.claims.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims
+  impl.proofs.Shards, impl.Shared, spec.claims.Shared.Rules, spec.claims.Shared.History, spec.claims.Shared, impl.proofs.Shared,
+  impl.proofs.spec.claims.Shared, impl.Inputs, spec.claims.Inputs.Rules, spec.claims.Inputs, impl.proofs.Inputs,
+  impl.proofs.spec.claims.Inputs, impl.Outputs, spec.claims.Outputs.Rules, spec.claims.Outputs, impl.proofs.Outputs,
+  impl.proofs.spec.claims.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims
 
 -- The rest of the server, which is tested: it has no properties, but proofs that its code relies on, such as that an index is within
 -- an array, which is not looked at again when it runs.

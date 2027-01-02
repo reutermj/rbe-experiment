@@ -43,11 +43,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
-  `Outputs.lean`), and beside them the definitions that only these statements need (`ActionCache/Model.lean`, the `History.lean` of
-  `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
+  `Outputs.lean`, `Shared.lean`), and beside them the definitions that only these statements need (`ActionCache/Model.lean`, the
+  `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
   `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small functions that decide something and are read
   like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`, `Platform/Layout.lean`,
-  `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`). The server in `impl/` imports these.
+  `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`, `Shared/Rules.lean`). The server in `impl/` imports
+  these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `LeanObject.lean` says where compiled Lean has the parts of a `ByteArray`.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -163,9 +164,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     the call ends. Keep to these: whoever has room never asks for more, or two calls wait for each other; and whatever a client can make
     large, in a request or an answer, has room before it is there, or is read step by step (`Reply.rest`).
   - `Shared.lean` keeps input files for the next actions, which get links to them. So an action that changes
-    one can harm others that have it at that time, until there is a sandbox. Proved: that what is kept stays
-    within its limits, and that all else is said to be removed (`Shared.lean`, over what
-    `spec/claims/Shared/History.lean` says can happen). The rest is tested only.
+    one can harm others that have it at that time, until there is a sandbox. `spec/claims/Shared.lean` says what is proved of it, over
+    any changes of `spec/claims/Shared/History.lean`: that what is kept stays within its limits, that all else is said
+    to be removed, and that an action gets the file that it asked for; and when it is too much for the disk. The rest is tested only.
   - Trusted: `files.c`, which does what the comments in `Files.lean` say.
   - `GetCapabilities` encodes what the model's returns, so there is one place to change it.
   - Trusted: `Cache.lean`'s instance of `Storage.Steps`, that each step runs under its lock as

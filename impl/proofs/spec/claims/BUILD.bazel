@@ -349,3 +349,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Shared",
+    src = "Shared.lean",
+    all_deps = ["//spec/claims:Shared"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Shared",
+    public_deps = [
+        "//impl/proofs:Shared",
+        "//spec/claims:Shared",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

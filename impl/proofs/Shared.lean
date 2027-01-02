@@ -9,6 +9,14 @@ public import Std.Data.TreeMap.Lemmas
 
 namespace Shared
 
+/-- Whether a file is kept. -/
+def State.Keeps (s : State) (k : Kept) : Prop := k ∈ s.young.all ∨ k ∈ s.old.all
+
+def sizes (l : List (UInt64 × Kept)) : Nat := (l.map (·.2.size)).sum
+
+/-- What the files of a generation take. -/
+def Generation.total (g : Generation) : Nat := sizes g.files.toList
+
 theorem sizes_perm {a b : List (UInt64 × Kept)} (h : a.Perm b) : sizes a = sizes b := (h.map _).sum_nat
 
 theorem nodup (t : Std.TreeMap UInt64 Kept) : t.toList.Nodup :=
@@ -218,6 +226,21 @@ theorem loses_none (s : State) (op : Op) (k : Kept) (hk : op = .add k ∨ s.Keep
   | shrink =>
     have hk : s.Keeps k := hk.resolve_left (by simp)
     exact hk.symm.symm.imp .inr id
+
+theorem use_gives_kept {s : State} {digest : Digest} {executable : Bool} {k : Kept}
+    (h : (s.use digest executable).1.1 = some k) : s.Keeps k := by
+  simp only [State.use] at h
+  split at h
+  · rename_i hk
+    split at h
+    · cases h; exact .inl (mem_all.mpr ⟨_, hk⟩)
+    · cases h
+  · split at h
+    · cases h
+    · rename_i hk
+      split at h
+      · cases h; exact .inr (mem_all.mpr ⟨_, hk⟩)
+      · cases h
 
 theorem use_gives {s : State} {digest : Digest} {executable : Bool} {k : Kept}
     (h : (s.use digest executable).1.1 = some k) : k.digest = digest ∧ k.executable = executable := by

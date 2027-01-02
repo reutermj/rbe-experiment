@@ -4,6 +4,7 @@ public import Std.Data.TreeMap
 public import Std.Sync.Mutex
 public import impl.Files
 public import impl.Store
+public import spec.claims.Shared.Rules
 
 /-! Input files that a machine has already, for its next actions: those get a link to them and not a copy. There are two generations, and
 what is used goes to the young one. Once that is half of what may be kept, the old one goes, and the young one is old.
@@ -160,12 +161,10 @@ def clear (s : Shared) : IO Unit := do s.shrink; s.shrink
 
 /-- Has what is kept take no more space than there is left for all else, for now. Once half of what it may take is young, that is old. -/
 def makeRoom (s : Shared) : IO Unit := do
-  -- For bytes and for files: whether what is `young`, or that and the `old`, is too much.
-  let tooMuch (young old free : Nat) : Bool := let may := (young + old + free) / 2; young > may / 2 || young + old > may
   for _ in [0:2] do
     let (young, old) ← s.state.atomically (return ((← get).young, (← get).old))
-    if tooMuch young.bytes old.bytes (← Files.free s.directory).toNat
-        || tooMuch young.files.size old.files.size (← Files.freeFiles s.directory).toNat then s.shrink
+    if isTooMuch young.bytes old.bytes (← Files.free s.directory).toNat
+        || isTooMuch young.files.size old.files.size (← Files.freeFiles s.directory).toNat then s.shrink
 
 /-- Keeps the file at `path`, which was only just written and which nobody may write to any more. -/
 def keep (s : Shared) (digest : Digest) (executable : Bool) (path : System.FilePath) : IO Unit := do

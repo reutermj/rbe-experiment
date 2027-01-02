@@ -8,7 +8,6 @@ public import impl.proofs.Plain
 public import impl.proofs.Pool
 public import impl.proofs.Schedule
 public import impl.proofs.Shards
-public import impl.proofs.Shared
 public import impl.proofs.Storage.Groups
 public import impl.proofs.Store
 
@@ -421,30 +420,7 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 
 /-! ## Input files that are kept
 
-`impl.Shared` keeps input files for the next actions. `after ops` is what it knows after any changes, each made under a lock. Not proved:
-that the files are as it knows them, for which it looks at their size, time and permissions, and that it removes those that it is told to.
--/
-
-/-- All sizes together are never above `maxBytes`, nor are there more files than `maxFiles`. Files that have to be removed take their space
-until they are, and those that an action has a link to until that is done. -/
-theorem kept_inputs_stay_within_the_limits (ops : List Shared.Op) :
-    let s := Shared.after ops
-    s.young.total + s.old.total ≤ Shared.maxBytes ∧
-      s.young.files.size + s.old.files.size ≤ Shared.maxFiles :=
-  Shared.within_the_limits ops
-
-/-- No file is left behind: what was kept or is to be added is kept after a change, or among those to be removed, which `run` gives. -/
-theorem kept_inputs_are_not_lost (ops : List Shared.Op) (op : Shared.Op) (k : Shared.Kept)
-    (h : op = .add k ∨ (Shared.after ops).Keeps k) :
-    (op.run (Shared.after ops)).2.Keeps k ∨ k ∈ (op.run (Shared.after ops)).1 :=
-  Shared.loses_none _ op k h
-
-/-- A file that is given out is one that was kept for this digest, and may be executed if asked for. -/
-theorem kept_inputs_are_what_was_asked_for (ops : List Shared.Op) (digest : Digest)
-    (executable : Bool) (k : Shared.Kept)
-    (h : ((Shared.after ops).use digest executable).1.1 = some k) :
-    k.digest = digest ∧ k.executable = executable :=
-  Shared.use_gives h
+`spec.claims.Shared` has what is proved of the input files that are kept for the next actions, as properties in C. -/
 
 /-! ## Devices for an action
 

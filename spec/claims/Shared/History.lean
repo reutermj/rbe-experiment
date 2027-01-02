@@ -25,12 +25,4 @@ def Op.run (s : State) : Op → List Kept × State
 /-- What came of some of them, one after the other. -/
 def after (ops : List Op) : State := ops.foldl (fun s op => (op.run s).2) {}
 
-/-- Whether a file is kept. -/
-def State.Keeps (s : State) (k : Kept) : Prop := k ∈ s.young.all ∨ k ∈ s.old.all
-
-def sizes (l : List (UInt64 × Kept)) : Nat := (l.map (·.2.size)).sum
-
-/-- What the files of a generation take. -/
-def Generation.total (g : Generation) : Nat := sizes g.files.toList
-
 end Shared

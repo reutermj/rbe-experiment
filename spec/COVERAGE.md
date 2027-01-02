@@ -80,7 +80,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/ShardServer.lean | tested | //impl:shards_test |
 | impl/Shards.lean | in part | spec/claims/Claims.lean, spec/claims/Addresses.lean, spec/claims/Fetched.lean, //impl:shards_test |
 | impl/ShardsTest.lean | test | |
-| impl/Shared.lean | in part | spec/claims/Claims.lean, //impl:execution_test |
+| impl/Shared.lean | in part | spec/claims/Shared.lean, //impl:execution_test |
 | impl/Socket.lean | tested | //impl:cache_test |
 | impl/Storage.lean | proved | spec/claims/Claims.lean |
 | impl/Store.lean | proved | spec/claims/Claims.lean |
@@ -102,5 +102,5 @@ What is not proved of the files that are proved in part:
 - `impl/Nodes.lean`. Has to be so: what `impl/Pool.lean` does with it on threads, and with which number it has a machine come.
 - `impl/Shards.lean`. Has to be so: asking shards over sockets, trying again on another connection, and waiting
   for a turn, which are about sockets, locks and threads.
-- `impl/Shared.lean`. Has to be so: that the files are as it knows them, and that those are removed that it says, which are about
-  files.
+- `impl/Shared.lean`. Has to be so: that the files are as it knows them, that those are removed that it says, and that it asks after each
+  file how much space is free and keeps fewer if what is kept is too much. All are about files.
