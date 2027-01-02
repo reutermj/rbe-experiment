@@ -120,12 +120,13 @@ layers, and what puts the parts together, are only tested so far.
 
 ### Memory for calls in progress
 
-What clients send, and what the server reads to answer them, has a limit of its own, beside what is stored: a quarter of `--memory`,
-but at least 2 GiB, so 2 GiB unless `--memory` is more than 8. With `--shards` it is all of `--memory`, as the server stores nothing
-then. The process was seen to take up to about a tenth more than that with large uploads. With `--shards`, a blob or result that is on
-its way from a shard may take up to twice its size for a moment, which does not count. A call that needs no room of its own takes up
-to 64 KiB for what its client sends, and as much for its answer. One that needs more than 64 KiB has its room before its client may send
-the rest, all of it at once:
+What clients send, and what the server reads to answer them, has a limit of its own, beside what is stored: a quarter of `--memory`, but at
+least 2 GiB, so 2 GiB unless `--memory` is more than 8. With `--shards` it is all of `--memory`, as the server stores nothing then. The
+process was seen to take up to about an eighth more than that with large uploads, and to keep that memory when they were over. Each
+connection that stays open keeps about 8 MB once a blob of a megabyte or more was uploaded on it. With `--shards`, a blob or result that is
+on its way from a shard may take up to twice its size for a moment, which does not count. A call that needs no room of its own takes up to
+64 KiB for what its client sends, and as much for its answer. One that needs more than 64 KiB has its room before its client may send the
+rest, all of it at once:
 
 - An upload needs the size of its blob. A cached result needs its own size and that of the largest `Tree` that it refers to. With
   `--shards`, a download needs the size of its blob too. Without, it needs none, however slowly the client takes it: if the blob is

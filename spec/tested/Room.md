@@ -45,10 +45,12 @@ Shown to fail when the code is wrong:
   sent more than it may, `//impl:http2_test` does.
 
 Seen by hand, with a server on its own that has room for 2.1 GB: 30 clients sent 200 MB each at 10 MB a second, which takes 20 seconds. All
-were stored, 10 at a time, the last after 62 seconds, and the process took 5.5 GB at most with 3.2 GB for what it stores, so 2.3 GB for
-the calls. Four clients that sent 250 MB each at once had it take 1.1 GB. Of 25 that sent 199 of 200 MB and then only `PING`s, each was
-ended 65 to 69 seconds after its last byte, and the next ones had their room. Bazel 9 stored 16 outputs of
-300 MB at once. Of 1001 connections, 1000 were served, and the last once another had left.
+were stored, 10 at a time, the last after 62 seconds, and the process took 5.5 GB at most with 3.2 GB for what it stores, so 2.3 GB for the
+calls. Four clients that sent 250 MB each at once had it take 1.1 GB. The process had not given memory back 7 seconds after all was done: 30
+clients that sent 200 MB each as fast as they could left it with 5.6 GB, 3.2 of them stored. 400 clients that sent 4 MB each, 10 at a time,
+left it with 4.9 GB if they stayed connected and 1.8 GB if not, 1.6 of them stored. So a connection that stays keeps about 8 MB, and as much
+if it sent only 1 MB. Of 25 that sent 199 of 200 MB and then only `PING`s, each was ended 65 to 69 seconds after its last byte, and the next
+ones had their room. Bazel 9 stored 16 outputs of 300 MB at once. Of 1001 connections, 1000 were served, and the last once another had left.
 
 Not checked by a test: that a connection is closed if the rest of a frame does not come for 60 seconds, or its client is gone without a
 word, for which the system was seen to ask; that the one after 1000 waits; and what the process takes in all, which the system's allocator

@@ -21,6 +21,8 @@ send 64 KiB in each call and do not go on. What does not count:
   `FindMissingBlobs`.
 - What is on its way in or out of a connection: up to 256 KiB, and a frame, of what came in, and up to 256 KiB for each call of what goes
   out, until the system has taken it. And what a connection has anyway, such as its table of headers.
+- What the process keeps of memory that was given back: it was seen to keep what large uploads had taken, and about 8 MB for each
+  connection that stays open after an upload.
 - Up to 1 MiB of an upload, and then some, that is copied to be hashed. And up to 4 MiB of it for a moment, when a message becomes part
   of its blob.
 - What running actions takes: the `Action`, which `Execute` reads before it looks for a cached result, the inputs, what workers send, and
