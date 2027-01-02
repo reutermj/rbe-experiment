@@ -44,12 +44,12 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/ExecutionTest.lean | test | |
 | impl/Files.lean | tested | //impl:execution_test |
 | impl/Frames.lean | tested | //impl:shards_test, //impl:workers_test |
-| impl/Grpc.lean | in part | spec/claims/Room.lean, //impl:cache_test, //impl:progress_test, //impl:room_test |
+| impl/Grpc.lean | in part | spec/claims/Room.lean, //impl:cache_test, //impl:pieces_test, //impl:progress_test, //impl:room_test |
 | impl/Hex.lean | proved | spec/claims/Hex.lean |
-| impl/Hpack.lean | unproved | //impl:hpack_test |
+| impl/Hpack.lean | unproved | //impl:hpack_test, //impl:pieces_test |
 | impl/HpackTables.lean | unproved | //impl:hpack_test |
 | impl/HpackTest.lean | test | |
-| impl/Http2.lean | in part | spec/claims/Room.lean, //impl:http2_test, //impl:progress_test |
+| impl/Http2.lean | in part | spec/claims/Room.lean, //impl:http2_test, //impl:pieces_test, //impl:progress_test |
 | impl/Http2Test.lean | test | |
 | impl/Inputs.lean | proved | spec/claims/Claims.lean |
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
@@ -59,6 +59,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/NodesTest.lean | test | |
 | impl/Outputs.lean | proved | spec/claims/Claims.lean |
 | impl/OverheadTest.lean | test | |
+| impl/PiecesTest.lean | test | |
 | impl/Placement.lean | proved | spec/claims/Claims.lean |
 | impl/PlacementTest.lean | test | |
 | impl/Plain.lean | proved | spec/claims/Claims.lean |

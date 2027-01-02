@@ -3,7 +3,7 @@ module
 import impl.Hpack
 
 /-! The examples of RFC 7541, appendix C, taken from its text: whole header blocks, decoded one after the other on one connection, with the
-size of the dynamic table after each. -/
+size of the dynamic table after each. And blocks that change the size of that table. -/
 
 open Hpack
 
@@ -95,6 +95,23 @@ def examples : List (String × Nat × List (String × Nat × List (String × Str
       ("content-encoding", "gzip"),
       ("set-cookie", "foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1")])])]
 
+/-- The same for a table that is made smaller and larger again, which the RFC has no example of. Each entry takes 34 bytes. -/
+def resized : List (String × Nat × List (String × Nat × List (String × String))) := [
+  ("a table that changes its size", 4096, [
+    ("400161016240016301644001650166", 102, [("a", "b"), ("c", "d"), ("e", "f")]),
+    -- 70 bytes: the oldest goes.
+    ("3f27bebf", 68, [("e", "f"), ("c", "d")]),
+    -- One more, for which the next goes.
+    ("4001670168bebf", 68, [("g", "h"), ("g", "h"), ("e", "f")]),
+    -- Nothing, and then 4096 again.
+    ("203fe11f400169016abe", 34, [("i", "j"), ("i", "j")])])]
+
+/-- Blocks of which the last is an error: the index of an entry that one before it has pushed out. -/
+def pushedOut : List (String × List String) := [
+  ("an entry for which a smaller table has no room", ["400161016240016301644001650166", "3f27", "c0"]),
+  ("an entry that made room for another", ["400161016240016301644001650166", "3f27", "4001670168", "c0"]),
+  ("an entry of a table that had no room at all", ["4001610162", "203fe11f", "be"])]
+
 /-- Blocks that are errors. -/
 def malformed : List (String × String) := [
   ("index 0", "80"),
@@ -110,7 +127,7 @@ def malformed : List (String × String) := [
 
 public def main : IO UInt32 := do
   let mut failed := 0
-  for (name, limit, blocks) in examples do
+  for (name, limit, blocks) in examples ++ resized do
     let mut decoder : Decoder := { limit }
     for (hex, size, want) in blocks do
       match decoder.decode (ofHex hex) with
@@ -127,6 +144,11 @@ public def main : IO UInt32 := do
       | none =>
         IO.eprintln s!"{name}: refused"
         failed := 1
+  for (name, blocks) in pushedOut do
+    let before := blocks.dropLast.foldl (fun d hex => d.bind fun d => (d.decode (ofHex hex)).map (·.2)) (some ({} : Decoder))
+    if before.isNone || (before.bind (·.decode (ofHex blocks.getLast!))).isSome then
+      IO.eprintln s!"{name}: still there, or a block before it is refused"
+      failed := 1
   for (name, hex) in malformed do
     if (({} : Decoder).decode (ofHex hex)).isSome then
       IO.eprintln s!"accepted {name}"

@@ -38,6 +38,12 @@ lean_test(
 )
 
 lean_test(
+    name = "pieces_test",
+    size = "small",
+    main = ":PiecesTest",
+)
+
+lean_test(
     name = "sha256_test",
     size = "small",
     main = ":Sha256Test",
@@ -855,4 +861,14 @@ lean_module(
     public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
     deps = [":Cache"],
+)
+
+lean_module(
+    name = "PiecesTest",
+    src = "PiecesTest.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.PiecesTest",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
+    visibility = ["//:__subpackages__"],
+    deps = [":Grpc"],
 )
