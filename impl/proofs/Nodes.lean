@@ -1025,7 +1025,11 @@ theorem Sound.then {s : State} (h : Sound s) (e : Event) : Sound (s.then e) := b
     simp only [List.length_map] at this
     rw [this]; exact h.few
   | fresh => exact ⟨h.unlike, h.few⟩
-  | forget name => exact ⟨h.unlike, h.few⟩
+  | remove name =>
+    simp only [State.then, State.remove]
+    split
+    · exact h
+    · exact ⟨(List.filter_sublist.map _).nodup h.unlike, Nat.le_trans (List.length_filter_le ..) h.few⟩
 
 theorem Sound.fresh {s : State} (h : Sound s) : Sound s.fresh.2 := ⟨h.unlike, h.few⟩
 
@@ -1093,8 +1097,11 @@ theorem Shallow.then {s : State} (hs : Sound s) (h : Shallow s) (e : Event) : Sh
     have := h.nodes m hm
     split <;> exact this
   | fresh => exact ⟨h.nodes, h.gone, h.fewGone⟩
-  | forget name =>
-    exact ⟨h.nodes, fun g hg => h.gone g (List.mem_filter.mp hg).1, Nat.le_trans (List.length_filter_le ..) h.fewGone⟩
+  | remove name =>
+    simp only [State.then, State.remove]
+    split
+    · exact h
+    · exact ⟨fun n hn => h.nodes n (List.mem_filter.mp hn).1, h.gone, h.fewGone⟩
 
 theorem after_shallow (events : List Event) : Shallow (after events) := by
   have : ∀ s, Sound s → Shallow s → Shallow (events.foldl .then s) := by

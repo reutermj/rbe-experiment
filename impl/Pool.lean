@@ -226,12 +226,15 @@ private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember :
   let gang ← s.gangs.atomically do
     let g ← get
     if (g.machines[name]?.map (·.token)) != some token then return none
-    let (gang, gaveUp, state) := g.state.leave name (← IO.monoMsNow)
-    let g ← { g with state }.gaveUp gaveUp
-    -- One that is forgotten at once may have been waited for meanwhile: who cannot do without it is told so now.
-    let g ← if remember then s.watching (← Gangs.grant { g with state, machines := g.machines.erase name })
-      else Gangs.forget { g with state := state.forgotten name, machines := g.machines.erase name } s.grace
-    set g
+    let machines := g.machines.erase name
+    if remember then
+      let (gang, gaveUp, state) := g.state.leave name (← IO.monoMsNow)
+      set (← s.watching (← Gangs.grant (← { g with state, machines }.gaveUp gaveUp)))
+      return gang
+    -- One that is not remembered may have been waited for meanwhile: who cannot do without it is told so now. No other that went
+    -- is forgotten for it (`Nodes.State.remove`).
+    let (gang, state) := g.state.remove name
+    set (← Gangs.forget { g with state, machines } s.grace)
     return gang
   s.watch
   if let some id := gang then s.drop id

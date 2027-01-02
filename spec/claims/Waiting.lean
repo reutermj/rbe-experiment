@@ -5,22 +5,22 @@ public import spec.claims.Nodes.History
 public import impl.Pool.Steps
 public import spec.external.bazel.Execution
 
-/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not there. One
-for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no machine
-at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while, a quarter
-of an hour unless the server is told otherwise, as it may be back: meanwhile actions may wait for it, and after that those give up that
-cannot do without it. That is how Buildbarn treats a platform whose workers went. No more than 400 that went are remembered, which is
-our choice: when one more goes, one of those is forgotten early, and those give up at once that cannot do without it.
-`Nodes.State.join`, `arrive`, `lose`, `leave`, `expire` and `quiet` in `impl.Nodes` decide it. Each property holds for every argument. In a
-history, a machine that goes without room to remember it is two events: that it goes, and a look at the time.
+/-! What is proved of the machines of a platform at first and when one comes, and of actions that ask for machines which are not there.
+One for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no
+machine at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while, a
+quarter of an hour unless the server is told otherwise, as it may be back: meanwhile actions may wait for it, and after that those give up
+that cannot do without it. That is how Buildbarn treats a platform whose workers went. No more than 400 that went are remembered, which is
+our choice: when one more goes, one of those is forgotten early, and those give up at once that cannot do without it. `Nodes.State.join`,
+`arrive`, `lose`, `leave`, `remove`, `expire` and `quiet` in `impl.Nodes` decide it. Each property holds for every argument. In a history,
+a machine that goes without room to remember it is two events: that it goes, and a look at the time.
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then while
 any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
-`spec.claims.Listening` is about, and tests give a shorter one); that it has a machine forgotten at once whose worker is refused, and then
-has those give up who cannot do without it; that it tells those who give up as a machine goes (`Nodes.State.leave` says who); that the
-thread which looks asks whether it may end right after a look, with the lock of that look; and that its clock does not go back. Nor that
-no machine is held with the number that is taken for an action without machines to wait for: a machine comes with the number that
-`impl.Pool` says.
+`spec.claims.Listening` is about, and tests give a shorter one); that it has a machine whose worker is refused go without being remembered
+(`Nodes.State.remove`), and then has those give up who cannot do without it; that it tells those who give up as a machine goes
+(`Nodes.State.leave` says who); that the thread which looks asks whether it may end right after a look, with the lock of that look; and
+that its clock does not go back. Nor that no machine is held with the number that is taken for an action without machines to wait for: a
+machine comes with the number that `impl.Pool` says.
 
 Left unproved though it could be proved: that a machine which is there, and nobody's, is given to an action that asks for one, as
 one statement. The properties here say that it is among the machines, in its places, `spec.claims.Machines` that it is a device in
@@ -120,9 +120,9 @@ def is_coming_of (e : machines_event) (name : machine_name) : Bool := match e wi
   | .join n .. => n == name
   | _ => false
 
-/-- Whether an event is about a machine: one comes, one goes, one is forgotten, or the time is over for some. -/
+/-- Whether an event is about a machine: one comes, one goes, remembered or not, or the time is over for some. -/
 def is_about_machines (e : machines_event) : Bool := match e with
-  | .join .. | .lose .. | .forget .. | .expire .. => true
+  | .join .. | .lose .. | .remove .. | .expire .. => true
   | _ => false
 
 /-- Whether `b` remembers the machines that `a` did and that went of late, in any order, and no others. -/
@@ -179,15 +179,14 @@ def after_giving (s : machines_state) : machines_state := s.grant.2
 def after_event (s : machines_state) (e : machines_event) : machines_state := s.then e
 def after_history (h : machines_history) : machines_state := Nodes.after h
 
-/-- Whether an event is a machine that comes, goes or is forgotten, or a number that is taken for an action that asks for no
+/-- Whether an event is a machine that comes or goes, remembered or not, or a number that is taken for an action that asks for no
 machines. -/
 def comes_goes_or_takes_number (e : machines_event) : Bool := match e with
-  | .join .. | .lose .. | .forget .. | .fresh => true
+  | .join .. | .lose .. | .remove .. | .fresh => true
   | _ => false
 
-/-- What is so after a machine that went is forgotten before its time, and whether one of a name is remembered as gone. -/
-def after_forgetting_one (s : machines_state) (name : machine_name) : machines_state := s.forgotten name
-def is_remembered (s : machines_state) (name : machine_name) : Bool := s.gone.any (·.1.name == name)
+/-- What is so after a machine went that is not to be remembered. -/
+def after_removal (s : machines_state) (name : machine_name) : machines_state := (s.remove name).2
 
 /-- Whether the number that is taken for an action without machines to wait for is that of one that waits, and whether the next
 number is a later one once it is taken. -/
@@ -423,17 +422,19 @@ bool prop_somebody_has_to_look_while_a_machine_is_remembered(machines_state s) {
   return !needs_no_more_looks(s) || remembers_nothing(s);
 }
 
--- A machine can be forgotten before its time, which happens if its worker is refused. Then it is remembered no more, and nothing else
--- changes: not the others that are remembered, nor the machines that are there, nor who waits, nor the next number.
-bool prop_a_machine_that_is_forgotten_is_remembered_no_more(machines_state s, machine_name name) {
-  machines_state after = after_forgetting_one(s, name);
-  if (is_remembered(after, name) || !remembers_same_but(s, after, name)) return false;
-  return has_same_machines(s, after) && has_same_waiting(s, after) && has_same_next_number(s, after);
+-- A machine whose worker is refused goes without being remembered. The other machines are whose they were, and it is not among them.
+-- What is remembered of machines that went stays as it was: so none of them is forgotten for this one, however many are remembered,
+-- and nobody gives up for that. The same actions wait, and the next number is what it was.
+--
+-- Not covered: one of the same name that was remembered before this one came. It was forgotten as this one came, and is not
+-- remembered again, so who waits for it gives up at once.
+bool prop_a_machine_that_is_not_remembered_has_no_other_forgotten(machines_state s, machine_name name) {
+  machines_state after = after_removal(s, name);
+  if (!has_same_machines_but(s, after, name) || !remembers_same(s, after)) return false;
+  return has_same_waiting(s, after) && has_same_next_number(s, after);
 }
 
-/-! ## What else happens -/
-
--- A machine that comes, goes or is forgotten, and a number that is taken, change nothing of who waits.
+-- A machine that comes or goes, remembered or not, and a number that is taken, change nothing of who waits.
 bool prop_machines_that_come_and_go_change_no_waiting(machines_state s, machines_event e) {
   if (!comes_goes_or_takes_number(e)) return true;
   return has_same_waiting(s, after_event(s, e));
@@ -462,7 +463,7 @@ bool prop_only_an_action_that_is_let_in_takes_a_number(machines_state s, machine
   return has_same_next_number(s, after_event(s, e));
 }
 
--- What is remembered of machines changes only when one comes, goes or is forgotten, or when the time is over for some.
+-- What is remembered of machines changes only when one comes or goes, or when the time is over for some.
 bool prop_only_machines_change_what_is_remembered(machines_state s, machines_event e) {
   if (is_about_machines(e)) return true;
   return remembers_same(s, after_event(s, e));

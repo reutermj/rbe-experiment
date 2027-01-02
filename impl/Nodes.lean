@@ -170,8 +170,13 @@ def State.lose (s : State) (name : String) (now : Nat) : Option Nat × State :=
       nodes := s.nodes.filter (·.name != name)
       gone := (({ node with gang := none }, now) :: s.gone.filter (·.1.name != name)).take maxNodes })
 
-/-- A machine that went is forgotten before its time: one whose worker never came, so that nobody is to wait for it. -/
-def State.forgotten (s : State) (name : String) : State := { s with gone := s.gone.filter (·.1.name != name) }
+/-- A machine goes that is not to be remembered: one whose worker is refused, so that nobody is to wait for it. What is remembered
+of others stays as it is, so none of them is forgotten for this one. One of its name that went before it came is not among those:
+it was forgotten as this one came (`join`), and is not remembered again. Gives the action that had it, if any. -/
+def State.remove (s : State) (name : String) : Option Nat × State :=
+  match s.nodes.find? (·.name == name) with
+  | none => (none, s)
+  | some node => (node.gang, { s with nodes := s.nodes.filter (·.name != name) })
 
 /-- Machines that went `grace` milliseconds ago or longer are forgotten. Actions that wait and for which there are then not the
 machines, even with those that went of late and if no other had any, give up: their numbers are given, and they wait no more. -/
