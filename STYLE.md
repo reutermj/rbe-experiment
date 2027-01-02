@@ -46,6 +46,7 @@ Rules marked *(open)* are not followed everywhere yet: see [the end](#where-we-d
   3. What others need without the rules is in a file of its own: the messages of an API, which a model uses, its [header](#headers), and the
      histories that the rules of more than one file are about, such as `spec/external/reapi/Cas/History.lean`. What only the rules of one
      file need is in that file, above the first rule that uses it, such as `Cas.lists_as_missing` in `spec/external/reapi/Cas.lean`.
+     *(open)*
 - Where it can be done, say both halves: what happens if the definition holds, and what happens if it does not. Then a definition that
   is too narrow or too wide makes one of them false.
 
@@ -274,6 +275,7 @@ Nobody has to read a proof, but somebody has to repair it.
 
 The order of the spec, and comments:
 
+- `Cas.read_whole` and `Cas.can_be_read` are in `spec/external/reapi/Cas.lean`, above its rules, though files without those rules use them.
 - The `index_…` helpers of `spec/model/storage/` have no namespace yet, and the calls of `spec/model/storage/Server.lean` are named
   `server_Read` and so on.
 

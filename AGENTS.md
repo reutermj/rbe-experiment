@@ -197,6 +197,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   for short inputs, works on every processor, and adds nothing to trust.
 - Move a part to assembly only once it is both hot, by measurement, and stable, such as SHA-256.
   Prove it equal to the Lean version, or to the spec, so that nothing that calls it changes.
+- Before you make a part as fast or as small as it can be, design it with the `design-for-speed` skill: the least possible time and memory
+  first, then the layout, then the code.
 - Give every buffer a limit, and prove that no client can make the server exceed it.
 - Call C only for what Lean cannot do, such as a system call its library lacks. Keep such a function
   tiny, and state what the proofs assume of it. Prefer proposing the missing piece to Lean.
