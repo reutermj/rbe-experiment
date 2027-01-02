@@ -147,8 +147,9 @@ import all impl.Room
 import all impl.Shards
 import all impl.proofs.Shards
 import all impl.Inputs
-import all spec.claims.Inputs.Model
+import all spec.claims.Inputs
 import all impl.proofs.Inputs
+import all impl.proofs.spec.claims.Inputs
 import all impl.Outputs
 import all spec.claims.Outputs.Model
 import all impl.proofs.Outputs
@@ -293,7 +294,7 @@ open CStyle.Ext.Api
   spec.claims.Fetched, impl.proofs.spec.claims.Fetched,
   spec.claims.Room.Rules, spec.claims.Room, impl.proofs.spec.claims.Room.Rules, impl.proofs.spec.claims.Room, impl.Room, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
-  spec.claims.Inputs.Model, impl.proofs.Inputs, impl.Outputs, spec.claims.Outputs.Model,
+  spec.claims.Inputs, impl.proofs.Inputs, impl.proofs.spec.claims.Inputs, impl.Outputs, spec.claims.Outputs.Model,
   impl.proofs.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims
 
 -- The rest of the server, which is tested: it has no properties, but proofs that its code relies on, such as that an index is within

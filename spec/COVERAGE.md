@@ -51,7 +51,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/HpackTest.lean | test | |
 | impl/Http2.lean | in part | spec/claims/Room.lean, //impl:http2_test, //impl:pieces_test, //impl:progress_test |
 | impl/Http2Test.lean | test | |
-| impl/Inputs.lean | proved | spec/claims/Claims.lean |
+| impl/Inputs.lean | proved | spec/claims/Inputs.lean |
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
 | impl/Messages.lean | in part | spec/claims/Hex.lean, //impl:messages_test |
 | impl/MessagesTest.lean | test | |

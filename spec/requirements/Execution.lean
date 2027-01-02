@@ -255,8 +255,8 @@ bool prop_Execute_refuses_an_invalid_command(execution_server server, ExecuteReq
 -- 3. If they are invalid, it is refused as invalid.
 --
 -- Not covered: which blob 2 names, if several are missing. A server may look through the inputs in any order, or at once. Nor that it is
--- an input of the action, only that it is missing (`prop_Execute_names_only_missing_blobs`). `missing_inputs_are_named` in
--- `spec.claims.Claims` says of our server that each input it names is one that the action needs.
+-- an input of the action, only that it is missing (`prop_Execute_names_only_missing_blobs`). `spec.claims.Inputs` says
+-- of our server that each input it names is one that the action needs (`prop_an_input_named_as_missing_is_needed`).
 bool prop_Execute_runs_with_complete_inputs_and_only_then(execution_server server, ExecuteRequest request,
     const execution_outcome outcome) {
   if (!Execution.asks_for_run(&server, request) || !Execution.requested_command(&server, request).valid) return true;

@@ -56,13 +56,16 @@ lean_module(
 lean_module(
     name = "Inputs",
     src = "Inputs.lean",
-    all_deps = ["//impl:ExecutionMessages"],
+    all_deps = [
+        "//impl:ExecutionMessages",
+        "//spec/claims:Inputs",
+    ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "impl.proofs.Inputs",
     public_deps = [
         ":Store",
         "//impl/proofs/spec/model/service:Execution",
-        "//spec/claims/Inputs:Model",
+        "//spec/claims:Inputs",
         "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],

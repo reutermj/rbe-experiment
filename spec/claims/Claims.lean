@@ -2,7 +2,6 @@ module
 
 public import impl.proofs.asm.Sha256
 public import impl.proofs.ActionCache
-public import impl.proofs.Inputs
 public import impl.proofs.Nodes
 public import impl.proofs.Outputs
 public import impl.proofs.Placement.Model
@@ -414,78 +413,7 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 
 /-! ## Inputs of an action
 
-`Execution.inputs` walks all that is below an action's input root. `fits` says how large all of it may be: in the server that is
-`Size.fits`. `blob?` is what the storage has, which does not change meanwhile here. In the server it can, but each reference to a blob is
-looked up once, and what that finds is kept. `Id` means that a lookup does nothing else.
-
-Not proved:
-
-- That `impl.Execution` answers as `found` says, and makes the inputs on disk as they are found, in their order. Two may have the same path,
-  and then making the second one has to fail. That matters: a link may point anywhere, and what is in a directory of the same name must not
-  go there.
-- What happens if a lookup fails with an error: the walk ends then, and so does the action. Here a lookup finds a blob, or does not.
-- If some are missing: that files that are count towards the limit, too, so that the walk ends soon, which has a test. And that `refused`
-  has a reason then, unless it is `tooLarge`.
-- That `directory_of`, which the model leaves open, is what we decode, which `Execution.Ties` assumes. -/
-
-/-- The walk ends as the model's `Inputs.check` does: with all inputs, or with a blob missing, or because the inputs are invalid. Which
-blob it names first is left open: `missing_inputs_are_named` says that each one named is missing, and needed. It may also find them too
-large, which the model does not know of: the next two theorems say when. -/
-theorem inputs_are_the_models (cas : blob_map) (blob? : Digest → Option ByteArray)
-    (hcas : Execution.Ties cas blob?) (fits : Execution.Size → Bool) (root before : Digest)
-    (old : uint32_t) :
-    let found := Execution.inputs (m := Id) blob? fits root
-    let model := Inputs.check cas root before old
-    match found.missing[0]? with
-    | some _ => model.1 = INPUTS_MISSING
-    | none => match found.refused with
-      | none => model.1 = INPUTS_COMPLETE
-      | some .malformed | some .tooMany => model.1 = INPUTS_INVALID
-      | some .tooLarge => True := by
-  have h := Execution.inputs_answer blob? fits root hcas before old
-  dsimp only at h ⊢
-  cases hm : (Execution.inputs (m := Id) blob? fits root).missing[0]? with
-  | some digest => rw [hm] at h; exact h.1
-  | none => rw [hm] at h; exact h
-
-/-- Inputs are too large only if what a walk without that limit finds does not fit. -/
-theorem only_large_inputs_are_too_large (blob? : Digest → Option ByteArray) (root : Digest)
-    (h : (Execution.inputs (m := Id) blob? Execution.Size.fits root).refused = some .tooLarge) :
-    (Execution.inputs (m := Id) blob? (fun _ => true) root).size.fits = false :=
-  Execution.inputs_too_large blob? root h
-
-/-- And all that are too large are refused. The `size` of what was found is that of all inputs, if none is missing. However the walk ends,
-it had no more inputs than fit, but for the last one. -/
-theorem inputs_fit (blob? : Digest → Option ByteArray) (root : Digest) :
-    let found := Execution.inputs (m := Id) blob? Execution.Size.fits root
-    (found.refused = none → found.size.fits = true) ∧
-      (found.missing = #[] → Execution.sizeOf found.inputs.toList = found.size) ∧
-      (Execution.sizeOf found.inputs.pop.toList).fits = true :=
-  let h := Execution.inputs_limits blob? root
-  ⟨h.fits, h.exact, h.last⟩
-
-/-- What is named as missing is, and the action needs it. No blob is named twice, and no more than `maxMissing` are. If the walk did not end
-early and named fewer, it named all. -/
-theorem missing_inputs_are_named (blob? : Digest → Option ByteArray)
-    (fits : Execution.Size → Bool) (root : Digest) :
-    let found := Execution.inputs (m := Id) blob? fits root
-    (∀ digest ∈ found.missing, Execution.Needs blob? root digest ∧ blob? digest = none) ∧
-      found.missing.toList.Nodup ∧ found.missing.size ≤ Execution.maxMissing ∧
-      (found.refused = none → found.missing.size < Execution.maxMissing →
-        ∀ digest, Execution.Needs blob? root digest → blob? digest = none →
-          digest ∈ found.missing) :=
-  Execution.inputs_missing blob? fits root
-
-/-- If nothing is wrong, the walk has listed all that is below the root, each file with its data, as often as it is there. So it has found
-what is below the root, and nothing else. And each comes after the directory that it is in. -/
-theorem all_inputs_are_found (blob? : Digest → Option ByteArray) (fits : Execution.Size → Bool)
-    (root : Digest) :
-    let found := Execution.inputs (m := Id) blob? fits root
-    found.refused = none → found.missing = #[] →
-      Execution.IsListing blob? [("", root)] found.inputs.toList ∧
-        (∀ input, input ∈ found.inputs ↔ Execution.IsBelow blob? "" root input) ∧
-        Execution.InOrder found.inputs.toList :=
-  Execution.inputs_all blob? fits root
+`spec.claims.Inputs` has what is proved of which inputs an action has, as properties in C. -/
 
 /-! ## Outputs of an action
 

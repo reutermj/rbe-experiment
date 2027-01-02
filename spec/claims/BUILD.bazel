@@ -10,7 +10,6 @@ lean_module(
         "//impl/proofs/Storage:Groups",
         "//impl/proofs/asm:Sha256",
         "//impl/proofs:ActionCache",
-        "//impl/proofs:Inputs",
         "//impl/proofs:Nodes",
         "//impl/proofs:Outputs",
         "//impl/proofs:Pool",
@@ -264,6 +263,20 @@ lean_module(
         "//impl:ActionCache",
         "//impl:Shards",
         "//impl:Storage",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Inputs",
+    src = "Inputs.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Inputs",
+    public_deps = [
+        "//impl:Inputs",
+        "//spec/model/service:Execution",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

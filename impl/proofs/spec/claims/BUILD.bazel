@@ -317,3 +317,20 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Inputs",
+    src = "Inputs.lean",
+    all_deps = [
+        "//spec/claims:Inputs",
+        "//spec/requirements:Inputs",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Inputs",
+    public_deps = [
+        "//impl/proofs:Inputs",
+        "//spec/claims:Inputs",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
