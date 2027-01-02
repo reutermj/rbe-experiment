@@ -97,9 +97,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     steps of `spec/claims/Pool/History.lean`, so for any interleaving of threads, as each step is taken with a lock held.
     `Pool.lean` takes the steps, with a lock for each platform, and does what they say is to be done before it
     lets go. That layer is only tested: decide nothing in it.
-  - `Nodes.lean`, which machines an action has that runs on several, and whether it may wait for them: `Claims.lean` and
-    `spec/claims/Waiting.lean` say what is proved of it, over any events of `spec/claims/Nodes/History.lean`, and
-    `spec/claims/Machines.lean` that the machines are devices in the places that they say. When such an
+  - `Nodes.lean`, which machines an action has that runs on several, and whether it may wait for them: `spec/claims/Machines.lean` and
+    `spec/claims/Waiting.lean` say what is proved of it, over any events of `spec/claims/Nodes/History.lean`. When such an
     action begins, is stopped and is answered is decided in `spec/claims/Pool/Group.lean`, and what it ended with in
     `spec/claims/Combine/Rules.lean`: `spec/claims/Group.lean` and `spec/claims/Combine.lean` say what is proved of those.
     `Combine.lean` puts the outputs of the machines together, which is tested only.

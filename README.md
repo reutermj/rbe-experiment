@@ -306,7 +306,8 @@ These are for a test, as above: without `test.`, what builds the test would have
 - Once it fails on one machine, it is stopped on the others. If a machine goes away, the action fails as `UNAVAILABLE`,
   so that Bazel asks again.
 - Such actions get machines in the order they came, and none overtakes another, but one that waits for a machine which went: that is in
-  nobody's way meanwhile. An action then waits until nothing else runs on its machines, like any that asks for all devices of a worker:
+  nobody's way meanwhile. So is one whose machine came back in another place, until the server looks again at who waits in vain.
+  An action then waits until nothing else runs on its machines, like any that asks for all devices of a worker:
   behind what waited there before, and then overtaken only so often. Machines that are ready early wait for the others, with nothing to
   do.
 - It cannot ask for `devices` too. Up to 64 machines for one action, 400 on a platform, each in at most 8 places.

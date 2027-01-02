@@ -9,7 +9,6 @@ lean_module(
         "//impl/proofs/Storage:Groups",
         "//impl/proofs/asm:Sha256",
         "//impl/proofs:ActionCache",
-        "//impl/proofs:Nodes",
         "//impl/proofs:Pool",
         "//impl/proofs:Schedule",
         "//impl/proofs:Shards",

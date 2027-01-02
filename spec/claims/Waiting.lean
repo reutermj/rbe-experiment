@@ -13,7 +13,7 @@ cannot do without it. That is how Buildbarn treats a platform whose workers went
 choice: when one more goes, one of those is forgotten early, and those give up at once that cannot do without it. No more than 1000 actions
 wait for machines, which is our choice too: one more is refused, with a status after which Bazel asks again. `Nodes.State.join`, `arrive`,
 `lose`, `leave`, `remove`, `expire` and `quiet` in `impl.Nodes` decide it. Each property holds for every argument. In a history, a machine
-that goes without room to remember it is two events: that it goes, and a look at the time.
+that goes without room to remember it is two events: that it goes, and a look at the time, as a property says.
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then while
 any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
@@ -141,10 +141,14 @@ def waits (s : machines_state) (id : UInt32) : Bool := s.waiting.any (·.id == i
 def asks_for (s : machines_state) (id : UInt32) (count : UInt32) (within : place_type) : Bool :=
   (s.waiting.find? (·.id == id.toNat)).any fun g => g.count == count.toNat && g.within == within
 
-/-- Whether an action that comes is let in to wait, what is so after it came, and its number, which fits if `has_numbers_that_fit`. -/
+/-- Whether an action that comes is let in to wait, and what is so after it came. The number that it is told, as far as that fits, and
+whether it is told this one. -/
 def is_let_in (s : machines_state) (count : UInt32) (within : place_type) : Bool := (s.arrive count.toNat within).1.isSome
 def after_arrival (s : machines_state) (count : UInt32) (within : place_type) : machines_state := (s.arrive count.toNat within).2
-def number_of_arrival (s : machines_state) : UInt32 := s.next.toUInt32
+def number_told (s : machines_state) (count : UInt32) (within : place_type) : UInt32 :=
+  ((s.arrive count.toNat within).1.getD 0).toUInt32
+def is_told_number (s : machines_state) (count : UInt32) (within : place_type) (id : UInt32) : Bool :=
+  (s.arrive count.toNat within).1 == some id.toNat
 
 /-- What is so once a machine went, at a time, and before anybody gives up for it. -/
 def after_loss (s : machines_state) (name : machine_name) (now : UInt64) : machines_state := (s.lose name now.toNat).2
@@ -153,6 +157,12 @@ def after_loss (s : machines_state) (name : machine_name) (now : UInt64) : machi
 def gives_up_as_it_goes (s : machines_state) (name : machine_name) (now : UInt64) (id : UInt32) : Bool :=
   (s.leave name now.toNat).2.1.contains id.toNat
 def after_going (s : machines_state) (name : machine_name) (now : UInt64) : machines_state := (s.leave name now.toNat).2.2
+
+/-- That a machine goes, and a look at which machines went `grace` ago. Whether all is the same in two states. -/
+def going (name : machine_name) (now : UInt64) : machines_event := .lose name now.toNat
+def look (now grace : UInt64) : machines_event := .expire now.toNat grace.toNat
+def is_same_state (a b : machines_state) : Bool :=
+  a.nodes == b.nodes && a.waiting == b.waiting && a.next == b.next && a.gone == b.gone
 
 /-- Whether an action that waits in `s` would be given its machines in `after`, if no action had any and those that are remembered
 there as gone were there: by `Nodes.find`, which is what gives them. -/
@@ -306,11 +316,14 @@ bool prop_an_action_that_is_refused_changes_nothing(machines_state s, uint32_t c
   return has_same_machines(s, after) && has_same_waiting(s, after) && has_same_next_number(s, after);
 }
 
--- One that is let in waits, for what it asks, under a number that nobody had who waited. Nothing else changes: the machines are whose they
--- were, and the others wait as before.
+-- One that is let in waits, for what it asks, under the number that it is told, which nobody had who waited. Nothing else changes: the
+-- machines are whose they were, and the others wait as before.
+--
+-- Why: it is told by this number that it has machines. Under another it would wait for ever, or be given those of another action.
 bool prop_an_action_that_is_let_in_waits(machines_state s, uint32_t count, place_type within) {
   if (!is_let_in(s, count, within) || !has_numbers_that_fit(s)) return true;
-  uint32_t id = number_of_arrival(s);
+  uint32_t id = number_told(s, count, within);
+  if (!is_told_number(s, count, within, id)) return false;
   machines_state after = after_arrival(s, count, within);
   if (waits(s, id) || !has_same_machines(s, after) || !has_same_waiting_but(s, after, id)) return false;
   return waits(after, id) && asks_for(after, id, count, within);
@@ -407,6 +420,16 @@ bool prop_giving_up_as_a_machine_goes_changes_nothing_else(machines_state s, mac
   return keeps_order_of_waiting(s, after) && has_same_next_number(s, after);
 }
 
+-- What is so after a machine went, with those that give up for it, is so after one event or two: that the machine goes, and if there is no
+-- room to remember it, a look at a time at which no machine is forgotten for its age.
+--
+-- Why: then whatever is so after any history is so also in the server, which takes this step and not those events.
+bool prop_a_machine_that_goes_is_one_event_or_two(machines_state s, machine_name name, uint64_t now) {
+  machines_state gone = after_event(s, going(name, now));
+  if (has_room_to_remember(s)) return is_same_state(after_going(s, name, now), gone);
+  return is_same_state(after_going(s, name, now), after_event(gone, look(0, 1)));
+}
+
 -- No more than 400 machines that went are remembered.
 --
 -- Why: our choice. It is exact, as the README tells users.
@@ -496,7 +519,8 @@ bool prop_an_action_that_is_done_waits_no_more(machines_state s, uint32_t id) {
 
 -- When machines are given, those that wait afterwards waited before, in that order, each for what it asked.
 --
--- Not covered: that each of the others was given machines. That is `none_that_waits_is_forgotten` in `spec.claims.Claims`.
+-- Not covered: that each of the others was given machines. That is
+-- `prop_an_action_that_waits_is_given_machines_or_waits_on_after_any_history` in `spec.claims.Machines`.
 bool prop_giving_machines_leaves_the_others_waiting(machines_state s) {
   machines_state after = after_giving(s);
   return keeps_order_of_waiting(s, after) && has_same_next_number(s, after);

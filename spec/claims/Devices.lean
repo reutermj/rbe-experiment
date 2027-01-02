@@ -23,8 +23,8 @@ Not covered:
 
 - What is given for a request or a worker that is not valid, but that it does for the request. There may be devices that do, and none are
   found, as one may ask for more parts than we look for. None comes to this: an action whose request is not valid is
-  not let in, as `spec.claims.Schedule` says, and machines are always valid, as `spec.claims.Machines` says. A worker that is not valid is
-  turned away by `State.join` in `impl.Pool.Steps`.
+  not let in, as `spec.claims.Schedule` says, and a worker that is not valid is turned away by `State.join` in `impl.Pool.Steps`. Machines
+  that do are always found, as `spec.claims.Machines` says.
 
 The build runs no example of the search, as it does not evaluate in Lean's kernel. That test compares it with a search through all that
 could be given, on 6000 small workers. The examples at the end are of which devices do. -/

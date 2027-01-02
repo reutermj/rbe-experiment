@@ -24,7 +24,7 @@ Not modelled yet:
   which names no blob: Bazel does not ask again, and that action alone fails. While the server has been up for less than that time, it is
   `UNAVAILABLE` instead, as the workers may not have come yet. One that waits for a worker that went is `UNAVAILABLE`, after which Bazel
   asks again, if that is not back when that time is over, and no other worker could run it. `spec.claims.Statuses` says what is proved of
-  the two. `nodes` and `nodes-within` say on how many machines an action runs at once, and where those are: `spec.claims.Claims` says what
+  the two. `nodes` and `nodes-within` say on how many machines an action runs at once, and where those are: `spec.claims.Machines` says what
   is proved of which machines it has, and `spec.claims.Waiting` of whether it may wait for them. `affinity` and `persistentWorkerKey` say
   which actions share a setup, and no worker has to have them: `spec.claims.Affinity` says what is read of them and of the variable
   `RBE_AFFINITY`, and who is refused with `INVALID_ARGUMENT` for saying it wrongly, which is once nothing is cached for the action. An

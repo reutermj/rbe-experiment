@@ -147,7 +147,6 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = [
         ":Waiting",
-        "//impl/proofs/Placement:Model",
     ],
 )
 

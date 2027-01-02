@@ -6,7 +6,7 @@ import all impl.Nodes
 import all spec.claims.Nodes.History
 import all impl.Placement
 
-/-! Proof of what `spec.claims.Claims` says of the machines for actions that run on several. -/
+/-! Proof of what `spec.claims.Machines` says of the machines for actions that run on several. -/
 
 public section
 
@@ -440,27 +440,6 @@ theorem climb_home_iff (locations : List (List String)) (hb : (locations.map (·
     exact climb_places locations hb hl p hp hk _ _ rfl
       (mem_places_iff_prefix.mpr ⟨by simpa using he, _, List.getElem_mem hd, List.prefix_refl _⟩)
 
-/-- A machine is in the group of all, and in the group of a place just if it says that place. -/
-theorem in_place_iff (locations : List (List String)) (hb : (locations.map (·.length)).sum + 1 < UInt32.size)
-    (hl : locations.length < UInt32.size) {d : Nat} (hd : d < locations.length) :
-    in_group (shapeOf locations) d.toUInt32 0 = true ∧ ∀ k (hk : k < (places locations).length),
-      (in_group (shapeOf locations) d.toUInt32 (k + 1).toUInt32 = true ↔ (places locations)[k] <+: locations[d]) := by
-  have hs : UInt32.size = 4294967296 := rfl
-  have hP := places_length locations
-  have valid := shape_valid_nodes locations hb hl
-  have hdev := shape_devices locations hl
-  have hn : (shapeOf locations).n_groups.toNat = (places locations).length + 1 := by
-    rw [shape_groups]
-    simp only [Nat.toUInt32, UInt32.toNat_ofNat']
-    exact Nat.mod_eq_of_lt (by omega)
-  have has {g : Nat} (hg : g < (places locations).length + 1) := group_has (free := #[]) (request := requestOf locations 1 none) valid
-    (d := d) (g := g) (by omega) (by omega)
-  constructor
-  · exact (has (g := 0) (by omega)).mpr (Nat.le_antisymm (climb_le 0 _) (Nat.zero_le _))
-  · intro k hk
-    rw [has (g := k + 1) (by omega)]
-    exact climb_home_iff locations hb hl _ (fun _ => rfl) hd hk
-
 /-- Machines that are not in too many places, and are not too many, do not say more places than a number can count. -/
 theorem places_fit (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) :
     ((nodes.map (·.location)).map (·.length)).sum + 1 < UInt32.size ∧ (nodes.map (·.location)).length < UInt32.size := by
@@ -823,7 +802,8 @@ theorem does_iff (L : List (List String)) (hb : (L.map (·.length)).sum + 1 < UI
       exact (climb_home_iff L hb hl _ (fun _ => rfl) hd hk).mpr (hin d hd ((given hd).mpr h))
 
 /-- An action that is given machines is given free ones, in one place that it asks for. -/
-theorem find_in_place (hm : nodes.length ≤ maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) (h : find nodes free g = some names) :
+theorem find_in_place (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth)
+    (h : find nodes free g = some names) :
     ∃ p, Asked (nodes.map (·.location)) g.within p ∧ ∀ name ∈ names, ∃ n ∈ nodes, n.name = name ∧ free n = true ∧ p <+: n.location := by
   have h400 : maxNodes = 400 := rfl
   have hs : UInt32.size = 4294967296 := rfl
@@ -842,7 +822,7 @@ theorem find_in_place (hm : nodes.length ≤ maxNodes) (hd : ∀ n ∈ nodes, n.
   exact ⟨_, List.getElem_mem hlt, rfl, by simpa [hlt] using (o1 i hlt' hg).1, by simpa using o3 i hlt' hg⟩
 
 /-- If as many are free in such a place as it asks for, it is given some. -/
-theorem find_if_enough (hm : nodes.length ≤ maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) (h0 : g.count ≠ 0)
+theorem find_if_enough (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth) (h0 : g.count ≠ 0)
     {p : List String} (hp : Asked (nodes.map (·.location)) g.within p)
     (enough : g.count ≤ nodes.countP fun n => free n && p.isPrefixOf n.location) : (find nodes free g).isSome = true := by
   have h400 : maxNodes = 400 := rfl
@@ -876,6 +856,149 @@ theorem find_if_enough (hm : nodes.length ≤ maxNodes) (hd : ∀ n ∈ nodes, n
     · have hd : d < nodes.length := by simpa using hd
       simpa using (picked hd h).2.2
 
+theorem unlike {nodes : List Node} (hu : (nodes.map (·.name)).Nodup) {a b : Node} (ha : a ∈ nodes) (hb : b ∈ nodes)
+    (e : a.name = b.name) : a = b := by
+  induction nodes with
+  | nil => cases ha
+  | cons n nodes ih =>
+    rw [List.map_cons] at hu
+    obtain ⟨h1, h2⟩ := List.nodup_cons.mp hu
+    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
+    · rfl
+    · have : a.name ∈ nodes.map (·.name) := List.mem_map.mpr ⟨b, hb', e.symm⟩
+      exact absurd this h1
+    · have : b.name ∈ nodes.map (·.name) := List.mem_map.mpr ⟨a, ha', e⟩
+      exact absurd this h1
+    · exact ih h2 ha' hb'
+
+/-! ## Places that are left whole -/
+
+/-- A machine is in the group of all, and in the group of a place just if it says that place. -/
+theorem in_place_iff (locations : List (List String)) (hb : (locations.map (·.length)).sum + 1 < UInt32.size)
+    (hl : locations.length < UInt32.size) {d : Nat} (hd : d < locations.length) :
+    in_group (shapeOf locations) d.toUInt32 (0 : Nat).toUInt32 = true ∧ ∀ k (hk : k < (places locations).length),
+      (in_group (shapeOf locations) d.toUInt32 (k + 1).toUInt32 = true ↔ (places locations)[k] <+: locations[d]) := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have hP := places_length locations
+  have valid := shape_valid_nodes locations hb hl
+  have hdev := shape_devices locations hl
+  have hn : (shapeOf locations).n_groups.toNat = (places locations).length + 1 := by
+    rw [shape_groups]; simp only [Nat.toUInt32, UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have has {g : Nat} (hg : g < (places locations).length + 1) := group_has (free := #[]) (request := requestOf locations 1 none) valid
+    (d := d) (g := g) (by omega) (by omega)
+  constructor
+  · exact (has (g := 0) (by omega)).mpr (Nat.le_antisymm (climb_le 0 _) (Nat.zero_le _))
+  · intro k hk; rw [has (g := k + 1) (by omega)]; exact climb_home_iff locations hb hl _ (fun _ => rfl) hd hk
+
+/-- Whether machines of some names leave all places whole that are: where one of them is, there is one that is not free. That is also so
+of no place in particular, where all machines are. -/
+@[expose] def LeavesWhole (nodes : List Node) (free : Node → Bool) (names : List String) : Prop :=
+  ∀ n ∈ nodes, n.name ∈ names → ∀ p, p <+: n.location → ∃ m ∈ nodes, p <+: m.location ∧ free m = false
+
+/-- Places that are left whole are groups that are. -/
+theorem leaves_whole_iff (h1 : ((nodes.map (·.location)).map (·.length)).sum + 1 < UInt32.size)
+    (h2 : (nodes.map (·.location)).length < UInt32.size) (gets : Array UInt32)
+    (are : ∀ d (hd : d < nodes.length), gets[d]! ≠ 0 ↔ nodes[d].name ∈ names) :
+    Placement.breaks_no_group (shapeOf (nodes.map (·.location))) (nodes.map free).toArray gets = true ↔ LeavesWhole nodes free names := by
+  have hs : UInt32.size = 4294967296 := rfl
+  have hP := places_length (nodes.map (·.location))
+  have hdev : (shapeOf (nodes.map (·.location))).n_devices.toNat = nodes.length := by rw [shape_devices _ h2, List.length_map]
+  have hn : (shapeOf (nodes.map (·.location))).n_groups.toNat = (places (nodes.map (·.location))).length + 1 := by
+    rw [shape_groups]; simp only [Nat.toUInt32, UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have isFree {d : Nat} (hd : d < nodes.length) : (nodes.map free).toArray[d]! = free nodes[d] := by simp [hd]
+  have whole {d : Nat} (hd : d < nodes.length) := (in_place_iff _ h1 h2 (d := d) (by simpa using hd)).1
+  have inside {d : Nat} (hd : d < nodes.length) {k : Nat} (hk : k < (places (nodes.map (·.location))).length) :=
+    (in_place_iff _ h1 h2 (d := d) (by simpa using hd)).2 k hk
+  rw [breaks_none_iff, hn]
+  simp only [← Bool.not_eq_true, breaks_group_iff, hdev]
+  constructor
+  · intro h n hm named p pre
+    obtain ⟨d, hd, rfl⟩ := List.mem_iff_getElem.mp hm
+    have got := (are d hd).mpr named
+    refine Classical.byContradiction fun none_ => ?_
+    have all {e : Nat} (he : e < nodes.length) (pre : p <+: nodes[e].location) : free nodes[e] = true := by
+      cases hf : free nodes[e] with
+      | true => rfl
+      | false => exact absurd ⟨_, List.getElem_mem he, pre, hf⟩ none_
+    by_cases h0 : p = []
+    · subst h0
+      exact h 0 (by omega) ⟨fun e he _ => (isFree he).trans (all he List.nil_prefix), d, hd, whole hd, got⟩
+    · obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp
+        (mem_places_iff_prefix.mpr ⟨h0, _, List.mem_map.mpr ⟨_, hm, rfl⟩, pre⟩)
+      exact h (k + 1) (Nat.succ_lt_succ hk)
+        ⟨fun e he i => (isFree he).trans (all he (by simpa using (inside he hk).mp i)), d, hd, (inside hd hk).mpr (by simpa using pre), got⟩
+  · rintro h g hg ⟨all, d, hd, i, got⟩
+    have named := (are d hd).mp got
+    have no {p : List String} (pre : p <+: nodes[d].location)
+        (to : ∀ e (he : e < nodes.length), p <+: nodes[e].location →
+          in_group (shapeOf (nodes.map (·.location))) e.toUInt32 g.toUInt32 = true) : False := by
+      obtain ⟨m, hm, pre', taken⟩ := h _ (List.getElem_mem hd) named p pre
+      obtain ⟨e, he, rfl⟩ := List.mem_iff_getElem.mp hm
+      have := (isFree he).symm.trans (all e he (to e he pre'))
+      rw [taken] at this; cases this
+    cases g with
+    | zero => exact no List.nil_prefix fun e he _ => whole he
+    | succ k =>
+      have hk : k < (places (nodes.map (·.location))).length := by omega
+      exact no (by simpa using (inside hd hk).mp i) fun e he pre => (inside he hk).mpr (by simpa using pre)
+
+/-- An action leaves all places whole that are, if there are other machines for it that do. -/
+theorem find_leaves_whole (hm : nodes.length ≤ 2 * maxNodes) (hd : ∀ n ∈ nodes, n.location.length ≤ maxDepth)
+    (hu : (nodes.map (·.name)).Nodup) (h : find nodes free g = some names) {other : List String} (many : other.length = g.count)
+    (once : other.Nodup) {p : List String} (hp : Asked (nodes.map (·.location)) g.within p)
+    (there : ∀ name ∈ other, ∃ n ∈ nodes, n.name = name ∧ free n = true ∧ p <+: n.location) (whole : LeavesWhole nodes free other) :
+    LeavesWhole nodes free names := by
+  have h400 : maxNodes = 400 := rfl
+  have hs : UInt32.size = 4294967296 := rfl
+  obtain ⟨h1, h2⟩ := places_fit (by omega) hd
+  simp only [find] at h
+  split at h
+  · cases h
+  next hc =>
+  have hc : g.count ≠ 0 ∧ g.count ≤ nodes.length := by simp at hc; omega
+  obtain ⟨gets, found, rfl⟩ := Option.map_eq_some_iff.mp h
+  -- The others, as devices.
+  let others : Array UInt32 := (nodes.map fun n => if n.name ∈ other then 1 else 0).toArray
+  have get {d : Nat} (hd : d < nodes.length) : others[d]! = if nodes[d].name ∈ other then 1 else 0 := by simp [others, hd]
+  have is {n : Node} (hn : n ∈ nodes) (ho : n.name ∈ other) : free n = true ∧ p <+: n.location := by
+    obtain ⟨m, hm, e, r⟩ := there _ ho
+    exact unlike hu hm hn e ▸ r
+  have count : nodes.countP (fun n => n.name ∈ other) = other.length := by
+    have e : nodes.countP (fun n => n.name ∈ other) = ((nodes.map (·.name)).filter (· ∈ other)).length := by
+      rw [← List.countP_eq_length_filter, List.countP_map]; rfl
+    rw [e]
+    refine Nat.le_antisymm (List.Nodup.length_le_of_subset (hu.filter _) fun x hx => by simpa using (List.mem_filter.mp hx).2)
+      (once.length_le_of_subset fun x hx => ?_)
+    obtain ⟨n, hn, e, -⟩ := there x hx
+    exact List.mem_filter.mpr ⟨List.mem_map.mpr ⟨n, hn, e⟩, by simpa using hx⟩
+  have good : Placement.is_good (shapeOf (nodes.map (·.location))) (nodes.map free).toArray
+      (requestOf (nodes.map (·.location)) g.count g.within) others = true := by
+    refine (does_iff _ h1 h2 _ _ hc.1 (by omega) _ _).mpr ⟨fun d hd h => ?_, ?_, p, hp, fun d hd h => ?_⟩
+    · have hd : d < nodes.length := by simpa using hd
+      rw [get hd] at h ⊢
+      have ho : nodes[d].name ∈ other := Classical.byContradiction fun no => h (if_neg no)
+      exact ⟨by simpa [hd] using (is (List.getElem_mem hd) ho).1, if_pos ho⟩
+    · rw [List.length_map, ← many, ← count, countP_places nodes]
+      refine List.countP_congr fun d hd => ?_
+      have hd := List.mem_range.mp hd
+      rw [get hd, List.getElem?_eq_getElem hd]
+      by_cases ho : nodes[d].name ∈ other <;> simp [ho]
+    · have hd : d < nodes.length := by simpa using hd
+      rw [get hd] at h
+      have ho : nodes[d].name ∈ other := Classical.byContradiction fun no => h (if_neg no)
+      simpa using (is (List.getElem_mem hd) ho).2
+  refine (leaves_whole_iff h1 h2 gets fun d hd => ⟨fun h0 => ?_, fun hn => ?_⟩).mp
+    (place_breaks_none (shape_valid_nodes _ h1 h2) (request_valid_nodes _ _ _ hc.1 (by omega)) (by simp [requestOf]) found good
+      ((leaves_whole_iff h1 h2 others fun d hd => ?_).mpr whole))
+  · exact List.mem_map.mpr ⟨(nodes[d], d), List.mem_filter.mpr
+      ⟨List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hd), by simpa using h0⟩, rfl⟩
+  · obtain ⟨i, n, hi, e, h0⟩ := mem_named hn
+    obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
+    obtain rfl : i = d := (List.getElem_inj (i := i) (j := d) (h₀ := by simpa using hlt) (h₁ := by simpa using hd) hu).mp (by simpa using e)
+    exact h0
+  · rw [get hd]
+    by_cases ho : nodes[d].name ∈ other <;> simp [ho]
+
 /-! ## Giving machines -/
 
 theorem reserved_same (id : Nat) (names : List String) (n : Node) :
@@ -898,6 +1021,8 @@ theorem reserve_names (nodes : List Node) (id : Nat) (names : List String) :
 
 /-- A machine apart from who has it. -/
 def Node.bare (n : Node) : Node := { n with gang := none }
+
+theorem bare_same (n : Node) : n.bare.name = n.name ∧ n.bare.location = n.location := ⟨rfl, rfl⟩
 
 /-- Giving machines changes nothing of them but who has them. -/
 theorem grantAll_bare (nodes : List Node) (waiting : List Gang) :
@@ -967,21 +1092,6 @@ theorem Granted.refl (nodes : List Node) : Granted nodes nodes [] :=
   { names := rfl, locations := rfl
     kept := fun i n m h1 h2 _ => by rw [h1] at h2; exact (Option.some.inj h2).symm
     unused := fun _ h => (nomatch h), taken := fun _ h => (nomatch h), apart := List.Pairwise.nil }
-
-theorem unlike {nodes : List Node} (hu : (nodes.map (·.name)).Nodup) {a b : Node} (ha : a ∈ nodes) (hb : b ∈ nodes)
-    (e : a.name = b.name) : a = b := by
-  induction nodes with
-  | nil => cases ha
-  | cons n nodes ih =>
-    rw [List.map_cons] at hu
-    obtain ⟨h1, h2⟩ := List.nodup_cons.mp hu
-    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · rfl
-    · have : a.name ∈ nodes.map (·.name) := List.mem_map.mpr ⟨b, hb', e.symm⟩
-      exact absurd this h1
-    · have : b.name ∈ nodes.map (·.name) := List.mem_map.mpr ⟨a, ha', e⟩
-      exact absurd this h1
-    · exact ih h2 ha' hb'
 
 /-- The machines that are named are different ones, if no two have one name. -/
 theorem named_nodup (hu : (nodes.map (·.name)).Nodup) (gets : Array UInt32) : (named nodes gets).Nodup := by
@@ -1085,11 +1195,13 @@ theorem grantAll_order (waiting : List Gang) (g : Gang) (hg : g ∈ (grantAll no
           intro p hp
           obtain ⟨o, ho, e⟩ := h5 p hp; exact ⟨o, .tail _ ho, e⟩
 
-/-- What an action is given is what `find` found for it, among machines of the same names and places, of which some may have been given to
-older ones just before. -/
+/-- What an action is given is what `find` found for it, among the same machines once those before it in the list have theirs: `had` says
+how each machine is then. -/
 theorem grantAll_found (waiting : List Gang) : ∀ p ∈ (grantAll nodes waiting).2.2, ∃ g ∈ waiting, g.id = p.1 ∧
-    ∃ before : List Node, before.map (·.name) = nodes.map (·.name) ∧
-      before.map (·.location) = nodes.map (·.location) ∧ find before (·.gang.isNone) g = some p.2 := by
+    ∃ before after, (grantAll nodes waiting).2.2 = before ++ p :: after ∧ ∃ had : Node → Node,
+      (∀ n, (had n).name = n.name ∧ (had n).location = n.location ∧
+        ((had n).gang = none ↔ n.gang = none ∧ ∀ q ∈ before, n.name ∉ q.2)) ∧
+      find (nodes.map had) (·.gang.isNone) g = some p.2 := by
   induction waiting generalizing nodes with
   | nil => exact fun _ h => nomatch h
   | cons w rest ih =>
@@ -1098,9 +1210,17 @@ theorem grantAll_found (waiting : List Gang) : ∀ p ∈ (grantAll nodes waiting
     · next names hf =>
       intro p hp
       rcases List.mem_cons.mp hp with rfl | hp
-      · exact ⟨w, .head _, rfl, nodes, rfl, rfl, hf⟩
-      · obtain ⟨g, hg, e, before, h1, h2, h3⟩ := ih p hp
-        exact ⟨g, .tail _ hg, e, before, h1.trans (reserve_names ..), h2.trans (reserve_locations ..), h3⟩
+      · exact ⟨w, .head _, rfl, [], _, rfl, id, fun n => by simp, by simpa using hf⟩
+      · obtain ⟨g, hg, e, before, after, e', had, h1, h2⟩ := ih p hp
+        refine ⟨g, .tail _ hg, e, (w.id, names) :: before, after, by simp only [e']; rfl, had ∘ (·.reserved w.id names), fun n => ?_,
+          by rw [← List.map_map]; exact h2⟩
+        obtain ⟨r1, r2, -, r3, r4, -⟩ := reserved_same w.id names n
+        obtain ⟨a, b, c⟩ := h1 (n.reserved w.id names)
+        refine ⟨a.trans r1, b.trans r2, c.trans ?_⟩
+        rw [r1, List.forall_mem_cons, ← and_assoc]
+        refine and_congr_left fun _ => ⟨fun h => ⟨r3 h, fun hn => ?_⟩, fun ⟨h, hn⟩ => ?_⟩
+        · have := r4 hn; rw [h] at this; cases this
+        · simp [Node.reserved, hn, h]
     · split
       · exact fun _ h => nomatch h
       · intro p hp
@@ -1125,6 +1245,58 @@ theorem grantAll_keeps (waiting : List Gang) :
       · rcases List.mem_cons.mp hg with rfl | hg
         · exact .inl (.head _)
         · exact (ih g hg).imp_left (.tail _)
+
+/-- Those that wait afterwards are some of those that waited, in their order, and so are the numbers of those that are given machines. -/
+theorem grantAll_sublists (nodes : List Node) (waiting : List Gang) : (grantAll nodes waiting).2.1.Sublist waiting ∧
+    ((grantAll nodes waiting).2.2.map (·.1)).Sublist (waiting.map (·.id)) := by
+  induction waiting generalizing nodes with
+  | nil => exact ⟨.slnil, .slnil⟩
+  | cons w rest ih =>
+    simp only [grantAll]
+    split
+    · exact ⟨(ih _).1.cons _, (ih _).2.cons_cons _⟩
+    · split
+      · exact ⟨.refl _, List.nil_sublist _⟩
+      · exact ⟨(ih _).1.cons_cons _, (ih _).2.cons _⟩
+
+/-- Whoever is given machines does not wait afterwards, if no two that wait have one number. -/
+theorem grantAll_not_both (waiting : List Gang) (once : (waiting.map (·.id)).Nodup) :
+    ∀ p ∈ (grantAll nodes waiting).2.2, ∀ g ∈ (grantAll nodes waiting).2.1, p.1 ≠ g.id := by
+  induction waiting generalizing nodes with
+  | nil => exact fun _ h => nomatch h
+  | cons w rest ih =>
+    obtain ⟨new, once⟩ := List.nodup_cons.mp once
+    simp only [grantAll]
+    split
+    · next names _ =>
+      intro p hp g hg
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact fun e => new (List.mem_map.mpr ⟨g, (grantAll_sublists _ _).1.subset hg, Eq.symm e⟩)
+      · exact ih once p hp g hg
+    · split
+      · exact fun _ h => nomatch h
+      · intro p hp g hg
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact fun e => new ((grantAll_sublists _ _).2.subset (List.mem_map.mpr ⟨p, hp, e⟩))
+        · exact ih once p hp g hg
+
+/-- A machine that is given to nobody is as it was. -/
+theorem grantAll_others (waiting : List Gang) {n : Node} (hn : n ∈ nodes) (none_ : ∀ p ∈ (grantAll nodes waiting).2.2, n.name ∉ p.2) :
+    n ∈ (grantAll nodes waiting).1 := by
+  induction waiting generalizing nodes with
+  | nil => exact hn
+  | cons w rest ih =>
+    simp only [grantAll] at none_ ⊢
+    split at none_
+    · next names hf =>
+      simp only [hf]
+      have no := none_ _ (.head _)
+      refine ih ?_ fun p hp => none_ p (.tail _ hp)
+      exact List.mem_map.mpr ⟨n, hn, by simp [Node.reserved, no]⟩
+    · split at none_ <;> next hw =>
+      first
+      | rw [if_pos hw]; exact hn
+      | rw [if_neg hw]; exact ih hn none_
 
 /-- No two machines have one name, also once another has come. -/
 theorem join_unlike {s s' : State} {name : String} {location : List String} {gang : Option Nat}
@@ -1173,8 +1345,10 @@ theorem grant_order (s : State) (g : Gang) (hg : g ∈ s.grant.2.waiting) (hc : 
   grantAll_order s.waiting g hg hc
 
 theorem grant_found (s : State) : ∀ p ∈ s.grant.1, ∃ g ∈ s.waiting, g.id = p.1 ∧
-    ∃ before : List Node, before.map (·.name) = s.nodes.map (·.name) ∧
-      before.map (·.location) = s.nodes.map (·.location) ∧ find before (·.gang.isNone) g = some p.2 :=
+    ∃ before after, s.grant.1 = before ++ p :: after ∧ ∃ had : Node → Node,
+      (∀ n, (had n).name = n.name ∧ (had n).location = n.location ∧
+        ((had n).gang = none ↔ n.gang = none ∧ ∀ q ∈ before, n.name ∉ q.2)) ∧
+      find (s.nodes.map had) (·.gang.isNone) g = some p.2 :=
   grantAll_found s.waiting
 
 theorem grant_keeps (s : State) : ∀ g ∈ s.waiting, g ∈ s.grant.2.waiting ∨ ∃ p ∈ s.grant.1, p.1 = g.id :=
@@ -1187,13 +1361,6 @@ theorem find_nodup (hu : (nodes.map (·.name)).Nodup) (h : find nodes free g = s
 
 theorem arrive_nodes (s : State) (count : Nat) (within : Option String) : (s.arrive count within).2.nodes = s.nodes := by
   simp only [State.arrive]; split <;> rfl
-
-theorem arrive_last (s : State) (count : Nat) (within : Option String) (id : Nat) (h : (s.arrive count within).1 = some id) :
-    (s.arrive count within).2.waiting = s.waiting ++ [({ id, count, within } : Gang)] := by
-  by_cases hc : s.mayWait count within = true
-  · simp only [State.arrive, hc, if_true] at h ⊢
-    obtain rfl := Option.some.inj h; rfl
-  · simp [State.arrive, hc] at h
 
 /-! ## Whatever happens -/
 

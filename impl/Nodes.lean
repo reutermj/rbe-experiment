@@ -14,10 +14,10 @@ This only says which machines an action is to have, and when. Each of them is th
 (`impl.Schedule`), and is the action's once nothing else runs there. To find machines we take them for the devices of one large worker, with
 places for groups, and so `impl.Placement` finds them: it prefers places that are in use already, and leaves those whole that are.
 
-The oldest action goes first, and none overtakes it, unless it waits for a machine that went. One for which there are not the machines,
-whoever has them, is refused when it comes. A machine that went counts as there for a while (`grace`), as it may be back: after that,
-those give up that wait and cannot do without it. If more than `maxNodes` went, one is forgotten before that, and the same is done at
-once (`State.leave`). -/
+The oldest action goes first, and none overtakes it, unless it waits for a machine that went, or one that came back in another place. One
+for which there are not the machines, whoever has them, is refused when it comes. A machine that went counts as there for a while
+(`grace`), as it may be back: after that, those give up that wait and cannot do without it. If more than `maxNodes` went, one is forgotten
+before that, and the same is done at once (`State.leave`). -/
 
 public section
 

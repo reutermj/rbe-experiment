@@ -83,10 +83,13 @@ theorem or_had_iff (s : machines_state) (count : UInt32) (within : place_type) :
     have hv : is_let_in s count within = true ∧ s.next < UInt32.size ∧ ∀ g ∈ s.waiting, g.id < s.next := by
       simpa [CStyle.CCond.isTrue, has_numbers_that_fit, has_only_old_numbers] using hv
     have hc : s.mayWait count.toNat within = true := by rw [← let_in_iff]; exact hv.1
-    have e1 : (number_of_arrival s).toNat = s.next := by simp [number_of_arrival, Nat.toUInt32, Nat.mod_eq_of_lt hv.2.1]
+    have e1 : (number_told s count within).toNat = s.next := by
+      simp [number_told, State.arrive, hc, Nat.toUInt32, Nat.mod_eq_of_lt hv.2.1]
+    have told : is_told_number s count within (number_told s count within) = true := by
+      simp [is_told_number, e1, State.arrive, hc]
     have hnone : s.waiting.find? (·.id == s.next) = none :=
       List.find?_eq_none.mpr fun g hg => by have := hv.2.2 g hg; simp; omega
-    have h1 : waits s (number_of_arrival s) = false := by
+    have h1 : waits s (number_told s count within) = false := by
       refine Bool.eq_false_iff.mpr fun hw => ?_
       obtain ⟨g, hg⟩ := (waits_iff s _).mp hw
       rw [e1, hnone] at hg; cases hg
@@ -96,16 +99,16 @@ theorem or_had_iff (s : machines_state) (count : UInt32) (within : place_type) :
     have hfind : (s.waiting ++ [({ id := s.next, count := count.toNat, within := within } : Gang)]).find?
         (·.id == s.next) = some { id := s.next, count := count.toNat, within := within } := by
       rw [List.find?_append, hnone]; simp
-    have h2 : waits (after_arrival s count within) (number_of_arrival s) = true := by
+    have h2 : waits (after_arrival s count within) (number_told s count within) = true := by
       rw [waits_iff, e1, hafter]; exact ⟨_, hfind⟩
     have h4 : has_same_machines s (after_arrival s count within) = true := by simp [has_same_machines, hafter]
-    have h5 : asks_for (after_arrival s count within) (number_of_arrival s) count within = true := by
+    have h5 : asks_for (after_arrival s count within) (number_told s count within) count within = true := by
       unfold asks_for
       simp only [e1, hafter, hfind]
       simp
-    have h6 : has_same_waiting_but s (after_arrival s count within) (number_of_arrival s) = true := by
+    have h6 : has_same_waiting_but s (after_arrival s count within) (number_told s count within) = true := by
       simp [has_same_waiting_but, hafter, e1, List.filter_append]
-    simp [CStyle.CCond.isTrue, h1, h2, h4, h5, h6]
+    simp [CStyle.CCond.isTrue, told, h1, h2, h4, h5, h6]
 
 #property prop_an_action_refused_as_too_many_wait_is_RESOURCE_EXHAUSTED by
   intro s count within
@@ -500,6 +503,14 @@ theorem going_full (s : machines_state) (hd : has_each_number_once s = true) (na
   simp [prop_giving_up_as_a_machine_goes_changes_nothing_else, CStyle.CCond.isTrue, after_going, after_loss, has_same_machines,
     remembers_same, keeps_order_of_waiting, has_same_next_number, k1, k2, k3, kw]
 
+#property prop_a_machine_that_goes_is_one_event_or_two by
+  intro s name now
+  by_cases hr : s.gone.length < maxNodes
+  · simp [prop_a_machine_that_goes_is_one_event_or_two, CStyle.CCond.isTrue, has_room_to_remember, hr, after_going, after_event, going,
+      State.then, (leave_room s name now.toNat hr).2, is_same_state]
+  · simp [prop_a_machine_that_goes_is_one_event_or_two, CStyle.CCond.isTrue, has_room_to_remember, hr, after_going, after_event, going,
+      look, State.then, (leave_full s name now.toNat hr).2, is_same_state]
+
 #property prop_400_machines_that_went_are_remembered by
   simp [prop_400_machines_that_went_are_remembered, CStyle.CCond.isTrue, remembers_at_most, maxNodes]
 
@@ -556,21 +567,10 @@ theorem remove_same (s : machines_state) (name : String) :
       has_same_next_number,
     List.filter_filter]
 
-theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll nodes waiting).2.1.Sublist waiting := by
-  induction waiting generalizing nodes with
-  | nil => exact .slnil
-  | cons w rest ih =>
-    simp only [grantAll]
-    split
-    · exact .cons _ (ih _)
-    · split
-      · exact List.Sublist.refl _
-      · exact .cons₂ _ (ih _)
-
 #property prop_giving_machines_leaves_the_others_waiting by
   intro s
   simp [prop_giving_machines_leaves_the_others_waiting, CStyle.CCond.isTrue, after_giving, State.grant, keeps_order_of_waiting,
-    has_same_next_number, grantAll_sublist]
+    has_same_next_number, (grantAll_sublists _ _).1]
 
 #property prop_only_an_action_that_is_let_in_takes_a_number by
   intro s e
@@ -596,12 +596,13 @@ theorem grantAll_sublist (nodes : List Node) (waiting : List Gang) : (grantAll n
 structure Numbered (s : machines_state) : Prop where
   once : (s.waiting.map (·.id)).Nodup
   old : ∀ g ∈ s.waiting, g.id < s.next
+  order : s.waiting.Pairwise (·.id < ·.id)
   few : s.waiting.length ≤ maxWaiting
 
 theorem Numbered.sub {s t : machines_state} (h : Numbered s) (hw : t.waiting.Sublist s.waiting) (hn : s.next ≤ t.next) :
     Numbered t :=
   ⟨(hw.map _).nodup h.once, fun g hg => Nat.lt_of_lt_of_le (h.old g (hw.subset hg)) hn,
-    Nat.le_trans hw.length_le h.few⟩
+    h.order.sublist hw, Nat.le_trans hw.length_le h.few⟩
 
 theorem Numbered.then {s : machines_state} (h : Numbered s) (e : machines_event) : Numbered (s.then e) := by
   cases e with
@@ -625,7 +626,9 @@ theorem Numbered.then {s : machines_state} (h : Numbered s) (e : machines_event)
         simp [State.then, State.arrive, hc]
       rw [he]
       have room : s.waiting.length < maxWaiting := by simpa [State.mayWait] using (Bool.and_eq_true_iff.mp hc).2
-      refine ⟨?_, ?_, by simp; omega⟩
+      refine ⟨?_, ?_, List.pairwise_append.mpr ⟨h.order, List.pairwise_singleton .., fun g hg a ha => ?_⟩, by simp; omega⟩
+      rotate_right
+      · obtain rfl := List.mem_singleton.mp ha; exact h.old g hg
       · simp only [List.map_append, List.map_cons, List.map_nil]
         refine List.nodup_append.mpr ⟨h.once, by simp, ?_⟩
         intro a ha b hb
@@ -640,7 +643,7 @@ theorem Numbered.then {s : machines_state} (h : Numbered s) (e : machines_event)
         · exact Nat.lt_succ_self _
     · have he : s.then (.arrive count within) = s := by simp [State.then, State.arrive, hc]
       rw [he]; exact h
-  | grant => exact h.sub (grantAll_sublist _ _) (Nat.le_refl _)
+  | grant => exact h.sub (grantAll_sublists _ _).1 (Nat.le_refl _)
   | release id => exact h.sub List.filter_sublist (Nat.le_refl _)
 
 theorem after_numbered (events : machines_history) : Numbered (Nodes.after events) := by
@@ -648,7 +651,7 @@ theorem after_numbered (events : machines_history) : Numbered (Nodes.after event
     induction events with
     | nil => exact fun _ h => h
     | cons e events ih => exact fun s h => ih _ (h.then e)
-  exact this {} ⟨.nil, (fun _ h => nomatch h), Nat.zero_le _⟩
+  exact this {} ⟨.nil, (fun _ h => nomatch h), .nil, Nat.zero_le _⟩
 
 #property prop_no_more_actions_wait_than_may_after_any_history by
   intro h

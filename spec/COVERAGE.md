@@ -55,7 +55,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Main.lean | tested | //tests/e2e:bazel_9_cache_test |
 | impl/Messages.lean | in part | spec/claims/Hex.lean, //impl:messages_test |
 | impl/MessagesTest.lean | test | |
-| impl/Nodes.lean | in part | spec/claims/Claims.lean, spec/claims/Machines.lean, spec/claims/Waiting.lean, //impl:nodes_test |
+| impl/Nodes.lean | in part | spec/claims/Machines.lean, spec/claims/Waiting.lean, //impl:nodes_test |
 | impl/NodesTest.lean | test | |
 | impl/Outputs.lean | proved | spec/claims/Outputs.lean |
 | impl/OverheadTest.lean | test | |
