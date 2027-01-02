@@ -126,9 +126,15 @@ def _nodes_test_impl(ctx):
 echo \"rank $RBE_NODE_RANK of $RBE_NODE_COUNT on $RBE_NODE\"
 echo \"from $RBE_NODE\" > \"$TEST_UNDECLARED_OUTPUTS_DIR/who.txt\"
 fails_on=\"%s\"
-[ \"$RBE_NODE_RANK\" = \"$fails_on\" ] && exit 1
-# The others would go on for long.
-[ -z \"$fails_on\" ] || sleep 300
+[ -z \"$fails_on\" ] && exit 0
+# All have written once each has its file here. Only then does one fail, or after a minute, and the others would go on for long.
+: > \"$MEETING/$RBE_NODE_RANK\"
+[ \"$RBE_NODE_RANK\" = \"$fails_on\" ] || sleep 300
+for i in $(seq 600); do
+  [ $(ls \"$MEETING\" | wc -l) = \"$RBE_NODE_COUNT\" ] && break
+  sleep 0.1
+done
+exit 1
 \"\"\" % ctx.attr.fails_on, is_executable = True)
     return [DefaultInfo(executable = out)]
 

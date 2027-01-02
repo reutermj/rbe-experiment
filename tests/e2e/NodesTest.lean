@@ -52,8 +52,10 @@ public def main (args : List String) : IO UInt32 :=
       check (manifest.contains "machine0/who.txt" && manifest.contains "machine1/who.txt") s!"the list is {manifest}"
 
       -- One machine of three fails, and so does the test, without waiting for the others, which are stopped.
+      let meeting := s.tmp / "meeting"
+      IO.FS.createDir meeting
       let before ← IO.monoMsNow
-      let failed ← s.run "first" (#["test", "--test_output=all", "//:one_node_fails_test"] ++ remote)
+      let failed ← s.run "first" (#["test", "--test_output=all", "//:one_node_fails_test", s!"--test_env=MEETING={meeting}"] ++ remote)
       check (failed.exitCode == 3) s!"the test did not fail: {failed.exitCode}\n{failed.log}\n{failed.out}"
       check ((← IO.monoMsNow) - before < 120000) "the other machines were not stopped"
       -- And the machines are free again.
