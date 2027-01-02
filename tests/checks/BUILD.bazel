@@ -246,6 +246,8 @@ lean_module(
         "//spec/claims:Devices",
         "//impl/proofs/spec/claims:ActionCache",
         "//spec/claims:ActionCache",
+        "//impl/proofs/spec/claims:Plain",
+        "//spec/claims:Plain",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

@@ -1,7 +1,6 @@
 module
 
 public import impl.proofs.asm.Sha256
-public import impl.proofs.Plain
 public import impl.proofs.Pool
 public import impl.proofs.Schedule
 public import impl.proofs.Shards
@@ -1030,59 +1029,6 @@ end Pool
 
 /-! ## Words that others wrote, where people read them
 
-A line of the server's log has words of clients and of workers in it, and a server and a worker write what the other said of why
-it is not taken. `Plain.of` makes such text fit to print: so much of it, in one line, without control characters. Those are the
-characters below `U+0020`, `U+007F`, and `U+0080` to `U+009F`, and no others: what else a terminal may make something of, such as
-characters that turn the direction of writing, stays.
-
-Not proved: that `impl.Main` writes each line of the log as `Grpc.Reply.logged` gives it, and that `impl.Workers` hands what it
-sends and prints of a refusal to `Plain.of`: those are single calls in code with sockets and threads. And what is in a line of
-the log between the code and the words of the status, the bytes and the time: it is there to read. -/
-
-section Plain
-
-/-- The control characters are those of Unicode: below `U+0020`, `U+007F`, and `U+0080` to `U+009F`. -/
-theorem control_characters (c : Char) :
-    Plain.isControl c = true ↔ c.val < 0x20 ∨ c.val = 0x7f ∨ (0x80 ≤ c.val ∧ c.val ≤ 0x9f) := by
-  simp [Plain.isControl, or_assoc]
-
-/-- Plain text has at most `most` characters and three more, whatever it was made of. -/
-theorem plain_text_is_short (most : Nat) (text : String) : (Plain.of most text).length ≤ most + 3 :=
-  Plain.of_short most text
-
-/-- It has no control character: so it is one line, and has no escape sequence. -/
-theorem plain_text_has_no_control_character (most : Nat) (text : String) :
-    ∀ c ∈ (Plain.of most text).toList, Plain.isControl c = false :=
-  Plain.of_plain most text
-
-/-- Text that is short enough and has no control character is left as it is. -/
-theorem short_text_without_control_characters_stays (most : Nat) (text : String) (short : text.length ≤ most)
-    (plain : ∀ c ∈ text.toList, Plain.isControl c = false) : Plain.of most text = text :=
-  Plain.of_same most text short plain
-
-/-- Of any text, each of the first `most` characters that is no control character stays in its place, and text that is short
-enough keeps its length: something stands for each control character. -/
-theorem plain_text_keeps_what_is_plain (most : Nat) (text : String) :
-    (∀ (i : Nat) (c : Char), i < most → text.toList[i]? = some c → Plain.isControl c = false →
-      (Plain.of most text).toList[i]? = some c) ∧
-    (text.length ≤ most → (Plain.of most text).length = text.length) :=
-  ⟨fun i c first there plain => Plain.of_keeps most text i c first there plain, Plain.of_length most text⟩
-
-/-- Text that is too long is seen to be cut: what is made of it is more than its first `most` characters. -/
-theorem a_cut_is_marked (most : Nat) (text : String) (long : most < text.length) : most < (Plain.of most text).length :=
-  Plain.of_marked most text long
-
-/-- A line of the log is plain text, of 1000 characters before it is cut. Before it is made plain, it begins with the name of the
-call, a space, and the number of the status that the client has: the one that a message tells, if the reply has such a one, and
-else the status of the call. And it ends with a colon, a space and the words of that status, if it has any. -/
-theorem a_line_of_the_log_has_the_status_that_the_client_has (reply : Grpc.Reply) (method : String) (ms : Nat) :
-    let status := match reply.told with | some told => told | none => reply.status
-    Grpc.maxLogged = 1000 ∧ ∃ between, reply.logged method ms =
-      Plain.of Grpc.maxLogged (method ++ " " ++ toString status.code ++ " " ++ between
-        ++ if status.message.isEmpty then "" else ": " ++ status.message) := by
-  refine ⟨rfl, toString reply.bytes ++ "B " ++ toString ms ++ "ms", ?_⟩
-  cases h : reply.told <;> simp [Grpc.Reply.logged, h, toString, String.append_assoc]
-
-end Plain
+`spec.claims.Plain` has what is proved of them, as properties in C. -/
 
 end Claims

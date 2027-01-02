@@ -13,7 +13,6 @@ lean_module(
         "//impl/proofs:Shards",
         "//impl/proofs:Store",
         "@rules_lean//lean/stdlib:Init",
-        "//impl/proofs:Plain",
         "//spec/model/storage:Server",
     ],
     visibility = ["//:__subpackages__"],
@@ -333,6 +332,19 @@ lean_module(
         "@rules_lean//lean/stdlib:Init",
         ":Fetched",
         ":Inputs",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Plain",
+    src = "Plain.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Plain",
+    public_deps = [
+        "//impl:Plain",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
     ],
     visibility = ["//:__subpackages__"],
 )

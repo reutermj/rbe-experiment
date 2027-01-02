@@ -147,6 +147,8 @@ import all spec.claims.Schedule.History
 import all impl.proofs.Schedule
 import all impl.Plain
 import all impl.proofs.Plain
+import all spec.claims.Plain
+import all impl.proofs.spec.claims.Plain
 import all impl.Room
 import all impl.Shards
 import all impl.proofs.Shards
@@ -300,6 +302,7 @@ open CStyle.Ext.Api
   spec.claims.Combine, impl.proofs.spec.claims.Combine, spec.claims.Group,
   impl.proofs.spec.claims.Group, impl.proofs.Nodes, spec.claims.Pool.Group,
   impl.proofs.Pool.Group, spec.claims.Combine.Rules, impl.proofs.Combine, impl.Plain, impl.proofs.Plain,
+  spec.claims.Plain, impl.proofs.spec.claims.Plain,
   spec.claims.Metadata.Rules, spec.claims.Metadata, impl.proofs.spec.claims.Metadata, spec.claims.Progress.Rules,
   spec.claims.Progress, impl.proofs.spec.claims.Progress.Rules, impl.proofs.spec.claims.Progress,
   spec.claims.Fetched, impl.proofs.spec.claims.Fetched, spec.claims.ActionCache, impl.proofs.spec.claims.ActionCache,

@@ -6,7 +6,7 @@ public import impl.Grpc
 clients and workers, and what a server and a worker say of each other. Whoever wrote them could send any length, and control
 characters, such as those that begin an escape sequence. So such text is cut to a length, and has a space for each control
 character: those below `U+0020`, `U+007F`, and `U+0080` to `U+009F`. Nothing is done about other characters that a terminal may
-make something of, such as those that turn the direction of writing. `spec.claims.Claims` says what is proved of this. -/
+make something of, such as those that turn the direction of writing. `spec.claims.Plain` says what is proved of this. -/
 
 @[expose] public section
 

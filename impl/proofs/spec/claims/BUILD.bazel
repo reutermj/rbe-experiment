@@ -397,3 +397,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Plain",
+    src = "Plain.lean",
+    all_deps = ["//spec/claims:Plain"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Plain",
+    public_deps = [
+        "//impl/proofs:Plain",
+        "//spec/claims:Plain",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

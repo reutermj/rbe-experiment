@@ -27,12 +27,6 @@ theorem of_plain (most : Nat) (s : String) : ∀ c ∈ (of most s).toList, isCon
     · obtain ⟨x, -, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hc); exact clean_plain x
     · simp at hc; subst hc; decide
 
-theorem of_same (most : Nat) (s : String) (short : s.length ≤ most) (plain : ∀ c ∈ s.toList, isControl c = false) :
-    of most s = s := by
-  have : s.toList.map clean = s.toList := by
-    rw [List.map_congr_left (g := id) fun c hc => by simp [clean, plain c hc]]; simp
-  unfold of; dsimp only; rw [this, ite_eq_left (by rw [String.length_toList]; exact short)]; simp
-
 theorem of_start (most : Nat) (s : String) : (of most s).toList.take most = (s.toList.map clean).take most := by
   unfold of; dsimp only; split
   · rw [String.toList_ofList]
@@ -56,5 +50,11 @@ theorem of_keeps (most : Nat) (s : String) (i : Nat) (c : Char) (first : i < mos
   have h := congrArg (·[i]?) (of_start most s)
   simp only [List.getElem?_take, first, ↓reduceIte, List.getElem?_map, there, Option.map_some] at h
   rw [h]; simp [clean, plain]
+
+theorem of_spaces (most : Nat) (s : String) (i : Nat) (c : Char) (first : i < most) (there : s.toList[i]? = some c)
+    (control : isControl c = true) : (of most s).toList[i]? = some ' ' := by
+  have h := congrArg (·[i]?) (of_start most s)
+  simp only [List.getElem?_take, first, ↓reduceIte, List.getElem?_map, there, Option.map_some] at h
+  rw [h]; simp [clean, control]
 
 end Plain
