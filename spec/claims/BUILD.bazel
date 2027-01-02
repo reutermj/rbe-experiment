@@ -404,3 +404,18 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Actions",
+    src = "Actions.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Actions",
+    public_deps = [
+        ":Queued",
+        ":Refused",
+        ":Statuses",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

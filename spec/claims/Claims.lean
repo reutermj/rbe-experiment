@@ -261,7 +261,7 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
 that waits holds, and that younger ones do not get them. They are properties in C, like those of `spec/requirements/`: each is a
 function that returns `true` for every argument.
 
-The actions and workers around it are in `spec.claims.Queued` and in the section "Actions and workers". -/
+The actions and workers around it are in `spec.claims.Queued`, `spec.claims.Actions` and in the section "Actions and workers". -/
 
 open Schedule
 
@@ -279,7 +279,7 @@ of which actions wait for machines, as properties in C. -/
 /-! ## What a client is told before the answer
 
 `spec.claims.Progress` has what is proved of what whoever asked for an action is told while it waits and runs, as properties in C.
-`who_arrives_hears_that_it_waits_unless_answered` below says when the queue is heard to say that an action waits. -/
+When the queue is heard to say that an action waits is in `spec.claims.Actions`. -/
 
 /-! ## What a client reads if no worker runs its action
 
@@ -314,33 +314,14 @@ Not proved:
   is for the next line that looks, and there has to be one.
 
 `spec.claims.Queued` has what is proved of how these actions and workers are in the queue of the platform, as properties in C, and what is
-not proved of how the server takes the steps. -/
+not proved of how the server takes the steps. `spec.claims.Actions` has what is proved of an action from when it comes to when it
+is answered. -/
 
 section Pool
 
 open Pool.Steps
 
 variable {J W : Type}
-
-/-- The number that `arrive` gives is the one that the action has from then on. -/
-theorem arrive_gives_its_number (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted)
-    (left : Bool) : (Pool.Steps.after (steps ++ [.arrive to wanted left])).arrived =
-      (((Pool.Steps.after steps).state.arrive to wanted left).1, to, wanted) ::
-        (Pool.Steps.after steps).arrived :=
-  arrive_gives steps to wanted left
-
-/-- If an action has no answer after the step in which it arrived, whoever asked hears that it waits: it is there then, and waits or has a
-worker, as `every_action_is_somewhere` says. If it has one, as it was refused, or nobody wanted it any more when it came, they hear the
-answer alone. `arriveAndHear` is the step as `impl.Pool` takes it: `arrive`, which `arrive_gives_its_number` is
-about, with what is heard of it. -/
-theorem who_arrives_hears_that_it_waits_unless_answered (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted)
-    (left : Bool) :
-    let arrived := (Pool.Steps.after steps).state.arriveAndHear to wanted left
-    arrived.2 = ((Pool.Steps.after steps).state.arrive to wanted left).2 ∧
-    arrived.1.1 = ((Pool.Steps.after steps).state.arrive to wanted left).1 ∧
-    (arrived.1.2 = some .queued ↔
-      ∀ a ∈ (Pool.Steps.after (steps ++ [.arrive to wanted left])).answers, a.1 ≠ arrived.1.1) :=
-  ⟨rfl, rfl, arrived_hears steps to wanted left⟩
 
 /-- The line that `join` gives was not there before, has nothing to run, and is one of the worker that calls itself that. -/
 theorem join_gives_a_new_line (steps : List (Step J W)) (token : ByteArray)
@@ -376,8 +357,8 @@ theorem names_are_refused_only_if_many (steps : List (Step J W)) (e : String) :
       tooMany (Platform.laid items).names Platform.maxNames) ∧
     ∀ asked : Platform.Asked, s.named asked.request maxAskedNames = .error e →
       tooMany asked.names (Platform.maxNames / 2) :=
-  ⟨fun items h => named_error steps (Platform.takes_shape items) (Nat.le_refl _) h,
-    fun asked h => named_error steps (Platform.takes_request asked) (Nat.div_le_self _ _) h⟩
+  ⟨fun items h => named_error steps (Platform.takes_shape items) (Nat.le_refl _) h |>.2,
+    fun asked h => named_error steps (Platform.takes_request asked) (Nat.div_le_self _ _) h |>.2⟩
 
 /-- A line that is there stays, whatever other lines, workers and actions do. It goes only if it fails itself, or if it looks and is told
 that it is gone. -/
@@ -444,34 +425,6 @@ theorem lost_workers_stay_away (steps : List (Step J W)) (token : ByteArray)
       (.error e, (Pool.Steps.after steps).state) :=
   join_refuses steps items h
 
-/-- No action gets two answers, no two actions have one number, and an answer goes to whoever asked for that action. -/
-theorem nothing_is_answered_twice (steps : List (Step J W)) :
-    (Pool.Steps.after steps).answers.Pairwise (·.1 ≠ ·.1) ∧
-    (Pool.Steps.after steps).arrived.Pairwise (·.1 ≠ ·.1) ∧
-    ∀ a ∈ (Pool.Steps.after steps).answers,
-      ∃ wanted, (a.1, a.2.1, wanted) ∈ (Pool.Steps.after steps).arrived :=
-  ⟨(answered_once steps).1, arrived_once steps, (answered_once steps).2⟩
-
-/-- No action is lost: whatever arrived has an answer, or waits in the queue, or a worker has it. -/
-theorem every_action_is_somewhere (steps : List (Step J W)) :
-    ∀ a ∈ (Pool.Steps.after steps).arrived,
-      (∃ performed, (a.1, a.2.1, performed) ∈ (Pool.Steps.after steps).answers) ∨
-      ∃ job : Job J, (Pool.Steps.after steps).state.jobs[a.1]? = some job ∧
-        job.to = a.2.1 ∧ job.wanted = a.2.2 ∧
-        ((∃ number, job.number = some number) ∨
-          ∃ worker place work, (Pool.Steps.after steps).state.Has worker place work ∧
-            work.job = a.1) :=
-  none_lost steps
-
-/-- And it is in one place alone: what a line or an inbox has, no other has, and it neither waits nor has an answer. -/
-theorem no_action_is_in_two_places (steps : List (Step J W)) (worker other : Nat) (p q : Place)
-    (a b : Work) (ha : (Pool.Steps.after steps).state.Has worker p a)
-    (hb : (Pool.Steps.after steps).state.Has other q b) (h : a.job = b.job) :
-    worker = other ∧ p = q ∧ a = b ∧
-    ∃ job : Job J, (Pool.Steps.after steps).state.jobs[a.job]? = some job ∧ job.number = none ∧
-      ∀ x ∈ (Pool.Steps.after steps).answers, x.1 ≠ a.job :=
-  one_place steps ha hb h
-
 /-- A line is idle only while there is nothing for it: it has no action, its worker is there, and has nothing in its inbox. -/
 theorem idle_lines_have_nothing_to_do (steps : List (Step J W)) (worker : Nat) (m : Member W)
     (hm : (Pool.Steps.after steps).state.members[worker]? = some m) : ∀ i ∈ m.idle,
@@ -535,15 +488,6 @@ theorem lines_run_what_they_were_given (steps : List (Step J W)) (line : Nat) (w
   refine ⟨l, work, job, items, h1, h2, h3, h4, h6, fun e => by simpa [e] using h5, fun e => ?_⟩
   rw [e, ite_eq_left rfl, h7] at h5
   exact h5 ▸ device_list _ _
-
-/-- When a line says what came of its action, whoever asked for that one gets it, and nobody else gets anything. -/
-theorem answers_go_to_who_asked (steps : List (Step J W)) (line : Nat) (l : Pool.Steps.Line)
-    (work : Work) (hl : (Pool.Steps.after steps).state.lines[line]? = some l)
-    (hw : l.work = some work) (performed : Execution.Performed) :
-    ∃ job : Job J, (Pool.Steps.after steps).state.jobs[work.job]? = some job ∧
-      (Pool.Steps.after (steps ++ [.finish line performed])).answers =
-        (work.job, job.to, performed) :: (Pool.Steps.after steps).answers :=
-  finish_answers steps hl hw performed
 
 /-- An action that comes while its platform has no worker, and none that went of late is remembered, is refused, whatever it asks for,
 unless its names are too many, which is another refusal. `spec.claims.Statuses` says with which status. -/
@@ -618,7 +562,7 @@ theorem what_could_not_run_is_refused (steps : List (Step J W)) (to : J) (wanted
   · exact ⟨(refused_stays_out steps to wanted left h).1, _, .inr rfl, (refused_stays_out steps to wanted left h).2⟩
 
 /-- An action that is let in is there after that step, without an answer, if whoever asked has not left: it waits, or a worker has
-it, as `every_action_is_somewhere` says. And some worker could run it, of those that are there and those that are remembered. -/
+it, as `spec.claims.Actions` says. And some worker could run it, of those that are there and those that are remembered. -/
 theorem who_is_let_in_stays (steps : List (Step J W)) (to : J) (wanted : Platform.Wanted)
     (request : device_request) (names : Platform.Names)
     (h : (Pool.Steps.after steps).state.admit wanted = .ok (request, names)) :
@@ -630,7 +574,7 @@ theorem who_is_let_in_stays (steps : List (Step J W)) (to : J) (wanted : Platfor
 /-- After any steps, each action that waits could run on a worker that is there or is remembered, with nothing else to do. So when
 no worker is remembered, each action that waits could run on one that is there, and none waits in vain: nobody has to look for
 such any more. That is so also when `maxGone` workers are remembered and one more goes, so that one is forgotten early: the
-actions that waited for that one alone give up in the same step (`answers_have_a_reason`). -/
+actions that waited for that one alone give up in the same step (`prop_every_answer_has_a_reason` in `spec.claims.Actions`). -/
 theorem who_waits_could_run (steps : List (Step J W)) (id : Nat) (job : Job J)
     (there : (Pool.Steps.after steps).state.jobs[id]? = some job) (waits : job.number ≠ none) :
     (Pool.Steps.after steps).state.couldRun job.request = true :=
@@ -643,8 +587,8 @@ theorem who_waits_could_run (steps : List (Step J W)) (id : Nat) (job : Job J)
 - so no action waits after it that no such worker could run;
 - each that is gone is told that no worker is left, and nobody else is told anything.
 
-That it is told once is `nothing_is_answered_twice`, and `spec.claims.Statuses` says with which status: it is another than that of
-an action which is refused when it comes. -/
+That it is told once is `prop_no_action_is_answered_twice` in `spec.claims.Actions`, and `spec.claims.Statuses` says with which status: it
+is another than that of an action which is refused when it comes. -/
 theorem who_waits_for_no_worker_gives_up (steps : List (Step J W)) (now grace : Nat) :
     let s := (Pool.Steps.after steps).state
     let next := Pool.Steps.after (steps ++ [.expire now grace])
@@ -699,73 +643,6 @@ theorem let_in_to_its_line (s : Pool.Steps.State J W) (wanted : Platform.Wanted)
       (Affinity.claimOf wanted.said = none ∨ l.claim = Affinity.claimOf wanted.said)) :
     s.admit wanted = .ok (request, names) :=
   admit_to_line named could line
-
-/-- Each answer that a step gives has a reason:
-- whoever asked had left, or
-- `MAX_LOST_WORKERS` workers went away while they ran the action, or
-- a line that had it said what came of it, and that is the answer, or
-- it had just arrived, and was refused: its names were too many, no worker is there at all nor is one remembered that went of late, it
-  makes no sense or none of these workers could ever run it, or too many lines wait already, each for another request or with
-  another claim, or
-- no worker could run it after that step, of those that are there and those that are remembered: and either it waited, and the
-  step looked whether the time is over for workers that went, or a worker went in that step. Then that worker had the action, on
-  one of its lines or in its inbox, or the action waited and as many workers were remembered as may be: one of those is forgotten
-  early then, and what waited for it alone is told so at once. So no action that another worker has is told so when a worker goes,
-  and below that limit none that waits. -/
-theorem answers_have_a_reason (steps : List (Step J W)) (step : Step J W) :
-    let s := (Pool.Steps.after steps).state
-    let next := Pool.Steps.after (steps ++ [step])
-    ∀ a ∈ next.answers, a ∈ (Pool.Steps.after steps).answers ∨
-      (a.2.2 = abandoned ∧ a.1 ∈ next.left) ∨
-      (a.2.2 = tooManyLost MAX_LOST_WORKERS.toNat ∧
-        next.failed.count a.1 = MAX_LOST_WORKERS.toNat) ∨
-      (∃ (line : Nat) (l : Pool.Steps.Line) (work : Work), step = .finish line a.2.2 ∧
-        s.lines[line]? = some l ∧ l.work = some work ∧ a.1 = work.job) ∨
-      (∃ wanted left, step = .arrive a.2.1 wanted left ∧ a.1 = s.nextJob ∧
-        ((∃ e, s.named wanted.asked.request maxAskedNames = .error e ∧
-            a.2.2 = refused RPC_RESOURCE_EXHAUSTED e) ∨
-          ∃ request names, s.named wanted.asked.request maxAskedNames = .ok (request, names) ∧
-            ((a.2.2 = noWorkers ∧ s.queue.workers = [] ∧ s.went = []) ∨
-              (a.2.2 = fitsNowhere ∧ s.couldRun request = false) ∨
-              (a.2.2 = tooManyDifferent ∧ maxDifferent ≤ s.queue.lines.length)))) ∨
-      ∃ job : Job J, a.2.2 = workersWent ∧ s.jobs[a.1]? = some job ∧ job.to = a.2.1 ∧
-        next.state.couldRun job.request = false ∧
-        ((∃ now grace, step = .expire now grace ∧ job.number ≠ none) ∨
-          ∃ line : Nat, ((∃ began now, step = .fail line began now) ∨ ∃ wake now, step = .look line wake true now) ∧
-            ((∃ (l : Pool.Steps.Line) (place : Place) (work : Work),
-                s.lines[line]? = some l ∧ s.Has l.worker place work ∧ work.job = a.1) ∨
-              maxGone ≤ s.went.length ∧ job.number ≠ none)) := by
-  intro s next a ha
-  refine (why_answered steps step a ha).imp_right <| .imp_right <| .imp_right fun h => ?_
-  cases step with
-  | arrive to wanted left =>
-    obtain ⟨h1, h2, rfl⟩ := h; exact .inr (.inl ⟨wanted, left, rfl, h2, admit_error h1⟩)
-  | finish line performed =>
-    obtain ⟨l, work, h1, h2, h3, rfl⟩ := h; exact .inl ⟨line, l, work, rfl, h1, h2, h3⟩
-  | expire now grace =>
-    obtain ⟨h1, job, h2, h3, h4, h5⟩ := h
-    exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans ((expire_could _ _ _ _).trans h5),
-      .inl ⟨now, grace, rfl, h4⟩⟩)
-  | fail line began now =>
-    obtain ⟨h1, job, h2, h3, h4, h5⟩ := h
-    exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans h4, .inr ⟨line, .inl ⟨began, now, rfl⟩,
-      h5.imp_right fun ⟨h6, x, hx, hn⟩ => ⟨h6, Option.some.inj (h2.symm.trans hx) ▸ hn⟩⟩⟩)
-  | look line wake gone now =>
-    obtain ⟨h1, rfl, job, h2, h3, h4, h5⟩ := h
-    exact .inr (.inr ⟨job, h1, h2, h3, (next_could steps _ _).trans h4, .inr ⟨line, .inr ⟨wake, now, rfl⟩,
-      h5.imp_right fun ⟨h6, x, hx, hn⟩ => ⟨h6, Option.some.inj (h2.symm.trans hx) ▸ hn⟩⟩⟩)
-  | _ => exact h.elim
-
-/-- However often workers go away, an action takes at most `MAX_LOST_WORKERS` with it. -/
-theorem no_action_takes_many_workers (steps : List (Step J W)) (id : Nat) :
-    (Pool.Steps.after steps).failed.count id ≤ MAX_LOST_WORKERS.toNat :=
-  lost_few steps id
-
-/-- An action that was asked for by someone who has `left` does not wait for a worker, also if the one it had is lost: it has an answer, or
-a worker has it. -/
-theorem nothing_unwanted_waits (steps : List (Step J W)) : ∀ id ∈ (Pool.Steps.after steps).left,
-    ∀ job : Job J, (Pool.Steps.after steps).state.jobs[id]? = some job → job.number = none :=
-  fun _ hl _ hj => left_wait_not steps hl hj
 
 end Pool
 

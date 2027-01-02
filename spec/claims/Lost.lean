@@ -4,9 +4,9 @@ public import CStyle
 public import impl.Pool.Steps
 public import spec.external.bazel.Execution
 
-/-! What is proved of the answer to an action whose worker went away as often as an action is tried. `spec.claims.Claims` says when
-that is the answer (`answers_have_a_reason`), and that one request takes no more workers with it than that
-(`no_action_takes_many_workers`). Here: that Bazel does not make another request of it, which would take as many again.
+/-! What is proved of the answer to an action whose worker went away as often as an action is tried. `spec.claims.Actions` says when
+that is the answer (`prop_every_answer_has_a_reason`), and that one request takes no more workers with it than that
+(`prop_no_action_takes_many_workers_with_it`). Here: that Bazel does not make another request of it, which would take as many again.
 
 Not proved: what Bazel does after an answer, which is another program's doing. `spec.external.bazel.Execution` has it from Bazel's
 source, and `//tests/e2e:bazel_9_lost_workers_test` and its like for 10 show it with Bazel.

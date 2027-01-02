@@ -256,6 +256,8 @@ lean_module(
         "//spec/claims:WhyNoWorker",
         "//impl/proofs/spec/claims:Queued",
         "//spec/claims:Queued",
+        "//impl/proofs/spec/claims:Actions",
+        "//spec/claims:Actions",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

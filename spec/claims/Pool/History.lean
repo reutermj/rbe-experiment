@@ -11,8 +11,8 @@ namespace Pool.Steps
 
 variable {J W : Type}
 
--- Two actions that workers have can be told apart, so that a statement can ask whether one is among some.
-deriving instance DecidableEq for Work
+-- Two actions that workers have can be told apart, and two answers, so that a statement can ask whether one is among some.
+deriving instance DecidableEq for Work, Messages.Executed, Execution.Performed
 
 /-- A step that a thread may take. The numbers may be any, also of lines and jobs that are not there, and the times too: `now` is what the
 clock said, in milliseconds, and nothing here needs it to go on. -/
@@ -27,7 +27,7 @@ inductive Step (J W : Type) where
 
 /-- The step, without what it gives. -/
 def Step.run (s : State J W) : Step J W → State J W
-  | arrive to wanted left => (s.arrive to wanted left).2
+  | arrive to wanted left => (s.arriveAndHear to wanted left).2
   | withdraw job => s.withdraw job
   | join token items => (s.join token items).2
   | look line wake gone now => (s.look line wake gone now).2

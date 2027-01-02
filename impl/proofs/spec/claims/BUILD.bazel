@@ -482,3 +482,26 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Actions",
+    src = "Actions.lean",
+    all_deps = [
+        ":Schedule",
+        "//spec/claims/Progress:Rules",
+        "//spec/claims/Schedule:History",
+        "//spec/claims:Actions",
+        "//spec/claims:Platform",
+        "//spec/claims:Queued",
+        "//spec/claims:Schedule",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Actions",
+    public_deps = [
+        ":Queued",
+        "//impl/proofs:Pool",
+        "//spec/claims:Actions",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

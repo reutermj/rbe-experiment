@@ -4,8 +4,8 @@ public import CStyle
 public import spec.claims.Lost
 
 /-! What is proved of the answers with which the queue of a platform refuses an action: one that asks for devices which no worker
-has, and one that comes when too many different requests wait, or too many keys that are `exclusive`. `answers_have_a_reason` in
-`spec.claims.Claims` says when each is the answer. Here: which status each has, whether Bazel asks again after it, and that it is
+has, and one that comes when too many different requests wait, or too many keys that are `exclusive`. `prop_every_answer_has_a_reason` in
+`spec.claims.Actions` says when each is the answer. Here: which status each has, whether Bazel asks again after it, and that it is
 no result. `spec.claims.Statuses` has the same for an action whose platform has no worker, `spec.claims.Waiting` for one whose
 machines are not there, and `spec.claims.Lost` for one whose workers went away.
 

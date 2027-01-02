@@ -8,8 +8,8 @@ public import impl.Schedule
 public import spec.model.cluster.Execution
 
 /-! What the actions and workers of one platform do, as steps from one `State` to the next. `impl.Pool` takes each with a lock held, and
-does what is in `out` before it lets go: so whatever its threads do is some steps, one after the other, and `spec.claims.Queued` and
-`spec.claims.Claims` say what is proved of any such.
+does what is in `out` before it lets go: so whatever its threads do is some steps, one after the other, and `spec.claims.Queued`,
+`spec.claims.Actions` and `spec.claims.Claims` say what is proved of any such.
 
 A worker takes one action at a time on each of its lines. Actions are given to lines that have nothing to do, or wait in the worker's inbox
 for one: a worker has to have as many lines as devices for all of its actions to run at once.

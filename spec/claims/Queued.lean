@@ -27,7 +27,8 @@ these files say of steps for any type of them.
 There is no example here that is run, as the build cannot run one: Lean's kernel runs neither a round of the queue nor the table of names.
 `//impl:pool_test` has stories in which actions wait, start, and lose their worker, `//impl:pool_fuzz_test` takes many steps at random, and
 `//impl:schedule_test` has the queue alone. A server that lets no action in, or forgets those that come, would follow these rules: that none
-is lost is `every_action_is_somewhere` in `spec.claims.Claims`, and that who is let in stays is `who_is_let_in_stays` there.
+is lost is `prop_every_action_is_answered_or_waits_or_is_at_a_worker` in `spec.claims.Actions`, and that who is let in stays is
+`who_is_let_in_stays` in `spec.claims.Claims`.
 
 Proved elsewhere: what `Platform.Asked.request` and `Platform.shapeOf` make of what was asked for and of what a worker has, which are used
 here as they are, and that `Platform.deviceNames` has the names in the order of the devices of the shape, is in `spec.claims.Platform`.
@@ -48,6 +49,9 @@ abbrev pool_step := Pool.Steps.Step Nat Nat
 /-- The number of an action, from when it comes until it is answered. It is another number than the one that it has in the queue, which is
 an `action_number`: that one it has while it waits, and it gets another if it waits again after its worker went. -/
 abbrev action_id := Nat
+
+/-- The number of a line of a worker, which runs one action at a time. -/
+abbrev line_number := Nat
 
 /-- An action that a worker has, with how it started, and where the worker has it: on a line of a number, which runs it, or in its inbox,
 until a line of it takes it. -/

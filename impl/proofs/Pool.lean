@@ -3406,7 +3406,7 @@ theorem woken_failing (s : State J W) (line : Nat) (began : Bool) (now : Nat) : 
 theorem woken_run (h : Good s g [] []) (step : Step J W) : Woken s (step.run s) := by
   cases step with
   | arrive to wanted left =>
-    simp only [Step.run, State.arrive]
+    simp only [Step.run, State.arriveAndHear, State.arrive]
     split
     · exact .same rfl fun _ h => .tail _ h
     · refine .trans (.trans ?_ (woken_enter _ _)) (woken_start _)
@@ -3511,7 +3511,7 @@ theorem Settled.workers (h : Settled s g) (step : Step J W) : (∀ k, (step.run 
   cases step with
   | arrive to wanted left =>
     refine .inl fun k => ?_
-    simp only [Step.run, State.arrive]; split
+    simp only [Step.run, State.arriveAndHear, State.arrive]; split
     · rfl
     · rw [token_start]; exact token_same (enter_members _ _).1 k
   | withdraw id =>
@@ -3740,7 +3740,7 @@ theorem Settled.numbered (h : Settled s g) (step : Step J W) : Numbered s (step.
       · exact e.elim (fun e => .inr (.inr (e.trans a))) fun e => .inr (.inr e)
   cases step with
   | arrive to wanted left =>
-    simp only [Step.run, State.arrive]; split
+    simp only [Step.run, State.arriveAndHear, State.arrive]; split
     · exact (Firm.same fun _ => rfl).numbered
     · rename_i request names hr
       intro id j' hj j hs
@@ -3869,7 +3869,7 @@ theorem Settled.lined (h : Settled s g) (step : Step J W) (n : Nat) (l l' : Line
   cases step with
   | arrive to wanted left =>
     refine done ?_
-    simp only [Step.run, State.arrive]; split
+    simp only [Step.run, State.arriveAndHear, State.arrive]; split
     · exact .same rfl
     · rename_i request names hr
       obtain ⟨h1, h2⟩ := hg.named (Platform.fine_request _) (admit_ok hr)
@@ -4074,7 +4074,7 @@ theorem Settled.calm (h : Settled s g) (step : Step J W) : Calm (step.ends s) (f
   obtain ⟨_, _, hg⟩ := h
   cases step with
   | arrive to wanted left =>
-    simp only [Step.run, State.arrive]; split
+    simp only [Step.run, State.arriveAndHear, State.arrive]; split
     · exact .same rfl rfl
     · rename_i request names hr
       obtain ⟨h1, h2⟩ := hg.named (Platform.fine_request _) (admit_ok hr)
@@ -4478,11 +4478,11 @@ theorem join_error (steps : List (Step J W)) {token : ByteArray} {items : List P
     · rename_i hv; exact .inr (.inr ⟨shape, names, hs, by simpa using hv⟩)
     · cases h
 
-/-- Names are refused only if there are too many, with those in use, and one of them is new. -/
+/-- Names are refused only if there are too many, with those in use, and one of them is new. Then something is said. -/
 theorem named_error (steps : List (Step J W)) {α : Type} {act : StateT Platform.Names (Except String) α}
     {l : List String} (hf : Platform.Takes act l) {most : Nat} (hmost : most ≤ Platform.maxNames) {e : String}
     (h : (after steps).state.named act most = .error e) :
-    ∃ all : List String, all.Nodup ∧ (∀ name ∈ all, (after steps).state.Uses name ∨ name ∈ l) ∧
+    e ≠ "" ∧ ∃ all : List String, all.Nodup ∧ (∀ name ∈ all, (after steps).state.Uses name ∨ name ∈ l) ∧
       (∃ name ∈ l, ¬ (after steps).state.Uses name) ∧
       (most < all.length ∨ UInt32.size ≤ (after steps).state.names.next + all.length) := by
   generalize (after steps).state = s at h ⊢
@@ -4504,16 +4504,17 @@ theorem named_error (steps : List (Step J W)) {α : Type} {act : StateT Platform
   split at h
   · rename_i e' he
     rw [he] at ht
-    obtain ⟨all, h1, -, h2, ⟨x, hx, hnew⟩, h3⟩ := ht
+    obtain ⟨said, all, h1, -, h2, ⟨x, hx, hnew⟩, h3⟩ := ht
     rw [Platform.Names.only_next] at h3
-    exact ⟨all, h1, fun name hn => (h2 name hn).imp_left (uses name).mp, ⟨x, hx, fun h => hnew ((uses x).mpr h)⟩,
+    exact ⟨Except.error.inj h ▸ said, all, h1, fun name hn => (h2 name hn).imp_left (uses name).mp, ⟨x, hx, fun h => hnew ((uses x).mpr h)⟩,
       h3.imp (fun h => Nat.lt_of_le_of_lt hmost h) fun h => Nat.le_trans (Nat.le_add_right _ _) h⟩
   · rename_i r he
     rw [he] at ht
     split at h
     · rename_i hc
       have hsize := r.2.numbers.length_keys
-      refine ⟨r.2.numbers.keys, by simpa [List.Nodup] using r.2.numbers.distinct_keys, fun name hn => ?_, ?_, ?_⟩
+      refine ⟨Except.error.inj h ▸ by decide, r.2.numbers.keys, by simpa [List.Nodup] using r.2.numbers.distinct_keys,
+        fun name hn => ?_, ?_, ?_⟩
       · exact ((ht.1 name).mp (Std.HashMap.mem_keys.mp hn)).imp_left (uses name).mp
       · obtain ⟨x, hx, hnew⟩ := Platform.new_name ht.1 (Nat.lt_of_le_of_lt (Nat.le_max_right _ _) hc)
         exact ⟨x, hx, fun h => hnew ((uses x).mpr h)⟩
@@ -5163,7 +5164,7 @@ theorem run_gains (s : State J W) (step : Step J W) (h : ∀ now grace, step ≠
   cases step with
   | arrive to wanted left =>
     refine .inl ?_
-    simp only [Step.run, State.arrive]; split
+    simp only [Step.run, State.arriveAndHear, State.arrive]; split
     · rfl
     · rw [(start_same _).2]; exact enter_went _ _
   | withdraw id =>
@@ -5430,7 +5431,7 @@ theorem Settled.ready (h : Settled s g) (step : Step J W) (he : ∀ now grace, s
   cases step with
   | arrive to wanted left =>
     refine .inl ?_
-    simp only [Step.run, State.arrive]; split
+    simp only [Step.run, State.arriveAndHear, State.arrive]; split
     · exact .eq rfl rfl rfl
     · rename_i request names hr
       refine .trans (.trans (t := { s with
@@ -5633,7 +5634,7 @@ theorem refused_stays_out (steps : List (Step J W)) (to : J) (wanted : Platform.
     cases hx : (after steps).state.jobs[(after steps).state.nextJob]? with
     | none => rfl
     | some j => exact absurd ((hg.known _).mpr (.inl ⟨j, hx⟩)) (Nat.lt_irrefl _)
-  · simp [World.next, State.flush, Step.run, hs, ho, Effect.answered]
+  · simp [World.next, State.flush, Step.run, State.arriveAndHear, hs, ho, Effect.answered]
 
 /-- Which names each part of an action is told. -/
 theorem device_list (names : Array String) (start : Start) : ∃ parts : List (List Nat),

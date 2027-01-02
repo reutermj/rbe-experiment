@@ -1702,7 +1702,7 @@ theorem request_runs (a : Asked) (h : a.names.length ≤ 1000) : ∃ names : Nam
   cases hr : a.request {} with
   | error e =>
     rw [hr] at t
-    obtain ⟨all, nodup, -, sub, -, many⟩ := t
+    obtain ⟨-, all, nodup, -, sub, -, many⟩ := t
     have : all.length ≤ a.names.length := nodup.length_le_of_subset fun s hs => (sub s hs).resolve_left (by simp)
     simp [maxNames, UInt32.size] at many
     omega

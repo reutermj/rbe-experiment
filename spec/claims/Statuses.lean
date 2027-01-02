@@ -15,11 +15,11 @@ which `spec.requirements.Execution` has with where they were read. `spec.claims.
 to an action that comes, by how long the server has been up. Each property about an answer's status says the status,
 whether Bazel asks again after it, by `spec.external.bazel.Execution`, and that the answer is no result and nothing to cache.
 
-When each answer is given is not said here. For the two about a platform it is in `spec.claims.Claims`: `refused_without_workers`,
-`who_waits_for_no_worker_gives_up` and `answers_have_a_reason`, which are about steps without a clock. In which words a client reads
-it is in `spec.claims.WhyNoWorker`. That an action which was stopped for its time is `DEADLINE_EXCEEDED`, and what the other ways to
-finish end with, is in `spec.claims.Metadata`, and what an action is told whose workers went away while they ran it in
-`spec.claims.Lost`.
+When each answer is given is not said here. For the two about a platform it is in `prop_every_answer_has_a_reason` of
+`spec.claims.Actions`, and in `refused_without_workers` and `who_waits_for_no_worker_gives_up` of `spec.claims.Claims`, which are about
+steps without a clock. In which words a client reads it is in `spec.claims.WhyNoWorker`. That an action which was stopped
+for its time is `DEADLINE_EXCEEDED`, and what the other ways to finish end with, is in `spec.claims.Metadata`, and what an action is
+told whose workers went away while they ran it in `spec.claims.Lost`.
 
 Not proved:
 
@@ -151,8 +151,8 @@ bool prop_an_action_for_a_platform_without_workers_is_refused_for_good_after_the
   return !bazel_asks_again_after(Lost.status_of(answer)) && !bazel_ends_build_after(Lost.status_of(answer));
 }
 
--- Both times such an action is told that it is about workers, in words that `spec.claims.WhyNoWorker` knows. So the client reads for which
--- platform one is missing.
+-- While the server starts and after, the answer to such an action is one of those that say that no worker runs it, by its status and its
+-- words. So the client reads for which platform one is missing, by `spec.claims.WhyNoWorker`.
 --
 -- Why: the status alone does not say what to do.
 bool prop_the_refusal_without_workers_is_about_workers_at_any_time(clock_time now, clock_time started, milliseconds grace) {

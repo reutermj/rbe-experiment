@@ -228,12 +228,12 @@ theorem Fine.again {act : StateT Names (Except String) α} {has : UInt32 → α 
 
 /-! ## Room for names -/
 
-/-- What turns these names into numbers. It fails only if there are too many, with those that are there, or if too many ever got a number;
-and never if it has no new ones. -/
+/-- What turns these names into numbers. It fails only if there are too many, with those that are there, or if too many ever got a number,
+and then it says something; and never if it has no new ones. -/
 @[expose] def Takes (act : StateT Names (Except String) α) (l : List String) : Prop := ∀ names, match act names with
   | .ok (_, now) => (∀ s, s ∈ now.numbers ↔ s ∈ names.numbers ∨ s ∈ l) ∧
     now.next + names.numbers.size = names.next + now.numbers.size
-  | .error _ => ∃ all : List String, all.Nodup ∧ (∀ s ∈ names.numbers, s ∈ all) ∧
+  | .error e => e ≠ "" ∧ ∃ all : List String, all.Nodup ∧ (∀ s ∈ names.numbers, s ∈ all) ∧
     (∀ s ∈ all, s ∈ names.numbers ∨ s ∈ l) ∧ (∃ s ∈ l, s ∉ names.numbers) ∧
     (maxNames < all.length ∨ UInt32.size + names.numbers.size ≤ names.next + all.length)
 
@@ -258,8 +258,8 @@ theorem Takes.bind {act : StateT Names (Except String) α} {f : α → StateT Na
   cases ha : act names with
   | error e =>
     rw [ha] at h1
-    obtain ⟨all, a0, a1, a2, ⟨x, hx, a3⟩, a4⟩ := h1
-    exact ⟨all, a0, a1, fun s hs => (a2 s hs).imp_right (List.mem_append_left _), ⟨x, List.mem_append_left _ hx, a3⟩, a4⟩
+    obtain ⟨said, all, a0, a1, a2, ⟨x, hx, a3⟩, a4⟩ := h1
+    exact ⟨said, all, a0, a1, fun s hs => (a2 s hs).imp_right (List.mem_append_left _), ⟨x, List.mem_append_left _ hx, a3⟩, a4⟩
   | ok p =>
     obtain ⟨a, mid⟩ := p
     rw [ha] at h1
@@ -269,8 +269,8 @@ theorem Takes.bind {act : StateT Names (Except String) α} {f : α → StateT Na
     cases hb : f a mid with
     | error e =>
       rw [hb] at h2
-      obtain ⟨all, a0, a1, a2, ⟨x, hx, a3⟩, a4⟩ := h2
-      refine ⟨all, a0, fun s hs => a1 s ((h1 s).mpr (.inl hs)), fun s hs => ?_,
+      obtain ⟨said, all, a0, a1, a2, ⟨x, hx, a3⟩, a4⟩ := h2
+      refine ⟨said, all, a0, fun s hs => a1 s ((h1 s).mpr (.inl hs)), fun s hs => ?_,
         ⟨x, List.mem_append_right _ hx, fun h => a3 ((h1 x).mpr (.inl h))⟩, a4.imp_right fun h => by omega⟩
       rcases a2 s hs with hs | hs
       · exact ((h1 s).mp hs).imp_right (List.mem_append_left _)
@@ -301,7 +301,7 @@ theorem takes_number (s : String) : Takes (Names.number s) [s] := by
     by_cases hc : (names.numbers.size ≥ maxNames || names.next ≥ UInt32.size) = true
     · rw [if_pos hc]
       have hl : (s :: names.numbers.keys).length = names.numbers.size + 1 := by simp
-      refine ⟨s :: names.numbers.keys, List.nodup_cons.mpr ⟨fun h => hn (Std.HashMap.mem_keys.mp h),
+      refine ⟨by simp [toString], s :: names.numbers.keys, List.nodup_cons.mpr ⟨fun h => hn (Std.HashMap.mem_keys.mp h),
           by simpa [List.Nodup] using names.numbers.distinct_keys⟩,
         fun t ht => .tail _ (Std.HashMap.mem_keys.mpr ht), fun t ht => ?_, ⟨s, .head _, hn⟩, ?_⟩
       · rcases List.mem_cons.mp ht with rfl | ht

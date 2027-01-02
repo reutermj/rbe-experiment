@@ -9,8 +9,8 @@ or after it waited, or none has the devices for it. Whoever started the build is
 have the platform properties of the action, or that it has none. `Pool.Steps.worded` in `impl.Pool.Steps` has these words, and gives every
 other answer as it is.
 
-When each of the three is the answer is in `spec.claims.Claims` (`answers_have_a_reason`), with which status in `spec.claims.Refused` and
-`spec.claims.Statuses`.
+When each of the three is the answer is in `spec.claims.Actions` (`prop_every_answer_has_a_reason`), with which status in
+`spec.claims.Refused` and `spec.claims.Statuses`.
 
 Not proved:
 
