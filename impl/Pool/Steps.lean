@@ -388,13 +388,17 @@ def State.hopeless (s : State J W) (requests : List device_request) (good bad : 
     else s.hopeless rest good (r :: bad)
 
 /-- Each action that waits and that no worker could run, of those that are there and those that went of late, is told so and waits no
-more. The search is made once for each different request that waits, of which `admit` lets in `maxDifferent` at most, and not for each
-action.
-The actions that wait are each looked at, and compared with those requests: nothing here limits how many wait. -/
+more. Which ones they are is found by the lines of the queue, and not by the actions: a line is of those that wait for the same, and
+for each different request the workers are searched once. Then each action of a line that gives up is told, by its number in the
+queue, and taken out of the queue by itself (`dismiss`), which goes through every line and every worker: so with the lock held this
+takes as long as there are actions that give up, times the lines and workers that there are. Nothing limits how many give up at
+once. Taking a whole line out of the queue in one pass would make it the lines alone. What is missing for that is a proof that
+the queue is then as after `Queue.leave` for each of its actions, which the claims about the queue are about: that needs that an
+action which waits has no device of any worker, and that a line without all of its actions is no line. -/
 def State.giveUp (s : State J W) : State J W :=
-  let waiting := s.jobs.toList.filter (·.2.number.isSome)
-  let hopeless := s.hopeless (waiting.map (·.2.request))
-  let stuck := (waiting.filter fun x => hopeless.contains x.2.request).map (·.1)
+  let hopeless := s.hopeless (s.queue.lines.map (·.request))
+  let lines := s.queue.lines.filter fun l => hopeless.contains l.request
+  let stuck := lines.flatMap fun l => l.waiting.filterMap (s.waiting[·]?)
   stuck.foldl (·.dismiss · workersWent) s
 
 /-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and unlike itself before it

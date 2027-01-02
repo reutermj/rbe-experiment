@@ -899,12 +899,7 @@ Not proved:
   `//impl:pool_test` has a platform without workers and a request that fits nowhere, and reads the words.
 
 `spec.claims.Platform` says what `Asked.request` and `Platform.shapeOf` make of what was asked for and of what a worker has, which are
-used here as they are, and that `Platform.deviceNames` has the names in the order of the devices of the shape.
-
-Left unproved though it could be proved, each for less work and not because it has to be so:
-
-- Nothing limits how many actions wait, so the part of `expire` that goes through them with the lock takes as long as there are
-  many. To close it, it would go through the different requests that wait, of which there are at most `maxDifferent`. -/
+used here as they are, and that `Platform.deviceNames` has the names in the order of the devices of the shape. -/
 
 section Pool
 
