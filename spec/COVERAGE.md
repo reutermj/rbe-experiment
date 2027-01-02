@@ -60,7 +60,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Outputs.lean | proved | spec/claims/Outputs.lean |
 | impl/OverheadTest.lean | test | |
 | impl/PiecesTest.lean | test | |
-| impl/Placement.lean | proved | spec/claims/Claims.lean |
+| impl/Placement.lean | proved | spec/claims/Devices.lean, spec/claims/Schedule.lean |
 | impl/PlacementTest.lean | test | |
 | impl/Plain.lean | proved | spec/claims/Claims.lean |
 | impl/Platform.lean | proved | spec/claims/Platform.lean, spec/claims/Affinity.lean, spec/claims/Claims.lean |

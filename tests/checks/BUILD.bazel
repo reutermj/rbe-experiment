@@ -242,6 +242,8 @@ lean_module(
         "//spec/claims:Inputs",
         "//spec/claims:Outputs",
         "//spec/claims:Shared",
+        "//impl/proofs/spec/claims:Devices",
+        "//spec/claims:Devices",
     ],
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "tests.checks.Checks",

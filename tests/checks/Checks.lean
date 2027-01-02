@@ -135,6 +135,8 @@ import all impl.proofs.spec.requirements.Placement
 import all impl.Placement
 import all impl.proofs.Placement
 import all impl.proofs.Placement.Model
+import all spec.claims.Devices
+import all impl.proofs.spec.claims.Devices
 import all spec.claims.Platform.Layout
 import all impl.Platform
 import all impl.proofs.Platform
@@ -281,7 +283,8 @@ open CStyle.Ext.Api
   impl.proofs.ActionCache, impl.Storage, impl.proofs.Storage, spec.claims.Storage.Threads,
   impl.proofs.Storage.Model, spec.model.service.Placement, spec.requirements.Placement,
   impl.proofs.spec.requirements.Placement, impl.Placement, impl.proofs.Placement,
-  impl.proofs.Placement.Model, impl.Schedule, spec.claims.Schedule.History, impl.proofs.Schedule,
+  impl.proofs.Placement.Model, spec.claims.Devices, impl.proofs.spec.claims.Devices, impl.Schedule, spec.claims.Schedule.History,
+  impl.proofs.Schedule,
   spec.claims.Platform.Layout, impl.Platform, impl.proofs.Platform, spec.claims.Platform,
   impl.proofs.spec.claims.Platform, impl.Pool.Steps, spec.claims.Pool.History, impl.proofs.Pool,
   impl.Nodes, spec.claims.Nodes.History, spec.claims.Lost, impl.proofs.spec.claims.Lost,

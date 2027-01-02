@@ -4,7 +4,7 @@ public import CStyle
 public import spec.model.service.Placement
 
 /-! Which devices of a worker an action may get. REAPI has only properties of a platform, whose meaning it leaves to the server. So all of
-this is our choice. `spec.claims.Claims` says that the server follows `Placement.is_good`, and when what an action gets satisfies
+this is our choice. `spec.claims.Devices` says that the server follows `Placement.is_good`, and when what an action gets satisfies
 `Placement.breaks_no_group`.
 
 `given` says for each device what it is for: 0 if the action does not get it, or 1 more than the number of the part that it is for. So no

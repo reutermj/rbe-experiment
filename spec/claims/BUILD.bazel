@@ -6,7 +6,6 @@ lean_module(
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
     module = "spec.claims.Claims",
     public_deps = [
-        "//impl/proofs/Placement:Model",
         "//impl/proofs/Storage:Groups",
         "//impl/proofs/asm:Sha256",
         "//impl/proofs:ActionCache",
@@ -302,6 +301,20 @@ lean_module(
     public_deps = [
         "//spec/claims/Shared:History",
         "//spec/claims/Shared:Rules",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Devices",
+    src = "Devices.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Devices",
+    public_deps = [
+        "//impl:Placement",
+        "//spec/requirements:Placement",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

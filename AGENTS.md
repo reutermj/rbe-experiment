@@ -43,8 +43,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
-  `Outputs.lean`, `Shared.lean`), and beside them the definitions that only these statements need (`ActionCache/Model.lean`, the
-  `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
+  `Outputs.lean`, `Shared.lean`, `Devices.lean`), and beside them the definitions that only these statements need (`ActionCache/Model.lean`,
+  the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
   `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small functions that decide something and are read
   like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`, `Platform/Layout.lean`,
   `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`, `Shared/Rules.lean`). The server in `impl/` imports
@@ -88,9 +88,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     Not proved: that `spec/requirements/Uses.lean` holds here. `Claims.lean` says how the uses differ.
   - `Hex.lean`, which decodes a hash's digits eight at a time, for `hashAt` in `Messages.lean`: `spec/claims/Hex.lean` says what
     is proved of that: a hash is read if there are 64 digits, and not otherwise, and it has the bytes that they stand for.
-  - `Placement.lean`, which devices of a worker an action gets: they do for it, by `spec/requirements/Placement.lean`,
-    and it finds some if there are any (`Placement.lean` is about the search, and
-    `Placement/Model.lean` ties it to the spec).
+  - `Placement.lean`, which devices of a worker an action gets: `spec/claims/Devices.lean` says what is proved of it: they do for the
+    action, by `spec/requirements/Placement.lean`, and it finds some if there are any. Of the proofs, `Placement.lean` is about the search,
+    and `Placement/Model.lean` ties it to the spec.
   - `Schedule.lean`, which action runs next: `spec/claims/Schedule.lean` says what is proved of it, over any history of
     `spec/claims/Schedule/History.lean`.
   - `Pool/Steps.lean`, what happens to actions and workers: `Claims.lean` says what is proved of it, over any

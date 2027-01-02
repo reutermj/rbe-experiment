@@ -3,7 +3,6 @@ module
 public import impl.proofs.asm.Sha256
 public import impl.proofs.ActionCache
 public import impl.proofs.Nodes
-public import impl.proofs.Placement.Model
 public import impl.proofs.Plain
 public import impl.proofs.Pool
 public import impl.proofs.Schedule
@@ -45,9 +44,7 @@ What is not proved:
   have tests alone.
 - Running actions, but for which inputs they have and what is stored of their outputs: `impl.Execution` is tested, and follows the model's
   `Execute` by hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no sandbox.
-- That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say.
-- Which whole groups an action takes devices from, but for what `one_part_leaves_whole_groups_whole` says, and that finding devices is fast.
-  Both have tests. -/
+- That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say. -/
 
 public section
 
@@ -424,109 +421,7 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 
 /-! ## Devices for an action
 
-`spec.requirements.Placement` says which devices do for a request, on a worker of some shape of which some are free. -/
-
-/-- What the server gives an action does, and says so for each device. -/
-theorem place_gives_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
-    (given : Array UInt32) (h : Placement.place shape free request = some given) :
-    Placement.is_good shape free request given = true ∧ given.size = shape.n_devices.toNat :=
-  ⟨Placement.place_gives shape free request given h, Placement.place_size h⟩
-
-/-- For a valid request it gives none only if there are none that do: such an action never waits while it would fit. With all devices
-`free`, that is an action that can never run on this worker. If a request is not valid, `none` says nothing: it may ask for more parts than
-we look for. -/
-theorem place_finds_what_does (shape : worker_shape) (free : Array Bool) (request : device_request)
-    (hs : shape_valid shape = true) (hr : request_valid request = true)
-    (h : Placement.place shape free request = none) (given : Array UInt32) :
-    Placement.is_good shape free request given = false :=
-  Placement.place_none hs hr h given
-
-/-- If an action asks for a single part, then it takes no device from a group that is whole, if it can do without on that worker. So a GPU
-comes from a pair that is broken already, and other pairs stay for those that need one.
-
-Not proved: which groups it breaks if it has to break any, as it always does on a worker that has nothing else to do. Then this says nothing
-of the others, either. Nor what an action of several parts breaks. We prefer to break few, and that has tests, but in rare cases there is a
-better way that we do not find. Which worker it is, `prop_one_part_goes_where_groups_stay_whole` in `spec.claims.Schedule` says. -/
-theorem one_part_leaves_whole_groups_whole (shape : worker_shape) (free : Array Bool)
-    (request : device_request) (hs : shape_valid shape = true) (hr : request_valid request = true)
-    (one : request.n_parts = 1) (given : Array UInt32)
-    (h : Placement.place shape free request = some given)
-    (other : Array UInt32) (does : Placement.is_good shape free request other = true)
-    (without : Placement.breaks_no_group shape free other = true) :
-    Placement.breaks_no_group shape free given = true :=
-  Placement.place_breaks_none hs hr one h does without
-
-/-- A worker with four GPUs, of kind 7: a quad, of type 1, of two pairs, of type 2. -/
-def fourGpus : worker_shape :=
-  { n_groups := 4, types := #[WHOLE_WORKER, 1, 2, 2], parents := #[0, 0, 1, 1]
-    n_devices := 4, kinds := #[7, 7, 7, 7], homes := #[2, 2, 3, 3] }
-
-/-- `count` GPUs that are in one group of a type. -/
-def gpusIn (type count : UInt32) : request_part :=
-  { type, n_demands := 1
-    demands := #[((default : device_demand).modify_kind fun _ => 7).modify_count fun _ => count] }
-
-/-- Two pairs in a quad may be the first two GPUs and the last two, and not every other one. A pair and two single ones fit beside each
-other, but not in one pair. With one GPU of each pair taken, two single ones fit, and a pair does not, though as many are free. A taken GPU
-does not do, nor one too few or too many. -/
-theorem examples_of_devices :
-    let twoPairs : device_request :=
-      { within := 1, n_parts := 2, parts := #[gpusIn 2 2, gpusIn 2 2] }
-    let mixed (within : UInt32) : device_request :=
-      { within, n_parts := 3, parts := #[gpusIn 2 2, gpusIn WHOLE_WORKER 1, gpusIn WHOLE_WORKER 1] }
-    let singles : device_request :=
-      { within := WHOLE_WORKER, n_parts := 2
-        parts := #[gpusIn WHOLE_WORKER 1, gpusIn WHOLE_WORKER 1] }
-    let pair : device_request := { within := WHOLE_WORKER, n_parts := 1, parts := #[gpusIn 2 2] }
-    let ok (free : Array Bool) (request : device_request) (given : Array UInt32) :=
-      Placement.is_good fourGpus free request given
-    let all := #[true, true, true, true]
-    let halves := #[true, false, true, false]
-    shape_valid fourGpus = true ∧ request_valid twoPairs = true ∧ request_valid (mixed 2) = true ∧
-    ok all twoPairs #[1, 1, 2, 2] = true ∧ ok all twoPairs #[1, 2, 1, 2] = false ∧
-    ok all (mixed WHOLE_WORKER) #[2, 3, 1, 1] = true ∧ ok all (mixed 2) #[2, 3, 1, 1] = false ∧
-    ok halves singles #[1, 0, 2, 0] = true ∧ ok halves singles #[1, 2, 0, 0] = false ∧
-    ok halves pair #[1, 0, 1, 0] = false ∧ ok all pair #[1, 0, 0, 0] = false ∧
-    ok all pair #[1, 1, 1, 0] = false := by
-  c_eval
-
-/-- With one GPU taken, its pair and the quad are not whole, and the other pair is. The last GPU breaks that pair, and the one that is left
-in the first does not. With none taken, any breaks some. -/
-theorem examples_of_whole_groups :
-    let breaks (free : Array Bool) (given : Array UInt32) (group : UInt32) :=
-      Placement.breaks_group fourGpus free given group
-    let none (free : Array Bool) (given : Array UInt32) := Placement.breaks_no_group fourGpus free given
-    let three := #[false, true, true, true]
-    let all := #[true, true, true, true]
-    breaks three #[0, 0, 0, 1] 3 = true ∧ breaks three #[0, 0, 0, 1] 1 = false ∧
-    breaks three #[0, 1, 0, 0] 2 = false ∧ breaks three #[0, 1, 0, 0] 3 = false ∧
-    none three #[0, 0, 0, 1] = false ∧ none three #[0, 1, 0, 0] = true ∧
-    breaks all #[0, 1, 0, 0] 0 = true ∧ breaks all #[0, 1, 0, 0] 2 = true ∧
-    breaks all #[0, 1, 0, 0] 3 = false ∧ none all #[0, 1, 0, 0] = false ∧
-    none all #[0, 0, 0, 0] = true := by
-  c_eval
-
-/-- Two cores, of kind 3, and two GPUs, of kind 7. A core and a GPU are not two cores, and not a core alone. What a part asks for of one
-kind adds up: 1 and 1 are 2. It may ask for 0 of a kind, but not for nothing. -/
-theorem examples_of_kinds :
-    let demand (kind count : UInt32) :=
-      ((default : device_demand).modify_kind fun _ => kind).modify_count fun _ => count
-    let worker : worker_shape :=
-      { n_groups := 1, types := #[WHOLE_WORKER], parents := #[0]
-        n_devices := 4, kinds := #[3, 3, 7, 7], homes := #[0, 0, 0, 0] }
-    let asks (demands : Array device_demand) : device_request :=
-      { within := WHOLE_WORKER, n_parts := 1
-        parts := #[{ type := WHOLE_WORKER, n_demands := demands.size.toUInt32, demands }] }
-    let ok (request : device_request) (given : Array UInt32) :=
-      Placement.is_good worker #[true, true, true, true] request given
-    let both := asks #[demand 3 1, demand 7 1]
-    let twice := asks #[demand 7 1, demand 7 1]
-    ok both #[1, 0, 1, 0] = true ∧ ok both #[1, 1, 0, 0] = false ∧ ok both #[1, 0, 0, 0] = false ∧
-    ok twice #[0, 0, 1, 1] = true ∧ ok twice #[0, 0, 1, 0] = false ∧
-    ok twice #[1, 0, 1, 1] = false ∧
-    request_valid both = true ∧ request_valid (asks #[demand 7 0, demand 3 1]) = true ∧
-    request_valid (asks #[demand 7 0]) = false ∧ request_valid (asks #[]) = false := by
-  c_eval
+`spec.claims.Devices` has what is proved of which devices of a worker an action gets, as properties in C. -/
 
 /-! ## Which action runs next
 

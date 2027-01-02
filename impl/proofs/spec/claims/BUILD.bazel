@@ -363,3 +363,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Devices",
+    src = "Devices.lean",
+    all_deps = ["//spec/claims:Devices"],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Devices",
+    public_deps = [
+        "//impl/proofs/Placement:Model",
+        "//spec/claims:Devices",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
