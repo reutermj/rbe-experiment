@@ -16,7 +16,8 @@ places for groups, and so `impl.Placement` finds them: it prefers places that ar
 
 The oldest action goes first, and none overtakes it, unless it waits for a machine that went. One for which there are not the machines,
 whoever has them, is refused when it comes. A machine that went counts as there for a while (`grace`), as it may be back: after that,
-those give up that wait and cannot do without it. -/
+those give up that wait and cannot do without it. If more than `maxNodes` went, one is forgotten before that, and the same is done at
+once (`State.leave`). -/
 
 public section
 
@@ -159,8 +160,9 @@ def State.join (s : State) (name : String) (location : List String) (gang : Opti
   else if location.length > maxDepth then .error s!"a machine in more than {maxDepth} places"
   else .ok { s with nodes := s.nodes ++ [{ name, location, gang }], gone := s.gone.filter (·.1.name != name) }
 
-/-- A machine goes, at a time. The action that had it, if any, keeps its others until it is done. Nobody gives up yet: the machine is
-remembered as gone, and counts for a while for whether an action may wait for it. -/
+/-- A machine goes, at a time. The action that had it, if any, keeps its others until it is done. Nobody gives up for that: the machine is
+remembered as gone, and counts for a while for whether an action may wait for it. With `maxNodes` remembered already, one of
+those is forgotten for it: `leave` has those give up that waited for that one. -/
 def State.lose (s : State) (name : String) (now : Nat) : Option Nat × State :=
   match s.nodes.find? (·.name == name) with
   | none => (none, s)
@@ -176,6 +178,14 @@ machines, even with those that went of late and if no other had any, give up: th
 def State.expire (s : State) (now grace : Nat) : List Nat × State :=
   let t := { s with gone := s.gone.filter fun g => now < g.2 + grace }
   ((s.waiting.filter (!t.couldSoon ·)).map (·.id), { t with waiting := s.waiting.filter (t.couldSoon ·) })
+
+/-- A machine goes, at a time, as `lose` says. If as many machines were remembered as may be, then one of them is forgotten early for
+this one, and an action may have waited for that one: so it is looked at once as `expire` does, at a time at which none is forgotten
+for its age, and those give up for which there are not the machines any more. Gives the action that had the machine, if any, and the
+numbers of those that give up. -/
+def State.leave (s : State) (name : String) (now : Nat) : Option Nat × List Nat × State :=
+  let (gang, gone) := s.lose name now
+  if s.gone.length < maxNodes then (gang, [], gone) else (gang, (gone.expire 0 1).1, (gone.expire 0 1).2)
 
 /-- A number that no action has. -/
 def State.fresh (s : State) : Nat × State := (s.next, { s with next := s.next + 1 })

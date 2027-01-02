@@ -475,6 +475,23 @@ def refusedWithoutMachines : IO Unit := do
   check ((← IO.monoMsNow) - went < 5000) "the next one had its machines only later"
   check (!(← IO.hasFinished all)) "the one for all gave up before the time was over"
   discard <| pure (first, next)
+  -- No more machines that went are remembered than a platform may have. One of a pair goes, and an action waits for it, for a
+  -- time that does not end here. Then as many others come and go: the first is forgotten for the last of them, and the action
+  -- is told so in that step, and not when the time is over.
+  let f ← Pool.new (grace := 100000000)
+  discard <| machine f "a" "ultra1"
+  let b ← machine f "b" "ultra1"
+  b.fail false
+  let pair ← run f [("nodes", "2"), ("nodes-within", "ultra")]
+  for i in [0:Nodes.maxNodes - 1] do (← machine f s!"t{i}" "").fail false
+  IO.sleep 200
+  check (!(← IO.hasFinished pair)) "it gave up while its machine was remembered still"
+  let went ← IO.monoMsNow
+  (← machine f "last" "").fail false
+  let (code, message) ← status "its machine was forgotten early" pair
+  check (code == RPC_UNAVAILABLE && message.contains "there are not the machines")
+    s!"another answer when its machine was forgotten early: {code.toInt} {message}"
+  check ((← IO.monoMsNow) - went < 5000) "it was told only at the next look at the time"
   -- A platform without any worker refuses at once, too, with machines or without. While the pool has not been there for as long
   -- as it remembers a worker, here three seconds, the workers may not have come yet, and whoever asks may ask again. After that
   -- they are refused for good. The time is long beside what the three answers take, also if the machine stalls.

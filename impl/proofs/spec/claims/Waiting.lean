@@ -376,6 +376,107 @@ theorem lose_same (s : machines_state) (name : String) (now : Nat) :
   simp only [State.lose]
   split <;> exact ⟨rfl, rfl⟩
 
+/-! ## A machine goes without room to remember it -/
+
+/-- A machine that goes with room to remember it: nobody gives up. -/
+theorem leave_room (s : machines_state) (name : String) (now : Nat) (h : s.gone.length < maxNodes) :
+    (s.leave name now).2.1 = [] ∧ (s.leave name now).2.2 = (s.lose name now).2 := by
+  simp [State.leave, h]
+
+/-- One that goes without room: it is looked at once, at a time at which none is forgotten for its age. -/
+theorem leave_full (s : machines_state) (name : String) (now : Nat) (h : ¬ s.gone.length < maxNodes) :
+    (s.leave name now).2.1 = ((s.lose name now).2.expire 0 1).1 ∧ (s.leave name now).2.2 = ((s.lose name now).2.expire 0 1).2 := by
+  simp [State.leave, h]
+
+/-- Such a look forgets nothing. -/
+theorem recent_all (s : machines_state) : recent s 0 1 = s := by
+  simp only [recent]
+  rw [List.filter_eq_self.mpr fun g _ => by simp]
+
+theorem gives_up_eq (s : machines_state) (hd : has_each_number_once s = true) (now grace : UInt64) (id : UInt32) :
+    gives_up s now grace id = (waits s id && !has_machines_left_for s now grace id) := by
+  rw [Bool.eq_iff_iff, gives_up_iff s hd]
+  cases hf : s.waiting.find? (·.id == id.toNat) with
+  | none =>
+    have : waits s id = false := Bool.eq_false_iff.mpr fun hw => by
+      obtain ⟨g, hg⟩ := (waits_iff s id).mp hw; rw [hf] at hg; cases hg
+    simp [this]
+  | some g =>
+    have : waits s id = true := (waits_iff s id).mpr ⟨g, hf⟩
+    simp [this, remain_iff s now grace id hf]
+
+/-- What is there and remembered after a machine went is so whether anybody gives up or not. -/
+theorem leave_kept (s : machines_state) (name : String) (now : Nat) :
+    (s.leave name now).2.2.nodes = (s.lose name now).2.nodes ∧ (s.leave name now).2.2.gone = (s.lose name now).2.gone ∧
+      (s.leave name now).2.2.next = s.next := by
+  by_cases h : s.gone.length < maxNodes
+  · rw [(leave_room s name now h).2]; exact ⟨rfl, rfl, (lose_same s name now).2⟩
+  · rw [(leave_full s name now h).2, (expire_eq _ 0 1).2, recent_all]; exact ⟨rfl, rfl, (lose_same s name now).2⟩
+
+#property prop_no_action_gives_up_as_a_machine_goes_while_there_is_room by
+  intro s name now id
+  by_cases h : has_room_to_remember s = true
+  · have hr : s.gone.length < maxNodes := by simpa [has_room_to_remember] using h
+    simp [prop_no_action_gives_up_as_a_machine_goes_while_there_is_room, CStyle.CCond.isTrue, h, gives_up_as_it_goes,
+      (leave_room s name now.toNat hr).1]
+  · simp [prop_no_action_gives_up_as_a_machine_goes_while_there_is_room, CStyle.CCond.isTrue, h]
+
+/-- Who gives up as a machine goes without room, and who waits after it. -/
+theorem going_full (s : machines_state) (hd : has_each_number_once s = true) (name : machine_name) (now : UInt64) (id : UInt32)
+    (h : ¬ s.gone.length < maxNodes) :
+    gives_up_as_it_goes s name now id = (waits s id && !has_machines_left_in s (after_going s name now) id) ∧
+      waits (after_going s name now) id = (waits s id && !gives_up_as_it_goes s name now id) := by
+  have hw := (lose_same s name now.toNat).1
+  have hd' : has_each_number_once (s.lose name now.toNat).2 = true := by simpa [has_each_number_once, hw] using hd
+  have e1 : gives_up_as_it_goes s name now id = gives_up (s.lose name now.toNat).2 0 1 id := by
+    simp only [gives_up_as_it_goes, gives_up, (leave_full s name now.toNat h).1]; rfl
+  have e2 : waits (s.lose name now.toNat).2 id = waits s id := by simp only [waits, hw]
+  have e3 : has_machines_left_in s (after_going s name now) id = has_machines_left_for (s.lose name now.toNat).2 0 1 id := by
+    obtain ⟨k1, k2, -⟩ := leave_kept s name now.toNat
+    simp only [has_machines_left_in, has_machines_left_for, after_going, k1, k2, hw, went_of_late]
+    rw [List.filter_eq_self.mpr fun g _ => by simp]
+  refine ⟨by rw [e1, gives_up_eq _ hd', e2, e3], ?_⟩
+  have := waits_after_forgetting (s.lose name now.toNat).2 hd' 0 1 id
+  rw [e2, ← e1] at this
+  rw [← this]
+  simp only [after_going, after_forgetting, (leave_full s name now.toNat h).2]; rfl
+
+#property prop_an_action_that_waits_in_vain_gives_up_as_a_machine_goes_without_room by
+  intro s name now id
+  by_cases h : has_room_to_remember s = true
+  · simp [prop_an_action_that_waits_in_vain_gives_up_as_a_machine_goes_without_room, CStyle.CCond.isTrue, h]
+  · by_cases hd : has_each_number_once s = true
+    · have hr : ¬ s.gone.length < maxNodes := by simpa [has_room_to_remember] using h
+      simp [prop_an_action_that_waits_in_vain_gives_up_as_a_machine_goes_without_room, CStyle.CCond.isTrue, h, hd,
+        (going_full s hd name now id hr).1]
+    · simp [prop_an_action_that_waits_in_vain_gives_up_as_a_machine_goes_without_room, CStyle.CCond.isTrue, h, hd]
+
+#property prop_an_action_that_gives_up_as_a_machine_goes_waits_no_more by
+  intro s name now id
+  by_cases hd : has_each_number_once s = true
+  · have key : waits (after_going s name now) id = (waits s id && !gives_up_as_it_goes s name now id) := by
+      by_cases hr : s.gone.length < maxNodes
+      · simp [after_going, gives_up_as_it_goes, (leave_room s name now.toNat hr).1, (leave_room s name now.toNat hr).2, waits,
+          (lose_same s name now.toNat).1]
+      · exact (going_full s hd name now id hr).2
+    cases hg : gives_up_as_it_goes s name now id <;>
+      simp [prop_an_action_that_gives_up_as_a_machine_goes_waits_no_more, CStyle.CCond.isTrue, hd, hg, key]
+  · simp [prop_an_action_that_gives_up_as_a_machine_goes_waits_no_more, CStyle.CCond.isTrue, hd]
+
+#property prop_giving_up_as_a_machine_goes_changes_nothing_else by
+  intro s name now
+  obtain ⟨k1, k2, k3⟩ := leave_kept s name now.toNat
+  have kw : (s.leave name now.toNat).2.2.waiting.Sublist s.waiting := by
+    by_cases hr : s.gone.length < maxNodes
+    · rw [(leave_room s name now.toNat hr).2, (lose_same s name now.toNat).1]; exact .refl _
+    · rw [(leave_full s name now.toNat hr).2, (expire_eq _ 0 1).2]
+      exact (lose_same s name now.toNat).1 ▸ List.filter_sublist
+  simp [prop_giving_up_as_a_machine_goes_changes_nothing_else, CStyle.CCond.isTrue, after_going, after_loss, has_same_machines,
+    remembers_same, keeps_order_of_waiting, has_same_next_number, k1, k2, k3, kw]
+
+#property prop_400_machines_that_went_are_remembered by
+  simp [prop_400_machines_that_went_are_remembered, CStyle.CCond.isTrue, remembers_at_most, maxNodes]
+
 #property prop_machines_that_come_and_go_change_no_waiting by
   intro s e
   simp only [prop_machines_that_come_and_go_change_no_waiting]

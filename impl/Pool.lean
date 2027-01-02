@@ -168,13 +168,17 @@ private def Site.drop (s : Site) (id : Nat) (hear : Bool := true) : BaseIO Unit 
     return g.abort[id]?
   if hear then if let some abort := abort then abort
 
+/-- Actions that gave up are told that their machines are not there, and wait no more. -/
+private def Gangs.gaveUp (g : Gangs) (gaveUp : List Nat) : BaseIO Gangs := do
+  for id in gaveUp do
+    if let some promise := g.waiting[id]? then promise.resolve (.error noMachines)
+  return { g with waiting := gaveUp.foldl (·.erase ·) g.waiting }
+
 /-- The time is over for a machine that went: it is forgotten, and those that wait and cannot do without it are told so.
 `Nodes.State.expire` says which, with the time that it is. Others that waited behind them may have machines then. -/
 private def Gangs.forget (g : Gangs) (grace : Nat) : BaseIO Gangs := do
   let (gaveUp, state) := g.state.expire (← IO.monoMsNow) grace
-  for id in gaveUp do
-    if let some promise := g.waiting[id]? then promise.resolve (.error noMachines)
-  Gangs.grant { g with state, waiting := gaveUp.foldl (·.erase ·) g.waiting }
+  Gangs.grant (← { g with state }.gaveUp gaveUp)
 
 private def Site.forget (s : Site) : BaseIO Unit :=
   s.gangs.atomically do set (← (← get).forget s.grace)
@@ -206,13 +210,15 @@ private def Site.watch (s : Site) : BaseIO Unit :=
       set { g with forgetting := true }
 
 /-- A machine is gone, if it is still the one of that token. The action that has it cannot go on. Those that wait for it may go on
-waiting for as long as it is remembered (`Nodes.State.lose`), unless its worker never came (`remember`). Others that waited behind
+waiting for as long as it is remembered, unless too many went since: `Nodes.State.leave` says who gives up then, and they are told
+so here. Nor do they wait for one whose worker never came (`remember`). Others that waited behind
 one for which there are not the machines now may have theirs. -/
 private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember : Bool := true) : BaseIO Unit := do
   let gang ← s.gangs.atomically do
     let g ← get
     if (g.machines[name]?.map (·.token)) != some token then return none
-    let (gang, state) := g.state.lose name (← IO.monoMsNow)
+    let (gang, gaveUp, state) := g.state.leave name (← IO.monoMsNow)
+    let g ← { g with state }.gaveUp gaveUp
     -- One that is forgotten at once may have been waited for meanwhile: who cannot do without it is told so now.
     let g ← if remember then Gangs.grant { g with state, machines := g.machines.erase name }
       else Gangs.forget { g with state := state.forgotten name, machines := g.machines.erase name } s.grace
@@ -244,7 +250,8 @@ private def Site.runOnNodes (s : Site) (p : Pool) (caller : Execution.Caller) (a
     match ← hears.get with
     | some act => act .left
     | none => s.drop id
-  -- It waits for those that have its machines. If one of its machines goes and is not back in time, it is told to give up.
+  -- It waits for those that have its machines. If one of its machines goes and is not back in time, or is forgotten early, it is
+  -- told to give up.
   let names ← match ← IO.wait granted.result? with
     | some (.ok names) => pure names
     | some (.error answer) => return answer
@@ -344,11 +351,12 @@ that went of late may be back. Refused are a platform with properties that no wo
 of late (`Pool.Steps.admit`), both with `Pool.Steps.noWorkers`, or with what `Pool.Steps.atTime` makes of it while the server has
 not been up for as long as a worker that went is remembered, and an action for several machines that are not there
 (`Nodes.State.arrive`, with what `Pool.Steps.withoutMachines` says for the machines of the platform), or of which one went while it
-waited and is not back in time (`Nodes.State.expire`). One that waits is told that no worker is left, with `Pool.Steps.workersWent`,
-once none is left that could run it and those that went are forgotten, as their time is over (`Pool.Steps.State.expire`) or too many
-went since (`Pool.Steps.State.fail`), and so is one whose worker goes when none is left nor remembered that could run it
-(`Pool.Steps.State.reenter`). Whoever is told so, or that no worker has the devices, reads which platform properties the action has,
-and what to do: `Pool.Steps.worded` has the words, for every answer.
+waited and is not back in time (`Nodes.State.expire`), or is forgotten early as too many went since (`Nodes.State.leave`). One that
+waits is told that no worker is left, with `Pool.Steps.workersWent`, once none is left that could run it and those that went are
+forgotten, as their time is over (`Pool.Steps.State.expire`) or too many went since (`Pool.Steps.State.fail`), and so is one whose
+worker goes when none is left nor remembered that could run it (`Pool.Steps.State.reenter`). Whoever is told so, or that no worker
+has the devices, reads which platform properties the action has, and what to do: `Pool.Steps.worded` has the words, for every
+answer.
 
 `affinity` is what the action says of the actions that it shares a setup with (`impl.Affinity`), which whoever has its blobs reads. It
 goes with the action to the line that takes it, and into the queue, which sends an action to where one of its key last started if it

@@ -306,12 +306,14 @@ These are for a test, as above: without `test.`, what builds the test would have
   behind what waited there before, and then overtaken only so often. Machines that are ready early wait for the others, with nothing to
   do.
 - It cannot ask for `devices` too. Up to 64 machines for one action, 400 on a platform, each in at most 8 places.
-- If there are not the machines that an action asks for, nor were of late, it is `UNAVAILABLE` at once. If its platform has no
-  machine at all, none there and none that went of late, it is answered like any action for a platform without workers:
+- If there are not the machines that an action asks for, nor were of late, it is `UNAVAILABLE` at once. If its platform has
+  no machine at all, none there and none that went of late, it is answered like any action for a platform without workers:
   `UNAVAILABLE` in the server's first quarter of an hour, and `FAILED_PRECONDITION` after that. A machine that goes is
-  remembered for a quarter of an hour, as it may be back: meanwhile actions wait for it, and after that those are `UNAVAILABLE` that
-  cannot do without it. `--grace` sets that time. That is how Buildbarn treats a platform whose workers went. An action that waits so
-  counts among the 1000 that may wait for machines on a platform.
+  remembered for a quarter of an hour, as it may be back: meanwhile actions wait for it, and after that those are
+  `UNAVAILABLE` that cannot do without it. `--grace` sets that time. That is how Buildbarn treats a platform whose workers
+  went. The server remembers 400 such machines of a platform, which is our choice: when more go, the one that went first is
+  waited for no longer, and what cannot do without it is `UNAVAILABLE` at once. An action that waits so counts among the
+  1000 that may wait for machines on a platform.
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
 

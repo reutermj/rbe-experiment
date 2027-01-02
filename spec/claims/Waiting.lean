@@ -9,13 +9,16 @@ public import spec.external.bazel.Execution
 for machines that are not there, nor were of late, is refused at once: as one for a platform without workers if the platform has no machine
 at all, there or remembered, and else with a status after which Bazel asks again. A machine that goes is remembered for a while, a quarter
 of an hour unless the server is told otherwise, as it may be back: meanwhile actions may wait for it, and after that those give up that
-cannot do without it. That is how Buildbarn treats a platform whose workers went. `Nodes.State.join`, `arrive`, `lose` and `expire` in
-`impl.Nodes` decide it. Each property holds for every argument.
+cannot do without it. That is how Buildbarn treats a platform whose workers went. No more than 400 that went are remembered, which is
+our choice: when one more goes, one of those is forgotten early, and those give up at once that cannot do without it.
+`Nodes.State.join`, `arrive`, `lose`, `leave` and `expire` in `impl.Nodes` decide it. Each property holds for every argument. In a
+history, a machine that goes without room to remember it is two events: that it goes, and a look at the time.
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then
 while any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
 `spec.claims.Listening` is about, and tests give a shorter one); that it has a machine forgotten at once whose worker is refused, and then
-has those give up who cannot do without it; and that its clock does not go back. Nor that no machine is held with the number that is taken
+has those give up who cannot do without it; that it tells those who give up as a machine goes (`Nodes.State.leave` says who); and that
+its clock does not go back. Nor that no machine is held with the number that is taken
 for an action without machines to wait for: a machine comes with the number that `impl.Pool` says.
 
 Left unproved though it could be proved: that a machine which is there, and nobody's, is given to an action that asks for one, as
@@ -25,7 +28,8 @@ are found. No property puts these together.
 
 The witness about an action has no machines: the build cannot run one with machines, as finding them does not evaluate in Lean's
 kernel. So the properties that are about actions for which there are the machines have no example that is run. `impl.NodesTest` has
-them: an action that waits for a machine that went, and gives up when the time is over, and actions that wait while others have
+them: an action that waits for a machine that went, and gives up when the time is over, one that gives up as its machine is forgotten
+early, and actions that wait while others have
 their machines. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
@@ -138,8 +142,22 @@ def is_let_in (s : machines_state) (count : UInt32) (within : place_type) : Bool
 def after_arrival (s : machines_state) (count : UInt32) (within : place_type) : machines_state := (s.arrive count.toNat within).2
 def number_of_arrival (s : machines_state) : UInt32 := s.next.toUInt32
 
-/-- What is so after a machine went, at a time. -/
+/-- What is so once a machine went, at a time, and before anybody gives up for it. -/
 def after_loss (s : machines_state) (name : machine_name) (now : UInt64) : machines_state := (s.lose name now.toNat).2
+
+/-- Whether an action gives up in the step in which a machine goes, and what is so after that step. -/
+def gives_up_as_it_goes (s : machines_state) (name : machine_name) (now : UInt64) (id : UInt32) : Bool :=
+  (s.leave name now.toNat).2.1.contains id.toNat
+def after_going (s : machines_state) (name : machine_name) (now : UInt64) : machines_state := (s.leave name now.toNat).2.2
+
+/-- Whether an action that waits in `s` would be given its machines in `after`, if no action had any and those that are remembered
+there as gone were there: by `Nodes.find`, which is what gives them. -/
+def has_machines_left_in (s after : machines_state) (id : UInt32) : Bool :=
+  (s.waiting.find? (·.id == id.toNat)).any fun g =>
+    (Nodes.find ((after.nodes ++ after.gone.map (·.1)).map fun n => { n with gang := none }) (·.gang.isNone) g).isSome
+
+/-- Whether so many machines that went are remembered at most. -/
+def remembers_at_most (n : UInt32) : Bool := Nodes.maxNodes == n.toNat
 
 /-- Whether an action gives up when the machines that went `grace` ago are forgotten, and what is so after that. -/
 def gives_up (s : machines_state) (now grace : UInt64) (id : UInt32) : Bool := (s.expire now.toNat grace.toNat).1.contains id.toNat
@@ -287,8 +305,9 @@ bool prop_an_action_refused_by_a_platform_without_machines_has_no_workers(machin
 
 /-! ## A machine goes -/
 
--- When a machine goes, nobody gives up yet: the same actions wait. Nothing else changes either: the other machines are whose they were, and
--- the next number is what it was.
+-- When a machine goes, nobody gives up for that: the same actions wait. Nothing else changes either: the other machines are whose they
+-- were, and the next number is what it was. This is of what is so before it is looked who gives up because no more can be remembered:
+-- see the end of this section.
 bool prop_no_action_gives_up_when_a_machine_goes(machines_state s, machine_name name, uint64_t now) {
   machines_state after = after_loss(s, name, now);
   return has_same_waiting(s, after) && has_same_machines_but(s, after, name) && has_same_next_number(s, after);
@@ -314,6 +333,46 @@ bool prop_machines_that_went_are_remembered_when_another_goes(machines_state s, 
 bool prop_a_machine_that_comes_leaves_the_others_remembered(machines_state s, machines_event e, machine_name name) {
   if (!is_coming_of(e, name)) return true;
   return remembers_same_but(s, after_event(s, e), name);
+}
+
+-- While there is room to remember one more machine, no action gives up in the step in which a machine goes. `id` is any action.
+bool prop_no_action_gives_up_as_a_machine_goes_while_there_is_room(machines_state s, machine_name name, uint64_t now, uint32_t id) {
+  if (!has_room_to_remember(s)) return true;
+  return !gives_up_as_it_goes(s, name, now, id);
+}
+
+-- When a machine goes while as many are remembered as may be, one of those is forgotten before its time, and an action may have waited
+-- for that one. So an action gives up in that step if it waits and the machines that it asks for are not among those that are there
+-- and those that are remembered after the step. If they are, it waits on. `id` is any action.
+--
+-- Why: our choice. Otherwise such an action would wait in vain until the next look at the time.
+bool prop_an_action_that_waits_in_vain_gives_up_as_a_machine_goes_without_room(
+    machines_state s, machine_name name, uint64_t now, uint32_t id) {
+  if (has_room_to_remember(s) || !has_each_number_once(s)) return true;
+  return gives_up_as_it_goes(s, name, now, id) == (waits(s, id) && !has_machines_left_in(s, after_going(s, name, now), id));
+}
+
+-- One that gives up as a machine goes waits no more, and one that does not waits as before. `id` is any action.
+bool prop_an_action_that_gives_up_as_a_machine_goes_waits_no_more(machines_state s, machine_name name, uint64_t now, uint32_t id) {
+  if (!has_each_number_once(s)) return true;
+  if (gives_up_as_it_goes(s, name, now, id)) return !waits(after_going(s, name, now), id);
+  return waits(after_going(s, name, now), id) == waits(s, id);
+}
+
+-- Nothing else changes for those that give up as a machine goes: the machines are there and remembered as the properties above say of
+-- one that goes, those that still wait do so in their order, each for what it asked, and the next number is what it was.
+bool prop_giving_up_as_a_machine_goes_changes_nothing_else(machines_state s, machine_name name, uint64_t now) {
+  machines_state gone = after_loss(s, name, now);
+  machines_state after = after_going(s, name, now);
+  if (!has_same_machines(gone, after) || !remembers_same(gone, after)) return false;
+  return keeps_order_of_waiting(s, after) && has_same_next_number(s, after);
+}
+
+-- No more than 400 machines that went are remembered.
+--
+-- Why: our choice. It is exact, as the README tells users.
+bool prop_400_machines_that_went_are_remembered(void) {
+  return remembers_at_most(400);
 }
 
 -- When the time is over for some machines, an action that waits gives up if the machines that it asks for are not among those that are

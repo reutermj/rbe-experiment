@@ -98,7 +98,30 @@ def waiting : IO Unit := do
   check (s.gone.isEmpty && s.nodes.length == 1) "a machine that came back counts twice"
   check (s.arrive 2 none).1.isNone "two machines where one came back"
 
+/-- No more machines that went are remembered than a platform may have. When one more goes, the one that went first is forgotten, and
+an action that waited for it gives up in that step: here one for two machines of a rack, of which one went first. -/
+def forgottenEarly : IO Unit := do
+  let s ← IO.ofExcept ((({} : State).join "a" ["rack1"]).mapError IO.userError)
+  let s ← IO.ofExcept ((s.join "b" ["rack1"]).mapError IO.userError)
+  let (some two, s) := s.arrive 2 (some "rack") | throw (.userError "two machines of a rack where there are two")
+  let (_, gaveUp, s) := s.leave "a" 0
+  check (gaveUp.isEmpty && s.waiting.map (·.id) == [two]) "one gave up at once when a machine went"
+  -- As many others go as are remembered, less one: the first is remembered still.
+  let mut s := s
+  for i in [0:maxNodes - 1] do
+    s ← IO.ofExcept ((s.join s!"t{i}" []).mapError IO.userError)
+    let (_, gaveUp, next) := s.leave s!"t{i}" 0
+    check gaveUp.isEmpty s!"one gave up when the {i}th other machine went"
+    s := next
+  check (s.gone.length == maxNodes && s.waiting.map (·.id) == [two]) "not as many are remembered as may be, or nobody waits"
+  -- One more: the first is forgotten for it, and the action cannot do without that.
+  s ← IO.ofExcept ((s.join "last" []).mapError IO.userError)
+  let (_, gaveUp, after) := s.leave "last" 0
+  check (gaveUp == [two]) "the one whose machine was forgotten early did not give up in that step"
+  check (after.waiting.isEmpty && after.gone.length == maxNodes) "who gave up still waits, or more are remembered than may be"
+
 public def main : IO UInt32 := do
   topology.run' {}
   waiting
+  forgottenEarly
   return 0
