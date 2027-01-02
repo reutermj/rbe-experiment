@@ -28,7 +28,7 @@ It checks, of whatever happens:
 
 | Name | Statement |
 |---|---|
-| `nodes-wait` | An action for which there are not the machines, nor were of late, is `UNAVAILABLE` at once, and stays so, however long the pool has been there, if the platform has a machine. One for a platform that never had a worker, or that has no machine at all if it asks for machines, is answered at once too: with `UNAVAILABLE` while the pool has not been there for as long as it remembers a worker, and with `FAILED_PRECONDITION` after that, in the same words. One that waits for a machine that went has it if it comes back in time, and is `UNAVAILABLE` once the time for that is over, or at once when 400 other machines went since, so that it is remembered no more; the next behind it gets the machines that are free as soon as the machine goes. |
+| `nodes-wait` | An action for which there are not the machines, nor were of late, is `UNAVAILABLE` at once, and stays so, however long the pool has been there, if the platform has a machine. One for a platform that never had a worker, or that has no machine at all if it asks for machines, is answered at once too: with `UNAVAILABLE` while the pool has not been there for as long as it remembers a worker, and with `FAILED_PRECONDITION` after that, in the same words. One that waits for a machine that went has it if it comes back in time, and is `UNAVAILABLE` once the time for that is over, or at once when 400 other machines went since, so that it is remembered no more; that its worker comes back too late and is refused does not end the wait, unless as many others are remembered by then as may be, or the time is looked at just while it is being refused and it says another place; the next behind it gets the machines that are free as soon as the machine goes. |
 | `workers-back` | When the last worker of a platform has gone, an action that it had, one that waited and one that comes after all wait for the next worker. If none comes in the time, a quarter of an hour unless the test says less, they are `UNAVAILABLE` then, and one that comes later is `FAILED_PRECONDITION` at once, in the same words, until a worker comes. It is the same when the only worker that could run them goes and a smaller one stays, which works on meanwhile: after the time, what comes for the large one is `INVALID_ARGUMENT` at once. If the large one is back in time, what waited for it runs. An action that a line of a worker still runs when that worker was lost and forgotten is `UNAVAILABLE` at once when the line fails. |
 | `lost-workers` | An action whose worker went away three times is `FAILED_PRECONDITION`. Nothing is remembered of it: when it is asked for once more, it runs. An action for several machines that loses one is `UNAVAILABLE`, four times over, and runs when it is asked for again and the machines stay. |
 | `answers-name-the-platform` | Whoever is told that no worker is there that could run their action, or that none has the devices for it, reads the platform properties of that action, each with its name and value in quotes, in the action's order, and no property that the server reads itself. Of long properties only a part is repeated, and neither of these answers has more than 500 characters or a second line. |
@@ -54,14 +54,15 @@ for machines is lost on the way to whoever asked, if an action is stopped on all
 is given up when its worker went once. `pool-nothing-left` fails if the name of a machine that went stays taken, if a machine
 that went is not among the machines when it is back, and if a core stays taken now and then. `nodes-wait` fails if an action
 is let in without its machines, if nobody gives up when the time is over, if machines are not given to the next when a machine
-goes, and if a machine that went is forgotten at once, and if one that waits for a machine is not told when that is forgotten
-early. `lost-workers` fails if the action is `INTERNAL` after three workers, if it is refused when it is asked for once more
-after that, and if an action for several machines is refused once three machines went away under it. `workers-back` fails if
-an action that comes does not count the workers that went, if a worker that goes is not remembered, if nobody is told when the
-time is over, if the time is never over, if no thread looks whether it is, and if an action whose line fails waits again
-without asking whether a worker could run it. `shared-setups` fails if a worker has to have either property, if what an action
-says is not handed on to the line, and if the queue is not told that a key is `exclusive`. `answers-name-the-platform` fails
-if an answer is told as the steps gave it, without the properties.
+goes, if a machine that went is forgotten at once, if one that waits for a machine is not told when that is forgotten
+early, and if a machine is forgotten as its worker comes back and is refused. `lost-workers` fails if the action is
+`INTERNAL` after three workers, if it is refused when it is asked for once more after that, and if an action for several
+machines is refused once three machines went away under it. `workers-back` fails if an action that comes does not count the
+workers that went, if a worker that goes is not remembered, if nobody is told when the time is over, if the time is never
+over, if no thread looks whether it is, and if an action whose line fails waits again without asking whether a worker could
+run it. `shared-setups` fails if a worker has to have either property, if what an action says is not handed on to the line,
+and if the queue is not told that a key is `exclusive`. `answers-name-the-platform` fails if an answer is told as the steps
+gave it, without the properties.
 
 `//tests/e2e:bazel_9_lost_workers_test`, and its like for Bazel 10
 ([tests/e2e/LostWorkersTest.lean](../../tests/e2e/LostWorkersTest.lean)), has what Bazel makes of `lost-workers`: three workers

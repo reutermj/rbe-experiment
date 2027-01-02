@@ -710,6 +710,39 @@ theorem reserve_names (nodes : List Node) (id : Nat) (names : List String) :
   simp only [reserve, List.map_map]
   exact List.map_congr_left fun n _ => (reserved_same id names n).1
 
+/-- A machine apart from who has it. -/
+def Node.bare (n : Node) : Node := { n with gang := none }
+
+/-- Giving machines changes nothing of them but who has them. -/
+theorem grantAll_bare (nodes : List Node) (waiting : List Gang) :
+    (grantAll nodes waiting).1.map Node.bare = nodes.map Node.bare := by
+  induction waiting generalizing nodes with
+  | nil => rfl
+  | cons g rest ih =>
+    simp only [grantAll]
+    split
+    · refine (ih _).trans ?_
+      simp only [reserve, List.map_map]
+      refine List.map_congr_left fun n _ => ?_
+      simp only [Function.comp, Node.reserved]; split <;> rfl
+    · split
+      · rfl
+      · exact ih _
+
+/-- Nor does an action that is done. -/
+theorem release_bare (s : State) (id : Nat) : (s.release id).nodes.map Node.bare = s.nodes.map Node.bare := by
+  simp only [State.release, List.map_map]
+  refine List.map_congr_left fun n _ => ?_
+  simp only [Function.comp]; split <;> rfl
+
+/-- So each machine after is one of before, apart from who has it. -/
+theorem of_bare {a b : List Node} (h : a.map Node.bare = b.map Node.bare) {n : Node} (hn : n ∈ a) :
+    ∃ m ∈ b, m.name = n.name ∧ m.location = n.location ∧ m.went = n.went := by
+  have : n.bare ∈ b.map Node.bare := h ▸ List.mem_map.mpr ⟨n, hn, rfl⟩
+  obtain ⟨m, hm, e⟩ := List.mem_map.mp this
+  simp only [Node.bare, Node.mk.injEq] at e
+  exact ⟨m, hm, e.1, e.2.1, e.2.2.2⟩
+
 theorem named_congr {a b : List Node} (h : a.map (·.name) = b.map (·.name)) (gets : Array UInt32) :
     named a gets = named b gets := by
   have key (l : List Node) : named l gets =
@@ -1040,10 +1073,11 @@ theorem after_sound (events : List Event) : Sound (after events) := by
     | cons e events ih => exact fun s h => ih _ (h.then e)
   exact this {} ⟨.nil, Nat.zero_le _⟩
 
-/-- What is so of where the machines are at all times, also of those that went: none is in too many places, and those that went are
-not too many. -/
+/-- What is so of where the machines are at all times, also of those that went, and of where one was before it came: none is in too many
+places, and those that went are not too many. -/
 structure Shallow (s : State) : Prop where
   nodes : ∀ n ∈ s.nodes, n.location.length ≤ maxDepth
+  went : ∀ n ∈ s.nodes, ∀ w ∈ n.went, w.1.length ≤ maxDepth
   gone : ∀ g ∈ s.gone, g.1.location.length ≤ maxDepth
   fewGone : s.gone.length ≤ maxNodes
 
@@ -1063,51 +1097,64 @@ theorem Shallow.then {s : State} (hs : Sound s) (h : Shallow s) (e : Event) : Sh
           · cases hj
           · next hl =>
             obtain rfl := Except.ok.inj hj
-            refine ⟨fun n hn => ?_, fun g hg => h.gone g (List.mem_filter.mp hg).1,
+            refine ⟨fun n hn => ?_, fun n hn w hw => ?_, fun g hg => h.gone g (List.mem_filter.mp hg).1,
               Nat.le_trans (List.length_filter_le ..) h.fewGone⟩
-            rcases List.mem_append.mp hn with hn | hn
-            · exact h.nodes n hn
-            · obtain rfl := List.mem_singleton.mp hn
-              exact Nat.le_of_not_lt hl
+            · rcases List.mem_append.mp hn with hn | hn
+              · exact h.nodes n hn
+              · obtain rfl := List.mem_singleton.mp hn
+                exact Nat.le_of_not_lt hl
+            · rcases List.mem_append.mp hn with hn | hn
+              · exact h.went n hn w hw
+              · obtain rfl := List.mem_singleton.mp hn
+                obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hw
+                exact h.gone g (List.mem_of_find?_eq_some hg)
   | lose name now =>
     simp only [State.then, State.lose]
     split
     · exact h
     · next node hf =>
-      refine ⟨fun n hn => h.nodes n (List.mem_filter.mp hn).1, fun g hg => ?_, List.length_take_le ..⟩
+      refine ⟨fun n hn => h.nodes n (List.mem_filter.mp hn).1, fun n hn => h.went n (List.mem_filter.mp hn).1, fun g hg => ?_,
+        List.length_take_le ..⟩
       rcases List.mem_cons.mp (List.mem_of_mem_take hg) with rfl | hg
       · exact h.nodes node (List.mem_of_find?_eq_some hf)
       · exact h.gone g (List.mem_filter.mp hg).1
   | expire now grace =>
-    exact ⟨h.nodes, fun g hg => h.gone g (List.mem_filter.mp hg).1, Nat.le_trans (List.length_filter_le ..) h.fewGone⟩
+    exact ⟨h.nodes, h.went, fun g hg => h.gone g (List.mem_filter.mp hg).1, Nat.le_trans (List.length_filter_le ..) h.fewGone⟩
   | arrive count within =>
     simp only [State.then, State.arrive]
     split
-    · exact ⟨h.nodes, h.gone, h.fewGone⟩
+    · exact ⟨h.nodes, h.went, h.gone, h.fewGone⟩
     · exact h
   | grant =>
-    refine ⟨fun n hn => ?_, h.gone, h.fewGone⟩
-    have hl := (grant_right s hs.few hs.unlike).locations
-    have : n.location ∈ s.nodes.map (·.location) := hl ▸ List.mem_map.mpr ⟨n, hn, rfl⟩
-    obtain ⟨m, hm, e⟩ := List.mem_map.mp this
-    exact e ▸ h.nodes m hm
+    refine ⟨fun n hn => ?_, fun n hn => ?_, h.gone, h.fewGone⟩ <;> obtain ⟨m, hm, -, e1, e2⟩ := of_bare (grantAll_bare _ _) hn
+    · exact e1 ▸ h.nodes m hm
+    · exact e2 ▸ h.went m hm
   | release id =>
-    refine ⟨fun n hn => ?_, h.gone, h.fewGone⟩
-    obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hn
-    have := h.nodes m hm
-    split <;> exact this
-  | fresh => exact ⟨h.nodes, h.gone, h.fewGone⟩
+    refine ⟨fun n hn => ?_, fun n hn => ?_, h.gone, h.fewGone⟩ <;> obtain ⟨m, hm, -, e1, e2⟩ := of_bare (release_bare s id) hn
+    · exact e1 ▸ h.nodes m hm
+    · exact e2 ▸ h.went m hm
+  | fresh => exact ⟨h.nodes, h.went, h.gone, h.fewGone⟩
   | remove name =>
     simp only [State.then, State.remove]
     split
     · exact h
-    · exact ⟨fun n hn => h.nodes n (List.mem_filter.mp hn).1, h.gone, h.fewGone⟩
+    · next node hf =>
+      refine ⟨fun n hn => h.nodes n (List.mem_filter.mp hn).1, fun n hn => h.went n (List.mem_filter.mp hn).1, ?_, ?_⟩
+      · intro g hg
+        rcases List.mem_append.mp hg with hg | hg
+        · split at hg
+          · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hg
+            exact h.went node (List.mem_of_find?_eq_some hf) w (Option.mem_toList.mp hw)
+          · cases hg
+        · exact h.gone g hg
+      · have := h.fewGone
+        cases node.went <;> simp only [Option.toList, List.map_nil, List.map_cons, List.length_append] <;> split <;> simp <;> omega
 
 theorem after_shallow (events : List Event) : Shallow (after events) := by
   have : ∀ s, Sound s → Shallow s → Shallow (events.foldl .then s) := by
     induction events with
     | nil => exact fun _ _ h => h
     | cons e events ih => exact fun s hs h => ih _ (hs.then e) (h.then hs e)
-  exact this {} ⟨.nil, Nat.zero_le _⟩ ⟨fun _ h => (by cases h), fun _ h => (by cases h), Nat.zero_le _⟩
+  exact this {} ⟨.nil, Nat.zero_le _⟩ ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun _ h => (by cases h), Nat.zero_le _⟩
 
 end Nodes

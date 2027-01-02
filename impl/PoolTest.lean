@@ -454,6 +454,18 @@ def refusedWithoutMachines : IO Unit := do
   let beginsA ← begins onA
   let beginsB ← begins onB
   check ((← begun "a" beginsA) && (← begun "b" beginsB)) "it did not begin once the machine was back"
+  -- A worker that was lost comes back too late under what it called itself, as another connection of it does, and is refused. Its machine
+  -- is waited for as before, and given up when the time is over that began as it went.
+  let l ← Pool.new (grace := 2000)
+  discard <| machine l "a" ""
+  let b ← machine l "b" ""
+  let went ← IO.monoMsNow
+  b.fail false
+  let pair ← run l [("nodes", "2")]
+  IO.sleep 100
+  check (← try discard <| machine l "b" ""; pure false catch _ => pure true) "a worker that was lost is there again as the same one"
+  check ((← status "its machine came back with a worker that is refused" pair).1 == RPC_UNAVAILABLE) "it did not give up in the end"
+  check ((← IO.monoMsNow) - went ≥ 2000) "it gave up as a worker was refused, before the time was over"
   -- When a machine goes that one which waits cannot do without, the next behind it gets the machines that are free, and does
   -- not wait for the time to be over. Two ultraservers of two machines and one of one: the first action has one of the pairs,
   -- one for all five waits, and one for a pair waits behind that. Then the single machine goes.

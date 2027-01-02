@@ -12,7 +12,7 @@ inductive Event where
   /-- A machine comes, which is somebody's already if it says so. -/
   | join (name : String) (location : List String) (gang : Option Nat)
   | lose (name : String) (now : Nat)
-  /-- A machine goes that is not remembered: one whose worker is refused. -/
+  /-- A machine goes whose worker is refused. -/
   | remove (name : String)
   /-- Machines that went long enough ago are forgotten, and those that wait for them give up. -/
   | expire (now grace : Nat)

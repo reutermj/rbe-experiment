@@ -220,7 +220,7 @@ private def Site.watch (s : Site) : BaseIO Unit :=
 
 /-- A machine is gone, if it is still the one of that token. The action that has it cannot go on. Those that wait for it may go on
 waiting for as long as it is remembered, unless too many went since: `Nodes.State.leave` says who gives up then, and they are told
-so here. Nor do they wait for one whose worker never came (`remember`). Others that waited behind
+so here. One whose worker is refused (`remember`) is not remembered for that, but is as it was before it came. Others that waited behind
 one for which there are not the machines now may have theirs. -/
 private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember : Bool := true) : BaseIO Unit := do
   let gang ← s.gangs.atomically do
@@ -231,10 +231,10 @@ private def Site.lost (s : Site) (name : String) (token : ByteArray) (remember :
       let (gang, gaveUp, state) := g.state.leave name (← IO.monoMsNow)
       set (← s.watching (← Gangs.grant (← { g with state, machines }.gaveUp gaveUp)))
       return gang
-    -- One that is not remembered may have been waited for meanwhile: who cannot do without it is told so now. No other that went
-    -- is forgotten for it (`Nodes.State.remove`).
+    -- One whose worker is refused may have been waited for meanwhile: who cannot do without it is told so now. If it was remembered as
+    -- gone before it came, it is again (`Nodes.State.remove`), and a thread has to be there that forgets it.
     let (gang, state) := g.state.remove name
-    set (← Gangs.forget { g with state, machines } s.grace)
+    set (← s.watching (← Gangs.forget { g with state, machines } s.grace))
     return gang
   s.watch
   if let some id := gang then s.drop id

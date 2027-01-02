@@ -48,6 +48,8 @@ structure Node where
   location : List String
   /-- The action that has it, if any. -/
   gang : Option Nat := none
+  /-- Where it was and when it went, if it was remembered as gone when it came: that is so again if its worker is refused (`remove`). -/
+  went : Option (List String × Nat) := none
 deriving DecidableEq
 
 /-- An action that waits for machines. -/
@@ -63,7 +65,7 @@ structure State where
   /-- The oldest first. -/
   waiting : List Gang := []
   next : Nat := 0
-  /-- Machines that went, as they were but nobody's, each with the time that it went: the last first, and none that is there. -/
+  /-- Machines that went, as they were but nobody's, each with the time that it went: what was put here last is first, and none is there. -/
   gone : List (Node × Nat) := []
 deriving Inhabited
 
@@ -151,14 +153,16 @@ def State.grant (s : State) : List (Nat × List String) × State :=
   let (nodes, waiting, granted) := grantAll s.nodes s.waiting
   (granted, { s with nodes, waiting })
 
-/-- A machine comes. It may be somebody's from the start: `release` then makes it free for all. If it had gone before, that is
-forgotten. -/
+/-- A machine comes. It may be somebody's from the start: `release` then makes it free for all. If it had gone before, it is not among
+those that went any more, so that it does not count twice, and says itself how it was (`Node.went`). -/
 def State.join (s : State) (name : String) (location : List String) (gang : Option Nat := none) :
     Except String State :=
   if s.nodes.any (·.name == name) then .error s!"there is a machine called {name} already"
   else if s.nodes.length ≥ maxNodes then .error s!"more than {maxNodes} machines"
   else if location.length > maxDepth then .error s!"a machine in more than {maxDepth} places"
-  else .ok { s with nodes := s.nodes ++ [{ name, location, gang }], gone := s.gone.filter (·.1.name != name) }
+  else
+    let went := (s.gone.find? (·.1.name == name)).map fun g => (g.1.location, g.2)
+    .ok { s with nodes := s.nodes ++ [{ name, location, gang, went }], gone := s.gone.filter (·.1.name != name) }
 
 /-- A machine goes, at a time. The action that had it, if any, keeps its others until it is done. Nobody gives up for that: the machine is
 remembered as gone, and counts for a while for whether an action may wait for it. With `maxNodes` remembered already, one of
@@ -170,13 +174,15 @@ def State.lose (s : State) (name : String) (now : Nat) : Option Nat × State :=
       nodes := s.nodes.filter (·.name != name)
       gone := (({ node with gang := none }, now) :: s.gone.filter (·.1.name != name)).take maxNodes })
 
-/-- A machine goes that is not to be remembered: one whose worker is refused, so that nobody is to wait for it. What is remembered
-of others stays as it is, so none of them is forgotten for this one. One of its name that went before it came is not among those:
-it was forgotten as this one came (`join`), and is not remembered again. Gives the action that had it, if any. -/
+/-- A machine goes whose worker is refused: it never was there for anybody, so nobody is to wait for it. If one of its name was
+remembered as gone when it came, that one is again, as it was and since when it went: who waits for it waits on. What is remembered of
+others stays as it is: if there is no room meanwhile, none of them is forgotten for this one. Gives the action that had it, if any. -/
 def State.remove (s : State) (name : String) : Option Nat × State :=
   match s.nodes.find? (·.name == name) with
   | none => (none, s)
-  | some node => (node.gang, { s with nodes := s.nodes.filter (·.name != name) })
+  | some node =>
+    let again := if s.gone.length < maxNodes then node.went.toList.map fun (location, time) => ({ name, location }, time) else []
+    (node.gang, { s with nodes := s.nodes.filter (·.name != name), gone := again ++ s.gone })
 
 /-- Machines that went `grace` milliseconds ago or longer are forgotten. Actions that wait and for which there are then not the
 machines, even with those that went of late and if no other had any, give up: their numbers are given, and they wait no more. -/

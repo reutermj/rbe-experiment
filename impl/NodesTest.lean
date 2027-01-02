@@ -113,6 +113,25 @@ def elsewhere : IO Unit := do
   check (gaveUp == [pair]) "the one for the pair did not give up at the next look"
   check (s.quiet && s.waiting.isEmpty) "somebody is to look again, or one waits in vain after the look"
 
+/-- A machine of a pair goes, comes back, also in another place, and its worker is refused: it is remembered as it was, and the action
+for the pair waits on, until the time is over that began as the machine went first. -/
+def refused : IO Unit := do
+  let s ← IO.ofExcept ((({} : State).join "a" ["rack1"]).mapError IO.userError)
+  let s ← IO.ofExcept ((s.join "b" ["rack1"]).mapError IO.userError)
+  let (some pair, s) := s.arrive 2 (some "rack") | throw (.userError "two machines of a rack where there are two")
+  let s := (s.leave "b" 500).2.2
+  for place in ["rack1", "rack2"] do
+    let (hold, held) := s.fresh
+    let held ← IO.ofExcept ((held.join "b" [place] (some hold)).mapError IO.userError)
+    check held.gone.isEmpty "a machine that came back counts twice"
+    let (whose, after) := held.remove "b"
+    check (whose == some hold && after.nodes.map (·.name) == ["a"]) "the machine whose worker was refused is there still"
+    check (after.expire 1499 1000).1.isEmpty "the one for the pair gave up as a worker was refused, before the time was over"
+    check ((after.expire 1500 1000).1 == [pair]) "the one for the pair did not give up when the time was over"
+  -- One that was not remembered before it came is not afterwards.
+  let s ← IO.ofExcept ((s.join "c" []).mapError IO.userError)
+  check ((s.remove "c").2.gone.map (·.1.name) == ["b"]) "a machine that never had a worker is remembered"
+
 /-- No more machines that went are remembered than a platform may have. When one more goes, the one that went first is forgotten, and
 an action that waited for it gives up in that step: here one for two machines of a rack, of which one went first. -/
 def forgottenEarly : IO Unit := do
@@ -139,5 +158,6 @@ public def main : IO UInt32 := do
   topology.run' {}
   waiting
   elsewhere
+  refused
   forgottenEarly
   return 0

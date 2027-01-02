@@ -123,7 +123,9 @@ theorem find_name {l : List Node} {name : String} {node : Node} (h : l.find? (·
 
 theorem join_cases (s : machines_state) (name : String) (location : List String) (gang : Option Nat) :
     s.then (.join name location gang) = s ∨ s.then (.join name location gang) =
-      { s with nodes := s.nodes ++ [{ name, location, gang }], gone := s.gone.filter (·.1.name != name) } := by
+      { s with
+        nodes := s.nodes ++ [{ name, location, gang, went := (s.gone.find? (·.1.name == name)).map fun g => (g.1.location, g.2) }]
+        gone := s.gone.filter (·.1.name != name) } := by
   simp only [State.then, State.join]
   by_cases h1 : (s.nodes.any fun x => x.name == name) = true
   · simp [h1]
@@ -163,7 +165,10 @@ theorem taken_iff (s : machines_state) (name : String) (location : List String) 
     have hno : ∀ n ∈ s.nodes, ¬n.name = name := by simpa [is_there] using hnew
     have hfilter : s.nodes.filter (·.name != name) = s.nodes :=
       List.filter_eq_self.mpr fun n hn => by simpa [bne] using hno n hn
-    have ht : t = { s with nodes := s.nodes ++ [{ name, location, gang := whose }], gone := s.gone.filter (·.1.name != name) } := by
+    have ht : t = { s with
+        nodes := s.nodes ++
+          [{ name, location, gang := whose, went := (s.gone.find? (·.1.name == name)).map fun g => (g.1.location, g.2) }]
+        gone := s.gone.filter (·.1.name != name) } := by
       simp only [State.join] at hj
       split at hj
       · cases hj
@@ -214,7 +219,7 @@ theorem lose_facts (s : machines_state) (name : machine_name) (now : UInt64) :
     have hpos : 0 < maxNodes := by decide
     have hgone : is_gone_since s (after_loss s name now) name now = true := by
       simp only [is_gone_since, hafter, List.take_cons hpos, List.any_cons, Bool.or_eq_true, Bool.and_eq_true]
-      exact .inl ⟨by simp, List.any_eq_true.mpr ⟨node, hmem, by simp [hname]⟩⟩
+      exact .inl ⟨by simp [hname], List.any_eq_true.mpr ⟨node, hmem, by simp [hname]⟩⟩
     have h2 : has_same_machines_but s (after_loss s name now) name = true := by simp [hafter, has_same_machines_but]
     have h3 : has_same_waiting s (after_loss s name now) = true := by simp [hafter, has_same_waiting]
     have h4 : has_same_next_number s (after_loss s name now) = true := by simp [hafter, has_same_next_number]
@@ -369,20 +374,6 @@ theorem waits_after_forgetting (s : machines_state) (hd : has_each_number_once s
     (expire_eq s _ _).2, recent, has_same_machines,
     remembers_what_went_of_late, went_of_late, keeps_order_of_waiting, has_same_next_number]
 
-#property prop_a_machine_that_is_not_remembered_has_no_other_forgotten by
-  intro s name
-  cases hf : s.nodes.find? (·.name == name) with
-  | none =>
-    have hfilter : s.nodes.filter (·.name != name) = s.nodes :=
-      List.filter_eq_self.mpr fun n hn => by
-        have := List.find?_eq_none.mp hf n hn
-        simpa [bne] using this
-    simp [prop_a_machine_that_is_not_remembered_has_no_other_forgotten, CStyle.CCond.isTrue, after_removal, State.remove, hf,
-      has_same_machines_but, has_same_waiting, has_same_next_number, hfilter, remembers_same]
-  | some node =>
-    simp [prop_a_machine_that_is_not_remembered_has_no_other_forgotten, CStyle.CCond.isTrue, after_removal, State.remove, hf,
-      has_same_machines_but, has_same_waiting, has_same_next_number, remembers_same]
-
 /-! ## What else happens -/
 
 theorem lose_same (s : machines_state) (name : String) (now : Nat) :
@@ -491,14 +482,36 @@ theorem going_full (s : machines_state) (hd : has_each_number_once s = true) (na
 #property prop_400_machines_that_went_are_remembered by
   simp [prop_400_machines_that_went_are_remembered, CStyle.CCond.isTrue, remembers_at_most, maxNodes]
 
-/-- A machine that goes without being remembered leaves all but the machines. -/
+/-- What is so after a machine went whose worker is refused: what is remembered anew is of its name, and is so only if there is room. -/
 theorem remove_same (s : machines_state) (name : String) :
-    (s.remove name).2.waiting = s.waiting ∧ (s.remove name).2.next = s.next ∧ (s.remove name).2.gone = s.gone ∧
-      ∀ n ∈ (s.remove name).2.nodes, n ∈ s.nodes := by
+    (s.remove name).2.waiting = s.waiting ∧ (s.remove name).2.next = s.next ∧
+      (s.remove name).2.nodes = s.nodes.filter (·.name != name) ∧
+      ∃ again : List (Node × Nat), (s.remove name).2.gone = again ++ s.gone ∧ (∀ g ∈ again, g.1.name = name) ∧
+        (again = [] ∨ again.length = 1 ∧ s.gone.length < maxNodes ∧ ∃ n ∈ s.nodes, n.name = name) := by
   simp only [State.remove]
   split
-  · exact ⟨rfl, rfl, rfl, fun _ h => h⟩
-  · exact ⟨rfl, rfl, rfl, fun _ h => (List.mem_filter.mp h).1⟩
+  · next hf =>
+    refine ⟨rfl, rfl, (List.filter_eq_self.mpr fun n hn => ?_).symm, [], rfl, (fun _ h => nomatch h), .inl rfl⟩
+    have := List.find?_eq_none.mp hf n hn
+    simpa [bne] using this
+  · next node hf =>
+    refine ⟨rfl, rfl, rfl, _, rfl, fun g hg => ?_, ?_⟩
+    · split at hg
+      · obtain ⟨w, -, rfl⟩ := List.mem_map.mp hg; rfl
+      · cases hg
+    · split
+      · next hr =>
+        cases node.went with
+        | none => exact .inl rfl
+        | some w => exact .inr ⟨rfl, hr, node, List.mem_of_find?_eq_some hf, find_name hf⟩
+      · exact .inl rfl
+
+#property prop_a_machine_whose_worker_is_refused_has_no_other_forgotten by
+  intro s name
+  obtain ⟨h1, h2, h3, again, h4, h5, -⟩ := remove_same s name
+  have h6 : again.filter (·.1.name != name) = [] := List.filter_eq_nil_iff.mpr fun g hg => by simp [h5 g hg]
+  simp [prop_a_machine_whose_worker_is_refused_has_no_other_forgotten, CStyle.CCond.isTrue, after_refusal, has_same_machines_but,
+    has_same_waiting, has_same_next_number, remembers_same_but, h1, h2, h3, h4, h6]
 
 #property prop_machines_that_come_and_go_change_no_waiting by
   intro s e
@@ -680,10 +693,24 @@ theorem Apart.then {s : machines_state} (hs : Sound s) (h : Apart s) (e : machin
   | remove name =>
     have j := remove_same s name
     simp only [State.then]
-    refine ⟨by rw [j.2.2.1]; exact h.once, fun m hm hin => ?_, by rw [j.2.2.1]; exact h.few⟩
-    rw [j.2.2.1] at hm
-    obtain ⟨n, hn, e⟩ := List.mem_map.mp hin
-    exact h.apart m hm (List.mem_map.mpr ⟨n, j.2.2.2 n hn, e⟩)
+    obtain ⟨-, -, hn, again, hg, named, room⟩ := j
+    have apart : ∀ m ∈ s.gone, m.1.name ∉ (s.nodes.filter (·.name != name)).map (·.name) := fun m hm hin => by
+      obtain ⟨n, hn, e⟩ := List.mem_map.mp hin
+      exact h.apart m hm (List.mem_map.mpr ⟨n, (List.mem_filter.mp hn).1, e⟩)
+    rcases room with rfl | ⟨one, room, n, hnode, hname⟩
+    · exact ⟨by rw [hg]; exact h.once, by rw [hg, hn]; exact apart, by rw [hg]; exact h.few⟩
+    · obtain ⟨g, rfl⟩ := List.length_eq_one_iff.mp one
+      have hgn := named g (.head _)
+      refine ⟨?_, ?_, by rw [hg]; simp; omega⟩
+      · rw [hg, List.singleton_append, List.map_cons, List.nodup_cons]
+        refine ⟨fun hin => ?_, h.once⟩
+        obtain ⟨m, hm, e⟩ := List.mem_map.mp hin
+        exact h.apart m hm (List.mem_map.mpr ⟨n, hnode, by rw [e, hgn, hname]⟩)
+      · rw [hg, hn]
+        intro m hm
+        rcases List.mem_cons.mp hm with rfl | hm
+        · simp [hgn]
+        · exact apart m hm
   | arrive count within =>
     refine h.same ?_ (congrArg _ (arrive_nodes s count within))
     simp only [State.then, State.arrive]; split <;> rfl
@@ -696,6 +723,125 @@ theorem after_apart (events : machines_history) : Apart (Nodes.after events) := 
     | nil => exact fun _ _ h => h
     | cons e events ih => exact fun s hs h => ih _ (hs.then e) (h.then hs e)
   exact this {} ⟨.nil, Nat.zero_le _⟩ ⟨.nil, (fun _ h => nomatch h), Nat.zero_le _⟩
+
+/-- What is so of a machine from when it comes until it goes: it says how one of its name was that went before, and none of its name is
+remembered as gone. -/
+structure CameBack (s : machines_state) (name : String) (went : Option (List String × Nat)) : Prop where
+  there : ∃ n ∈ s.nodes, n.name = name
+  says : ∀ n ∈ s.nodes, n.name = name → n.went = went
+  gone : ∀ g ∈ s.gone, g.1.name ≠ name
+
+theorem CameBack.same {s t : machines_state} {name : String} {went : Option (List String × Nat)} (h : CameBack s name went)
+    (hg : ∀ g ∈ t.gone, g ∈ s.gone) (hn : t.nodes.map Node.bare = s.nodes.map Node.bare) : CameBack t name went := by
+  refine ⟨?_, fun n hn' e => ?_, fun g hg' => h.gone g (hg g hg')⟩
+  · obtain ⟨n, hn', e⟩ := h.there
+    obtain ⟨m, hm, e1, -⟩ := of_bare hn.symm hn'
+    exact ⟨m, hm, e1.trans e⟩
+  · obtain ⟨m, hm, e1, -, e2⟩ := of_bare hn hn'
+    exact e2 ▸ h.says m hm (e1.trans e)
+
+theorem CameBack.then {s : machines_state} {name : String} {went : Option (List String × Nat)} (h : CameBack s name went)
+    (e : machines_event) (stays : goes_in [e] name = false) : CameBack (s.then e) name went := by
+  have others {other : String} (ne : other ≠ name) {t : machines_state} (hn : t.nodes = s.nodes.filter (·.name != other))
+      (hg : ∀ g ∈ t.gone, g ∈ s.gone ∨ g.1.name = other) : CameBack t name went := by
+    obtain ⟨n, hn', e⟩ := h.there
+    refine ⟨⟨n, ?_, e⟩, fun m hm => h.says m ?_, fun g hg' => (hg g hg').elim (h.gone g) fun e => e ▸ ne⟩
+    · rw [hn]; exact List.mem_filter.mpr ⟨hn', by simpa [e] using ne.symm⟩
+    · rw [hn] at hm; exact (List.mem_filter.mp hm).1
+  cases e with
+  | join other location gang =>
+    obtain ⟨n, hn, e⟩ := h.there
+    by_cases same : other = name
+    · have : s.nodes.any (·.name == other) = true := List.any_eq_true.mpr ⟨n, hn, by simp [e, same]⟩
+      simp only [State.then, State.join, this, if_true]; exact h
+    · rcases join_cases s other location gang with e' | e' <;> rw [e']
+      · exact h
+      · refine ⟨⟨n, List.mem_append_left _ hn, e⟩, fun m hm em => ?_, fun g hg => h.gone g (List.mem_filter.mp hg).1⟩
+        rcases List.mem_append.mp hm with hm | hm
+        · exact h.says m hm em
+        · obtain rfl := List.mem_singleton.mp hm
+          exact absurd em same
+  | lose other now =>
+    have ne : other ≠ name := by simpa [goes_in] using stays
+    simp only [State.then, State.lose]
+    split
+    · exact h
+    · next node hf =>
+      refine others ne rfl fun g hg => ?_
+      rcases List.mem_cons.mp (List.mem_of_mem_take hg) with rfl | hg
+      · exact .inr (show node.name = other from find_name hf)
+      · exact .inl (List.mem_filter.mp hg).1
+  | remove other =>
+    have ne : other ≠ name := by simpa [goes_in] using stays
+    obtain ⟨-, -, hn, again, hg, named, -⟩ := remove_same s other
+    refine others ne hn fun g hg' => ?_
+    simp only [State.then, hg] at hg'
+    exact (List.mem_append.mp hg').symm.imp_right (named g)
+  | expire now grace => exact h.same (fun g hg => (List.mem_filter.mp hg).1) rfl
+  | arrive count within =>
+    refine h.same ?_ (congrArg _ (arrive_nodes s count within))
+    simp only [State.then, State.arrive]; split <;> exact fun _ h => h
+  | grant => exact h.same (fun _ h => h) (grantAll_bare _ _)
+  | release id => exact h.same (fun _ h => h) (release_bare s id)
+  | fresh => exact h.same (fun _ h => h) rfl
+
+theorem CameBack.after {s : machines_state} {name : String} {went : Option (List String × Nat)} (h : CameBack s name went)
+    (events : machines_history) (stays : goes_in events name = false) : CameBack (after_events s events) name went := by
+  induction events generalizing s with
+  | nil => exact h
+  | cons e events ih =>
+    have both : goes_in [e] name = false ∧ goes_in events name = false := by
+      simpa only [goes_in, List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_false_iff] using stays
+    exact ih (h.then e both.1) both.2
+
+/-- Of a list in which no two have one name, those of a name are the one that is found, or none. -/
+theorem filter_name {l : List (Node × Nat)} (once : (l.map (·.1.name)).Nodup) (name : String) :
+    l.filter (·.1.name == name) = (l.find? (·.1.name == name)).toList := by
+  induction l with
+  | nil => rfl
+  | cons g l ih =>
+    rw [List.map_cons, List.nodup_cons] at once
+    by_cases h : g.1.name = name
+    · have : l.filter (·.1.name == name) = [] := List.filter_eq_nil_iff.mpr fun m hm e =>
+        once.1 (List.mem_map.mpr ⟨m, hm, by rw [h]; simpa using e⟩)
+      simp [h, this]
+    · simp [h, ih once.2]
+
+#property prop_a_machine_whose_worker_is_refused_is_remembered_as_before_it_came by
+  intro h name location whose between
+  have key : is_taken (after_history h) name location whose = true → goes_in between name = false →
+      has_room_to_remember (after_events (after_event (after_history h) (coming name location whose)) between) = true →
+      remembers_one_alike (after_history h)
+        (after_refusal (after_events (after_event (after_history h) (coming name location whose)) between) name) name = true := by
+    intro taken stays room
+    have a := after_apart h
+    rw [taken_iff] at taken
+    simp only [Bool.and_eq_true, Bool.not_eq_true', is_there, has_room_for_machine, is_in_few_places, decide_eq_true_eq] at taken
+    obtain ⟨⟨new, few⟩, shallow⟩ := taken
+    have first : CameBack (after_event (after_history h) (coming name location whose)) name
+        (((after_history h).gone.find? (·.1.name == name)).map fun g => (g.1.location, g.2)) := by
+      simp only [after_event, coming, State.then, State.join, new, Nat.not_le.mpr few, Nat.not_lt.mpr shallow, if_false,
+        Bool.false_eq_true, ge_iff_le, gt_iff_lt]
+      refine ⟨⟨_, List.mem_append_right _ (.head _), rfl⟩, fun n hn e => ?_, fun g hg => by simpa using (List.mem_filter.mp hg).2⟩
+      rcases List.mem_append.mp hn with hn | hn
+      · exact absurd (beq_iff_eq.mpr e) (List.any_eq_false.mp new n hn)
+      · obtain rfl := List.mem_singleton.mp hn; rfl
+    have held := first.after between stays
+    generalize after_events (after_event (after_history h) (coming name location whose)) between = s at held room
+    obtain ⟨node, hf⟩ : ∃ node, s.nodes.find? (·.name == name) = some node := by
+      obtain ⟨n, hn, e⟩ := held.there
+      exact Option.isSome_iff_exists.mp (List.find?_isSome.mpr ⟨n, hn, beq_iff_eq.mpr e⟩)
+    have says := held.says node (List.mem_of_find?_eq_some hf) (find_name hf)
+    have none_left : s.gone.filter (·.1.name == name) = [] :=
+      List.filter_eq_nil_iff.mpr fun g hg e => held.gone g hg (by simpa using e)
+    have room : s.gone.length < maxNodes := by simpa [has_room_to_remember] using room
+    simp only [remembers_one_alike, after_refusal, State.remove, hf, room, if_true, says, List.filter_append, none_left,
+      filter_name a.once, after_history]
+    cases (Nodes.after h).gone.find? (·.1.name == name) <;> simp
+  simp only [prop_a_machine_whose_worker_is_refused_is_remembered_as_before_it_came]
+  by_cases h1 : is_taken (after_history h) name location whose = true <;> by_cases h2 : goes_in between name = true <;>
+    by_cases h3 : has_room_to_remember (after_events (after_event (after_history h) (coming name location whose)) between) = true <;>
+    simp_all [CStyle.CCond.isTrue]
 
 #property prop_no_machine_counts_twice_after_any_history by
   intro h
@@ -803,3 +949,4 @@ theorem there_are_iff (s : machines_state) (count : UInt32) (within : place_type
 
 #witness witness_it_is_refused_without_machines
 #witness witness_a_machine_is_taken
+#witness witness_a_machine_whose_worker_is_refused_is_remembered_still

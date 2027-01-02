@@ -311,9 +311,9 @@ These are for a test, as above: without `test.`, what builds the test would have
   `UNAVAILABLE` in the server's first quarter of an hour, and `FAILED_PRECONDITION` after that. A machine that goes is
   remembered for a quarter of an hour, as it may be back: meanwhile actions wait for it, and after that those are
   `UNAVAILABLE` that cannot do without it. `--grace` sets that time. That is how Buildbarn treats a platform whose workers
-  went. The server remembers 400 such machines of a platform, which is our choice: when more go, the one that went first is
-  waited for no longer, and what cannot do without it is `UNAVAILABLE` at once. An action that waits so counts among the
-  1000 that may wait for machines on a platform.
+  went. The server remembers 400 such machines of a platform, which is our choice: when more go, one of them is
+  waited for no longer, usually the one that went first, and what cannot do without it is `UNAVAILABLE` at once. An action that
+  waits so counts among the 1000 that may wait for machines on a platform.
 - A machine that goes without a word, such as with its power, keeps its name until the server sends it something and
   finds out. Until then it cannot come back under that name.
 

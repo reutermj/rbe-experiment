@@ -16,8 +16,8 @@ a machine that goes without room to remember it is two events: that it goes, and
 
 Not proved: that `impl.Pool` has machines forgotten when the time is over, which it does with a thread that looks every now and then while
 any is remembered; that it remembers them for as long as the server is told (`impl.Main` gives `Pool.new` the time that
-`spec.claims.Listening` is about, and tests give a shorter one); that it has a machine whose worker is refused go without being remembered
-(`Nodes.State.remove`), and then has those give up who cannot do without it; that it tells those who give up as a machine goes
+`spec.claims.Listening` is about, and tests give a shorter one); that it has a machine whose worker is refused go as
+`Nodes.State.remove` says, and then has those give up who cannot do without it; that it tells those who give up as a machine goes
 (`Nodes.State.leave` says who); that the thread which looks asks whether it may end right after a look, with the lock of that look; and
 that its clock does not go back. Nor that no machine is held with the number that is taken for an action without machines to wait for: a
 machine comes with the number that `impl.Pool` says.
@@ -83,10 +83,12 @@ def has_machines_left_for (s : machines_state) (now grace : UInt64) (id : UInt32
 def has_machines_for (s : machines_state) (count : UInt32) (within : place_type) : Bool :=
   (Nodes.find (s.nodes.map fun n => { n with gang := none }) (·.gang.isNone) { id := 0, count := count.toNat, within }).isSome
 
-/-- Whether a machine is there, and whether it is remembered in `b` as gone at a time, as it was in `a` but nobody's. -/
+/-- Whether a machine is there, and whether it is remembered in `b` as gone at a time, from where it was in `a` and as
+nobody's. -/
 def is_there (s : machines_state) (name : machine_name) : Bool := s.nodes.any (·.name == name)
 def is_gone_since (a b : machines_state) (name : machine_name) (time : UInt64) : Bool :=
-  b.gone.any fun m => m.2 == time.toNat && a.nodes.any fun n => n.name == name && m.1 == { n with gang := none }
+  b.gone.any fun m => m.2 == time.toNat && m.1.name == name && m.1.gang.isNone &&
+    a.nodes.any fun n => n.name == name && n.location == m.1.location
 
 /-- Whether the same machines are remembered as gone, since the same times, in any order: all, and all but those of one name.
 Then whether there is room to remember one more, and whether no more are remembered than a platform may have machines. -/
@@ -120,7 +122,7 @@ def is_coming_of (e : machines_event) (name : machine_name) : Bool := match e wi
   | .join n .. => n == name
   | _ => false
 
-/-- Whether an event is about a machine: one comes, one goes, remembered or not, or the time is over for some. -/
+/-- Whether an event is about a machine: one comes, one goes, its worker refused or not, or the time is over for some. -/
 def is_about_machines (e : machines_event) : Bool := match e with
   | .join .. | .lose .. | .remove .. | .expire .. => true
   | _ => false
@@ -179,14 +181,25 @@ def after_giving (s : machines_state) : machines_state := s.grant.2
 def after_event (s : machines_state) (e : machines_event) : machines_state := s.then e
 def after_history (h : machines_history) : machines_state := Nodes.after h
 
-/-- Whether an event is a machine that comes or goes, remembered or not, or a number that is taken for an action that asks for no
+/-- Whether an event is a machine that comes or goes, its worker refused or not, or a number that is taken for an action that asks for no
 machines. -/
 def comes_goes_or_takes_number (e : machines_event) : Bool := match e with
   | .join .. | .lose .. | .remove .. | .fresh => true
   | _ => false
 
-/-- What is so after a machine went that is not to be remembered. -/
-def after_removal (s : machines_state) (name : machine_name) : machines_state := (s.remove name).2
+/-- What is so after a machine went whose worker is refused, and after some events more. -/
+def after_refusal (s : machines_state) (name : machine_name) : machines_state := (s.remove name).2
+def after_events (s : machines_state) (events : machines_history) : machines_state := events.foldl .then s
+
+/-- Whether a machine of that name goes in some events, its worker refused or not. -/
+def goes_in (events : machines_history) (name : machine_name) : Bool := events.any fun e => match e with
+  | .lose n _ | .remove n => n == name
+  | _ => false
+
+/-- Whether the machine of that name is remembered as gone in both, from the same places and since the same time, or in neither. -/
+def remembers_one_alike (a b : machines_state) (name : machine_name) : Bool :=
+  let went (s : machines_state) := (s.gone.filter (·.1.name == name)).map fun m => (m.1.location, m.2)
+  went a == went b
 
 /-- Whether the number that is taken for an action without machines to wait for is that of one that waits, and whether the next
 number is a later one once it is taken. -/
@@ -219,6 +232,9 @@ def keeps_order_of_waiting (a b : machines_state) : Bool := b.waiting.Sublist a.
 def some_machine : machine_name := "a"
 def in_no_place : machine_places := []
 def nobodys : machine_owner := none
+
+/-- That this machine came, and went. -/
+def came_and_went : machines_history := [.join some_machine in_no_place nobodys, .lose some_machine 5]
 
 /-- Nothing: no machines, and no action that waits. No place that the machines are to be in. -/
 def nothing_there : machines_state := {}
@@ -422,19 +438,31 @@ bool prop_somebody_has_to_look_while_a_machine_is_remembered(machines_state s) {
   return !needs_no_more_looks(s) || remembers_nothing(s);
 }
 
--- A machine whose worker is refused goes without being remembered. The other machines are whose they were, and it is not among them.
--- What is remembered of machines that went stays as it was: so none of them is forgotten for this one, however many are remembered,
--- and nobody gives up for that. The same actions wait, and the next number is what it was.
---
--- Not covered: one of the same name that was remembered before this one came. It was forgotten as this one came, and is not
--- remembered again, so who waits for it gives up at once.
-bool prop_a_machine_that_is_not_remembered_has_no_other_forgotten(machines_state s, machine_name name) {
-  machines_state after = after_removal(s, name);
-  if (!has_same_machines_but(s, after, name) || !remembers_same(s, after)) return false;
+-- A machine whose worker is refused goes. The other machines are whose they were, and it is not among them. What is remembered of others
+-- that went stays as it was: so none of them is forgotten for this one, however many are remembered, and nobody gives up for that. The
+-- same actions wait, and the next number is what it was.
+bool prop_a_machine_whose_worker_is_refused_has_no_other_forgotten(machines_state s, machine_name name) {
+  machines_state after = after_refusal(s, name);
+  if (!has_same_machines_but(s, after, name) || !remembers_same_but(s, after, name)) return false;
   return has_same_waiting(s, after) && has_same_next_number(s, after);
 }
 
--- A machine that comes or goes, remembered or not, and a number that is taken, change nothing of who waits.
+-- A machine whose worker is refused is remembered as gone if it was before it came, from the same places and since the same time, and if it
+-- was not, it is not. `h` is what happened before it came, and `between` what happened until its worker was refused.
+--
+-- Why: our choice. Whoever waits for the one that went may go on waiting for it, as another worker may still bring it back in time.
+--
+-- Not covered: that it is remembered if as many others are as may be by then. Nor what is so before its worker is refused: it counts as
+-- there then, in the places that it says now.
+bool prop_a_machine_whose_worker_is_refused_is_remembered_as_before_it_came(
+    machines_history h, machine_name name, machine_places location, machine_owner whose, machines_history between) {
+  machines_state s = after_history(h);
+  if (!is_taken(s, name, location, whose) || goes_in(between, name)) return true;
+  machines_state held = after_events(after_event(s, coming(name, location, whose)), between);
+  return !has_room_to_remember(held) || remembers_one_alike(s, after_refusal(held, name), name);
+}
+
+-- A machine that comes or goes, its worker refused or not, and a number that is taken, change nothing of who waits.
 bool prop_machines_that_come_and_go_change_no_waiting(machines_state s, machines_event e) {
   if (!comes_goes_or_takes_number(e)) return true;
   return has_same_waiting(s, after_event(s, e));
@@ -518,4 +546,11 @@ bool witness_it_is_refused_without_machines(void) {
 bool witness_a_machine_is_taken(void) {
   if (!is_taken(nothing_there, some_machine, in_no_place, nobodys)) return false;
   return is_there(after_event(nothing_there, coming(some_machine, in_no_place, nobodys)), some_machine);
+}
+
+-- A machine that went comes back, and its worker is refused: it is not there, and is remembered as gone, as it was.
+bool witness_a_machine_whose_worker_is_refused_is_remembered_still(void) {
+  machines_state s = after_history(came_and_went);
+  machines_state after = after_refusal(after_event(s, coming(some_machine, in_no_place, nobodys)), some_machine);
+  return !remembers_nothing(s) && has_no_machines(after) && remembers_same(s, after);
 }
