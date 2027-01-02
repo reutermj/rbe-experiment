@@ -33,10 +33,10 @@ Not proved:
   `impl.ExecutionTest` has a program that is not there, one that may not be run, a directory, a text that is no program, which
   the shell runs, arguments that are too long for any program, and two inputs of one name.
 - That `impl.Execution` asks these rules where it cannot start a program or make an input, and answers with what they say:
-  files and processes are between. `spec/tested/Pool.md` says what the tests check of it. Which status an output has that is
-  not stored is proved: `outputs_fail_for_a_reason` and `what_a_command_wrote_is_stored_or_refused_for_a_reason` in
-  `spec.claims.Claims`. `impl.Combine` asks `Statuses.notStored` whether what all machines wrote together is too large, and
-  compares the size itself, as it has no claims yet (`spec/COVERAGE.md`).
+  files and processes are between. `spec/tested/Pool.md` says what the tests check of it. Which status an output has that is not stored is
+  proved: `prop_outputs_are_refused_only_for_a_reason` and `prop_what_a_command_wrote_is_stored_or_refused_for_a_reason` in
+  `spec.claims.Outputs`. `impl.Combine` asks `Statuses.notStored` whether what all machines wrote together is too large, and compares the
+  size itself, as it has no claims yet (`spec/COVERAGE.md`).
 - That what `Pool.Steps.forPlatform` is asked with is what is known of the action's platform: `impl.Pool` has a table of the
   platforms that ever had a worker, with a lock, and looks the action's up there. And that `Pool.Steps.notLetIn` is
   asked with the machines as they are when the action is refused, which are behind another lock. `impl.PoolTest` has both,

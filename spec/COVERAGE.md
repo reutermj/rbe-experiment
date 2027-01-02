@@ -57,7 +57,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/MessagesTest.lean | test | |
 | impl/Nodes.lean | in part | spec/claims/Claims.lean, spec/claims/Machines.lean, spec/claims/Waiting.lean, //impl:nodes_test |
 | impl/NodesTest.lean | test | |
-| impl/Outputs.lean | proved | spec/claims/Claims.lean |
+| impl/Outputs.lean | proved | spec/claims/Outputs.lean |
 | impl/OverheadTest.lean | test | |
 | impl/PiecesTest.lean | test | |
 | impl/Placement.lean | proved | spec/claims/Claims.lean |

@@ -42,12 +42,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   function there needs to end, and `spec/external/fips/Sha256/Standard.lean` has those that the copy of SHA-256 is the original.
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
-  `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`), and beside
-  them the definitions that only these statements need (`ActionCache/Model.lean`, `Outputs/Model.lean`, the
-  `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
-  `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small
-  functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
-  `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`). The server in `impl/` imports these.
+  `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
+  `Outputs.lean`), and beside them the definitions that only these statements need (`ActionCache/Model.lean`, the `History.lean` of
+  `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what threads can do to the storage, and
+  `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small functions that decide something and are read
+  like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`, `Platform/Layout.lean`,
+  `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `LeanObject.lean` says where compiled Lean has the parts of a `ByteArray`.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -122,8 +122,9 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Inputs.lean`, which inputs an action has: `spec/claims/Inputs.lean` says what is proved of it: that it ends as the model does, if
     a `Directory` says what we decode, which the model leaves open; that all inputs are found, each after the directory that it is in,
     and within limits; and that what is named as missing is, and all of it.
-  - `Outputs.lean`, what is stored of an action's outputs: the messages show what there was, and all that
-    they refer to is stored (`Outputs.lean`), on a disk that does not change meanwhile.
+  - `Outputs.lean`, what is stored of an action's outputs: `spec/claims/Outputs.lean` says what is proved of it: that the messages show
+    what there was, that all they refer to is stored, and that outputs are refused only for a reason, on a disk that does not change
+    meanwhile.
   - Tested only: HTTP/2 (`Http2.lean`, `Hpack.lean`), gRPC (`Grpc.lean`), the messages (`Messages.lean`,
     whose fast paths a test compares with its general decoder), and how `Cache.lean` puts all of it
     together.

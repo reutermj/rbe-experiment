@@ -1,13 +1,10 @@
 load("@rules_lean//lean:defs.bzl", "lean_module")
 
 lean_module(
-    name = "Model",
-    src = "Model.lean",
+    name = "Rules",
+    src = "Rules.lean",
     meta_deps = ["@rules_lean//lean/stdlib:Init"],
-    module = "spec.claims.Outputs.Model",
-    public_deps = [
-        "//impl:Outputs",
-        "@rules_lean//lean/stdlib:Init",
-    ],
+    module = "spec.claims.Outputs.Rules",
+    public_deps = ["@rules_lean//lean/stdlib:Init"],
     visibility = ["//:__subpackages__"],
 )

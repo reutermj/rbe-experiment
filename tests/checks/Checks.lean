@@ -151,9 +151,11 @@ import all impl.Inputs
 import all spec.claims.Inputs
 import all impl.proofs.Inputs
 import all impl.proofs.spec.claims.Inputs
+import all spec.claims.Outputs.Rules
 import all impl.Outputs
-import all spec.claims.Outputs.Model
+import all spec.claims.Outputs
 import all impl.proofs.Outputs
+import all impl.proofs.spec.claims.Outputs
 import all impl.Shared
 import all spec.claims.Shared.History
 import all impl.proofs.Shared
@@ -295,8 +297,9 @@ open CStyle.Ext.Api
   spec.claims.Fetched, impl.proofs.spec.claims.Fetched,
   spec.claims.Room.Rules, spec.claims.Room, impl.proofs.spec.claims.Room.Rules, impl.proofs.spec.claims.Room, impl.Room, impl.Shards,
   impl.proofs.Shards, impl.Shared, spec.claims.Shared.History, impl.proofs.Shared, impl.Inputs,
-  spec.claims.Inputs.Rules, spec.claims.Inputs, impl.proofs.Inputs, impl.proofs.spec.claims.Inputs, impl.Outputs, spec.claims.Outputs.Model,
-  impl.proofs.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims
+  spec.claims.Inputs.Rules, spec.claims.Inputs, impl.proofs.Inputs, impl.proofs.spec.claims.Inputs, impl.Outputs, spec.claims.Outputs.Rules,
+  spec.claims.Outputs,
+  impl.proofs.Outputs, impl.proofs.spec.claims.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims
 
 -- The rest of the server, which is tested: it has no properties, but proofs that its code relies on, such as that an index is within
 -- an array, which is not looked at again when it runs.

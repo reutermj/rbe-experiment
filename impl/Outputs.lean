@@ -3,6 +3,7 @@ module
 public import Std.Data.HashMap
 public import impl.ExecutionMessages
 public import impl.Store
+public import spec.claims.Outputs.Rules
 public import spec.claims.Statuses.Rules
 
 /-! What an action left: the files at the paths it names are stored, with all that is below them if they are directories, and a `Tree` for
@@ -33,9 +34,6 @@ structure Disk (m : Type → Type) (π : Type) where
 
 def digestOf (data : ByteArray) : Digest := { hash := Sha256.hash data, size_bytes := data.size.toInt64 }
 
-/-- How many directories may be in one another. The system has a limit for paths, which is reached before. -/
-def maxDepth : Nat := 4096
-
 /-- The directories below an output, encoded, each after those in it, and once. -/
 structure Children where
   all : Array ByteArray := #[]
@@ -45,6 +43,16 @@ structure Children where
 def Children.add (c : Children) (digest : Digest) (child : ByteArray) : Children :=
   if c.seen[digest]? == some child then c
   else { all := c.all.push child, seen := c.seen.insert digest child }
+
+/-- A REAPI `Tree` before it is encoded: a directory, and all directories below it, each encoded. -/
+structure Tree where
+  root : ByteArray
+  /-- Each before those in it, and once. -/
+  children : Array ByteArray
+
+def Tree.of (root : Messages.Directory) (children : Children) : Tree := ⟨Messages.encodeDirectory root, children.all.reverse⟩
+
+def Tree.encode (tree : Tree) : ByteArray := Messages.encodeTree tree.root tree.children
 
 section
 variable {m : Type → Type} [Monad m] {π : Type} (disk : Disk m π)
@@ -109,7 +117,7 @@ def inOutput (path name : String) : String := if path.isEmpty then name else s!"
     | .symlink target => return { out with symlinks := out.symlinks.push (path, target) }
     | .directory =>
       let (root, children) ← storeDirectory disk maxDepth path place {}
-      let tree ← store disk path (Messages.encodeTree (Messages.encodeDirectory root) children.all.reverse)
+      let tree ← store disk path (Tree.of root children).encode
       return { out with directories := out.directories.push (path, tree) }
     | .other => throw (RPC_INVALID_ARGUMENT, s!"the output '{path}' is no file, directory or link")
 

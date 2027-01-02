@@ -3,7 +3,6 @@ module
 public import impl.proofs.asm.Sha256
 public import impl.proofs.ActionCache
 public import impl.proofs.Nodes
-public import impl.proofs.Outputs
 public import impl.proofs.Placement.Model
 public import impl.proofs.Plain
 public import impl.proofs.Pool
@@ -231,8 +230,9 @@ theorem Write_is_the_models (cas : blob_map) (rs : Array (WriteRequest × Bytes)
   exact h
 
 /-- What `Write` stores is no larger than the limit that `GetCapabilities` gives, which `Read` relies on. The only other blobs that come
-into the storage are those of actions, for which there is `stored_outputs_are_not_too_large`. `is` says whether the blob is there already.
--/
+into the storage are those of actions, for which there are `prop_no_output_that_is_stored_is_too_large`,
+`prop_what_a_command_wrote_is_stored_or_refused_for_a_reason` and `prop_nothing_but_what_a_command_wrote_is_stored` in
+`spec.claims.Outputs`. `is` says whether the blob is there already. -/
 theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × Bytes))
     (data : ByteArray)
     (h : (Store.verdict is (rs.foldl (fun u r => u.add r.1 r.2) ({} : Store.PartialUpload)).done).2 =
@@ -417,74 +417,7 @@ theorem what_is_stored_is_there {n : Nat} (place : Digest → Fin n) (limit : UI
 
 /-! ## Outputs of an action
 
-`Execution.storeOutputs` stores what an action left at the paths it names. Here each path stands for a `Node`, which does not change
-meanwhile, and `room` says for which blobs the storage has room. `runOutputs` gives the answer, and all that is stored then. `before` is
-what is known already: the exit code, and what the command wrote to its standard output and error.
-
-Not proved:
-
-- That `Blobs.disk` in `impl.Execution` says what there is on disk, and that nothing that the action left running changes it. Looking at a
-  file can fail, too, as can reading it, and if the name of one or the target of a link is not UTF-8. The action has no result then.
-- That a client decodes the messages to what we encoded.
-- That what was stored is there still when the client asks: the storage may evict it.
-- That all blobs of an action go through `store`, also what the command wrote to its standard output and error. And that the server checks
-  the size again of what a worker on another host sends.
-- That hashes do not collide. And that no two entries of a directory have the same name, which the file system sees to.
-- That a command which is run ends, or is ended after its timeout or when it is told to stop, with all that it started.
-  `impl/ExecutionTest.lean` runs one that does not end and ones that start others, and checks that the answer comes in time.
-  `tests/e2e/NodesTest.lean` has commands told to stop that would go on for minutes, and checks that Bazel has its answer in time. No
-  test looks whether what a command started is gone. -/
-
-/-- If the outputs are stored, the result says what there was at each path, in their order: files and directories with the digest of a blob
-that was stored, and links with their targets. None of these blobs is too large. `Shows` and `IsTree` say what that is for a directory. -/
-theorem outputs_are_what_was_left (room : ByteArray → Bool)
-    (left : List (String × Execution.Node)) (before outputs : Messages.Outputs)
-    (stored stored' : Execution.Stored)
-    (h : Execution.runOutputs (Execution.storeOutputs (Execution.Node.disk room) left before)
-      stored = (.ok outputs, stored')) :
-    Execution.ShowsOutputs stored' before outputs left :=
-  Execution.storeOutputs_shows left before outputs stored stored' h
-
-/-- If they are not, the answer is an error, and that has a reason: something there cannot be an output, or a blob that has to be stored for
-one is too large, or there was no room for it. There may be 4096 directories in one another, more than fit into a path. For a directory, the
-blob is a file in it or any `Tree` that `IsTree` allows for it. For a blob, the status says which it was (`Execution.refusalFor`):
-`INVALID_ARGUMENT` if the blob is too large, and `RESOURCE_EXHAUSTED` if it is not, so that there was no room.
-`spec.claims.Statuses` says what Bazel does after each. -/
-theorem outputs_fail_for_a_reason (room : ByteArray → Bool)
-    (left : List (String × Execution.Node)) (before : Messages.Outputs)
-    (stored stored' : Execution.Stored) (failure : Execution.Failure)
-    (h : Execution.runOutputs (Execution.storeOutputs (Execution.Node.disk room) left before)
-      stored = (.error failure, stored')) :
-    failure.1 ≠ RPC_OK ∧ ∃ output ∈ left, output.2 ≠ .nothing ∧
-      (¬Execution.CanBeOutput Execution.maxDepth output.2 ∨
-        ∃ data, Execution.IsBlobOf data output.2 ∧
-          (Execution.IsSmall data → room data = false) ∧ failure.1 = Execution.refusalFor data) :=
-  Execution.storeOutputs_error left before stored stored' failure h
-
-/-- What a command wrote to its standard output and its standard error is a blob that `store` is given. If it is not too large and there is
-room, it is stored under its digest. If not, nothing is stored, and the action ends with the status that `Execution.refusalFor` says, as for
-an output. -/
-theorem what_a_command_wrote_is_stored_or_refused_for_a_reason (room : ByteArray → Bool) (path : String)
-    (data : ByteArray) (stored : Execution.Stored) :
-    let run := Execution.runOutputs (Execution.store (Execution.Node.disk room) path data) stored
-    (Execution.IsSmall data ∧ room data = true ∧
-        run = (.ok (Execution.digestOf data), (Execution.digestOf data, data) :: stored)) ∨
-      (¬(Execution.IsSmall data ∧ room data = true) ∧ ∃ why, run = (.error (Execution.refusalFor data, why), stored)) :=
-  (Execution.run_store path data stored).imp (fun h => ⟨h.1.1, h.1.2, h.2⟩) id
-
-/-- No blob that `store` stores for an action is too large, whether it fails or not. -/
-theorem stored_outputs_are_not_too_large (room : ByteArray → Bool) (path : String)
-    (data : ByteArray) (stored : Execution.Stored) :
-    let after := (Execution.runOutputs (Execution.store (Execution.Node.disk room) path data)
-      stored).2
-    after = stored ∨ after = (Execution.digestOf data, data) :: stored ∧ Execution.IsSmall data :=
-  Execution.store_small path data stored
-
-/-- `byName` has the same entries, sorted by name. -/
-theorem by_name_is_sorted (entries : List (String × Execution.Node)) :
-    (Execution.byName entries).Perm entries ∧
-      (Execution.byName entries).Pairwise fun a b => a.1 ≤ b.1 :=
-  ⟨Execution.byName_perm entries, Execution.byName_sorted entries⟩
+`spec.claims.Outputs` has what is proved of what is stored of an action's outputs, as properties in C. -/
 
 /-! ## Input files that are kept
 
