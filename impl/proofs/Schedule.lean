@@ -1342,6 +1342,26 @@ theorem Good.started {stuck todo : List Line} (hq : q.lines = stuck ++ l :: todo
 
 /-! ## A round -/
 
+/-- Not searching a worker that is skipped changes nothing: `place` finds nothing among what is open there. -/
+theorem skipped_none {w : Worker} {request : device_request} (hc : w.skipped request = true) (holds : List Hold) :
+    place w.shape (w.open holds) request = none := by
+  simp only [Worker.skipped, Bool.and_eq_true, bne_iff_ne, ne_eq, Worker.full, Array.all_eq_true] at hc
+  obtain ⟨hfull, h0⟩ := hc
+  cases hp : place w.shape (w.open holds) request with
+  | none => rfl
+  | some gets =>
+    obtain ⟨hr, -⟩ := place_valid hp
+    have hn : 0 < request.n_parts.toNat := Nat.pos_of_ne_zero fun e => h0 (UInt32.toNat_inj.mp e)
+    obtain ⟨i, hi, hcount⟩ := part_valid_spec ((request_valid_spec hr).2 0 hn)
+    obtain ⟨d, -, hd, -⟩ := good_needs (place_gives _ _ _ _ hp) hn hi hcount
+    by_cases hz : d < w.holders.size
+    · have := (open_iff w holds hz).mp hd
+      have hs := hfull d hz
+      simp only [Array.getElem!_eq_getD, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hz, Option.getD_some] at this
+      rw [this.1] at hs; cases hs
+    · have : (w.open holds)[d]! = false := by simp [Worker.open, Worker.once, hz]
+      rw [this] at hd; cases hd
+
 theorem find_some {request : device_request} {able : List Nat} {holds : List Hold} {w : Worker} {gets : Array UInt32}
     {best : Option (Worker × Array UInt32)} (h : find request able holds best workers = some (w, gets)) :
     best = some (w, gets) ∨ w ∈ workers ∧ w.id ∈ able ∧ place w.shape (w.open holds) request = some gets := by
@@ -1360,7 +1380,7 @@ theorem find_some {request : device_request} {able : List Nat} {holds : List Hol
         have here {g : Array UInt32} (hp : place v.shape (v.open holds) request = some g) (e : (v, g) = (w, gets)) :
             w ∈ v :: workers ∧ w.id ∈ able ∧ place w.shape (w.open holds) request = some gets := by
           obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
-          exact ⟨.head _, by simpa using hc, hp⟩
+          exact ⟨.head _, by simpa using (Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr hc)).2, hp⟩
         split at h
         · exact .inr (here hp (Option.some.inj h))
         · rcases tail h with h1 | h1
@@ -1380,7 +1400,7 @@ theorem find_none {request : device_request} {able : List Nat} {holds : List Hol
     · next hc =>
       refine ⟨(ih h).1, fun w hw ha => ?_⟩
       rcases List.mem_cons.mp hw with rfl | hw
-      · simp [ha] at hc
+      · exact skipped_none (by simpa [ha] using hc) holds
       · exact (ih h).2 w hw ha
     · split at h
       · next hp =>
@@ -1447,7 +1467,7 @@ theorem find_whole {request : device_request} {able : List Nat} {holds : List Ho
     split at h
     · next hc =>
       rcases List.mem_cons.mp hv with rfl | hv
-      · simp [ha] at hc
+      · rw [skipped_none (by simpa [ha] using hc) holds] at hp; cases hp
       · exact ih h hv
     · split at h
       · next hn =>

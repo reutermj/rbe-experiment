@@ -245,12 +245,19 @@ structure Start where
   /-- Its devices: `given` in `spec.requirements.Placement`. -/
   gets : Array UInt32
 
+/-- Whether no device of a worker is free. -/
+def Worker.full (w : Worker) : Bool := w.holders.all (·.isSome)
+
+/-- Whether a worker need not be searched for a request: nothing is free there, and the request asks for something. Then `place` would
+find nothing. Most workers are so when a platform is busy, and this is quicker to see than to search. -/
+def Worker.skipped (w : Worker) (request : device_request) : Bool := w.full && request.n_parts != 0
+
 /-- The first worker where the request leaves whole groups whole, or else the first with room, which is `best` if there was one before. -/
 def find (request : device_request) (able : List Nat) (holds : List Hold) (best : Option (Worker × Array UInt32)) :
     List Worker → Option (Worker × Array UInt32)
   | [] => best
   | w :: workers =>
-    if !able.contains w.id then find request able holds best workers else
+    if w.skipped request || !able.contains w.id then find request able holds best workers else
     let free := w.open holds
     match place w.shape free request with
     | none => find request able holds best workers

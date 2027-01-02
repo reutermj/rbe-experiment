@@ -424,6 +424,13 @@ public def main (args : List String) : IO UInt32 := do
   if args.isEmpty then return 0
   (full many "64 cpu" 600 10000 fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu").run' {}
   (full many "64 cpu" 600 10000 (fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu") fun i => some s!"key{i % 1500}").run' {}
+  -- An ordinary load: few different requests, and many workers that are all busy.
+  for workers in [100, 400] do
+    for kinds in [5, 20] do
+      (full workers "64 cpu" kinds 10000 fun i => s!"{i + 1} cpu").run' {}
+      (full workers "2 socket(32 cpu), 2 board(2 pair(2 gpu))" kinds 10000
+        fun i => ["1 cpu", "4 cpu in socket", "2 gpu in pair, 2 cpu", "4 gpu in board", "2 cpu"][i % 5]! ++
+          (if i < 5 then "" else s!", {i / 5} cpu")).run' {}
   for waiting in [1, 10, 600] do
     (stuck waiting "no keys" fun _ => none).run' {}
     (stuck waiting "each action with a key" fun i => some (sent (toString i))).run' {}

@@ -922,6 +922,28 @@ theorem place_size (h : place shape free request = some given) : given.size = sh
       · cases h
       · rw [← Option.some.inj h, give_size]; simp [Problem.new]
 
+/-- What a part asks for is there, free: devices that do for a request have a free one of each kind that a demand of a part asks
+for. -/
+theorem good_needs {given : Array UInt32} (h : Placement.is_good shape free request given = true) {p : Nat}
+    (hp : p < request.n_parts.toNat) {i : Nat} (hi : i < request.parts[p]!.n_demands.toNat)
+    (hc : request.parts[p]!.demands[i]!.count.toNat ≠ 0) :
+    ∃ d < shape.n_devices.toNat, free[d]! = true ∧ shape.kinds[d]! = request.parts[p]!.demands[i]!.kind := by
+  obtain ⟨h1, h2, -⟩ := (ok_iff ..).mp h
+  have h3 := congrArg UInt64.toNat ((part_gets_iff ..).mp ((gives_iff ..).mp h2 p hp) i hi)
+  rw [part_gets_eq, part_asks_eq] at h3
+  have h4 : (List.range shape.n_devices.toNat).countP (fun d => given[d]! == p.toUInt32 + 1 &&
+      shape.kinds[d]! == request.parts[p]!.demands[i]!.kind) ≠ 0 := by
+    rw [h3, sum_ne_zero]
+    exact ⟨i, List.mem_range.mpr hi, by simpa using hc⟩
+  obtain ⟨d, hd, hg⟩ := List.countP_pos_iff.mp (Nat.pos_of_ne_zero h4)
+  simp only [Bool.and_eq_true, beq_iff_eq] at hg
+  have h0 : given[d]! ≠ 0 := fun e => by
+    have := congrArg UInt32.toNat (e.symm.trans hg.1)
+    have hlt := UInt32.toNat_lt request.n_parts
+    simp at this
+    omega
+  exact ⟨d, List.mem_range.mp hd, ((takes_only_free_ones_iff ..).mp h1 d (List.mem_range.mp hd) h0).1, hg.2⟩
+
 theorem place_none (hs : shape_valid shape = true) (hr : request_valid request = true)
     (h : place shape free request = none) (given : Array UInt32) : Placement.is_good shape free request given = false := by
   refine Bool.eq_false_iff.mpr fun hg => ?_
