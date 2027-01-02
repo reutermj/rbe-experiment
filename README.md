@@ -178,14 +178,15 @@ bazel-bin/impl/rbe worker --server=127.0.0.1:8981 --directory=/var/tmp/two --job
 Workers can come and go. An action whose worker goes away is run by another, and fails once three have gone while they had it. A worker that
 went is waited for, for a quarter of an hour, as Buildbarn has it: actions that only it could run wait that long, also those that come
 meanwhile, whether other workers are there or not. If it is back in time, they run on it, and the build only takes longer. If it is not back
-by then they are `UNAVAILABLE`, after which Bazel asks again. What comes after that is refused at once with `FAILED_PRECONDITION`, as is an
-action for a platform that never had a worker: Bazel does not ask again then, the action fails, and the rest of a build with `--keep_going`
-goes on. In the first quarter of an hour after the server started it is otherwise, as Buildbarn has it: the workers may not have come yet,
-so an action for a platform without workers is `UNAVAILABLE`. Bazel asks for it six times then, within about four seconds, and if no worker
-has come it ends the build with `Unavailable: no worker … is there that could run this`, also one with `--keep_going`. Whoever is refused
-reads which platform properties the action has, and what to do: `no worker with the platform properties "pool"="gpu" is there that could run
-this: start one with these in --platform that has the devices that the action asks for, and a --node if it asks for nodes, or change the
-exec_properties of the action`.
+by then they are `UNAVAILABLE`, after which Bazel asks again. The server remembers 1000 such workers of a platform: when more go, the one
+that went first is waited for no longer. What comes after that is refused at once with `FAILED_PRECONDITION`, as is an action for a platform
+that never had a worker: Bazel does not ask again then, the action fails, and the rest of a build with `--keep_going` goes on. In the first
+quarter of an hour after the server started it is otherwise, as Buildbarn has it: the workers may not have come yet, so an action for a
+platform without workers is `UNAVAILABLE`. Bazel asks for it six times then, within about four seconds, and if no worker has come it ends
+the build with `Unavailable: no worker … is there that could run this`, also one with `--keep_going`. Whoever is refused reads which
+platform properties the action has, and what to do: `no worker with the platform properties "pool"="gpu" is there that could run this: start
+one with these in --platform that has the devices that the action asks for, and a --node if it asks for nodes, or change the exec_properties
+of the action`.
 
 `--grace=SECONDS`, for a server with `--execute` or `--workers`, sets both times: for how long a worker that went is waited for, and for
 how long the server counts as new. Without it that is a quarter of an hour, and it is a day at most. With a short one, a build fails

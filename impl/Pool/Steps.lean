@@ -16,8 +16,9 @@ for one: a worker has to have as many lines as devices for all of its actions to
 
 A worker that goes is remembered for a while, with what it had, as it may be back: meanwhile actions that it could run may come and wait.
 When that time is over it is forgotten, and what waits and no worker could run, of those that are there and those that went of late, is
-told so (`State.expire`). So is an action whose worker goes later than that, while a line of it still ran the action
-(`State.reenter`). That is how Buildbarn treats a platform whose workers went. -/
+told so (`State.expire`). If more than `maxGone` went, the one that went first is forgotten before that, and the same is done at once
+(`State.fail`). So is an action whose worker goes later than that, while a line of it still ran the action (`State.reenter`). That
+is how Buildbarn treats a platform whose workers went. -/
 
 @[expose] public section
 
@@ -71,8 +72,9 @@ structure State (J W : Type) where
   devices that would be given out again. -/
   gone : List ByteArray := []
   /-- What the workers had that went of late, each with the time that it went, in milliseconds: the last first. They count for whether an
-  action may wait, until they are forgotten (`expire`). A worker that comes back has another number, and what is remembered of it stays
-  until its time is over: so it may count twice for a while, which lets nothing in that it could not run itself. -/
+  action may wait, until they are forgotten (`expire`, or `lose` when there are more than `maxGone`). A worker that comes back has
+  another number, and what is remembered of it stays until its time is over: so it may count twice for a while, which lets nothing in
+  that it could not run itself. -/
   went : List (worker_shape × Nat) := []
   jobs : Std.TreeMap Nat (Job J) := ∅
   /-- The jobs that wait, by their number in the queue. -/
@@ -372,6 +374,29 @@ def State.withdraw (s : State J W) (id : Nat) : State J W :=
     | none => { s with jobs := s.jobs.modify id ({ · with unwanted := true }) }
     | some _ => (s.dismiss id abandoned).start
 
+/-- The workers that went `grace` milliseconds before `now` or longer ago are forgotten. -/
+def State.forget (s : State J W) (now grace : Nat) : State J W := { s with went := s.went.filter fun g => now < g.2 + grace }
+
+/-- Those of some requests that no worker could run, of those that are there and those that went of late. It is asked once for each
+different request, as that takes a search of every worker: `good` and `bad` have what is known so far. -/
+def State.hopeless (s : State J W) (requests : List device_request) (good bad : List device_request := []) : List device_request :=
+  match requests with
+  | [] => bad
+  | r :: rest =>
+    if good.contains r || bad.contains r then s.hopeless rest good bad
+    else if s.couldRun r then s.hopeless rest (r :: good) bad
+    else s.hopeless rest good (r :: bad)
+
+/-- Each action that waits and that no worker could run, of those that are there and those that went of late, is told so and waits no
+more. The search is made once for each different request that waits, of which `admit` lets in `maxDifferent` at most, and not for each
+action.
+The actions that wait are each looked at, and compared with those requests: nothing here limits how many wait. -/
+def State.giveUp (s : State J W) : State J W :=
+  let waiting := s.jobs.toList.filter (·.2.number.isSome)
+  let hopeless := s.hopeless (waiting.map (·.2.request))
+  let stuck := (waiting.filter fun x => hopeless.contains x.2.request).map (·.1)
+  stuck.foldl (·.dismiss · workersWent) s
+
 /-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and unlike itself before it
 was lost. Gives the number of the line. -/
 def State.join (s : State J W) (token : ByteArray) (items : List Platform.Item) : Except String Nat × State J W :=
@@ -391,7 +416,7 @@ def State.join (s : State J W) (token : ByteArray) (items : List Platform.Item) 
 
 /-- A line is gone, and with it the worker, at the time `now`. If it had an action, then that is to run elsewhere. `began` is whether it
 may have begun here: it may then be why the worker went. -/
-def State.fail (s : State J W) (line : Nat) (began : Bool) (now : Nat) : State J W :=
+def State.drop (s : State J W) (line : Nat) (began : Bool) (now : Nat) : State J W :=
   match s.lines[line]? with
   | none => s
   | some l =>
@@ -403,6 +428,14 @@ def State.fail (s : State J W) (line : Nat) (began : Bool) (now : Nat) : State J
           jobs := s.jobs.modify work.job fun job => { job with lost := job.lost + if began then 1 else 0 } })
     let (jobs, s) := s.lose l.worker now
     ((jobs ++ own).foldl State.reenter { s with lines := s.lines.erase line }).start
+
+/-- A line is gone, and with it the worker, as `drop` says. If as many workers were remembered as may be, then one of them is forgotten
+early for this one, and an action may have waited for that one alone: so each that waits and that no worker could run any more, of
+those that are there and those that are remembered still, gives up at once, as when the time of a worker is over (`expire`). What
+waited behind one of these may start. -/
+def State.fail (s : State J W) (line : Nat) (began : Bool) (now : Nat) : State J W :=
+  let next := s.drop line began now
+  if s.went.length < maxGone then next else next.giveUp.start
 
 /-- What a line has to run, if anything. If there is nothing, it is idle, until `wake`. `gone` is whether the other end is: if so, and it
 has nothing to run, then the worker is lost, at the time `now`. An error if the worker is, by now or before. -/
@@ -434,29 +467,6 @@ def State.finish (s : State J W) (line : Nat) (performed : Execution.Performed) 
     | some work =>
       ({ s with queue := s.queue.leave work.start.action, lines := s.lines.insert line { l with work := none } }.answer
         work.job performed).start
-
-/-- The workers that went `grace` milliseconds before `now` or longer ago are forgotten. -/
-def State.forget (s : State J W) (now grace : Nat) : State J W := { s with went := s.went.filter fun g => now < g.2 + grace }
-
-/-- Those of some requests that no worker could run, of those that are there and those that went of late. It is asked once for each
-different request, as that takes a search of every worker: `good` and `bad` have what is known so far. -/
-def State.hopeless (s : State J W) (requests : List device_request) (good bad : List device_request := []) : List device_request :=
-  match requests with
-  | [] => bad
-  | r :: rest =>
-    if good.contains r || bad.contains r then s.hopeless rest good bad
-    else if s.couldRun r then s.hopeless rest (r :: good) bad
-    else s.hopeless rest good (r :: bad)
-
-/-- Each action that waits and that no worker could run, of those that are there and those that went of late, is told so and waits no
-more. The search is made once for each different request that waits, of which `admit` lets in `maxDifferent` at most, and not for each
-action.
-The actions that wait are each looked at, and compared with those requests: nothing here limits how many wait. -/
-def State.giveUp (s : State J W) : State J W :=
-  let waiting := s.jobs.toList.filter (·.2.number.isSome)
-  let hopeless := s.hopeless (waiting.map (·.2.request))
-  let stuck := (waiting.filter fun x => hopeless.contains x.2.request).map (·.1)
-  stuck.foldl (·.dismiss · workersWent) s
 
 /-- It is looked whether the time is over for workers that went, every now and then. Those for which it is are forgotten, and the actions
 that wait for such a one alone give up. What waited behind one of these may start. So an action whose only worker went waits for it

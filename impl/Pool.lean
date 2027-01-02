@@ -345,9 +345,10 @@ of late (`Pool.Steps.admit`), both with `Pool.Steps.noWorkers`, or with what `Po
 not been up for as long as a worker that went is remembered, and an action for several machines that are not there
 (`Nodes.State.arrive`, with what `Pool.Steps.withoutMachines` says for the machines of the platform), or of which one went while it
 waited and is not back in time (`Nodes.State.expire`). One that waits is told that no worker is left, with `Pool.Steps.workersWent`,
-once none is left that could run it and the time is over for those that went (`Pool.Steps.State.expire`), and so is one whose worker
-goes when none is left nor remembered that could run it (`Pool.Steps.State.reenter`). Whoever is told so, or that no worker has the
-devices, reads which platform properties the action has, and what to do: `Pool.Steps.worded` has the words, for every answer.
+once none is left that could run it and those that went are forgotten, as their time is over (`Pool.Steps.State.expire`) or too many
+went since (`Pool.Steps.State.fail`), and so is one whose worker goes when none is left nor remembered that could run it
+(`Pool.Steps.State.reenter`). Whoever is told so, or that no worker has the devices, reads which platform properties the action has,
+and what to do: `Pool.Steps.worded` has the words, for every answer.
 
 `affinity` is what the action says of the actions that it shares a setup with (`impl.Affinity`), which whoever has its blobs reads. It
 goes with the action to the line that takes it, and into the queue, which sends an action to where one of its key last started if it
