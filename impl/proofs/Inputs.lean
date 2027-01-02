@@ -1034,6 +1034,94 @@ theorem walked_too_large (blob? : Digest → Option ByteArray) {left : Nat} {sta
       · rename_i hf; simpa [Found.missFile, Found.add] using hf)
     (fun f d _ h => by simpa using h) (fun f why hw _ h => by simp [Found.refuse] at h; exact absurd h hw) (by simp) h
 
+/-- The files of a directory, and the rest in it, are refused only as too large. -/
+theorem not_refused {f g : Found} (h : f.refused = none)
+    (keeps : ∀ Q : Found → Prop, (∀ f i, f.refused = none → Q f → Q (f.add fits i)) →
+      (∀ f d, f.refused = none → Q f → Q (f.missFile fits d)) → Q f → Q g) (hg : g.refused ≠ none) : g.refused = some .tooLarge := by
+  refine (keeps (fun f => f.refused = none ∨ f.refused = some .tooLarge) (fun f i hr _ => ?_) (fun f d hr _ => ?_) (.inl h)).resolve_left hg
+  · simp only [Found.add]; split <;> simp [hr]
+  · simp only [Found.missFile]; split <;> simp [hr]
+
+theorem under_length : ∀ {F : List (Nat × String × Digest)}, (∀ x ∈ F, 0 < x.1) → F.length ≤ (under s F).length
+  | [], _ => Nat.le_refl _
+  | (0, _) :: _, h => absurd (h _ List.mem_cons_self) (Nat.lt_irrefl 0)
+  | (n + 1, path, digest) :: F, h => by
+    have := under_length (F := F) fun x hx => h x (List.mem_cons_of_mem _ hx)
+    simp only [under, List.flatMap_cons, List.length_append, Inputs.directories_from, List.length_cons] at this ⊢
+    omega
+
+/-- A walk that is refused, and not as too large, has come to a directory that does not decode, or there are more than it may read. -/
+theorem walked_refused {left : Nat} {F : List (Nat × String × Digest)} (hF : ∀ x ∈ F, left + 1 < x.1) {f : Found} (hf : f.refused = none)
+    {why : Refusal} (hr : (walked (Inputs.blob? s) fits left (F.map (·.2)) f).refused = some why) (hw : why ≠ .tooLarge) :
+    (∃ a ∈ under s F, (Inputs.blob? s a.2).isSome ∧ Inputs.directory? s a.2 = none) ∨ left + F.length < (under s F).length := by
+  generalize hk : left + F.length = k
+  induction k using Nat.strongRecOn generalizing left F f with
+  | _ k ih =>
+    cases F with
+    | nil => simp [walked_nil, hf] at hr
+    | cons a F =>
+      obtain ⟨n, path, digest⟩ := a
+      have hn := hF _ List.mem_cons_self
+      obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp only at hn; omega⟩
+      have hF' : ∀ x ∈ F, left + 1 < x.1 := fun x hx => hF x (List.mem_cons_of_mem _ hx)
+      simp only [List.length_cons] at hk
+      simp only at hn
+      rw [List.map_cons, walked_cons] at hr
+      rw [under_cons]
+      cases hb : Inputs.blob? s digest with
+      | none =>
+        have hd : Inputs.directory? s digest = none := by simp [Inputs.directory?, hb]
+        simp only [hb] at hr
+        simp only [hd]
+        rcases ih _ (by omega) hF' (by simpa using hf) hr rfl with ⟨a, ha, h⟩ | h
+        · exact .inl ⟨a, List.mem_cons_of_mem _ ha, h⟩
+        · exact .inr (by simp only [List.length_cons]; omega)
+      | some data =>
+        cases hx : Messages.decodeDirectory data with
+        | none => exact .inl ⟨_, List.mem_cons_self, by simp [hb], by simp [Inputs.directory?, hb, hx]⟩
+        | some directory =>
+          have hd : Inputs.directory? s digest = some directory := by simp [Inputs.directory?, hb, hx]
+          simp only [hb, hx] at hr
+          simp only [hd]
+          have h1 := not_refused fits (g := files (Inputs.blob? s) fits path directory.files.toList f) hf
+            fun Q ha hm h => files_keeps _ fits (P := Q) ha (fun f d _ => hm f d) path _ h
+          split at hr
+          · rename_i hc
+            rw [h1 (by simpa [Option.isSome_iff_ne_none] using hc)] at hr
+            exact absurd (Option.some.inj hr).symm hw
+          · rename_i hc
+            have hg : (files (Inputs.blob? s) fits path directory.files.toList f).refused = none := by simpa using hc
+            split at hr
+            · rename_i hs
+              have := under_length s (F := deeper n path directory F) fun x hx => by
+                rcases List.mem_append.mp hx with hx | hx
+                · obtain ⟨a, -, rfl⟩ := List.mem_map.mp hx
+                  show 0 < n; omega
+                · exact Nat.lt_of_le_of_lt (Nat.zero_le _) (hF' x hx)
+              refine .inr ?_
+              simp only [deeper, inside, List.length_cons, List.length_append, List.length_map, Array.length_toList] at this ⊢
+              omega
+            · rename_i hs
+              split at hr
+              · rename_i hc
+                rw [(others_cases fits path directory _ hg).resolve_left (by simpa [Option.isSome_iff_ne_none] using hc)] at hr
+                exact absurd (Option.some.inj hr).symm hw
+              · rename_i hc
+                rw [← deeper_stack n] at hr
+                have enough : ∀ x ∈ deeper n path directory F, left - directory.directories.size + 1 < x.1 := by
+                  intro x hx
+                  rcases List.mem_append.mp hx with hx | hx
+                  · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+                    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+                    have := List.length_pos_of_mem hb
+                    simp only [Array.length_toList] at this ⊢
+                    omega
+                  · have := hF' x hx; omega
+                have size : (deeper n path directory F).length = directory.directories.size + F.length := by simp [deeper, inside]
+                rcases ih _ (by omega) enough (by simpa using hc) hr rfl with ⟨a, ha, h⟩ | h
+                · exact .inl ⟨a, List.mem_cons_of_mem _ ha, h⟩
+                · exact .inr (by simp only [List.length_cons]; omega)
+
 /-! ### What a walk names as missing -/
 
 /-- Whether a blob is one of some directories, or a file in one. -/

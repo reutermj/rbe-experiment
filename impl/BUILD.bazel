@@ -387,6 +387,7 @@ lean_module(
     public_deps = [
         ":ExecutionMessages",
         ":Store",
+        "//spec/claims/Inputs:Rules",
         "@rules_lean//lean/stdlib:Init",
         "@rules_lean//lean/stdlib:Std.Data.HashSet",
     ],

@@ -322,6 +322,7 @@ lean_module(
     name = "Inputs",
     src = "Inputs.lean",
     all_deps = [
+        "//impl:ExecutionMessages",
         "//spec/claims:Inputs",
         "//spec/requirements:Inputs",
     ],

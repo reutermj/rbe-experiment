@@ -9,7 +9,8 @@ theirs. `Execution.inputs` in `impl.Inputs` walks over all that is below it, and
 
 - It is complete: it has all inputs, in an order in which they can be made, and the action runs.
 - It names blobs that are missing. Bazel uploads them, and asks again.
-- It is refused, as a directory cannot be read, or there are too many directories, or the inputs are too large.
+- It is refused, as a directory cannot be decoded, or there are too many directories, or the inputs are too large. It may have named blobs
+  before. Then those are the answer, as the client can do something about them.
 
 Here the storage has some blobs, and that does not change while the walk goes on. In the server it can, but each reference to a blob is
 looked up once, and what that finds is kept.
@@ -22,11 +23,12 @@ Not proved:
 - What happens if a lookup fails with an error: the walk ends then, and so does the action. Here a lookup finds a blob, or does not.
 - That `directory_of`, which the model leaves open, is what we decode. The first property assumes it, and no other needs it.
 
-Not covered: that files that are missing count towards the limit, too, so that a walk ends soon that finds none of them. That is only
-tested, there too.
+Not covered: that files that are missing count towards the limit, too, so that a walk ends soon that finds none of them. A client sees no
+difference, as what is missing is the answer either way. So it is only tested, there too.
 
-The build runs no example, as decoding a `Directory` does not evaluate in Lean's kernel. The same test has walks that are complete, that
-name one and many missing blobs, and that are refused. -/
+The build runs no example. Each lookup compares a digest with that of the empty blob, and Lean's kernel would have to compute its SHA-256.
+Nor does decoding a `Directory` evaluate there. The same test has walks that are complete, that name one and many missing blobs, and that
+are refused. -/
 
 open CStyle.Ext.Api CStyle.Ext.Lean
 
@@ -39,7 +41,7 @@ abbrev encoded_message := ByteArray
 /-- Some inputs: files with their data, links and directories, each with its path below the input root. -/
 abbrev some_inputs := List Execution.Input
 
-deriving instance DecidableEq for Execution.Input, directory_message
+deriving instance DecidableEq for directory_message
 
 namespace Inputs
 
@@ -55,11 +57,13 @@ def directory? (s : stored_blobs) (d : Digest) : Option Messages.Directory := (b
 /-- What the walk of the server finds, with its limits. -/
 def found (s : stored_blobs) (root : Digest) : Execution.Found := Execution.inputs (m := Id) (blob? s) Execution.Size.fits root
 
-/-- How the walk ends. It names blobs as missing, or else it is refused, or else it is complete. -/
+/-- How the walk ends. Whether it names a blob as missing, or any. Whether it is refused, which it may be as well. Whether it is refused as
+the inputs are too large, and whether for another reason. It is complete if it names none and is not refused. -/
 def names_as_missing (s : stored_blobs) (root d : Digest) : Bool := (found s root).missing.contains d
 def names_any_as_missing (s : stored_blobs) (root : Digest) : Bool := !(found s root).missing.isEmpty
 def is_refused (s : stored_blobs) (root : Digest) : Bool := (found s root).refused.isSome
 def is_refused_as_too_large (s : stored_blobs) (root : Digest) : Bool := (found s root).refused.any (· matches .tooLarge)
+def is_refused_otherwise (s : stored_blobs) (root : Digest) : Bool := is_refused s root && !is_refused_as_too_large s root
 def is_complete (s : stored_blobs) (root : Digest) : Bool := !names_any_as_missing s root && !is_refused s root
 
 /-- Whether fewer blobs are named as missing than one answer may name, whether no more are, and whether each is named once. -/
@@ -80,9 +84,9 @@ def directories_from (s : stored_blobs) : (depth : Nat) → String × Digest →
     | some directory => directory.directories.toList.flatMap fun (name, digest) =>
       directories_from s depth (Execution.below path name, digest)
 
-/-- The input root and all directories below it. More in one another than `MAX_INPUT_DIRECTORIES` are too many anyway. -/
+/-- The input root and all directories below it, or so many of them that there are more than `MAX_INPUT_DIRECTORIES`. -/
 def directories_below (s : stored_blobs) (root : Digest) : List (String × Digest) :=
-  directories_from s MAX_INPUT_DIRECTORIES.toNat ("", root)
+  directories_from s (MAX_INPUT_DIRECTORIES.toNat + 1) ("", root)
 
 /-- What is in a directory itself, as inputs. A file that is missing is there without data. -/
 def inputs_in (s : stored_blobs) : String × Digest → some_inputs
@@ -111,16 +115,24 @@ def needs (s : stored_blobs) (root d : Digest) : Bool := (directories_below s ro
 def are_all_directories_readable (s : stored_blobs) (root : Digest) : Bool :=
   (directories_below s root).all fun (_, digest) => (directory? s digest).isSome
 
+/-- Whether one of them is stored, but cannot be decoded. And whether they are more than there may be. -/
+def has_directory_that_is_none (s : stored_blobs) (root : Digest) : Bool :=
+  (directories_below s root).any fun (_, digest) => is_stored s digest && (directory? s digest).isNone
+def has_too_many_directories (s : stored_blobs) (root : Digest) : Bool := (directories_below s root).length > MAX_INPUT_DIRECTORIES.toNat
+
 /-- Whether input number `n`, counted from 0, is in some directory that is the input root, or is there before it. -/
 def comes_after_its_directory (s : stored_blobs) (root : Digest) (n : UInt64) : Bool :=
   (directories_below s root).any fun (path, digest) =>
     (path.isEmpty || ((inputs_found s root).take n.toNat).contains (.directory path)) &&
       (inputs_found s root)[n.toNat]?.any ((inputs_in s (path, digest)).contains ·)
 
-/-- Whether all names in a directory are proper, if it can be decoded: not empty, `.` or `..`, and without `/`. -/
+/-- Whether a name is proper: not empty, `.` or `..`, and without `/` and the character 0, which ends a path for the system. Whether all in
+a directory are, if it can be decoded. -/
+def is_proper_name (name : String) : Bool :=
+  name != "" && name != "." && name != ".." && !name.contains '/' && !name.contains '\x00'
 def has_only_proper_names (data : encoded_message) : Bool := (Messages.decodeDirectory data).all fun directory =>
-  directory.files.all (Messages.isName ·.1) && directory.symlinks.all (Messages.isName ·.1) &&
-    directory.directories.all (Messages.isName ·.1)
+  directory.files.all (is_proper_name ·.1) && directory.symlinks.all (is_proper_name ·.1) &&
+    directory.directories.all (is_proper_name ·.1)
 
 /-- The same blobs as the model has them, and what the server decodes a directory to. -/
 def blobs_in_the_model (s : stored_blobs) : blob_map := ⟨fun d => (s.lookup d).map toBlob⟩
@@ -161,13 +173,29 @@ bool prop_the_walk_over_inputs_ends_as_the_models(stored_blobs s, Digest root) {
 }
 
 -- Inputs are refused as too large only if all that there are do not fit.
+--
+-- Why: otherwise a client could not run an action that the server has room for, and sending its blobs again would not help.
 bool prop_only_inputs_that_do_not_fit_are_too_large(stored_blobs s, Digest root) {
   return !is_refused_as_too_large(s, root) || !fits(inputs_below(s, root));
+}
+
+-- They are refused for another reason only if a directory is stored that cannot be decoded, or if there are too many. This also holds if
+-- blobs are named as missing.
+--
+-- Why: a walk that is refused goes no further, and then names only some of what is missing. Without a reason, a client would be told of
+-- one blob with each attempt.
+--
+-- Not covered: which of the two it is. Only the text of the answer differs.
+bool prop_a_walk_is_refused_otherwise_only_for_its_directories(stored_blobs s, Digest root) {
+  return !is_refused_otherwise(s, root) || has_directory_that_is_none(s, root) || has_too_many_directories(s, root);
 }
 
 /-! ## The inputs of a walk that is complete -/
 
 -- A walk that is complete has all inputs that there are below the input root, each as often as it is there, and no others.
+--
+-- Why: a command that lacks an input fails or, worse, gives another result, which is cached. So does one that finds a file that it did not
+-- name.
 bool prop_a_complete_walk_has_all_inputs_and_no_others(stored_blobs s, Digest root) {
   return !is_complete(s, root) || are_the_same_inputs(inputs_found(s, root), inputs_below(s, root));
 }
@@ -197,13 +225,15 @@ bool prop_a_directory_that_is_decoded_has_only_proper_names(encoded_message data
 /-! ## The limit -/
 
 -- The inputs of a walk that is complete fit.
+--
+-- Why: a small blob can stand for any number of inputs, and the server must not run out of memory or disk for them.
 bool prop_the_inputs_of_a_complete_walk_fit(stored_blobs s, Digest root) {
   return !is_complete(s, root) || fits(inputs_found(s, root));
 }
 
 -- However the walk ends, its inputs without the last one fit.
 --
--- Why: what it has is in memory, and a small blob can stand for any number of inputs.
+-- Why: what it has is in memory, also if it is refused in the end.
 bool prop_a_walk_ends_with_the_first_input_that_does_not_fit(stored_blobs s, Digest root) {
   return fits(all_but_the_last(inputs_found(s, root)));
 }
@@ -211,6 +241,8 @@ bool prop_a_walk_ends_with_the_first_input_that_does_not_fit(stored_blobs s, Dig
 /-! ## Blobs that are missing -/
 
 -- A blob that is named as missing is not stored. `d` is any digest.
+--
+-- Why: a client would send it for nothing, and be refused again.
 bool prop_an_input_named_as_missing_is_not_stored(stored_blobs s, Digest root, Digest d) {
   return !names_as_missing(s, root, d) || !is_stored(s, d);
 }
@@ -231,6 +263,8 @@ bool prop_all_missing_inputs_are_named(stored_blobs s, Digest root, Digest d) {
 }
 
 -- No blob is named twice.
+--
+-- Why: there is room for so many in an answer, and a file that is missing may be referred to a million times.
 bool prop_no_missing_input_is_named_twice(stored_blobs s, Digest root) {
   return names_each_once(s, root);
 }

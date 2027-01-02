@@ -90,6 +90,7 @@ lean_module(
         "//impl:Store",
         "//spec/claims/ActionCache:Model",
         "//spec/claims/Combine:Rules",
+        "//spec/claims/Inputs:Rules",
         "//spec/claims/Outputs:Model",
         "//spec/claims/Pool:Group",
         "//spec/claims/Pool:History",

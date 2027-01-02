@@ -3,6 +3,7 @@ module
 public import spec.claims.Inputs
 public import impl.proofs.Inputs
 import all spec.claims.Inputs
+import all impl.ExecutionMessages
 import all spec.requirements.Inputs
 
 /-! Proves the properties of `spec.claims.Inputs`. The build checks these proofs: review the properties. -/
@@ -14,7 +15,7 @@ public section
 variable (s : stored_blobs) (root : Digest)
 
 /-- Where the walk begins: with the input root, and as many directories in one another as there may be. -/
-def input_root : List (Nat × String × Digest) := [(100000, "", root)]
+def input_root : List (Nat × String × Digest) := [(100001, "", root)]
 
 theorem root_enough : ∀ x ∈ input_root root, 99999 < x.1 := by simp [input_root]
 
@@ -91,6 +92,23 @@ theorem ends_as (h : are_decoded_as_in_the_model s = true) :
     exact not_fits_of_le h1 (walked_too_large Size.fits _ h)
   cases h : is_refused_as_too_large s root <;> simp_all [prop_only_inputs_that_do_not_fit_are_too_large]
 
+#property prop_a_walk_is_refused_otherwise_only_for_its_directories by
+  intro s root
+  have key (h : is_refused_otherwise s root = true) :
+      has_directory_that_is_none s root = true ∨ has_too_many_directories s root = true := by
+    simp only [is_refused_otherwise, is_refused, is_refused_as_too_large, Bool.and_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨why, hw⟩ := Option.isSome_iff_exists.mp h.1
+    have hn : why ≠ .tooLarge := by rintro rfl; simp [hw] at h
+    rcases walked_refused s Size.fits (left := 99999) (F := input_root root) (by simp [input_root]) (f := {}) rfl hw hn
+      with ⟨a, ha, h1, h2⟩ | h1
+    · rw [← below_eq] at ha
+      exact .inl (List.any_eq_true.mpr ⟨a, ha, by simp [is_stored, h1, h2]⟩)
+    · rw [← below_eq] at h1
+      exact .inr (decide_eq_true (show 100000 < _ from h1))
+  simp only [prop_a_walk_is_refused_otherwise_only_for_its_directories]
+  cases h : is_refused_otherwise s root <;> cases h1 : has_directory_that_is_none s root <;>
+    cases h2 : has_too_many_directories s root <;> simp_all
+
 /-! ## The inputs of a walk that is complete -/
 
 theorem complete_has_all (h : is_complete s root = true) :
@@ -135,6 +153,9 @@ theorem complete_has_all (h : is_complete s root = true) :
     · simp [CStyle.CCond.isTrue, key h (few hn)]
     · simp [CStyle.CCond.isTrue, UInt64.not_lt.mp hn]
 
+theorem proper {name : String} (h : Messages.isName name = true) : is_proper_name name = true := by
+  simpa [Messages.isName, is_proper_name] using h
+
 #property prop_a_directory_that_is_decoded_has_only_proper_names by
   intro data
   have key : has_only_proper_names data = true := by
@@ -144,7 +165,7 @@ theorem complete_has_all (h : is_complete s root = true) :
     | some directory =>
       obtain ⟨h1, h2, h3⟩ := decoded_names h
       simp only [Option.all_some, Bool.and_eq_true, Array.all_eq_true']
-      exact ⟨⟨h1, h3⟩, h2⟩
+      exact ⟨⟨fun a ha => proper (h1 a ha), fun a ha => proper (h3 a ha)⟩, fun a ha => proper (h2 a ha)⟩
   simp [prop_a_directory_that_is_decoded_has_only_proper_names, key]
 
 /-! ## The limit -/
