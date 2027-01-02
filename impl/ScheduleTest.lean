@@ -1,6 +1,7 @@
 module
 
 import impl.Platform
+import impl.Sha256
 import spec.claims.Schedule.History
 
 /-! What the queue of a platform does with a topology, as a story, and how long it takes when it is full. That it is right at all is proved:
@@ -30,6 +31,9 @@ def request (devices : String) (within : String := "") : Story device_request :=
   modify fun s => { s with names }
   return request
 
+/-- The key of actions that were sent a text: `sentKey` in `impl.Affinity`. -/
+def sent (value : String) : Affinity.Key := .sent (Sha256.hash value.toUTF8)
+
 def start : Story (List Nat) := modifyGet fun s =>
   let (queue, starts) := s.queue.start
   (starts.reverse.map (·.action), { s with queue })
@@ -38,7 +42,7 @@ def start : Story (List Nat) := modifyGet fun s =>
 def arrive (devices : String) (within : String := "") (key : Option String := none) : Story (Nat × List Nat) := do
   let r ← request devices within
   let number := (← get).queue.nextAction
-  modify fun s => { s with queue := s.queue.arrive r (key.map .sent) }
+  modify fun s => { s with queue := s.queue.arrive r (key.map sent) }
   return (number, ← start)
 
 def leave (action : Nat) : Story (List Nat) := do
@@ -268,7 +272,7 @@ def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → St
   for _ in [0:workers] do join has
   for i in [0:waiting] do
     let r ← request (asks (i % kinds))
-    modify fun s => { s with queue := s.queue.arrive r ((key i).map .sent) }
+    modify fun s => { s with queue := s.queue.arrive r ((key i).map sent) }
   let mut running ← start
   let begin ← IO.monoNanosNow
   let rounds := 200
@@ -284,6 +288,29 @@ def full (workers : Nat) (has : String) (kinds waiting : Nat) (asks : Nat → St
   let homes := (← get).queue.homes.length
   IO.println s!"{workers} x {has}, {waiting} waiting, {kinds} kinds of them{if homes == 0 then "" else s!", {homes} homes"}: \
     {each} us for one to leave and one to come, at most {longest / 1000}"
+
+/-- Time for a round in which nothing starts: as many different requests wait as may for a worker that is busy, each with a key
+of its own that has no home, if `key` gives one, and a home is remembered for as many other keys as may be. -/
+def stuck (waiting : Nat) (what : String) (key : Nat → Option Affinity.Key) : Story Unit := do
+  join "64 cpu"
+  for i in [0:maxHomes] do
+    let r ← request "1 cpu"
+    let number := (← get).queue.nextAction
+    modify fun s => { s with queue := s.queue.arrive r (key i) }
+    check ((← start) == [number]) "one that makes a home did not start"
+    discard <| leave number
+  let r ← request "64 cpu"
+  modify fun s => { s with queue := s.queue.arrive r none }
+  check ((← start).length == 1) "the worker was not taken"
+  for i in [0:waiting] do
+    let r ← request s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu"
+    modify fun s => { s with queue := s.queue.arrive r (key (maxHomes + i)) }
+  let rounds := 1000
+  let begin ← IO.monoNanosNow
+  for _ in [0:rounds] do check (← start).isEmpty "something started"
+  let each := ((← IO.monoNanosNow) - begin) / 1000 / rounds
+  let q := (← get).queue
+  IO.println s!"{q.lines.length} requests wait and nothing starts, {q.homes.length} homes, {what}: {each} us for a round"
 
 /-- To measure how long it takes with many workers, build with `-c opt` and give their number: `--test_arg=100`. -/
 public def main (args : List String) : IO UInt32 := do
@@ -311,4 +338,7 @@ public def main (args : List String) : IO UInt32 := do
   if args.isEmpty then return 0
   (full many "64 cpu" 600 10000 fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu").run' {}
   (full many "64 cpu" 600 10000 (fun i => s!"{i % 50 + 1} cpu, {i / 50 + 1} cpu") fun i => some s!"key{i % 1500}").run' {}
+  for waiting in [1, 10, 600] do
+    (stuck waiting "no keys" fun _ => none).run' {}
+    (stuck waiting "each action with a key" fun i => some (sent (toString i))).run' {}
   return 0

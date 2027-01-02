@@ -11,7 +11,8 @@ wants it used: `impl.Affinity.Key` has the words for that. Where an action goes 
 A key comes in one of two ways:
 
 - Bazel sends the platform property `persistentWorkerKey` for actions that can use persistent workers, if it is run with
-  `--experimental_remote_mark_tool_inputs`. That is used as it is sent.
+  `--experimental_remote_mark_tool_inputs`. The key is the hash of that text: so a key has 32 bytes, whatever was sent, and the
+  queue of a platform compares no long texts.
 - A test names its tools in the variable `RBE_AFFINITY`: the paths at which they are in its input root, with `:` between them. The key
   is the hash of what the input root has at these paths, and of nothing else: not of the paths, which have the test's own name in them,
   nor of their order, nor of how often a path is there.
@@ -195,11 +196,18 @@ def once (digests : List Digest) : List Digest := digests.foldr insert []
 /-- What is hashed for a key: each digest once, one after the other in that order. -/
 def hashed (digests : List Digest) : ByteArray := ⟨((once digests).flatMap digestBytes).toArray⟩
 
-/-- The key of an action, given the digests of its tools if it names some and all are there. -/
+/-- What is hashed for a key that Bazel sent: the bytes of the text. -/
+def sentBytes (value : String) : ByteArray := value.toUTF8
+
+/-- The key of actions that were sent a text. -/
+def sentKey (value : String) : Key := .sent (Sha256.hash (sentBytes value))
+
+/-- The key of an action, given the digests of its tools if it names some and all are there. A key of tools and one that was sent are
+two kinds, so neither is taken for the other, whatever is hashed for them. -/
 def Asks.key (a : Asks) (tools : Option (List Digest)) : Option Key :=
   match tools with
   | some digests => some (.tools (Sha256.hash (hashed digests)))
-  | none => a.sent.map .sent
+  | none => a.sent.map sentKey
 
 /-- What an action says, given the same. -/
 def Asks.say (a : Asks) (tools : Option (List Digest)) : Option Said :=

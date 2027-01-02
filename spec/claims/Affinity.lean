@@ -11,8 +11,9 @@ say when it is about them. Where an action goes by its key is in `spec.claims.Sc
 
 Not proved:
 
-- That two sets of digests never have the same key. The key is a SHA-256, which can collide: `spec.claims.Claims` takes that hashes
-  do not, for all that is stored. What is proved is that what is hashed says which digests there are.
+- That two sets of digests never have the same key, nor two texts that Bazel sent. The key is a SHA-256, which can collide:
+  `spec.claims.Claims` takes that hashes do not, for all that is stored. What is proved is that what is hashed says which digests
+  there are, or which text.
 - That `impl.Execution` asks for what an action says before it is given to a worker, with the blobs that the storage has then,
   refuses it with the status here, hands what it read on with the action, and tells it whether the caller has left, whose
   action the pool does not run then: it reads from memory or from shards, and answers a caller. `impl.ExecutionTest` has these.
@@ -182,15 +183,16 @@ def variables_of (blobs : blob_source) (action : decoded_action) : names_and_val
     | some command => command.environment
     | none => #[]
 
-/-- Whether an action is refused, whether it has no key, and whether its key is what Bazel sent, or the hash of its tools. -/
+/-- Whether an action is refused, whether it has no key, and whether its key is one that Bazel sent, with that hash, or one of its
+tools, with that hash. The two are different kinds of key: so no answer has both, whatever the hashes are. -/
 def is_refused (a : affinity_answer) : Bool := match a with
   | .error _ => true
   | .ok _ => false
 def has_no_key (a : affinity_answer) : Bool := match a with
   | .ok none => true
   | _ => false
-def has_key_sent (a : affinity_answer) (value : text) : Bool := match a with
-  | .ok (some said) => said.key = .sent value
+def has_key_sent (a : affinity_answer) (hash : sha256_hash) : Bool := match a with
+  | .ok (some said) => said.key = .sent hash
   | _ => false
 def has_key_of_tools (a : affinity_answer) (hash : sha256_hash) : Bool := match a with
   | .ok (some said) => said.key = .tools hash
@@ -212,8 +214,9 @@ def digests_at (blobs : blob_source) (root : Digest) (paths : text_list) : diges
 def lacks_one (blobs : blob_source) (root : Digest) (paths : text_list) : Bool :=
   paths.any fun path => (found_at blobs root (names_in path)).isNone
 
-/-- The bytes that are hashed for some digests, and the SHA-256 of bytes, which `spec.claims.Claims` says is the spec's. -/
+/-- The bytes that are hashed for some digests and for a text that Bazel sent, and the SHA-256 of bytes, which `spec.claims.Claims` says is the spec's. -/
 def what_is_hashed (digests : digest_list) : ByteArray := Affinity.hashed digests
+def what_is_hashed_for_text (value : text) : ByteArray := Affinity.sentBytes value
 def hash_of (bytes : ByteArray) : sha256_hash := Sha256.hash bytes
 def are_same_bytes (a b : ByteArray) : Bool := a = b
 def has_same_members (a b : digest_list) : Bool := a.all (b.contains ·) && b.all (a.contains ·)
@@ -349,15 +352,28 @@ bool prop_an_action_with_tools_has_the_key_of_its_tools(blob_source blobs, names
   return has_key_of_tools(said, hash_of(what_is_hashed(tools)));
 }
 
--- If it names none, or one of them is not there, its key is the one that Bazel sent, if it sent one, as it was sent.
+-- If it names none, or one of them is not there, its key is one that Bazel sent, if it sent one: the hash of what is hashed for that
+-- text. So two actions that were sent the same text have the same key.
 --
 -- Why: our choice. That a tool is missing is no error: Bazel gives the variable to a second action of each test, which has none of the
--- files.
-bool prop_an_action_without_tools_has_the_key_that_bazel_sent(blob_source blobs, names_and_values properties, names_and_values variables,
-    Digest root) {
+-- files. And the hash, as the text may have ten thousand bytes, and the queue of a platform compares keys.
+bool prop_an_action_without_tools_has_the_key_of_what_bazel_sent(blob_source blobs, names_and_values properties,
+    names_and_values variables, Digest root) {
   affinity_answer said = what_is_said(blobs, properties, variables, root);
   if (is_refused(said) || has_its_tools(blobs, variables, root) || !is_named(properties, KEY_PROPERTY)) return true;
-  return has_key_sent(said, value_of(properties, KEY_PROPERTY));
+  return has_key_sent(said, hash_of(what_is_hashed_for_text(value_of(properties, KEY_PROPERTY))));
+}
+
+-- The same is hashed for two texts that Bazel sent if they are one text, and not otherwise. So actions that were sent different texts
+-- have different keys, unless SHA-256 collides.
+bool prop_what_is_hashed_for_a_sent_key_says_which_text(text a, text b) {
+  return are_same_bytes(what_is_hashed_for_text(a), what_is_hashed_for_text(b)) == is_same_text(a, b);
+}
+
+-- A key that Bazel sent is never the key of any tools, and a key of tools never one that Bazel sent, though both are hashes: so actions
+-- that share one setup are not taken for those of another. `sent` and `tools` are any hashes, also the same one.
+bool prop_a_key_that_bazel_sent_is_no_key_of_tools(affinity_answer a, sha256_hash sent, sha256_hash tools) {
+  return !has_key_sent(a, sent) || !has_key_of_tools(a, tools);
 }
 
 -- If Bazel sent none either, the action has no key, whatever `affinity` says: that is allowed, and means nothing.
@@ -368,9 +384,9 @@ bool prop_an_action_without_tools_or_a_sent_key_has_no_key(blob_source blobs, na
   return has_no_key(said);
 }
 
--- Bazel's key, with no tools named.
+-- Bazel's key, with no tools named. Which hash it has is not looked at: the build cannot run a SHA-256 in reasonable time.
 bool witness_bazels_key_is_used(void) {
-  return has_key_sent(what_is_said(no_blobs, named(KEY_PROPERTY, example_key), nothing_named, example_digest), example_key);
+  return has_any_key_sent(what_is_said(no_blobs, named(KEY_PROPERTY, example_key), nothing_named, example_digest));
 }
 
 -- `affinity` alone.

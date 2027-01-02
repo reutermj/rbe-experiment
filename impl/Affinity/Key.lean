@@ -16,8 +16,8 @@ inductive Mode where
 deriving DecidableEq
 
 inductive Key where
-  /-- What Bazel sent. -/
-  | sent (value : String)
+  /-- The hash of the text that Bazel sent: see `sentBytes` in `impl.Affinity`. So a key has 32 bytes, however long that text is. -/
+  | sent (hash : sha256_hash)
   /-- The hash of the digests of a test's tools: see `hashed` in `impl.Affinity`. -/
   | tools (hash : sha256_hash)
 deriving DecidableEq

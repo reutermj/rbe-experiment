@@ -553,6 +553,7 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = [
         ":Platform",
+        ":Sha256",
         "//spec/claims/Schedule:History",
     ],
 )

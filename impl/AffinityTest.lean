@@ -98,9 +98,11 @@ def test : IO Unit := do
   for path in ["", "bin//a_test", "bin/a_test/", "/bin", "bin/a_test.runfiles/_main/link", "bin/a_test/more", "nowhere/tool"] do
     check ((← key [] [(toolsName, path)] rootA) == none) s!"a key for the path '{path}'"
 
-  -- Bazel's key is used as it was sent, unless the tools say more.
-  check ((← key [(keyName, "5F 1a")] [] rootA) == some (.sent "5F 1a")) "Bazel's key is not used as sent"
-  check ((← key [(keyName, "5f1a")] (named "a_test") rootB) == some (.sent "5f1a")) "no tools, and not Bazel's key"
+  -- Bazel's key is the hash of what was sent, unless the tools say more: another one for another text, and none of tools.
+  check ((← key [(keyName, "5F 1a")] [] rootA) == some (sentKey "5F 1a")) "Bazel's key is not that of what was sent"
+  check ((← key [(keyName, "5f1a")] (named "a_test") rootB) == some (sentKey "5f1a")) "no tools, and not Bazel's key"
+  check (sentKey "5f1a" != sentKey "5F 1a") "two texts have one key"
+  check (sentKey "5f1a" != .tools (Sha256.hash (sentBytes "5f1a"))) "a key that was sent is one of tools"
   check ((← key [(keyName, "5f1a")] (named "a_test") rootA) == a) "the tools do not win over Bazel's key"
   check ((← key [] [] rootA) == none && (← key [(modeName, "exclusive")] [] rootA) == none) "a key from nothing"
 
@@ -147,9 +149,9 @@ def test : IO Unit := do
   -- An action's variables are those of its command. Without its command it has none, and is not refused for that.
   let action (command : Digest) : Action :=
     { command, inputRoot := rootA, timeout := none, doNotCache := false, platform := #[(keyName, "5f1a")] }
-  check ((read (m := Id) blob? (pure false) (action command)).toOption == some (some { key := (a.getD (.sent "")), mode := .preferred }))
+  check ((read (m := Id) blob? (pure false) (action command)).toOption == some (some { key := (a.getD (sentKey "")), mode := .preferred }))
     "an action does not say what its command does"
-  let sent : Option Said := some { key := .sent "5f1a", mode := .preferred }
+  let sent : Option Said := some { key := sentKey "5f1a", mode := .preferred }
   check ((read (m := Id) blob? (pure false) (action rootA)).toOption == some sent)
     "an action whose command does not decode, or is not there, is refused or has another key"
   -- Nor are the variables read of a command that is said to be larger than a command with all its paths is: here the same command

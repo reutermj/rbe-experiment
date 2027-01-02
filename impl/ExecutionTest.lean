@@ -422,7 +422,7 @@ def test : IO Unit := do
     "what was read of the action's tools did not go with it"
   let without ← run shares
   check (without.status == RPC_OK && (← log without) == "tool\n") s!"one without its tools: {without.status} {without.message}"
-  check ((← given.get) == some { key := .sent "5f1a", mode := .exclusive }) "Bazel's key did not go with the action"
+  check ((← given.get) == some { key := Affinity.sentKey "5f1a", mode := .exclusive }) "Bazel's key did not go with the action"
   -- For a caller who has left, nothing is read of the action: not its tools, which are there, nor Bazel's key.
   let gone ← Caller.new
   gone.leave

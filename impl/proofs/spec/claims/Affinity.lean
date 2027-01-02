@@ -724,12 +724,12 @@ theorem sent_key {blobs : blob_source} {properties variables : names_and_values}
     (h2 : is_named_with properties KEY_PROPERTY key = true)
     (h3 : ¬is_named variables TOOLS_VARIABLE = true ∨
       (is_named_with variables TOOLS_VARIABLE value = true ∧ lacks_one blobs root (paths_in value) = true)) :
-    has_key_sent (what_is_said blobs properties variables root) key = true := by
+    has_key_sent (what_is_said blobs properties variables root) (hash_of (what_is_hashed_for_text key)) = true := by
   obtain ⟨a, ha, hx⟩ := said_ok h1
   obtain ⟨_, hs, hp⟩ := asks_ok ha
   rw [key_name] at h2
   rw [hx, tools_missing hp h3]
-  simp [has_key_sent, Asks.say, Asks.key, only_with hs h2]
+  simp [has_key_sent, Asks.say, Asks.key, only_with hs h2, hash_of, what_is_hashed_for_text, sentKey]
 
 theorem no_key {blobs : blob_source} {properties variables : names_and_values} {root : Digest} {value : String}
     (h1 : ¬is_refused (what_is_said blobs properties variables root) = true)
@@ -791,9 +791,9 @@ theorem at_digests {blobs : blob_source} {root : Digest} {paths : List String} (
       · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, sent_key (value := "") h1 (named_value h2) (.inl h3)]
       · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, no_key (value := "") h1 h2 (.inl h3)]
 
-#property prop_an_action_without_tools_has_the_key_that_bazel_sent by
+#property prop_an_action_without_tools_has_the_key_of_what_bazel_sent by
   intro blobs properties variables root
-  simp only [prop_an_action_without_tools_has_the_key_that_bazel_sent]
+  simp only [prop_an_action_without_tools_has_the_key_of_what_bazel_sent]
   by_cases h1 : is_refused (what_is_said blobs properties variables root) = true
   · simp [CStyle.CCond.isTrue, has_its_tools, h1]
   · by_cases h3 : is_named variables TOOLS_VARIABLE = true
@@ -820,6 +820,16 @@ theorem at_digests {blobs : blob_source} {root : Digest} {paths : List String} (
     · by_cases h2 : is_named properties KEY_PROPERTY = true
       · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, sent_key (value := "") h1 (named_value h2) (.inl h3)]
       · simp [CStyle.CCond.isTrue, has_its_tools, h1, h2, h3, no_key (value := "") h1 h2 (.inl h3)]
+
+#property prop_what_is_hashed_for_a_sent_key_says_which_text by
+  intro a b
+  simp [prop_what_is_hashed_for_a_sent_key_says_which_text, are_same_bytes, what_is_hashed_for_text, sentBytes, is_same_text,
+    String.toByteArray_inj]
+
+#property prop_a_key_that_bazel_sent_is_no_key_of_tools by
+  intro a sent tools
+  simp only [prop_a_key_that_bazel_sent_is_no_key_of_tools, has_key_sent, has_key_of_tools]
+  rcases a with _ | _ | ⟨_ | _, _⟩ <;> simp
 
 #witness witness_bazels_key_is_used
 #witness witness_affinity_alone_is_no_key

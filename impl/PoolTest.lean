@@ -565,7 +565,7 @@ def readme : IO Unit := do
 def sharedSetups : IO Unit := do
   let p ← Pool.new
   let plain ← join p "plain" "1 cpu"
-  let said : Affinity.Said := { key := .sent "5f1a", mode := .exclusive }
+  let said : Affinity.Said := { key := Affinity.sentKey "5f1a", mode := .exclusive }
   let t ← run p [("persistentWorkerKey", "5f1a"), ("affinity", "exclusive")] (affinity := some said)
   let work ← take "one with a key" plain
   check (work.job.affinity == some said) "the line does not have what the action says"
