@@ -97,16 +97,17 @@ def World.next (w : World J W) (step : Step J W) : World J W :=
       | _ => w.failed
     left := match step with
       | .arrive _ _ true => w.state.nextJob :: w.left
-      | .withdraw job => if job < w.state.nextJob then job :: w.left else w.left
+      | .withdraw job => if w.arrived.any (·.1 == job) then job :: w.left else w.left
       | _ => w.left
     lost := match step with
       | .fail line _ _ | .look line _ _ _ => (w.state.lostWith state line).toList ++ w.lost
       | _ => w.lost
     joined := match step with
       | .join _ items =>
-        if w.state.queue.nextWorker < state.queue.nextWorker then
-          (w.state.queue.nextWorker, items) :: w.joined
-        else w.joined
+        -- A worker joined if the queue has one after the step whose number none had before it.
+        match state.queue.workers.find? (fun v => !w.state.queue.workers.any (·.id == v.id)) with
+        | some v => (v.id, items) :: w.joined
+        | none => w.joined
       | _ => w.joined }
 
 /-- What came of some steps, one after the other. -/
