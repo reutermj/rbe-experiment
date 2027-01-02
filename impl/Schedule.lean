@@ -429,6 +429,14 @@ def Queue.leave (q : Queue) (action : Nat) : Queue :=
     workers := q.workers.map (·.release action)
     freed := (q.workers.filter (·.holders.contains (some action))).map (·.id) ++ q.freed }
 
+/-- All actions of some lines leave: gives their numbers, and the queue without these lines. For any queue that a history reaches, it is
+the queue after `leave` for each of them, but takes one pass through the lines, however many they are: no other line has any of them,
+and no worker, as they wait. -/
+def Queue.remove (q : Queue) (which : Line → Bool) : List Nat × Queue :=
+  let (gone, lines) := q.lines.partition which
+  let actions := gone.flatMap (·.waiting)
+  (actions, { q with lines, keys := actions.foldl (·.erase ·) q.keys })
+
 /-- A worker comes, with the number `nextWorker`. -/
 def Queue.join (q : Queue) (shape : worker_shape) : Queue :=
   let id := q.nextWorker

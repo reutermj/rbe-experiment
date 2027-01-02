@@ -5,11 +5,13 @@ public import spec.claims.Platform
 public import spec.claims.Schedule.History
 public import spec.requirements.Placement
 
-/-! What is proved of which action runs next, and where: the queue of one platform, `impl.Schedule`. A history is what happened to the
-queue so far, one event after the other: actions that arrive or leave, workers that join or are lost, and `start`, which has all actions
-start that can. The server calls the same functions with a lock held, and `start` after each of the others. Actions have numbers, in the
-order they came: so of two actions, the one with the smaller number is the older. `spec.claims.Schedule.History` says what is
-remembered of a history: what came, what started, what runs, what left, and the workers that joined and were lost.
+/-! What is proved of which action runs next, and where: the queue of one platform, `impl.Schedule`. A history is what happened to the queue
+so far, one event after the other: actions that arrive or leave, workers that join or are lost, and `start`, which has all actions start
+that can. The server calls the same functions with a lock held, and `start` after each of the others. Only where whole lines give up does it
+have all of their actions leave in one pass: the queue is then that of a history in which each left by itself (`pool_follows_the_queue` in
+`spec.claims.Claims`). Actions have numbers, in the order they came: so of two actions, the one with the smaller number is the older.
+`spec.claims.Schedule.History` says what is remembered of a history: what came, what started, what runs, what left, and the workers that
+joined and were lost.
 
 Each property holds for every argument: the first lines say when it is about them. What is asked of the Lean code is in the
 functions of the next section: a property that calls `waits(h, a)` is about whatever that function says. They say what the queue

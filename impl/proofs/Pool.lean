@@ -2564,28 +2564,99 @@ theorem dismiss_same (s : State J W) (id : Nat) (p : Execution.Performed) :
   · exact ⟨rfl, rfl⟩
   · exact ⟨(answer_members _ _ _).1, (answer_members _ _ _).2.1⟩
 
-theorem giveUp_same (s : State J W) : s.giveUp.members = s.members ∧ s.giveUp.lines = s.lines := by
-  have : ∀ (ids : List Nat) (s : State J W), (ids.foldl (·.dismiss · workersWent) s).members = s.members ∧
-      (ids.foldl (·.dismiss · workersWent) s).lines = s.lines := by
-    intro ids; induction ids with
-    | nil => exact fun _ => ⟨rfl, rfl⟩
-    | cons id ids ih =>
-      exact fun s => ⟨(ih _).1.trans (dismiss_same s id _).1, (ih _).2.trans (dismiss_same s id _).2⟩
-  exact this _ s
+/-- What does not change when an action is told that no worker could run it. -/
+theorem turnAway_same (s : State J W) (n : Nat) : (s.turnAway n).members = s.members ∧ (s.turnAway n).lines = s.lines ∧
+    (s.turnAway n).queue = s.queue ∧ (s.turnAway n).went = s.went := by
+  unfold State.turnAway; split
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+  · obtain ⟨h1, h2, h3⟩ := answer_members ({ s with waiting := s.waiting.erase n } : State J W) _ workersWent
+    exact ⟨h1, h2, h3, answer_went _ _ _⟩
+
+theorem giveUp_parts (s : State J W) : s.giveUp.members = s.members ∧ s.giveUp.lines = s.lines ∧
+    s.giveUp.queue.workers = s.queue.workers ∧ s.giveUp.went = s.went := by
+  have : ∀ (ns : List Nat) (s : State J W), (ns.foldl .turnAway s).members = s.members ∧ (ns.foldl .turnAway s).lines = s.lines ∧
+      (ns.foldl .turnAway s).queue = s.queue ∧ (ns.foldl .turnAway s).went = s.went := by
+    intro ns; induction ns with
+    | nil => exact fun _ => ⟨rfl, rfl, rfl, rfl⟩
+    | cons n ns ih =>
+      intro s
+      obtain ⟨h1, h2, h3, h4⟩ := ih (s.turnAway n)
+      obtain ⟨e1, e2, e3, e4⟩ := turnAway_same s n
+      exact ⟨h1.trans e1, h2.trans e2, h3.trans e3, h4.trans e4⟩
+  obtain ⟨h1, h2, h3, h4⟩ := this _ _
+  exact ⟨h1, h2, congrArg (·.workers) h3, h4⟩
+
+theorem giveUp_same (s : State J W) : s.giveUp.members = s.members ∧ s.giveUp.lines = s.lines :=
+  ⟨(giveUp_parts s).1, (giveUp_parts s).2.1⟩
+
+theorem giveUp_kept (s : State J W) : s.giveUp.went = s.went ∧
+    s.giveUp.queue.workers.map (fun w => (w.id, w.shape)) = s.queue.workers.map (fun w => (w.id, w.shape)) :=
+  ⟨(giveUp_parts s).2.2.2, by rw [(giveUp_parts s).2.2.1]⟩
 
 /-- What is there after some gave up was there before, as it was. -/
 theorem giveUp_sub (s : State J W) (i : Nat) (j : Job J) (h : s.giveUp.jobs[i]? = some j) : s.jobs[i]? = some j := by
-  have : ∀ (ids : List Nat) (s : State J W), (ids.foldl (·.dismiss · workersWent) s).jobs[i]? = some j → s.jobs[i]? = some j := by
-    intro ids; induction ids with
+  have : ∀ (ns : List Nat) (s : State J W), (ns.foldl .turnAway s).jobs[i]? = some j → s.jobs[i]? = some j := by
+    intro ns; induction ns with
     | nil => exact fun _ h => h
-    | cons id ids ih =>
+    | cons n ns ih =>
       intro s h
       have h := ih _ h
-      rw [dismiss_jobs] at h
-      split at h
-      · cases h
+      unfold State.turnAway State.answer at h
+      repeat' split at h
       · exact h
-  exact this _ s h
+      · exact h
+      · rw [Std.TreeMap.getElem?_erase] at h
+        split at h
+        · cases h
+        · exact h
+  let removed := s.queue.remove fun l => (s.hopeless (s.queue.lines.map (·.request))).contains l.request
+  exact this removed.1 { s with queue := removed.2 } h
+
+/-- Actions that wait are told one after the other, and the queue is as it is once all have left it: that is to dismiss each. -/
+theorem turnAways_eq {s0 : State J W} : ∀ (ns : List Nat) (s : State J W), ns.Nodup →
+    (∀ n ∈ ns, s.waiting[n]? = s0.waiting[n]? ∧
+      ∃ (id : Nat) (j : Job J), s.waiting[n]? = some id ∧ s.jobs[id]? = some j ∧ j.number = some n) →
+    ns.foldl .turnAway { s with queue := ns.foldl .leave s.queue } =
+      (ns.filterMap (s0.waiting[·]?)).foldl (·.dismiss · workersWent) s
+  | [], _, _, _ => rfl
+  | n :: ns, s, hd, h => by
+    obtain ⟨e0, id, j, hw, hj, hn⟩ := h n (.head _)
+    obtain ⟨hnot, hd⟩ := List.nodup_cons.mp hd
+    let t : State J W := s.dismiss id workersWent
+    have ht : t = { s with queue := s.queue.leave n, waiting := s.waiting.erase n, jobs := s.jobs.erase id,
+                           out := .answer id j.to workersWent :: s.out } := by
+      simp only [t, dismiss_waiting hj hn, State.answer, hj]
+    have hs : State.turnAway { s with queue := (n :: ns).foldl .leave s.queue } n = { t with queue := ns.foldl .leave t.queue } := by
+      simp only [ht, State.turnAway, hw, State.answer, hj, List.foldl_cons]
+    rw [List.foldl_cons, hs, List.filterMap_cons_some (e0 ▸ hw), List.foldl_cons]
+    refine turnAways_eq ns t hd fun m hm => ?_
+    obtain ⟨e1, id', j', hw', hj', hn'⟩ := h m (.tail _ hm)
+    have hne : n ≠ m := fun e => hnot (e ▸ hm)
+    have hid : id ≠ id' := by
+      rintro rfl
+      obtain rfl := Option.some.inj (hj.symm.trans hj')
+      exact hne (Option.some.inj (hn.symm.trans hn'))
+    have hw1 : t.waiting[m]? = s.waiting[m]? := by simp [ht, Std.TreeMap.getElem?_erase, hne]
+    exact ⟨hw1.trans e1, id', j', hw1.trans hw', by simpa [ht, Std.TreeMap.getElem?_erase, hid] using hj', hn'⟩
+
+/-- To take the lines out at once that give up is to dismiss each of their actions, one after the other. -/
+theorem Good.giveUp_eq (h : Good s g [] loose) : s.giveUp =
+    ((s.queue.lines.filter fun l => (s.hopeless (s.queue.lines.map (·.request))).contains l.request).flatMap
+      fun l => l.waiting.filterMap (s.waiting[·]?)).foldl (·.dismiss · workersWent) s := by
+  obtain ⟨events, he⟩ := h.past
+  have hq := Schedule.after_good events
+  rw [← he] at hq
+  dsimp only at hq
+  rw [← h.queue] at hq
+  let which (l : Schedule.Line) := (s.hopeless (s.queue.lines.map (·.request))).contains l.request
+  have e : s.giveUp = (s.queue.remove which).1.foldl .turnAway { s with queue := (s.queue.remove which).1.foldl .leave s.queue } := by
+    rw [← hq.remove which]; rfl
+  rw [e, turnAways_eq (s0 := s) _ s (hq.remove_once which) fun n hn => ?_, Schedule.remove_actions, List.filterMap_flatMap]
+  rw [Schedule.remove_actions] at hn
+  obtain ⟨l, hl, hnl⟩ := List.mem_flatMap.mp hn
+  obtain ⟨id, hw⟩ := (h.inQueue n).mpr (.inl ⟨l.request, l, h.queue ▸ (List.mem_filter.mp hl).1, hnl, rfl⟩)
+  obtain ⟨j, hj, hjn⟩ := (h.waits n id).mp hw
+  exact ⟨rfl, id, j, hw, hj, hjn⟩
 
 /-- Some actions that wait are dismissed, each for a reason of the step's. -/
 theorem Good.dismisses (p : Execution.Performed) {s0 : State J W} : ∀ (ids : List Nat) {s : State J W} {g : Past J},
@@ -2681,7 +2752,7 @@ theorem Good.stuck_iff (h : Good s g [] loose) (id : Nat) :
 theorem Good.giveUp (h : Good s g [] loose)
     (hwhy : ∀ (id : Nat) (j : Job J), s.jobs[id]? = some j → j.number ≠ none → s.couldRun j.request = false →
       g.why (id, j.to, workersWent)) : Grows s.giveUp g loose :=
-  Good.dismisses workersWent _ h (fun _ _ h => h) fun id hi j hj hn => by
+  h.giveUp_eq ▸ Good.dismisses workersWent _ h (fun _ _ h => h) fun id hi j hj hn => by
     obtain ⟨x, hx, -, hc⟩ := (h.stuck_iff id).mp hi
     obtain rfl : x = j := Option.some.inj (hx.symm.trans hj)
     exact hwhy id x hj hn hc
@@ -2705,14 +2776,6 @@ theorem dismiss_kept (s : State J W) (id : Nat) (p : Execution.Performed) : (s.d
   · exact ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
   · exact ⟨answer_went _ _ _, by rw [(answer_members _ _ _).2.2]; exact Schedule.leave_same _ _⟩
-
-theorem dismisses_kept (p : Execution.Performed) : ∀ (ids : List Nat) (s : State J W),
-    (ids.foldl (·.dismiss · p) s).went = s.went ∧
-    (ids.foldl (·.dismiss · p) s).queue.workers.map (fun w => (w.id, w.shape)) =
-      s.queue.workers.map (fun w => (w.id, w.shape)) := by
-  intro ids; induction ids with
-  | nil => exact fun _ => ⟨rfl, rfl⟩
-  | cons id ids ih => exact fun s => ⟨(ih _).1.trans (dismiss_kept s id p).1, (ih _).2.trans (dismiss_kept s id p).2⟩
 
 /-- Whether a worker went with an action, by a line of it: it had the action, on one of its lines or in its inbox. Or the action waited,
 and as many workers were remembered as may be, so that one was forgotten early. -/
@@ -2754,8 +2817,8 @@ theorem start_jobs (s : State J W) (i : Nat) :
 theorem giveUp_could (s : State J W) (r : device_request) : s.giveUp.start.couldRun r = s.couldRun r := by
   rw [start_could]
   refine could_same ?_ ?_ r
-  · unfold State.giveUp; exact (dismisses_kept _ _ _).2
-  · unfold State.giveUp; exact (dismisses_kept _ _ _).1
+  · exact (giveUp_kept _).2
+  · exact (giveUp_kept _).1
 
 /-- A line that fails leaves what could run as `drop` does, also where what waits in vain gives up. -/
 theorem fail_could_eq (s : State J W) (line : Nat) (began : Bool) (now : Nat) (r : device_request) :
@@ -3143,7 +3206,14 @@ theorem woken_dismiss (s : State J W) (id : Nat) (p : Execution.Performed) : Wok
     exact .same rfl fun _ h => h
 
 theorem woken_giveUp (s : State J W) : Woken s s.giveUp := by
-  unfold State.giveUp; exact Woken.fold (fun s id => woken_dismiss s id _) _ _
+  have tell (s : State J W) (n : Nat) : Woken s (s.turnAway n) := by
+    unfold State.turnAway; split
+    · exact .rfl
+    · refine .trans ?_ (woken_answer _ _ _)
+      exact .same rfl fun _ h => h
+  unfold State.giveUp
+  refine .trans ?_ (Woken.fold tell _ _)
+  exact .same rfl fun _ h => h
 
 theorem woken_failing (s : State J W) (line : Nat) (began : Bool) (now : Nat) : Woken s (s.fail line began now) := by
   unfold State.fail; dsimp only; split
@@ -3424,12 +3494,7 @@ theorem firm_dismiss (s : State J W) (id : Nat) (p : Execution.Performed) : Firm
   · exact .same fun _ => rfl
   · exact .trans (.same fun _ => rfl) (firm_answer _ _ _)
 
-theorem firm_giveUp (s : State J W) : Firm s s.giveUp := by
-  have : ∀ (ids : List Nat) (s : State J W), Firm s (ids.foldl (·.dismiss · workersWent) s) := by
-    intro ids; induction ids with
-    | nil => exact fun _ => .same fun _ => rfl
-    | cons id ids ih => exact fun s => (firm_dismiss s id _).trans (ih _)
-  exact this _ s
+theorem firm_giveUp (s : State J W) : Firm s s.giveUp := fun i j hj => ⟨j, giveUp_sub s i j hj, .inr rfl⟩
 
 theorem firm_enter {id : Nat} (h : ∀ j : Job J, s.jobs[id]? = some j → j.number = none) : Firm s (s.enter id) := by
   unfold State.enter
@@ -4675,9 +4740,7 @@ theorem dismisses_out (p : Execution.Performed) (e : Nat × J × Execution.Perfo
 /-- Which actions are there once those gave up that no worker could run. -/
 theorem giveUp_jobs {g : Past J} {loose : List Nat} (hg : Good s g [] loose) (i : Nat) : s.giveUp.jobs[i]? =
     if ∃ j : Job J, s.jobs[i]? = some j ∧ j.number ≠ none ∧ s.couldRun j.request = false then none else s.jobs[i]? := by
-  unfold State.giveUp
-  dsimp only
-  rw [dismisses_jobs]
+  rw [hg.giveUp_eq, dismisses_jobs]
   by_cases h : ∃ j : Job J, s.jobs[i]? = some j ∧ j.number ≠ none ∧ s.couldRun j.request = false
   · rw [if_pos h, if_pos ⟨(hg.stuck_iff i).mpr h, let ⟨j, hj, hn, _⟩ := h; ⟨j, hj, hn⟩⟩]
   · rw [if_neg h]
@@ -4693,9 +4756,7 @@ theorem giveUp_jobs {g : Past J} {loose : List Nat} (hg : Good s g [] loose) (i 
 theorem giveUp_out {g : Past J} {loose : List Nat} (hg : Good s g [] loose) (e : Nat × J × Execution.Performed) :
     e ∈ s.giveUp.out.filterMap Effect.answered ↔ e ∈ s.out.filterMap Effect.answered ∨
       ∃ j : Job J, s.jobs[e.1]? = some j ∧ j.number ≠ none ∧ s.couldRun j.request = false ∧ e = (e.1, j.to, workersWent) := by
-  unfold State.giveUp
-  dsimp only
-  rw [dismisses_out]
+  rw [hg.giveUp_eq, dismisses_out]
   refine or_congr Iff.rfl ⟨fun ⟨hi, j, hj, hn, he⟩ => ?_,
     fun ⟨j, hj, hn, hc, he⟩ => ⟨(hg.stuck_iff e.1).mpr ⟨j, hj, hn, hc⟩, j, hj, hn, he⟩⟩
   obtain ⟨x, hx, -, hc⟩ := (hg.stuck_iff e.1).mp hi
@@ -4706,19 +4767,16 @@ theorem expire_went (s : State J W) (now grace : Nat) :
     (s.expire now grace).went = s.went.filter fun g => now < g.2 + grace := by
   unfold State.expire
   rw [(start_same _).2]
-  unfold State.giveUp
-  exact (dismisses_kept _ _ _).1
+  exact (giveUp_kept _).1
 
 theorem expire_could (s : State J W) (now grace : Nat) (r : device_request) :
     (s.expire now grace).couldRun r = (s.forget now grace).couldRun r := by
   unfold State.expire
   refine could_same ?_ ?_ r
   · rw [start_queue, (Schedule.start_same _).2.1]
-    unfold State.giveUp
-    exact (dismisses_kept _ _ _).2
+    exact (giveUp_kept _).2
   · rw [(start_same _).2]
-    unfold State.giveUp
-    exact (dismisses_kept _ _ _).1
+    exact (giveUp_kept _).1
 
 /-- What the step does that looks whether the time is over for workers that went. -/
 theorem expired (steps : List (Step J W)) (now grace : Nat) :
@@ -4833,7 +4891,7 @@ theorem fail_went_eq (s : State J W) (line : Nat) (began : Bool) (now : Nat) :
     (s.fail line began now).went = (s.drop line began now).went := by
   unfold State.fail; dsimp only; split
   · rfl
-  · rw [(start_same _).2]; unfold State.giveUp; exact (dismisses_kept _ _ _).1
+  · rw [(start_same _).2]; exact (giveUp_kept _).1
 
 /-- The state in which a line that fails loses its worker has the workers and what is remembered of the state before. -/
 theorem fail_parts {line : Nat} {l : Line} (hl : s.lines[line]? = some l) (began : Bool) (now : Nat) :

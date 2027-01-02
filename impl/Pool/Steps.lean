@@ -393,19 +393,21 @@ def State.hopeless (s : State J W) (requests : List device_request) (good bad : 
     else if s.couldRun r then s.hopeless rest (r :: good) bad
     else s.hopeless rest good (r :: bad)
 
+/-- An action that is out of the queue already, by its number there, is told that no worker could run it, and waits no more. -/
+def State.turnAway (s : State J W) (number : Nat) : State J W :=
+  match s.waiting[number]? with
+  | none => s
+  | some id => { s with waiting := s.waiting.erase number }.answer id workersWent
+
 /-- Each action that waits and that no worker could run, of those that are there and those that went of late, is told so and waits no
 more. Which ones they are is found by the lines of the queue, and not by the actions: a line is of those that wait for the same, and
-for each different request the workers are searched once. Then each action of a line that gives up is told, by its number in the
-queue, and taken out of the queue by itself (`dismiss`), which goes through every line and every worker: so with the lock held this
-takes as long as there are actions that give up, times the lines and workers that there are. Nothing limits how many give up at
-once. Taking a whole line out of the queue in one pass would make it the lines alone. What is missing for that is a proof that
-the queue is then as after `Queue.leave` for each of its actions, which the claims about the queue are about: that needs that an
-action which waits has no device of any worker, and that a line without all of its actions is no line. -/
+for each different request the workers are searched once. These lines are taken out of the queue in one pass, and then each of their
+actions is told, without a look at the queue. Nothing limits how many give up at once, and the lock is held for all of them. The
+queue is then as if each had left it by itself (`dismiss`): `giveUp_eq` in `impl/proofs/Pool.lean`. -/
 def State.giveUp (s : State J W) : State J W :=
   let hopeless := s.hopeless (s.queue.lines.map (·.request))
-  let lines := s.queue.lines.filter fun l => hopeless.contains l.request
-  let stuck := lines.flatMap fun l => l.waiting.filterMap (s.waiting[·]?)
-  stuck.foldl (·.dismiss · workersWent) s
+  let (numbers, queue) := s.queue.remove fun l => hopeless.contains l.request
+  numbers.foldl .turnAway { s with queue }
 
 /-- A worker comes, or one that is there has another line. `token` is what it calls itself, unlike any other, and unlike itself before it
 was lost. Gives the number of the line. -/

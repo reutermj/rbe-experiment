@@ -2753,6 +2753,125 @@ theorem apart_eq (h : Good q arrived starts running left) (hl : l ∈ q.lines) (
     · exact absurd h1 (h3 l hl' a h2)
     · exact ih hl' hm'
 
+/-- To take an action from a worker that has nothing of it changes nothing. -/
+theorem release_none {w : Worker} {a : Nat} (hh : some a ∉ w.holders) (ht : ∀ t ∈ w.tenants, t.1 ≠ a) : w.release a = w := by
+  have h1 : (w.holders.map fun h => if h == some a then none else h) = w.holders := by
+    refine (Array.map_congr_left fun x hx => ?_).trans (Array.map_id' _)
+    rw [if_neg]; intro e; exact hh (eq_of_beq e ▸ hx)
+  have h2 : w.tenants.filter (·.1 != a) = w.tenants := List.filter_eq_self.mpr fun t h => by simpa using ht t h
+  simp only [Worker.release, h1, h2]
+
+/-- An action that waits has nothing of any worker. -/
+theorem Good.nothing (h : Good q arrived starts running left) (hl : l ∈ q.lines) {a : Nat} (ha : a ∈ l.waiting) {w : Worker}
+    (hw : w ∈ q.workers) : some a ∉ w.holders ∧ ∀ t ∈ w.tenants, t.1 ≠ a := by
+  constructor
+  · intro hm
+    obtain ⟨d, hd, e⟩ := Array.mem_iff_getElem.mp hm
+    obtain ⟨r, hr, e, -⟩ := h.workers.held w hw d (h.workers.size w hw ▸ hd) a (by rw [getElem!_pos w.holders d hd, e])
+    exact h.fresh l hl a ha r (h.ran r hr) e
+  · intro t ht e
+    obtain ⟨r, hr, -, h1, -⟩ := (h.workers.tenants w hw t).mp ht
+    exact h.fresh l hl a ha r (h.ran r hr) (h1.trans e)
+
+/-- A line without some actions, one after the other. -/
+def Line.withoutAll (l : Line) (actions : List Nat) : Option Line := actions.foldl (fun l a => l.bind (·.without a)) (some l)
+
+theorem without_gone : ∀ actions : List Nat, actions.foldl (fun (l : Option Line) a => l.bind (·.without a)) none = none
+  | [] => rfl
+  | _ :: actions => without_gone actions
+
+/-- What becomes of the queue when some actions leave, one after the other, that have nothing of any worker. -/
+theorem leave_all : ∀ (actions : List Nat) (q : Queue),
+    (∀ a ∈ actions, ∀ w ∈ q.workers, some a ∉ w.holders ∧ ∀ t ∈ w.tenants, t.1 ≠ a) →
+    actions.foldl .leave q = { q with lines := q.lines.filterMap (·.withoutAll actions), keys := actions.foldl (·.erase ·) q.keys }
+  | [], q, _ => by simp [Line.withoutAll]
+  | a :: actions, q, h => by
+    have h1 : q.workers.map (·.release a) = q.workers :=
+      (List.map_congr_left fun w hw => release_none (h a (.head _) w hw).1 (h a (.head _) w hw).2).trans (List.map_id' _)
+    have h2 : q.workers.filter (·.holders.contains (some a)) = [] :=
+      List.filter_eq_nil_iff.mpr fun w hw hc => (h a (.head _) w hw).1 (Array.contains_iff_mem.mp hc)
+    have h3 : q.leave a = { q with lines := q.lines.filterMap (·.without a), keys := q.keys.erase a } := by
+      simp only [Queue.leave, h1, h2, List.map_nil, List.nil_append]
+    rw [List.foldl_cons, h3]
+    refine (leave_all actions { q with lines := q.lines.filterMap (·.without a), keys := q.keys.erase a }
+      fun b hb => h b (.tail _ hb)).trans ?_
+    simp only [List.filterMap_filterMap, List.foldl_cons]
+    congr 2
+    funext l
+    simp only [Line.withoutAll, List.foldl_cons, Option.bind_some]
+    cases l.without a with
+    | none => exact (without_gone actions).symm
+    | some m => rfl
+
+/-- A line that has none of some actions is the same without them. -/
+theorem withoutAll_same {l : Line} : ∀ {actions : List Nat}, (∀ a ∈ actions, a ∉ l.waiting) → l.withoutAll actions = some l
+  | [], _ => rfl
+  | a :: actions, h => by
+    have ha := h a (.head _)
+    have h1 : l.without a = some l := by
+      have ne {b : Nat} (hb : b ∈ l.waiting) : (b != a) = true := bne_iff_ne.mpr fun e => ha (e ▸ hb)
+      have hf : ¬(l.first == a) = true := by simpa using ne (first_mem l)
+      have hr : l.rest.filter (· != a) = l.rest :=
+        List.filter_eq_self.mpr fun b hb => ne (.tail _ (List.mem_append_left _ hb))
+      have hb : l.back.filter (· != a) = l.back :=
+        List.filter_eq_self.mpr fun b hb => ne (.tail _ (List.mem_append_right _ (List.mem_reverse.mpr hb)))
+      rw [Line.without, if_neg hf, hr, hb]
+    have h2 := withoutAll_same (l := l) fun b hb => h b (.tail _ hb)
+    simpa only [Line.withoutAll, List.foldl_cons, Option.bind_some, h1] using h2
+
+/-- What waits in a line without some actions is none of these, and waited in it before. -/
+theorem withoutAll_waiting : ∀ {actions : List Nat} {l m : Line}, l.waiting.Pairwise (· < ·) → l.withoutAll actions = some m →
+    ∀ a ∈ m.waiting, a ∈ l.waiting ∧ a ∉ actions
+  | [], l, m, _, h, a, ha => by obtain rfl : l = m := Option.some.inj h; exact ⟨ha, nofun⟩
+  | b :: actions, l, m, hs, h, a, ha => by
+    have hw := without_waiting b hs
+    simp only [Line.withoutAll, List.foldl_cons, Option.bind_some] at h
+    cases hb : l.without b with
+    | none =>
+      rw [hb, without_gone] at h; cases h
+    | some n =>
+      rw [hb] at h hw
+      obtain ⟨h1, h2⟩ := withoutAll_waiting (hw.1 ▸ hs.filter _) h a ha
+      obtain ⟨h3, h4⟩ := List.mem_filter.mp (hw.1 ▸ h1)
+      exact ⟨h3, fun hc => (List.mem_cons.mp hc).elim (fun e => by simp [e] at h4) h2⟩
+
+/-- Who leaves with whole lines: all that wait in them. -/
+theorem remove_actions (q : Queue) (which : Line → Bool) : (q.remove which).1 = (q.lines.filter which).flatMap (·.waiting) := by
+  simp [Queue.remove, List.partition_eq_filter_filter]
+
+/-- Each of them is there once. -/
+theorem Good.remove_once (h : Good q arrived starts running left) (which : Line → Bool) : (q.remove which).1.Nodup := by
+  rw [remove_actions, List.Nodup, List.pairwise_flatMap]
+  refine ⟨fun l hl => (h.lines l (List.mem_filter.mp hl).1).sorted.imp Nat.ne_of_lt, ?_⟩
+  exact (h.apart.filter _).imp fun h1 a ha b hb => by rintro rfl; exact h1 a ha hb
+
+/-- To take whole lines out at once is to have each of their actions leave, one after the other. -/
+theorem Good.remove (h : Good q arrived starts running left) (which : Line → Bool) :
+    (q.remove which).2 = (q.remove which).1.foldl .leave q := by
+  have from_line {a : Nat} (ha : a ∈ (q.remove which).1) : ∃ l ∈ q.lines, which l = true ∧ a ∈ l.waiting := by
+    rw [remove_actions] at ha
+    obtain ⟨l, hl, ha⟩ := List.mem_flatMap.mp ha
+    exact ⟨l, (List.mem_filter.mp hl).1, (List.mem_filter.mp hl).2, ha⟩
+  have lines : q.lines.filterMap (·.withoutAll (q.remove which).1) = q.lines.filter (!which ·) := by
+    have all {f g : Line → Option Line} (e : ∀ l ∈ q.lines, f l = g l) : q.lines.filterMap f = q.lines.filterMap g := by
+      have := congrArg (List.filterMap id) (List.map_congr_left e)
+      simpa only [List.filterMap_map, Function.id_comp] using this
+    rw [← List.filterMap_eq_filter]
+    refine all fun l hl => ?_
+    cases hc : which l with
+    | false =>
+      simp only [Option.guard, hc, Bool.not_false, if_true]
+      refine withoutAll_same fun a ha hw => ?_
+      obtain ⟨m, hm, h1, h2⟩ := from_line ha
+      rw [apart_eq h hm hl h2 hw, hc] at h1; cases h1
+    | true =>
+      simp only [Option.guard, hc, Bool.not_true, Bool.false_eq_true, if_false]
+      refine Option.eq_none_iff_forall_ne_some.mpr fun m hm => ?_
+      obtain ⟨h1, h2⟩ := withoutAll_waiting (h.lines l hl).sorted hm _ (first_mem m)
+      exact h2 (by rw [remove_actions]; exact List.mem_flatMap.mpr ⟨l, List.mem_filter.mpr ⟨hl, hc⟩, h1⟩)
+  rw [leave_all _ q fun a ha w hw => let ⟨_, hl, _, h1⟩ := from_line ha; h.nothing hl h1 hw, lines]
+  simp [Queue.remove, List.partition_eq_filter_filter, Function.comp_def]
+
 /-- Who was overtaken too often is in a line that holds something, or as many older lines hold devices that are in its way as keep it
 from that. -/
 theorem overtaken_line (events : List Event) {action : Nat} {request : device_request}
