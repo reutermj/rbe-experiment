@@ -459,7 +459,7 @@ open Schedule.Means
   intro h a r w
   have key : waits_for (and_then h starting) a r = true → was_overtaken_often (and_then h starting) a r = true →
       is_worker (and_then h starting) w = true → could_run (shape_of w) r = true →
-      (oldest_of_its_line_holds (and_then h starting) a || many_older_hold_where_it_could_run (and_then h starting) a r ||
+      (oldest_of_its_line_holds (and_then h starting) a || many_older_hold_a_kind_it_asks_for (and_then h starting) a r ||
         is_closed_to (and_then h starting) a w) = true :=
     fun hw ho hi hc => by
       have hg := after_good (h ++ [.start])
@@ -475,33 +475,36 @@ open Schedule.Means
       · rw [and_then_start] at hm ⊢
         exact .inr (closed_means _ (worker_known _ hm).1 (worker_known _ hm).2 closed)
       · refine .inl (.inr ?_)
-        simp only [many_older_hold_where_it_could_run, older_holders_where_it_could_run]
+        simp only [many_older_hold_a_kind_it_asks_for, older_holders_of_a_kind_it_asks_for]
         refine decide_eq_true (Nat.le_trans many ?_)
         rw [rivalsOf_eq]
-        -- The lines that count are among those that hold devices where it could run for an action that is older than `a`.
-        let P : Line → Bool := fun m => m.first < a && m.hold.any fun k => is_held_where_could_run (and_then h starting) k l.request
+        -- The lines that count are among those that hold devices of a kind that it asks for, for an action that is older than `a`.
+        let P : Line → Bool := fun m =>
+          m.first < a && m.hold.any fun k => has_a_kind_asked_for_where_it_could_run (and_then h starting) k l.request
         have sub : ((after (h ++ [.start])).queue.lines.filter fun m =>
-            m.first < l.first && m.hold.any fun k => l.able.contains k.worker).length ≤
+            m.first < l.first && m.hold.any (l.rival (after (h ++ [.start])).queue.workers)).length ≤
             ((after (h ++ [.start])).queue.lines.filter P).length := by
           rw [← List.countP_eq_length_filter, ← List.countP_eq_length_filter]
           refine List.countP_mono_left fun m _ hm => ?_
           simp only [P, Bool.and_eq_true, decide_eq_true_eq, Option.any_eq_true] at hm ⊢
           obtain ⟨hlt, k, hk, hable⟩ := hm
           refine ⟨Nat.lt_of_lt_of_le hlt hle, k, hk, ?_⟩
-          obtain ⟨v, hv, e, hcv⟩ := ((hg.lines l hl).able _).mp (by simpa using hable)
-          simp only [is_held_where_could_run, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
-          exact ⟨v, hv, e, hcv⟩
+          simp only [Line.rival, Bool.and_eq_true, List.any_eq_true, beq_iff_eq, List.contains_iff_mem] at hable
+          obtain ⟨hable, v, hv, e, hserves⟩ := hable
+          rw [serves_eq] at hserves
+          simp only [has_a_kind_asked_for_where_it_could_run, and_then_start, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+          exact ⟨v, hv, ⟨e, (hg.lines l hl).could hg.workers.ids v hv (e ▸ hable)⟩, hserves⟩
         refine Nat.le_trans sub ?_
         have firsts : (after (h ++ [.start])).queue.lines.Pairwise fun m n => m.first ≠ n.first :=
           hg.apart.imp fun {m n} hmn (e : m.first = n.first) => hmn _ (first_mem m) (e ▸ first_mem n)
-        have := length_le_countP_range (fun o => holds_where_could_run (and_then h starting) o l.request) a
+        have := length_le_countP_range (fun o => holds_a_kind_asked_for_where_it_could_run (and_then h starting) o l.request) a
           (((after (h ++ [.start])).queue.lines.filter P).map (·.first))
           (List.pairwise_map.mpr (firsts.sublist List.filter_sublist)) fun o ho => by
             obtain ⟨m, hm, rfl⟩ := List.mem_map.mp ho
             obtain ⟨hm, hP⟩ := List.mem_filter.mp hm
             simp only [P, Bool.and_eq_true, decide_eq_true_eq] at hP
             refine ⟨hP.1, ?_⟩
-            simp only [holds_where_could_run, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+            simp only [holds_a_kind_asked_for_where_it_could_run, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
             exact ⟨m, hm, rfl, hP.2⟩
         simpa using this
   simp only [prop_what_is_overtaken_often_holds_devices]

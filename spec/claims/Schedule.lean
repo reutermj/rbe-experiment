@@ -16,15 +16,18 @@ functions of the next section: a property that calls `waits(h, a)` is about what
 has after a history.
 
 Small actions would keep a large one waiting for ever if they took each device that becomes free. So an action that was overtaken 16
-times holds devices on one worker, which younger ones do not get, unless eight older ones hold some already on workers that could
-run it: then it does not start to hold any, and what it holds already it keeps. Younger ones still get all others, and may go on to
-overtake it with these. What is held on workers that could not run an action does not keep it from holding devices. So an action
-that one worker alone could run, as each of those is that an action on several machines is for its machines (`impl.Pool`), holds
-devices there once it was overtaken so often, unless eight older ones hold devices of that very worker. If it wants all devices of
-the worker, as one for a machine does, those go first there in any case. If it wants others than they hold, they do not: then it
-starts to hold nothing until one of them starts, leaves, or holds devices elsewhere, and younger ones may overtake it with the
-devices that it waits for, as often as they come. Its other machines wait for that one with nothing to do, so it is not to wait for
-what others hold elsewhere: `impl.ScheduleTest` has that as a story.
+times holds devices on one worker, which younger ones do not get, unless eight older ones hold some already of a kind that it asks
+for, on workers that could run it. Then it does not start to hold any, and what it holds already it keeps. Younger ones still get all
+others, and may go on to overtake it with these. What is held on workers that could not run an action does not keep it from holding
+devices, and neither do devices of kinds that it does not ask for: one that asks for FPGAs alone holds some, however many older ones
+hold cores for a GPU. One that asks for FPGAs and a core does not while eight hold cores, though it may wait for the FPGAs alone: one
+kind in common is enough. So an action that one worker alone could run, as each of those is that an action on several machines is
+for its machines (`impl.Pool`), holds devices there once it was overtaken so often, unless eight older ones hold devices of that very
+worker, of kinds that it asks for. If it wants all devices of the worker, as one for a machine does, those go first there in any
+case. If it could do with others of such a kind than they hold, they do not: then it starts to hold nothing until one of them
+starts, leaves, or holds devices elsewhere, and younger ones may overtake it with the devices that it waits for, as often as they
+come. Its other machines wait for that one with nothing to do, so it is not to wait for what others hold elsewhere.
+`impl.ScheduleTest` has two stories: of the last machine of such an action, and of one that asks for FPGAs alone.
 
 No action that some worker could run waits for ever, if each that runs ends some time and workers are not lost all the time. That is
 not a property here, but follows from those of the sections "Devices that are held" and "What is held becomes free". Take the oldest
@@ -40,9 +43,10 @@ action that some worker could run:
 If the worker is lost, then the action starts elsewhere or holds others with the next `start`, if some worker could still run it. If
 one joins that could run an older action, then that is the oldest now. But only so many are older.
 
-That is about the oldest alone. One that is not the oldest may hold nothing for as long as eight older ones hold devices where it
-could run, whatever they wait for and though it may want none of what they hold: it is overtaken without a limit meanwhile, and
-waits for as long as they do. It does not wait for ever, as each of them is the oldest some time, if each that runs ends.
+That is about the oldest alone. One that is not the oldest may hold nothing for as long as eight older ones hold devices of a kind
+that it asks for, on workers that could run it, whatever they wait for and though it may want none of what they hold, such as GPUs
+of another board: it is overtaken without a limit meanwhile, and waits for as long as they do. It does not wait for ever, as each of
+them is the oldest some time, if each that runs ends.
 
 Proved in `spec.claims.Claims`, and not here: that `impl.Pool.Steps` calls these functions as a history does
 (`pool_follows_the_queue`), that an action waits with the key that is wanted of it (`the_queue_has_the_key_that_is_wanted`), and
@@ -246,17 +250,24 @@ ask for the same, and say `exclusive` with the same key or do not say it. -/
 def oldest_of_its_line_holds (h : queue_history) (a : action_number) : Bool :=
   (after h).queue.lines.any fun l => l.waiting.contains a && l.hold.isSome
 
-/-- Whether what is held is on a worker that is there and could run a request, and whether an action holds such devices. -/
-def is_held_where_could_run (h : queue_history) (k : devices_held) (r : device_request) : Bool :=
-  (after h).queue.workers.any fun w => w.id == k.worker && couldRun w.shape r
-def holds_where_could_run (h : queue_history) (o : action_number) (r : device_request) : Bool :=
-  (after h).queue.lines.any fun l => l.first == o && l.hold.any fun k => is_held_where_could_run h k r
+/-- Whether a request asks for devices of a kind, in any of its parts: `part_asks` in `spec.model.service.Placement`. Then whether
+what is held has a device of such a kind, on a worker. -/
+def asks_for_kind (r : device_request) (kind : UInt32) : Bool := (List.range r.n_parts.toNat).any fun p => part_asks r.parts[p]! kind != 0
+def has_one_of_a_kind_asked_for (k : devices_held) (w : queue_worker) (r : device_request) : Bool :=
+  (List.range w.shape.n_devices.toNat).any fun d => k.gets[d]! != 0 && asks_for_kind r w.shape.kinds[d]!
+
+/-- Whether what is held has a device of a kind that a request asks for, on a worker that is there and could run the request. Then
+whether an action holds such devices. -/
+def has_a_kind_asked_for_where_it_could_run (h : queue_history) (k : devices_held) (r : device_request) : Bool :=
+  (after h).queue.workers.any fun w => w.id == k.worker && couldRun w.shape r && has_one_of_a_kind_asked_for k w r
+def holds_a_kind_asked_for_where_it_could_run (h : queue_history) (o : action_number) (r : device_request) : Bool :=
+  (after h).queue.lines.any fun l => l.first == o && l.hold.any fun k => has_a_kind_asked_for_where_it_could_run h k r
 
 /-- How many actions that are older than `a` hold such devices, and whether they are as many as keep one from holding any. -/
-def older_holders_where_it_could_run (h : queue_history) (a : action_number) (r : device_request) : how_many :=
-  (List.range a).countP fun o => holds_where_could_run h o r
-def many_older_hold_where_it_could_run (h : queue_history) (a : action_number) (r : device_request) : Bool :=
-  MAX_HOLDS ≤ older_holders_where_it_could_run h a r
+def older_holders_of_a_kind_it_asks_for (h : queue_history) (a : action_number) (r : device_request) : how_many :=
+  (List.range a).countP fun o => holds_a_kind_asked_for_where_it_could_run h o r
+def many_older_hold_a_kind_it_asks_for (h : queue_history) (a : action_number) (r : device_request) : Bool :=
+  MAX_HOLDS ≤ older_holders_of_a_kind_it_asks_for h a r
 
 /-- Whether what is held is devices of a worker that is there and could run the request, which would do for it there if the worker
 had nothing else to do: `is_good` in `spec.requirements.Placement`. -/
@@ -542,18 +553,21 @@ bool prop_the_oldest_goes_first(queue_history h, queue_start s, action_number a,
 /-! ## Devices that are held -/
 
 -- An action that waits and was overtaken so often that it may hold devices does so after a `start`, if a worker is there that could run it.
--- Or the oldest of those that wait in one line with it does, which goes first. Or as many older ones do as keep it from that, each on a
--- worker that could run this one. Or that worker is closed to it, which it is only to an action that says `exclusive`: it begins to hold
--- devices on no worker that is closed to it, as they would have nothing to do until the worker opens. So the oldest that some worker
--- could run and takes now holds some itself, and so does one for which fewer older ones hold devices where it could run, whatever is
--- held elsewhere. `w` is any worker that could run it.
+-- Or the oldest of those that wait in one line with it does, which goes first. Or as many older ones as keep it from that hold devices
+-- of a kind that it asks for, each on a worker that could run it. Or that worker is closed to it, which it is only to an action that
+-- says `exclusive`: it begins to hold devices on no worker that is closed to it, as they would have nothing to do until the worker
+-- opens. So the oldest that some worker could run and takes now holds some itself, and so does one for which fewer older ones hold
+-- such devices, whatever is held elsewhere or is of kinds that it does not ask for. `w` is any worker that could run it.
 --
 -- Why: our choice. Small actions would keep a large one waiting for ever otherwise.
+--
+-- Not covered: an action for which as many older ones hold devices of one kind that it asks for. It may hold nothing, though it waits
+-- for another kind alone, or for devices of a group in which they hold none.
 bool prop_what_is_overtaken_often_holds_devices(queue_history h, action_number a, device_request r, queue_worker w) {
   queue_history now = and_then(h, starting);
   if (!waits_for(now, a, r) || !was_overtaken_often(now, a, r)) return true;
   if (!is_worker(now, w) || !could_run(shape_of(w), r)) return true;
-  return oldest_of_its_line_holds(now, a) || many_older_hold_where_it_could_run(now, a, r) || is_closed_to(now, a, w);
+  return oldest_of_its_line_holds(now, a) || many_older_hold_a_kind_it_asks_for(now, a, r) || is_closed_to(now, a, w);
 }
 
 -- Only what was overtaken that often holds devices: so nothing is kept from younger ones before.

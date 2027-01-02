@@ -203,6 +203,34 @@ def lastMachine : Story Unit := do
   check ((← leave running.tail.head!) == [second]) "the action did not get its last machine"
   check ((← get).queue.workers.any (·.holders.contains (some long))) "the long one is done"
 
+/-- Older actions that hold other devices than an action asks for do not keep it from holding some. As many as may keep another from
+it wait for a GPU that is busy for long, and hold cores beside it. A younger one wants all FPGAs, while small ones keep some of these
+busy: it holds them once it was overtaken often enough, and starts when the small ones are done. -/
+def otherDevices : Story Unit := do
+  join "1 gpu, 8 cpu, 4 fpga"
+  let (long, _) ← arrive "1 gpu"
+  for cores in [1:MAX_HOLDS + 1] do
+    check (← arrive s!"1 gpu, {cores} cpu").2.isEmpty "the GPU was taken"
+  for i in [0:MAX_OVERTAKEN] do
+    let (small, now) ← arrive "1 cpu"
+    check (now == [small]) s!"the {i}th small one waits for a core"
+    check (← leave small).isEmpty "something else started"
+  check (((← get).queue.lines.filter (·.hold.isSome)).length == MAX_HOLDS) "not just as many hold devices as may keep another from it"
+  -- A small one has an FPGA when the large one comes, and the next comes each time before that is done.
+  let (one, _) ← arrive "1 fpga"
+  let mut running := one
+  let (all, now) ← arrive "4 fpga"
+  check now.isEmpty "an FPGA was taken"
+  for i in [0:MAX_OVERTAKEN] do
+    let (small, now) ← arrive "1 fpga"
+    check (now == [small]) s!"the {i}th small one waits for an FPGA"
+    check (← leave running).isEmpty "all FPGAs were free"
+    running := small
+  -- Now it holds the FPGAs, though none of the older ones has started or left: no more start there.
+  check (← arrive "1 fpga").2.isEmpty "a small one started on FPGAs that are held"
+  check ((← leave running) == [all]) "the large one did not get the FPGAs"
+  check ((← get).queue.workers.any (·.holders.contains (some long))) "the long one is done"
+
 /-- An action goes where one of its key last started, if there is room, and elsewhere at once if there is not, or if that worker
 went. One with another key, or none, goes where it would in any case. -/
 def home : Story Unit := do
@@ -404,6 +432,7 @@ public def main (args : List String) : IO UInt32 := do
   holding.run' {}
   changing.run' {}
   lastMachine.run' {}
+  otherDevices.run' {}
   home.run' {}
   exclusive.run' {}
   closedHolds.run' {}

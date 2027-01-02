@@ -10,10 +10,12 @@ given out in the order they came.
 The oldest action that fits somewhere starts first. So small ones may overtake a large one that waits. Once `MAX_OVERTAKEN` of them
 started on workers that could run it, it holds devices that do for it, on one worker. Younger ones no longer get these, and may still have
 all others. So what it waits for only becomes less: it starts once all that it holds are free, or before that if it fits elsewhere. It
-holds others instead only if fewer of those are busy. With `MAX_HOLDS` older ones that hold devices on workers that could run it, it does
-not start to hold any until one of these starts, leaves, or no longer holds devices there: what it holds already, it keeps. What is held on
-other workers does not count: so an action that few workers could run, such as one for a machine of an action that runs on several, is not
-kept from holding devices by what others wait for elsewhere.
+holds others instead only if fewer of those are busy. With `MAX_HOLDS` older ones that hold devices of a kind that it asks for, on
+workers that could run it, it does not start to hold any until one of these starts, leaves, or no longer holds such
+devices: what it holds already, it keeps. What is held on other workers does not count: so an action that few workers could run, such as
+one for a machine of an action that runs on several, is not kept from holding devices by what others wait for elsewhere. Nor do
+devices of other kinds count: so one that asks for FPGAs alone is not kept from holding them by those that hold cores for a GPU. One
+that asks for a core too is, even if it waits for the FPGAs alone.
 
 An action may have a key, which it shares with those that use the same setup on a machine. For each key it is remembered where an action
 of it last started, its home, for `maxHomes` keys and for as long as that worker is there. An action goes to the home of its key if it can
@@ -37,9 +39,10 @@ open Placement
 /-- How many younger actions start on workers that could run an older one, before that holds devices. -/
 def MAX_OVERTAKEN : Nat := 16
 
-/-- With so many older actions that hold devices on workers that could run it, an action does not start to hold any. That keeps more for
-those that fit, and fewer look for devices to hold on those workers. It is no limit on how many hold devices on a platform: where
-each of many workers has an action that it alone could run, each of these may hold devices, and a round takes longer for it. -/
+/-- With so many older actions that hold devices of a kind that it asks for, on workers that could run it, an action does not start to
+hold any. That keeps more for those that fit, and fewer look for devices to hold on those workers. It is no limit on how many hold
+devices on a platform: where each of many workers has an action that it alone could run, each of these may hold devices, and so may as
+many for each kind of device that a worker has. A round takes longer for it. -/
 def MAX_HOLDS : Nat := 8
 
 structure Worker where
@@ -194,8 +197,21 @@ def Line.targets (l : Line) (holds : List Hold) (workers : List Worker) : List W
   let (held, others) := (l.workers workers).partition fun w => holds.any (·.worker == w.id)
   (others ++ held).take MAX_AIMS
 
-/-- Those of some holds that are on workers which could run what the line asks for. -/
-def Line.rivals (l : Line) (holds : List Hold) : List Hold := holds.filter fun h => l.able.contains h.worker
+/-- Whether a request asks for devices of a kind, in any of its parts. -/
+def asksFor (request : device_request) (kind : UInt32) : Bool :=
+  Nat.any request.n_parts.toNat fun p _ => part_asks request.parts[p]! kind != 0
+
+/-- Whether some devices of a worker have one among them of a kind that a request asks for. -/
+def Worker.serves (w : Worker) (request : device_request) (gets : Array UInt32) : Bool :=
+  Nat.any w.shape.n_devices.toNat fun d _ => gets[d]! != 0 && asksFor request w.shape.kinds[d]!
+
+/-- Whether what is held is in the way of a line: it is on a worker that could run what the line asks for, and has a device of a kind
+that the line asks for. -/
+def Line.rival (l : Line) (workers : List Worker) (h : Hold) : Bool :=
+  l.able.contains h.worker && workers.any fun w => w.id == h.worker && w.serves l.request h.gets
+
+/-- Those of some holds that are in the way of the line. -/
+def Line.rivals (l : Line) (holds : List Hold) (workers : List Worker) : List Hold := holds.filter (l.rival workers)
 
 /-- Whether a worker takes no action with that claim now, for an action of that number: one with a claim of another key runs there, or
 an older one with a claim of another key waits that this worker is able to run. It is closed to no action without a claim. -/
@@ -214,10 +230,10 @@ def Line.takers (l : Line) (stuck : List Line) (workers : List Worker) : List Wo
     workers.filter fun w => !(w.tenants.any (·.2 != key) || others.any (·.able.contains w.id))
 
 /-- It holds devices if it was overtaken too often and does not yet: if we find some, others than those in `holds`, which are those of older
-ones. It does not if `MAX_HOLDS` of these are on workers that could run it. `takers` are the workers that take it now: it begins to hold
-devices on one of these only, and so on none that is closed to it, where they would have nothing to do for long. -/
-def Line.aimed (l : Line) (holds : List Hold) (takers : List Worker) : Line :=
-  if !l.keeps || l.hold.isSome || (l.rivals holds).length ≥ MAX_HOLDS then l else
+ones. It does not if `MAX_HOLDS` of these are in its way, by what the `workers` have. `takers` are the workers that take it now: it
+begins to hold devices on one of these only, and so on none that is closed to it, where they would have nothing to do for long. -/
+def Line.aimed (l : Line) (holds : List Hold) (workers takers : List Worker) : Line :=
+  if !l.keeps || l.hold.isSome || (l.rivals holds workers).length ≥ MAX_HOLDS then l else
   let targets := l.targets holds takers
   { l with hold := aim l.request holds targets <|> aim l.request [] targets }
 
@@ -226,7 +242,7 @@ older one no longer holds is thus found once something else leaves there. What i
 `spec.claims.Schedule` says that none closes to an action that holds devices there. -/
 def Line.settled (l : Line) (holds : List Hold) (freed : List Nat) (workers takers : List Worker) : Line :=
   match l.hold with
-  | none => l.aimed holds takers
+  | none => l.aimed holds workers takers
   | some h =>
     let now := h.busy workers
     if now ≤ 1 then l else
@@ -298,7 +314,7 @@ def started (workers : List Worker) (s : Start) : List Worker :=
 
 /-- A line once a younger action started. `workers` and all that are `older` are as they are then. -/
 def Line.passed (older : List Line) (workers : List Worker) (s : Start) (l : Line) : Line :=
-  (l.overtaken s.action s.worker.id).aimed (holdsOf older l.first) (l.takers older workers)
+  (l.overtaken s.action s.worker.id).aimed (holdsOf older l.first) workers (l.takers older workers)
 
 /-- Lines once a younger action overtook them. The youngest is first. -/
 def overtake (lines : List Line) (workers : List Worker) (s : Start) : List Line :=

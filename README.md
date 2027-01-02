@@ -262,11 +262,12 @@ cpu1 gpu0`. One that did not has no such variable, whatever it got. So a worker 
 in a digit: `gpu1` and `gpu` might both have a `gpu10`. This only reserves them: nothing keeps a command from others. The
 oldest action that fits runs first. So small ones may overtake one that waits for much. Once 16 did, it holds devices on one
 worker, which younger ones no longer get. They still get all others. It starts once what it holds is free, or before that if
-it fits elsewhere. It does not start to hold any while several older actions hold devices on workers that could run it,
-though it may want none of theirs: it waits until one of those starts, leaves, or no longer holds devices there. What is held on
-other workers does not count. While large actions wait on a platform that is nearly full, the devices that are held for them
-have nothing to do, so small ones may wait too. An action goes to a worker where it breaks up no board or pair that is all
-free, if we find one, unless its key has a home with room (see [below](#actions-that-share-a-setup)).
+it fits elsewhere. It does not start to hold any while several older actions hold devices of a kind that it asks for, on
+workers that could run it, though it may want none of theirs, such as GPUs of another board: it waits until one of those
+starts, leaves, or no longer holds such devices. What is held on other workers does not count, nor do devices of other
+kinds. While large actions wait on a platform that is nearly full, the devices that are held for them have nothing to do, so
+small ones may wait too. An action goes to a worker where it breaks up no board or pair that is all free, if we find one,
+unless its key has a home with room (see [below](#actions-that-share-a-setup)).
 [spec/claims/Schedule.lean](spec/claims/Schedule.lean) has what is proved of that. [impl/Platform.lean](impl/Platform.lean)
 has the syntax.
 
