@@ -127,6 +127,62 @@ theorem has_one_iff (s : Start) (k : Hold) : has_one_that_is_held s k = true ↔
     ∃ d < s.worker.shape.n_devices.toNat, s.gets[d]! ≠ 0 ∧ k.gets[d]! ≠ 0 := by
   simp [has_one_that_is_held]
 
+/-- What the properties call open is what the queue calls so, for each device of a worker. -/
+theorem open_same (w : Worker) (holds : List Hold) {d : Nat} (hd : d < w.shape.n_devices.toNat) :
+    (what_is_open w holds)[d]! = (w.open holds)[d]! := by
+  have h1 : (what_is_open w holds)[d]! =
+      (w.free[d]! && !holds.any fun k => k.worker == w.id && k.gets[d]! != 0) := by simp [what_is_open, hd]
+  rw [h1]
+  by_cases hz : d < w.holders.size
+  · rw [Worker.open, once_eq w _ _ hz]
+    have h2 : w.free[d]! = w.holders[d]!.isNone := by simp [Worker.free, hz]
+    rw [h2, List.any_filter]
+    cases w.holders[d]! <;> simp [Bool.and_comm]
+  · have h2 : w.free[d]! = false := by simp [Worker.free, hz]
+    have h3 : (w.open holds)[d]! = false := by simp [Worker.open, Worker.once, hz]
+    rw [h2, h3]; rfl
+
+theorem would_do_open (w : Worker) (holds : List Hold) (r : device_request) (gets : Array UInt32) :
+    Placement.is_good w.shape (what_is_open w holds) r gets = Placement.is_good w.shape (w.open holds) r gets := by
+  rw [Bool.eq_iff_iff]
+  exact ⟨ok_mono fun d hd h => open_same w holds hd ▸ h, ok_mono fun d hd h => (open_same w holds hd).symm ▸ h⟩
+
+theorem whole_open (w : Worker) (holds : List Hold) (gets : Array UInt32) :
+    Placement.breaks_no_group w.shape (what_is_open w holds) gets = Placement.breaks_no_group w.shape (w.open holds) gets := by
+  have same (g : Nat) : Placement.breaks_group w.shape (what_is_open w holds) gets g.toUInt32 =
+      Placement.breaks_group w.shape (w.open holds) gets g.toUInt32 := by
+    rw [Bool.eq_iff_iff, Placement.breaks_group_iff, Placement.breaks_group_iff]
+    refine and_congr_left fun _ => forall_congr' fun d => forall_congr' fun hd => ?_
+    rw [open_same w holds hd]
+  rw [Bool.eq_iff_iff, Placement.breaks_none_iff, Placement.breaks_none_iff]
+  exact forall_congr' fun g => forall_congr' fun _ => by rw [same g]
+
+theorem room_open (w : Worker) (holds : List Hold) (r : device_request) :
+    (Placement.place w.shape (what_is_open w holds) r).isSome = (Placement.place w.shape (w.open holds) r).isSome := by
+  by_cases hs : shape_valid w.shape = true <;> by_cases hr : request_valid r = true
+  · rw [Bool.eq_iff_iff]
+    constructor <;> intro h <;> obtain ⟨g, hg⟩ := Option.isSome_iff_exists.mp h
+    · exact (Placement.place_spec hs hr).2 ⟨g, would_do_open w holds r g ▸ (Placement.place_spec hs hr).1 g hg⟩
+    · exact (Placement.place_spec hs hr).2 ⟨g, (would_do_open w holds r g).symm ▸ (Placement.place_spec hs hr).1 g hg⟩
+  all_goals
+    cases h1 : Placement.place w.shape (what_is_open w holds) r with
+    | some g => have := place_valid h1; simp_all
+    | none =>
+      cases h2 : Placement.place w.shape (w.open holds) r with
+      | some g => have := place_valid h2; simp_all
+      | none => rfl
+
+/-- How many of the devices that are held are busy is what the queue counts. -/
+theorem busy_of_eq (h : queue_history) (k : Hold) : busy_of h k = k.busy (after h).queue.workers := by
+  unfold busy_of
+  cases hf : (after h).queue.workers.find? (·.id == k.worker) with
+  | none => simp [Hold.busy, hf]
+  | some w =>
+    have hw := List.mem_of_find?_eq_some hf
+    have e : w.id = k.worker := by simpa using List.find?_some hf
+    simp only [held_and_not_free]
+    exact (busy_says h hw e).symm
+
 end Schedule.Means
 
 open Schedule.Means
@@ -465,6 +521,7 @@ namespace Schedule.Means
 theorem oldest_then (h : queue_history) (a : Nat) (before : Hold) (hh : holds h a before = true) (ho : no_older_could_run h a = true) :
     starts_next h a = true ∨ ∃ now, holds (and_then h starting) a now = true ∧ 0 < busy_of (and_then h starting) now ∧
       (now = before ∧ busy_of (and_then h starting) now = busy_of h before ∨ busy_of (and_then h starting) now < busy_of h before) := by
+  simp only [busy_of_eq]
   rcases oldest_waits_for_less h ((holds_iff h a before).mp hh) ((no_older_iff h a).mp ho) with ⟨s, hs, e⟩ | ⟨now, h1, h2⟩
   · refine .inl ?_
     simp only [starts_next, List.any_eq_true, beq_iff_eq]
@@ -547,7 +604,7 @@ end Schedule.Means
   have key : holds h a k = true → is_starting e = false → is_leaving_of e a = false → is_losing_of e (worker_held k) = false →
       Platform.is_at_most (busy_of (and_then h e) k) (busy_of h k) = true := fun hh h1 h2 h3 => by
     obtain ⟨n1, n2, n3⟩ := events_ne h1 h2 h3
-    simp only [Platform.is_at_most, busy_of, and_then]
+    simp only [Platform.is_at_most, busy_of_eq, and_then]
     exact decide_eq_true (holds_until h e ((holds_iff h a k).mp hh) n1 n2 n3).2.1
   simp only [prop_no_more_of_what_is_held_becomes_busy]
   by_cases h1 : holds h a k = true <;> by_cases h2 : is_starting e = true <;> by_cases h3 : is_leaving_of e a = true <;>
@@ -562,19 +619,11 @@ end Schedule.Means
       have := (holds_until h (.leave s.action) ((holds_iff h a k).mp hh) (fun x => nomatch x)
         (fun x => ne (Event.leave.inj x)) (fun x => nomatch x)).2.2 s (by simpa [runs_as] using hr) rfl
         (show k.worker = s.worker.id by simpa [is_held_on_worker_of] using hw).symm ((has_one_iff s k).mp ho)
-      simp only [Platform.is_less, busy_of, and_then, leaving, its_action]
+      simp only [Platform.is_less, busy_of_eq, and_then, leaving, its_action]
       exact decide_eq_true this
   simp only [prop_less_of_what_is_held_is_busy_once_an_action_is_done]
   by_cases h1 : holds h a k = true <;> by_cases h2 : runs_as h s = true <;> by_cases h3 : is_same_action (its_action s) a = true <;>
     by_cases h4 : is_held_on_worker_of k s = true <;> by_cases h5 : has_one_that_is_held s k = true <;> simp_all [CStyle.CCond.isTrue]
-
-#property prop_what_is_busy_is_held_and_not_free by
-  intro h k w
-  have key : is_worker h w = true → number_of w = worker_held k → Platform.is_same_count (busy_of h k) (held_and_not_free w k) = true :=
-    fun hw e => by
-      simpa [Platform.is_same_count, busy_of, held_and_not_free] using busy_says h ((is_worker_iff h w).mp hw) e
-  simp only [prop_what_is_busy_is_held_and_not_free]
-  by_cases h1 : is_worker h w = true <;> by_cases h2 : number_of w = worker_held k <;> simp_all [CStyle.CCond.isTrue]
 
 /-! ## Where an action goes -/
 
@@ -587,6 +636,7 @@ end Schedule.Means
       simp only [is_chosen, Option.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h2
       obtain ⟨p, hp, e1, e2⟩ := h2
       rw [hp, ← e1, ← e2]
+    simp only [would_do_where_open, leaves_groups_whole, would_do_open, whole_open] at h6 h7 ⊢
     exact find_breaks_none (by simpa [asks_for_one_part] using h1) hf (by simpa [is_among] using h3) (by simpa [is_able] using h4)
       h6 h7 h5
   simp only [prop_one_part_goes_where_groups_stay_whole]
@@ -594,18 +644,6 @@ end Schedule.Means
     by_cases h3 : is_among v workers = true <;> by_cases h4 : is_able able v = true <;>
     by_cases h5 : shape_valid (shape_of v) = true <;> by_cases h6 : would_do_where_open v holds r other = true <;>
     by_cases h7 : leaves_groups_whole v holds other = true <;> simp [CStyle.CCond.isTrue, h1, h2, h3, h4, h5, h6, h7, key]
-
-#property prop_a_device_is_open_if_it_is_free_and_not_held by
-  intro w holds d
-  have key : says_who_has_each_device w = true → is_device_of w d = true →
-      is_open w holds d = (is_free w d && !is_held_by_one_of holds w d) := fun hs hd => by
-    have := open_says (by simpa [says_who_has_each_device] using hs) holds (device_lt.mp (by simpa [is_device_of] using hd))
-    rw [Bool.eq_iff_iff]
-    simp only [is_open, is_free, is_held_by_one_of, this]
-    simp
-  simp only [prop_a_device_is_open_if_it_is_free_and_not_held]
-  by_cases h1 : says_who_has_each_device w = true <;> by_cases h2 : is_device_of w d = true <;>
-    simp [CStyle.CCond.isTrue, h1, h2, key]
 
 #witness witness_nothing_is_let_in_without_workers
 
@@ -704,6 +742,9 @@ end Schedule.Means
       is_worker (and_then h starting) w = true → shape_valid (shape_of w) = true → request_valid (its_request s) = true →
       would_do_but_for_older (and_then h starting) (its_action s) w (its_request s) gets = true → is_on_worker s w = true :=
     fun hs hk hh hw hv hr ok => by
+      replace ok : Placement.is_good w.shape (w.open (holdsOf (after (h ++ [.start])).queue.lines s.action)) s.request gets = true := by
+        have e : held_for_older (h ++ [.start]) s.action = holdsOf (after (h ++ [.start])).queue.lines s.action := rfl
+        simpa only [would_do_but_for_older, would_do_where_open, would_do_open, e, and_then_start, its_action, its_request] using ok
       have hc : couldRun w.shape s.request = true :=
         (couldRun_iff hr hv).mpr ⟨gets, ok_mono (fun d hd _ => allFree_free _ hd) ok⟩
       rcases starts_at_home h (by simpa [starts_next_as] using hs) ((is_worker_iff _ w).mp hw)
@@ -776,7 +817,7 @@ end Schedule.Means
   intro r able holds home workers w gets
   have key : has_room_at_home r able holds home workers = false →
       choose r able holds home workers = find r able holds none workers := fun hn => by
-    simp only [has_room_at_home] at hn
+    simp only [has_room_at_home, room_open] at hn
     unfold choose
     split
     · rfl

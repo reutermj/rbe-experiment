@@ -258,11 +258,14 @@ def held_would_do (h : queue_history) (k : devices_held) (r : device_request) : 
   (after h).queue.workers.any fun w =>
     w.id == k.worker && couldRun w.shape r && Placement.is_good w.shape (allFree w.shape) r k.gets
 
-/-- How many of the devices that are held some action has, as the server counts them. The same, counted on a worker: those that are
-held and not free there. -/
-def busy_of (h : queue_history) (k : devices_held) : how_many := k.busy (after h).queue.workers
+/-- How many of the devices that are held are not free on a worker. Then how many of them are busy: so many as are not free on the
+worker that is there with their number, and none if there is no such worker. -/
 def held_and_not_free (w : queue_worker) (k : devices_held) : how_many :=
   (List.range w.shape.n_devices.toNat).countP fun d => k.gets[d]! != (0 : UInt32) && !w.free[d]!
+def busy_of (h : queue_history) (k : devices_held) : how_many :=
+  match (after h).queue.workers.find? (·.id == k.worker) with
+  | some w => held_and_not_free w k
+  | none => 0
 
 /-- Whether no worker that is there could run any action that waits and is older than `a`. -/
 def no_older_could_run (h : queue_history) (a : action_number) : Bool :=
@@ -281,19 +284,16 @@ def is_chosen (r : device_request) (able : worker_numbers) (holds : all_held) (w
 def is_among (w : queue_worker) (workers : queue_workers) : Bool := workers.contains w
 def is_able (able : worker_numbers) (w : queue_worker) : Bool := able.contains w.id
 
-/-- Whether a device of a worker is open, as the server says: it is free and not held. Whether it is held by one of these. Whether
-the worker has, for each of its devices, who has it: so it is of every worker after any history. -/
-def is_open (w : queue_worker) (holds : all_held) (d : UInt32) : Bool := (w.open holds)[d.toNat]!
-def is_held_by_one_of (holds : all_held) (w : queue_worker) (d : UInt32) : Bool :=
-  holds.any fun k => k.worker == w.id && k.gets[d.toNat]! != 0
-def says_who_has_each_device (w : queue_worker) : Bool := w.holders.size == w.shape.n_devices.toNat
+/-- For each device of a worker, whether it is open: it is free, and none of these holds it. -/
+def what_is_open (w : queue_worker) (holds : all_held) : Array Bool :=
+  (Array.range w.shape.n_devices.toNat).map fun d => w.free[d]! && !holds.any fun k => k.worker == w.id && k.gets[d]! != 0
 
 /-- Whether devices would do for a request on a worker, of those that are open there, and whether they leave whole every group of
 which all is open: `is_good` and `breaks_no_group` in `spec.requirements.Placement`. -/
 def would_do_where_open (w : queue_worker) (holds : all_held) (r : device_request) (gets : devices_given) : Bool :=
-  Placement.is_good w.shape (w.open holds) r gets
+  Placement.is_good w.shape (what_is_open w holds) r gets
 def leaves_groups_whole (w : queue_worker) (holds : all_held) (gets : devices_given) : Bool :=
-  Placement.breaks_no_group w.shape (w.open holds) gets
+  Placement.breaks_no_group w.shape (what_is_open w holds) gets
 
 /-- Whether an action waits with that key in the queue, whether it waits with any, and whether it came with that key. -/
 def has_key (h : queue_history) (a : action_number) (k : shared_key) : Bool := (after h).queue.keys[a]? == some k
@@ -314,11 +314,13 @@ def is_number_of_worker (h : queue_history) (w : worker_number) : Bool := (after
 /-- Whether a start is on that worker. -/
 def is_on_worker (s : queue_start) (w : queue_worker) : Bool := s.worker.id == w.id
 
-/-- Whether these devices would do for a request on a worker, of those that are free there and not held for an action that is older
-than `a`: `is_good` in `spec.requirements.Placement`. -/
+/-- What is held for the actions that are older than `a`. Then whether these devices would do for a request on a worker, of those
+that are free there and not held for such an action: `is_good` in `spec.requirements.Placement`. -/
+def held_for_older (h : queue_history) (a : action_number) : all_held :=
+  (after h).queue.lines.filterMap fun l => if l.first < a then l.hold else none
 def would_do_but_for_older (h : queue_history) (a : action_number) (w : queue_worker) (r : device_request) (gets : devices_given) :
     Bool :=
-  Placement.is_good w.shape (w.open (holdsOf (after h).queue.lines a)) r gets
+  would_do_where_open w (held_for_older h a) r gets
 
 /-- Whether none of some starts is of an action that waits with that key, and the same of all that start next. -/
 def none_has_key (h : queue_history) (starts : queue_starts) (k : shared_key) : Bool :=
@@ -341,7 +343,7 @@ def is_chosen_with_home (r : device_request) (able : worker_numbers) (holds : al
 def has_room_at_home (r : device_request) (able : worker_numbers) (holds : all_held) (home : worker_or_none)
     (workers : queue_workers) : Bool :=
   (home.bind fun id => workers.find? fun w => w.id == id && able.contains w.id).any fun w =>
-    (Placement.place w.shape (w.open holds) r).isSome
+    (Placement.place w.shape (what_is_open w holds) r).isSome
 
 end Schedule
 
@@ -610,12 +612,6 @@ bool prop_less_of_what_is_held_is_busy_once_an_action_is_done(queue_history h, a
   return Platform.is_less(busy_of(and_then(h, leaving(its_action(s))), k), busy_of(h, k));
 }
 
--- How much of what is held is busy is how many of those devices are not free on their worker.
-bool prop_what_is_busy_is_held_and_not_free(queue_history h, devices_held k, queue_worker w) {
-  if (!is_worker(h, w) || number_of(w) != worker_held(k)) return true;
-  return Platform.is_same_count(busy_of(h, k), held_and_not_free(w, k));
-}
-
 /-! ## Where an action goes -/
 
 -- An action that asks for a single part goes to a worker where all groups that are whole stay so, if there is one. The server chooses `w`
@@ -630,12 +626,6 @@ bool prop_one_part_goes_where_groups_stay_whole(device_request r, worker_numbers
   if (!is_among(v, workers) || !is_able(able, v) || !shape_valid(shape_of(v))) return true;
   if (!would_do_where_open(v, holds, r, other) || !leaves_groups_whole(v, holds, other)) return true;
   return leaves_groups_whole(w, holds, gets);
-}
-
--- A device is open if it is free and none of these holds it, and not otherwise.
-bool prop_a_device_is_open_if_it_is_free_and_not_held(queue_worker w, all_held holds, uint32_t d) {
-  if (!says_who_has_each_device(w) || !is_device_of(w, d)) return true;
-  return is_open(w, holds, d) == (is_free(w, d) && !is_held_by_one_of(holds, w, d));
 }
 
 /-! ## Where an action with a key goes

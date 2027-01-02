@@ -2544,11 +2544,4 @@ theorem find_breaks_none {request : device_request} {able : List Nat} {holds : L
   exact (leavesWhole_iff hw gets).mp
     (find_whole h hv ha hp ((leavesWhole_iff hs new).mpr (place_breaks_none hs hr one hp does without)))
 
-theorem open_says {w : Worker} (hw : w.holders.size = w.shape.n_devices.toNat) (holds : List Hold) {d : Nat}
-    (hd : d < w.shape.n_devices.toNat) :
-    (w.open holds)[d]! = true ↔ w.free[d]! = true ∧ ¬∃ h ∈ holds, h.worker = w.id ∧ h.gets[d]! ≠ 0 := by
-  have hd := hw ▸ hd
-  rw [open_iff w holds hd, free_iff w hd]
-  simp
-
 end Schedule
