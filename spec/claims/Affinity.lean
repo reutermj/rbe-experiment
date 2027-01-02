@@ -425,7 +425,7 @@ bool witness_exclusive_and_not(void) {
 -- those are: none if the command is not there, does not decode, or is larger than may be read here.
 --
 -- Why: our choice. The worker says what is wrong with a command that is not there or does not decode. And it runs one that is too large to
--- be read here, so such an action is not refused, and has no key of tools.
+-- be read here and has up to 16 MiB (`spec.claims.Requested`), so such an action is not refused, and has no key of tools.
 bool prop_the_affinity_of_an_action_is_what_its_properties_command_and_inputs_say(blob_source blobs, decoded_action action) {
   return is_same_answer(what_action_says(blobs, action),
       what_is_said(blobs, properties_of(action), variables_of(blobs, action), root_of(action)));

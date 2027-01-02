@@ -457,3 +457,17 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Requested",
+    src = "Requested.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Requested",
+    public_deps = [
+        "//impl:Requested",
+        "//spec/external/bazel:Execution",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

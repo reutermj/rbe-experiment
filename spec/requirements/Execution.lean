@@ -98,6 +98,13 @@ itself where it says so below.
   answers `FAILED_PRECONDITION` with a violation that is `MISSING`, after which Bazel uploads and asks again, or `INVALID` if it is
   set up so (`uploadOutputFile` in worker/shard/ShardWorkerContext.java, `errorOperationOutputSizeExceeded` in
   common/config/Worker.java, `checkPreconditionFailure` in common/Actions.java).
+- An action or a command that is too large to be read. Buildbarn's scheduler and worker have a limit for each message,
+  `maximum_message_size_bytes`, which whoever runs them sets: 2 MiB in bb-deployments at b5a54ba, and 16 MiB in the README of
+  bb-storage. A message whose digest says that it is larger is `INVALID_ARGUMENT`, "Buffer is %d bytes in size, while a maximum of %d
+  bytes is permitted" (bb-storage, pkg/blobstore/buffer/cas_reader_buffer.go, `ToByteSlice`, asked by `Execute` in
+  scheduler/in_memory_build_queue.go and by builder/local_build_executor.go). One that is missing as well
+  has one answer or the other there, by where its storage is. Buildfarm reads it whole, whatever its size (`expect` in
+  instance/server/NodeInstance.java).
 - A storage that is full: neither has that. Buildbarn's makes room by dropping its oldest block. Nor has either an answer for a
   command that left something running which holds its output open.
 - A program that cannot be started. Buildbarn tells the action's fault from the worker's by what the operating system said: "code :=
@@ -364,8 +371,11 @@ bool prop_Execute_keeps_blobs(execution_server server, ExecuteRequest request, c
 /-! ## What we do not support
 
 - Platform properties of a command alone, as clients sent them before API 2.2: it does not decode, as ignoring what a client asks for would
-  be worse. Bazel sends them in the action, too. Nor does an action whose `devices` or `within` make no sense, or one of more than 16 KiB,
-  or with more than 100 properties or 10,000 bytes of them: without its command, an action has little else in it.
+  be worse. Bazel sends them in the action, too. Nor does an action whose `devices` or `within` make no sense, or one with more than
+  100 properties or 10,000 bytes of them.
+- An action of more than 16 KiB, or a command of more than 16 MiB, by the size in its digest. It is refused as invalid before it is looked
+  for, so also if it is missing, and an action also if its result is cached. The model has no such limit: of the
+  real server, the rules above are about actions and commands within these limits. `spec.claims.Requested` says what is proved of it.
 - Commands without arguments, or with a working directory or outputs outside of the input root. They do not decode either.
 - `output_files` and `output_directories`, from before API 2.1: a command that has only these does not decode. Bazel sends `output_paths` to
   a server of version 2.1 or later, as ours is.

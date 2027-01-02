@@ -563,3 +563,20 @@ lean_module(
     visibility = ["//:__subpackages__"],
     deps = ["//impl/proofs:Sha256"],
 )
+
+lean_module(
+    name = "Requested",
+    src = "Requested.lean",
+    all_deps = [
+        "//impl:Requested",
+        "//spec/claims:Requested",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Requested",
+    public_deps = [
+        "//spec/claims:Requested",
+        "@rules_lean//lean/stdlib:Init",
+        "//impl/proofs/spec/model/service:Cas",
+    ],
+    visibility = ["//:__subpackages__"],
+)

@@ -124,9 +124,6 @@ def maxKey : Nat := 100000
 /-- The longest name that a worker may give itself, in bytes. -/
 def maxToken : Nat := 64
 
-/-- The longest encoded action: without its command, it has little but platform properties. -/
-def maxAction : Nat := 16384
-
 /-- The platform without properties is always there: an action for it is told that no worker is there, and not that nobody has
 such a platform. -/
 def new (combine : Array Execution.Performed → IO Execution.Performed := fun all => return all[0]!)
@@ -375,9 +372,6 @@ goes with the action to the line that takes it, and into the queue, which sends 
 can start there (`impl.Schedule`). An action for several machines is placed without its key. -/
 def run (p : Pool) (caller : Execution.Caller) (action : ByteArray) (affinity : Option Affinity.Said) :
     IO Execution.Performed := do
-  if action.size > maxAction then
-    return refused RPC_INVALID_ARGUMENT
-      s!"an action of more than {maxAction} bytes, which is mostly its platform properties: give it fewer or shorter exec_properties"
   let some decoded := Messages.decodeAction action | return refused RPC_INVALID_ARGUMENT "malformed action"
   let wanted ← match Platform.wanted decoded.platform with
     | .ok w => pure w

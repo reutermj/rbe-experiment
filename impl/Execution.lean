@@ -9,12 +9,13 @@ public import impl.Files
 public import impl.Inputs
 public import impl.Outputs
 public import impl.Platform
+public import impl.Requested
 public import impl.Shared
 public import spec.claims.Statuses.Rules
 
 /-! `Execute`: runs actions on this machine, as the user the server runs as. The model is `spec.model.service.Execution`. Tested, not
-proved, but for which inputs an action has (`impl.Inputs`), what is stored of its outputs (`impl.Outputs`), and what a client is
-told before the answer (`spec.claims.Progress`).
+proved, but for how an action and its command are read (`impl.Requested`), which inputs an action has (`impl.Inputs`), what is stored of its
+outputs (`impl.Outputs`), and what a client is told before the answer (`spec.claims.Progress`).
 
 **There is no sandbox.** An action has a directory of its own, and nothing keeps it from the rest of the machine: whoever may call `Execute`
 may do all that the server's user may. So the server runs actions only if told to, and then listens on this machine alone. -/
@@ -340,9 +341,6 @@ def Performed.gaveUp (status : rpc_code) (message : String) : Performed := { exe
 def Performed.handed (p : Performed) : Metadata.Handed :=
   { own := Messages.saysItself p.executed.result, ran := p.ran }
 
-private def missing (digests : Array Digest) : Messages.Executed :=
-  { status := RPC_FAILED_PRECONDITION, message := "blobs are missing", missing := digests }
-
 /-- The most an action may run, in milliseconds. -/
 private def limit : Int := MAX_TIMEOUT_SECONDS.toInt * 1000
 
@@ -371,7 +369,9 @@ def Worker.perform (w : Worker) (blobs : Blobs) (data : ByteArray) (devices : St
   let result : Except (rpc_code × String) Performed ← ExceptT.run <| show Try Performed from do
     let action ← liftExcept (acceptedAction data)
     mark readings ({ · with fetchStart := · })
-    let some command ← blobs.get action.command | return { executed := missing #[action.command] }
+    let command ← match ← (readCommand blobs.get action.command : IO _) with
+      | .error refused => return { executed := refused }
+      | .ok command => pure command
     let some command := Messages.decodeCommand command | throw (RPC_INVALID_ARGUMENT, "malformed command")
     if !command.platform.isEmpty && action.platform.isEmpty then
       throw (RPC_INVALID_ARGUMENT, "platform properties only in the command, and not in the action")
@@ -427,8 +427,9 @@ def Executor.new (cache : Cache) (run : Caller → ByteArray → Option Affinity
     (note : String → IO Unit := fun _ => pure ()) : IO Executor :=
   return { cache, run, note, count := ← IO.mkRef 0, calls := ← IO.mkRef 0 }
 
-/-- `Execute`, but for encoding the answer. The steps are those of the model's `Execution.start` and `Execution.finish`, in the same order.
-The model has no keys of actions that share a setup: what an action says of that is read once nothing is cached for it.
+/-- `Execute`, but for encoding the answer. The steps are those of the model's `Execution.start` and `Execution.finish`, in the same order,
+but that an action or a command that is too large is refused before it is looked for (`impl.Requested`): the model has no such limit.
+Nor has it keys of actions that share a setup: what an action says of that is read once nothing is cached for it.
 
 A cached result has room in `room`. What is given beside the answer is to be run once that is sent, and frees it. An action that runs has
 no such room: it may run for hours. The thread may wait for room, and then for the action, so no others may need it. -/
@@ -437,7 +438,9 @@ def Executor.execute (e : Executor) (room : Room) (caller : Caller) (request : E
   let alone (done : Messages.Executed) : Messages.Executed × BaseIO Unit := (done, pure ())
   let c := e.cache
   let group ← c.group
-  let some data ← c.blob? group request.action_digest | return alone (missing #[request.action_digest])
+  let data ← match ← readAction (c.blob? group) request.action_digest with
+    | .error refused => return alone refused
+    | .ok data => pure data
   let action ← match acceptedAction data with
     | .ok action => pure action
     | .error (status, message) => return alone { status, message }

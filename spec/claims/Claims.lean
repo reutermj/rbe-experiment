@@ -28,8 +28,9 @@ What is not proved:
   - A `Write` that fails looks up the blob that it names, and the model uses nothing then. `spec.requirements.Uses` allows both.
 - That the messages mean what we decode them to: which blobs an `ActionResult` and a `Tree` refer to, for one. HTTP/2, gRPC and the messages
   have tests alone.
-- Running actions, but for which inputs they have and what is stored of their outputs: `impl.Execution` is tested, and follows the model's
-  `Execute` by hand. Nor is it proved that a command is kept to its own directory, as it is not: there is no sandbox.
+- Running actions, but for how an action and its command are read, which inputs they have and what is stored of their outputs:
+  `impl.Execution` is tested, and follows the model's `Execute` by hand. Nor is it proved that a command is kept to its own directory, as it
+  is not: there is no sandbox.
 - That `files.c` and `socket.c` do what `impl.Files` and `impl.Socket` say. -/
 
 public section

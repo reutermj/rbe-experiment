@@ -44,12 +44,12 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
   `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`, `Shards.lean`, `Storage.lean`, `WhyNoWorker.lean`,
-  `Queued.lean`, `Actions.lean`, `Lines.lean`, `Admitted.lean`, `Hashing.lean`), and beside them the definitions that only these statements
-  need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which says what
-  threads can do to the storage, and `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small functions
-  that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`, `Statuses/Rules.lean`,
-  `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`, `Shared/Rules.lean`). The
-  server in `impl/` imports these.
+  `Queued.lean`, `Actions.lean`, `Lines.lean`, `Admitted.lean`, `Hashing.lean`, `Requested.lean`), and beside them the definitions that only
+  these statements need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`,
+  which says what threads can do to the storage, and `Assembly/Steps.lean`, which says what one step of the assembly may write), and the
+  small functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
+  `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`,
+  `Shared/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
 - `spec/assumptions/`: what the proofs take for granted. `LeanObject.lean` says where compiled Lean has the parts of a `ByteArray`.
 - `spec/COVERAGE.md`: every file of the server, and whether it is proved, proved in part, tested or neither yet.
@@ -120,6 +120,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
     action to where one of its key last started, if it can start there (`Schedule.choose`): `spec/claims/Schedule.lean` says what
     is proved of that, and `impl/proofs/Schedule/Keys.lean` proves it. A worker runs actions that say `exclusive` with one key at a
     time (`Worker.closed`, `Line.takers`), and between keys the oldest goes first: the section "Actions that say `exclusive`" there.
+  - `Requested.lean`, how `Execute` reads an action, and a worker its command: `spec/claims/Requested.lean` says what is proved of it: that
+    one that is too large is refused before it is read, and any other is read, or named as missing.
   - `Inputs.lean`, which inputs an action has: `spec/claims/Inputs.lean` says what is proved of it: that it ends as the model does, if
     a `Directory` says what we decode, which the model leaves open; that all inputs are found, each after the directory that it is in,
     and within limits; and that what is named as missing is, and all of it.

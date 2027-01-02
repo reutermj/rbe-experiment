@@ -274,6 +274,24 @@ def test : IO Unit := do
   check (many.status == RPC_INVALID_ARGUMENT && many.message == "too many or too large inputs") s!"accepted long names: {many.message}"
   let none ← execute { action_digest := absent 3, skip_cache_lookup := false }
   check (none.status == RPC_FAILED_PRECONDITION && none.missing == #[absent 3]) "a missing action is not named"
+  -- An action and a command that are too large by their digests are refused, and not looked for: a missing one is not named. With a
+  -- byte less they are.
+  let ofSize (size : Int64) : Digest := { absent 3 with size_bytes := size }
+  let commanded (command : Digest) : IO ExecuteRequest := do
+    let action := putBytes (putBytes .empty 1 (putDigest .empty command)) 2 (putDigest .empty (← store (encodeDirectory empty)))
+    return { action_digest := ← store action, skip_cache_lookup := false }
+  for (name, size, ask) in ([("action", 16384, fun d => return { action_digest := d, skip_cache_lookup := false }),
+      ("command", 16777216, commanded)] : List (String × Int64 × (Digest → IO ExecuteRequest))) do
+    let largest ← execute (← ask (ofSize size))
+    check (largest.status == RPC_FAILED_PRECONDITION && largest.missing == #[ofSize size])
+      s!"the largest {name} is not looked for: {largest.status} {largest.message}"
+    let larger ← execute (← ask (ofSize (size + 1)))
+    check (larger.status == RPC_INVALID_ARGUMENT && larger.missing.isEmpty
+        && larger.message.contains s!"the {name}, by its digest, is not between 0 and {size} bytes")
+      s!"a byte more than the largest {name}: {larger.status} {larger.message}"
+  -- One that is stored is refused, too.
+  let padded ← run { arguments := sh "true", platform := [("a", "".pushn 'x' 16384)] }
+  check (padded.status == RPC_INVALID_ARGUMENT && padded.message.startsWith "the size of the action") s!"accepted: {padded.message}"
 
   -- An output that is larger than a blob may be is the action's to mend, and is not read. One for which there is no room now may
   -- be asked for again. The files are made up: one of that size takes long to write.

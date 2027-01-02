@@ -235,8 +235,8 @@ def tooMuch : String :=
 /-- The same for an action, whose variables are in its command. If that is not there or does not decode, it has none: the worker says
 what is wrong with it. So a command that only a worker has, and not the storage that is read here, gives no key of tools.
 
-A command whose digest says that it is larger than a command with all its paths needs to be is not read either, as the worker reads
-it whatever its size. Nor is anything read for a caller who is gone, whose action is not run. -/
+A command whose digest says that it is larger than a command with all its paths needs to be is not read either: the worker reads
+one of up to 16 MiB (`impl.Requested`). Nor is anything read for a caller who is gone, whose action is not run. -/
 @[specialize] def read {m : Type → Type} [Monad m] (blob? : Digest → m (Option ByteArray)) (gone : m Bool)
     (action : Messages.Action) : m (Except String (Option Said)) := do
   if ← gone then return .ok none

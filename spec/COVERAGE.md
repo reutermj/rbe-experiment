@@ -69,6 +69,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/PoolFuzzTest.lean | test | |
 | impl/PoolTest.lean | test | |
 | impl/ProgressTest.lean | test | |
+| impl/Requested.lean | proved | spec/claims/Requested.lean |
 | impl/Room.lean | tested | //impl:room_test, spec/tested/Room.md |
 | impl/RoomTest.lean | test | |
 | impl/Schedule.lean | proved | spec/claims/Schedule.lean |

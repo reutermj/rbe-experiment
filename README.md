@@ -351,6 +351,8 @@ this machine alone, for workers too, and refuses any other address.
   action with more is `INVALID_ARGUMENT`, so Bazel runs it once, and so is one that left something running which goes on writing to
   its output for a minute after it ended. If there is no room for its outputs now, it is `RESOURCE_EXHAUSTED`, after which Bazel
   asks again.
+- An action may have 16 KiB as it is encoded, and its command 16 MiB, which is its arguments, its environment and the paths of its
+  outputs. One that is larger, by the size in its digest, is refused with `INVALID_ARGUMENT` and not read.
 - A program that is not there or may not be run, which a directory may not, is `INVALID_ARGUMENT`, and so are two inputs of one
   name. A file that may be run and is no program is handed to `/bin/sh`, as `execvp` does: a text without a first line that names
   its interpreter runs as a shell script, and anything else fails with the shell's exit code. Whatever else keeps a worker from
