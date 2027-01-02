@@ -27,9 +27,25 @@ theorem merge_answers (n : Nat) (hn : 0 < n) (has : Digest → Bool) (digests : 
     · rename_i he
       rw [h i hi']; simp [split, he]
 
-theorem merge_split (n : Nat) (hn : 0 < n) (digests : List Digest) (has : Digest → Bool) :
-    merge n digests ((Array.range n).map fun shard => (split n digests shard).map has) = digests.map has :=
-  merge_answers n hn has digests _ (by simp) fun i hi => by simp
+theorem merge_none (n : Nat) (digests : List Digest) : merge n digests #[] = digests.map fun _ => false := by
+  induction digests with
+  | nil => rfl
+  | cons d digests ih => simp [merge, ih]
+
+/-- Each shard has what `shards` says, and is asked about its own digests: then each digest has the answer of its own shard. -/
+theorem merge_split (shards : Array (Digest → Bool)) (digests : List Digest) :
+    merge shards.size digests (shards.mapIdx fun i has => (split shards.size digests i).map has) =
+      digests.map fun d => shards[shardOf shards.size d]?.any (· d) := by
+  by_cases hn : shards.size = 0
+  · have : shards = #[] := Array.eq_empty_of_size_eq_zero hn
+    subst this
+    simpa using merge_none 0 digests
+  · refine merge_answers _ (Nat.pos_of_ne_zero hn) _ digests _ (by simp) fun i hi => ?_
+    have hi : i < shards.size := by simpa using hi
+    rw [Array.getElem_mapIdx]
+    refine List.map_congr_left fun d hd => ?_
+    have : shardOf shards.size d = i := by simpa [split] using (List.mem_filter.mp hd).2
+    simp [this, hi]
 
 theorem shardOf_eq (d : Digest) : shardOf NUM_SHARDS.toNat d = (shard_of d).toNat := by
   obtain ⟨⟨⟨w0, w1, w2, w3⟩, wf⟩, size⟩ := d

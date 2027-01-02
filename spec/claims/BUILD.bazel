@@ -10,7 +10,6 @@ lean_module(
         "//impl/proofs/asm:Sha256",
         "//impl/proofs:Pool",
         "//impl/proofs:Schedule",
-        "//impl/proofs:Shards",
         "//impl/proofs:Store",
         "@rules_lean//lean/stdlib:Init",
         "//spec/model/storage:Server",
@@ -343,6 +342,21 @@ lean_module(
     module = "spec.claims.Plain",
     public_deps = [
         "//impl:Plain",
+        "@cstyle_lean//:CStyle",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+lean_module(
+    name = "Shards",
+    src = "Shards.lean",
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "spec.claims.Shards",
+    public_deps = [
+        "//impl:Messages",
+        "//impl:Shards",
+        "//spec/model/cluster:Cas",
         "@cstyle_lean//:CStyle",
         "@rules_lean//lean/stdlib:Init",
     ],

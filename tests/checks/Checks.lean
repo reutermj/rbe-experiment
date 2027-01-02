@@ -152,6 +152,8 @@ import all impl.proofs.spec.claims.Plain
 import all impl.Room
 import all impl.Shards
 import all impl.proofs.Shards
+import all spec.claims.Shards
+import all impl.proofs.spec.claims.Shards
 import all spec.claims.Inputs.Rules
 import all impl.Inputs
 import all spec.claims.Inputs
@@ -307,7 +309,8 @@ open CStyle.Ext.Api
   spec.claims.Progress, impl.proofs.spec.claims.Progress.Rules, impl.proofs.spec.claims.Progress,
   spec.claims.Fetched, impl.proofs.spec.claims.Fetched, spec.claims.ActionCache, impl.proofs.spec.claims.ActionCache,
   spec.claims.Room.Rules, spec.claims.Room, impl.proofs.spec.claims.Room.Rules, impl.proofs.spec.claims.Room, impl.Room, impl.Shards,
-  impl.proofs.Shards, impl.Shared, spec.claims.Shared.Rules, spec.claims.Shared.History, spec.claims.Shared, impl.proofs.Shared,
+  impl.proofs.Shards, spec.claims.Shards, impl.proofs.spec.claims.Shards, impl.Shared, spec.claims.Shared.Rules,
+  spec.claims.Shared.History, spec.claims.Shared, impl.proofs.Shared,
   impl.proofs.spec.claims.Shared, impl.Inputs, spec.claims.Inputs.Rules, spec.claims.Inputs, impl.proofs.Inputs,
   impl.proofs.spec.claims.Inputs, impl.Outputs, spec.claims.Outputs.Rules, spec.claims.Outputs, impl.proofs.Outputs,
   impl.proofs.spec.claims.Outputs, impl.proofs.Storage.Groups, spec.claims.Claims

@@ -411,3 +411,21 @@ lean_module(
     ],
     visibility = ["//:__subpackages__"],
 )
+
+lean_module(
+    name = "Shards",
+    src = "Shards.lean",
+    all_deps = [
+        "//impl:Messages",
+        "//spec/claims:Shards",
+    ],
+    meta_deps = ["@rules_lean//lean/stdlib:Init"],
+    module = "impl.proofs.spec.claims.Shards",
+    public_deps = [
+        "//impl/proofs:ActionCache",
+        "//impl/proofs:Shards",
+        "//spec/claims:Shards",
+        "@rules_lean//lean/stdlib:Init",
+    ],
+    visibility = ["//:__subpackages__"],
+)

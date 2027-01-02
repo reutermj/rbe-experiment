@@ -3,7 +3,6 @@ module
 public import impl.proofs.asm.Sha256
 public import impl.proofs.Pool
 public import impl.proofs.Schedule
-public import impl.proofs.Shards
 public import impl.proofs.Storage.Groups
 public import impl.proofs.Store
 public import spec.model.storage.Server
@@ -243,23 +242,7 @@ theorem stored_blobs_are_not_too_large (is : Bool) (rs : Array (WriteRequest × 
 
 /-! ## Shards
 
-With `--shards`, the storage is spread over several hosts, each with a storage as below. Not proved: the messages between them
-(`impl.Frames`, the rest of `impl.Shards` and `impl.ShardServer`), and what clients see while a shard cannot be reached, which is
-`UNAVAILABLE`. `spec.claims.Fetched` is about the memory for what comes from them. -/
-
-/-- Asking each of `n` shards for the blobs that are in it, and putting together what they answer, gives for each digest what `has` says, in
-order. `has` is whether a digest's own shard has it, and so the answer is that of one store with all that the shards have. -/
-theorem asking_shards_is_asking_one (n : Nat) (hn : 0 < n) (digests : List Digest)
-    (has : Digest → Bool) :
-    Shards.merge n digests
-        ((Array.range n).map fun shard => (Shards.split n digests shard).map has) =
-      digests.map has :=
-  Shards.merge_split n hn digests has
-
-/-- For as many shards as `spec.model.cluster.Cas` has, a digest is in the same one. -/
-theorem shards_are_the_models (d : Digest) :
-    Shards.shardOf NUM_SHARDS.toNat d = (shard_of d).toNat :=
-  Shards.shardOf_eq d
+`spec.claims.Shards` has what is proved of storage that is spread over several hosts, as properties in C. -/
 
 /-! ## Memory and eviction
 

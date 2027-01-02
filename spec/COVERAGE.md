@@ -78,7 +78,7 @@ One of the unproved files has theorems below `impl/proofs/` that no file of clai
 | impl/Sha256/Blocks.lean | proved | spec/claims/Claims.lean |
 | impl/Sha256Test.lean | test | |
 | impl/ShardServer.lean | tested | //impl:shards_test |
-| impl/Shards.lean | in part | spec/claims/Claims.lean, spec/claims/Addresses.lean, spec/claims/Fetched.lean, //impl:shards_test |
+| impl/Shards.lean | in part | spec/claims/Shards.lean, spec/claims/Addresses.lean, spec/claims/Fetched.lean, //impl:shards_test |
 | impl/ShardsTest.lean | test | |
 | impl/Shared.lean | in part | spec/claims/Shared.lean, //impl:execution_test |
 | impl/Socket.lean | tested | //impl:cache_test |

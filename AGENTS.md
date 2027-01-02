@@ -43,10 +43,10 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
 - `spec/claims/`: `Claims.lean`, the properties in C that are to replace its sections one by one (`Group.lean`, `Combine.lean`,
   `Waiting.lean`, `Machines.lean`, `Schedule.lean`, `Lost.lean`, `Refused.lean`, `Statuses.lean`, `Affinity.lean`, `Metadata.lean`,
   `Platform.lean`, `Listening.lean`, `Addresses.lean`, `Hex.lean`, `Progress.lean`, `Room.lean`, `Fetched.lean`, `Inputs.lean`,
-  `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`), and beside them the definitions that only these
-  statements need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`, which
-  says what threads can do to the storage, and `Assembly/Steps.lean`, which says what one step of the assembly may write), and the small
-  functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
+  `Outputs.lean`, `Shared.lean`, `Devices.lean`, `ActionCache.lean`, `Plain.lean`, `Shards.lean`), and beside them the definitions that only
+  these statements need (`ActionCache/Model.lean`, the `History.lean` of `Schedule`, `Pool`, `Nodes` and `Shared`, `Storage/Threads.lean`,
+  which says what threads can do to the storage, and `Assembly/Steps.lean`, which says what one step of the assembly may write), and the
+  small functions that decide something and are read like a model (`Pool/Group.lean`, `Combine/Rules.lean`, `Metadata/Rules.lean`,
   `Statuses/Rules.lean`, `Platform/Layout.lean`, `Progress/Rules.lean`, `Room/Rules.lean`, `Inputs/Rules.lean`, `Outputs/Rules.lean`,
   `Shared/Rules.lean`). The server in `impl/` imports these.
 - `spec/tested/`: statements that are not proved, but checked by tests that run the server at random.
@@ -150,8 +150,8 @@ Calls, messages and fields have REAPI's names, and so do the properties about th
   - `Shards.lean`, the storage on several hosts, and `ShardServer.lean`, the other end, which has the same
     storage as a server alone. They speak a protocol of our own, in the frames of `Frames.lean`: change
     `version` in `Shards.lean` with it. Proved: that asking each shard for its part and putting the answers
-    together is asking one store (`Shards.lean`), also for more blobs than are asked about at once
-    (`ActionCache.lean`), what text is read as an address and a port (`spec/claims/Addresses.lean`), and how much is taken
+    together is asking one store (`spec/claims/Shards.lean`), also for more blobs than are asked about at once
+    (`spec/claims/ActionCache.lean`), what text is read as an address and a port (`spec/claims/Addresses.lean`), and how much is taken
     from a shard (`spec/claims/Fetched.lean`). The rest is tested only. A shard believes who sends
     it a result, so it keeps to this machine too. The server has nothing in memory that a shard may evict:
     it asks for all blobs of a cached result before it gives that out. What it reads for clients
